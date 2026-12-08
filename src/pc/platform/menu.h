@@ -109,6 +109,9 @@ void Menu_LoadSettings(void);
 void Menu_LoadSettingsWithoutMods(void);
 void Menu_LoadMods(void);
 int Menu_Height(void);
+/* The bar's menu whose title is at (x, y), in the window's coordinates, or
+ * -1 (an empty part of the bar, or below it). Shown or not. */
+int Menu_BarItemAt(int x, int y);
 /* Prepare fonts and layout; needs no display. */
 void Menu_Init(void);
 /* The font alone, for text before Menu_Init (the loading screen): the same

@@ -1586,6 +1586,8 @@ static int bar_item_at(int x, int y)
     return -1;
 }
 
+int Menu_BarItemAt(int x, int y) { return bar_item_at(x, y); }
+
 static void slider_geometry(int level, int index, int *sx, int *middle)
 {
     int x, y, w, h;
