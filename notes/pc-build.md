@@ -410,9 +410,12 @@ go of what it held), so their rows and buttons are the finger's; it is
 decided once per event pump, after all of its events, since SDL delivers a
 tap as finger events and mouse events made of them. The mouse SDL makes of
 a finger does not hover: its moves reach the menu only while the finger is
-down (a drag), so its last place never keeps the bar shown, and a tap at
-the top of the screen shows a hidden bar under it. Where the window is
-always the whole screen (`Platform_HasWindowModes` 0, an Android app) the
+down (a drag), so its last place never keeps the bar shown, and a tap on
+a menu's title at the top of the screen shows a hidden bar under it
+(`Menu_BarItemAt`); a tap on the bar's empty part shows nothing, and the
+menu does not take it (before, the bar showed for two frames and hid
+again, issue #556). Where the window is always the whole screen
+(`Platform_HasWindowModes` 0, an Android app) the
 bar is drawn over the picture instead of pushing it down. Where the system
 gives the density (Android), a button is 48 to 80 dp wide (13% of the
 short side otherwise, and never above 16% of it; with Simple, nor so big
@@ -6622,8 +6625,8 @@ launch, let it crash, remove the line, launch again; `adb shell ls
   picture when it shows (where the window is always the whole screen,
   `bar_overlays`), so the picture and the touch controls never move: MENU on
   the touch controls opens it (Simple's opens its Game menu, and STATES its
-  File menu), as do a tap at the top of the screen and Back's Menu. The
-  mouse SDL makes of a finger does not hover: before, its
+  File menu), as do a tap on a menu's title at the top of the screen and
+  Back's Menu. The mouse SDL makes of a finger does not hover: before, its
   last place (0,0 at start, the top after a tap on the bar) kept the bar
   shown for good, and its move to a tap opened the menu that the press then
   closed. Everything else there is the desktop's.

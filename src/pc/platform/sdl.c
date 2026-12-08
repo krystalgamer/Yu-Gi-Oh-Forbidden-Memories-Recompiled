@@ -2483,11 +2483,15 @@ static void pump(void)
             window && SDL_GetWindowFromEvent(&event) == window) {
             if (text_event(&event)) continue;
         }
-        /* A tap at the top of the screen shows the hidden bar under it, so
-         * the press lands on the bar's menu there. */
+        /* A tap on a menu's title at the top of the screen shows the hidden
+         * bar under it, so the press lands on that menu. A tap on the bar's
+         * empty part opens nothing: it shows nothing either, and goes to the
+         * game. Before, the bar showed for two frames and hid again, and the
+         * picture flickered (issue #556). */
         if (event.type == SDL_EVENT_MOUSE_BUTTON_DOWN && event.button.which == SDL_TOUCH_MOUSEID) {
             pointer_is_mouse = 0;
-            if (covers_screen() && event.button.y < Menu_Height() && menu_reveal_frames < 2) menu_reveal_frames = 2;
+            if (covers_screen() && Menu_BarItemAt(menu_event.x, menu_event.y) >= 0 && menu_reveal_frames < 2)
+                menu_reveal_frames = 2;
         }
         if ((event.type == SDL_EVENT_KEY_DOWN || event.type == SDL_EVENT_KEY_UP) && !event.key.repeat)
             LOG(LOG_INPUT, "key %s %s (scancode %d), input %s", SDL_GetScancodeName(event.key.scancode),
