@@ -2872,6 +2872,9 @@ static void create_window(const char *title)
         }
         if (!window) window = SDL_CreateWindow(title, 320 * fitted, 240 * fitted + Menu_Height(), flags);
     }
+#ifdef SDL_PLATFORM_ANDROID
+    if (window) Android_ClearSystemBars();
+#endif
 }
 
 /* The renderer's context is OpenGL ES 3: the pass in it, when start_pass. */

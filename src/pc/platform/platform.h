@@ -147,6 +147,13 @@ float Android_Density(void);
  * thread's own stack only, as sdl.c's pump is); 1 when it changed since the
  * last read. */
 int Android_DensityChanged(void);
+/* The system bars' backgrounds made transparent (SystemBars.java). The status
+ * bar is hidden over the game, but the activity's old theme
+ * (Theme.NoTitleBar.Fullscreen) makes the window paint its inset black over
+ * the picture where a device keeps it (AYN Thor: the menu bar's top 55 px,
+ * issue #466). Once, after the window is made: SDL's window style changes
+ * leave the colours alone. */
+void Android_ClearSystemBars(void);
 #endif
 /* Save the source picture, or the composed window when `window_image` is set. */
 void Platform_Screenshot(int window_image);

@@ -6591,7 +6591,13 @@ launch, let it crash, remove the line, launch again; `adb shell ls
   crash monitor (it re-executes the program) and the update check, restarts
   the game through a small activity of its own (`Platform_RestartGame`,
   below), asks SDL for landscape, a fullscreen (immersive) window
-  and Back for the game, and runs the port's `main`. It has the disc picker
+  and Back for the game, and runs the port's `main`. Once the window is
+  made, the system bars' backgrounds go transparent
+  (`Android_ClearSystemBars`, `SystemBars.java`): the activity's theme,
+  `Theme.NoTitleBar.Fullscreen`, has the window paint the hidden status
+  bar's background in black, and a device that keeps its inset (an AYN
+  Thor, Android 13) showed a 55 px strip over the picture and the menu bar
+  (issue #466). It has the disc picker
   (`Platform_SelectDisc`) and says what a failed guest mapping means
   (`Platform_GuestMemoryHelp`: the step that failed, from
   `Memories_GuestMapError` in `image.c`, such as the address range that
