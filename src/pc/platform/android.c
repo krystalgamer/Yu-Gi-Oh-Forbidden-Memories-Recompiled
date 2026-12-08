@@ -210,6 +210,40 @@ static int java_failed(JNIEnv *env);
 static int java_ok(JNIEnv *env, const void *value);
 static int start_app_activity(const char *name, int pid, const char *id, int flags);
 
+/* platform.h. SystemBars.clear posts the change to the UI thread itself, so
+ * this thread only finds the class (through the activity's class loader, as
+ * MessageBox) and calls it. A failure leaves the bars as they were. */
+void Android_ClearSystemBars(void)
+{
+    JNIEnv *env = (JNIEnv *)SDL_GetAndroidJNIEnv();
+    jobject activity = env ? (jobject)SDL_GetAndroidActivity() : NULL;
+    jclass activity_class = NULL, loader_class = NULL, found = NULL;
+    jmethodID get_loader = NULL, load = NULL, method = NULL;
+    jobject loader = NULL;
+    jstring name = NULL;
+    if (!activity) return;
+    if ((*env)->PushLocalFrame(env, 16) < 0) {
+        java_failed(env);
+        (*env)->DeleteLocalRef(env, activity);
+        return;
+    }
+#define CHECKED(value) java_ok(env, (const void *)(value))
+    if (CHECKED(activity_class = (*env)->GetObjectClass(env, activity)) &&
+        CHECKED(get_loader = (*env)->GetMethodID(env, activity_class, "getClassLoader", "()Ljava/lang/ClassLoader;")) &&
+        CHECKED(loader = (*env)->CallObjectMethod(env, activity, get_loader)) &&
+        CHECKED(loader_class = (*env)->GetObjectClass(env, loader)) &&
+        CHECKED(load = (*env)->GetMethodID(env, loader_class, "loadClass", "(Ljava/lang/String;)Ljava/lang/Class;")) &&
+        CHECKED(name = (*env)->NewStringUTF(env, "org.yfmredecomp.game.SystemBars")) &&
+        CHECKED(found = (jclass)(*env)->CallObjectMethod(env, loader, load, name)) &&
+        CHECKED(method = (*env)->GetStaticMethodID(env, found, "clear", "(Landroid/app/Activity;)V"))) {
+        (*env)->CallStaticVoidMethod(env, found, method, activity);
+        java_failed(env);
+    }
+#undef CHECKED
+    (*env)->PopLocalFrame(env, NULL);
+    (*env)->DeleteLocalRef(env, activity);
+}
+
 #define DISC_TITLE "Yu-Gi-Oh! Forbidden Memories"
 
 /* The chosen document, open: 1 when it holds the game's executable, as
