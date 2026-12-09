@@ -709,7 +709,7 @@ the string `MIPS overlay` (the interpreter's crash report; by bytes, since
 the shipped executable is stripped). `test_package.py --build-folder DIR`
 runs that guard alone on a build folder. Android and macOS have none
 (`build_arm64.py` builds no reference): the translated game's typed native
-calls (`GuestRuntime_InvokeNative`, `tools/pc/native_call_marshalling.py`),
+calls (`GuestRuntime_InvokeNative` and the marshalling generated for it),
 which only the interpreter used, are gone with it.
 
 `tools/pc/reference_build.py` finds it for the tools that compare the port's
