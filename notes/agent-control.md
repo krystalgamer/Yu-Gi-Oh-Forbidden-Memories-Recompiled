@@ -329,7 +329,9 @@ build with the old combination; the eight smoke cases unchanged.
     VBlanks without one (`state point gap`). `replay.py play` and `run` take
     `--memory`: a scripted replay's `save` and `load` go through these two
     (a name a slot), so that `state-load-cpu`, `-rng` and `-mips-stack` check the
-    memory path with the same hashes.
+    memory path with the same hashes (`-mips-stack` only on a reference build,
+    given as the executable or in `MEMORIES_REFERENCE_EXE`; without one it
+    skips).
   - `checkpoints`: `ok checkpoints N unique U every E newest F vblank V`: a player's replay in
     play keeps a save state in memory every E VBlanks (`MEMORIES_REPLAY_CHECKPOINT_EVERY`: 600 by
     default on Windows and Linux, 0 elsewhere; 0 is off; notes/replays.md, "Jumping in a replay"): N are kept, U is the bytes of
