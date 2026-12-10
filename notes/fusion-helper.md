@@ -42,6 +42,14 @@ game's placement code is changed too. Zero printed stats receive bonuses.
 ATK/DEF include terrain and existing card modifiers, clamped to 0–9999.
 Guardian-star matchup bonuses and later spell/trap effects are not predicted.
 
+The search asks `CardRules_Equip` twice for each step, a few hundred steps
+for a five-card hand, and does it again for every frame shown. So the mods'
+equip rules are kept indexed by equip card (`Tables_Equip`): a question reads
+only that card's rules, and none for a card that is not an equip. Before,
+it read every rule. With More Cards 1.7 (10,056 equip rules) the hand ran at
+16 frames a second on a Helio G80 phone (58 ms a frame in the helper, at
+Game speed 400%) against about 105 with the helper off.
+
 Previewing must not emit gameplay events, consume random numbers or modify
 the duel. If an applied code mod subscribes to fusion/equip events or hooks
 the corresponding lookups, placement or stat/terrain calculation, the helper
