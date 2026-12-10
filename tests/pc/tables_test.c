@@ -189,8 +189,12 @@ static int every_rule(int equip, int monster)
     if (!equip_count || !Cards_Valid(equip) || !Cards_Valid(monster)) return -1;
     for (i = 0; i < equip_count; i++) {
         const EquipRule *rule = &equips[i];
+        int match;
         if (rule->equip != equip && rule->equip != base_equip && rule->equip != effect_equip) continue;
-        equip_rule(rule, monster, Cards_BaseId(monster), Cards_Type(monster), &best);
+        match = rule->kind == TARGET_ANY || (rule->kind == TARGET_TYPE && rule->target == Cards_Type(monster)) ||
+                (rule->kind == TARGET_CARD && (rule->target == monster || rule->target == Cards_BaseId(monster)));
+        if (!match) continue;
+        if (!best || rule->order > best->order || (rule->order == best->order && rule->kind >= best->kind)) best = rule;
     }
     return best ? best->allow : -1;
 }

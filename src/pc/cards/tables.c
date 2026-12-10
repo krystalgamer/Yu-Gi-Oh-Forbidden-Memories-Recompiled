@@ -199,6 +199,7 @@ static int removed_all;                  /* {"remove": "all"}: no retail recipe 
 static EquipRule *equips;
 static int equip_count, equip_room;
 static unsigned equip_changes;          /* each rule added and each clear: Tables_Equip's index is made again */
+static unsigned tables_generation;      /* each clear and each mod's tables added (Tables_Generation) */
 /* An equip's bonus: for any monster, or one of a type or an attribute. */
 enum { BONUS_ANY, BONUS_TYPE, BONUS_ATTRIBUTE };
 typedef struct {
@@ -2496,6 +2497,7 @@ static void forget_pools(void)
 
 void Tables_AddFrom(const char *mod, const char *directory, const JsonValue *manifest)
 {
+    tables_generation++;
     Fields_Build();
     forget_pools();
     pool_directory = directory;
@@ -2554,9 +2556,12 @@ void Tables_Add(const char *mod, const JsonValue *manifest)
     Tables_AddFrom(mod, NULL, manifest);
 }
 
+unsigned Tables_Generation(void) { return tables_generation; }
+
 void Tables_Clear(void)
 {
     int i;
+    tables_generation++;
     /* Edits of "all" share their lists: free each list once. */
     for (i = 0; i < edit_count; i++) {
         int shared = 0, j;
