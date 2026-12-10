@@ -1,65 +1,71 @@
 #include "../types.h"
-#include "duel_effect_command.h"
+#include "duel_effect_text.h"
 #include "duel_effect_command_table.h"
-#include "text_control_commands.h"
-#include "duel_effect_object_commands.h"
-#include "duel_effect_fade_out_bgm_command.h"
 #include "text_stream_commands.h"
-#include "duel_effect_basic_commands.h"
-#include "duel_effect_play_sound_command.h"
-#include "../unmatched.h"
-#include "text_start_campaign_duel.h"
-#include "display_object_fade_callbacks.h"
+#include "duel_effect_process_entries.h"
 
-/* Initialized data at 0x80090EAC: the duel effect command table.
+/* Initialized data at 0x80090EAC: three adjacent dispatch tables.
  *
  * Text_DispatchSecondaryCommand is a bytecode dispatcher. It reads one byte
  * from the stream a display effect record carries, advances that pointer past
  * it, and calls the entry it selects. The index is therefore whatever the
  * stream holds rather than a masked field, which is why the array stays
  * unsized: its bound is a property of the data, not of the call site.
+ * NA and Japan define twenty-seven secondary commands; Europe has twenty-nine.
  *
- * Forty-seven entries, all matching C, and almost all of them live in the
- * duel_effect_* sources, which is where the name comes from.
+ * TextBox_BuildStep dispatches stream bytes 0xF0 through 0xFF through the
+ * sixteen primary commands that follow, and DuelEffect_ProcessEntries selects
+ * one of the four entry handlers after those. Each table keeps its consumer's
+ * calling convention: the primary handlers all take the channel, while the
+ * no-argument secondary no-ops, Text_PushStagedString's unread return and the
+ * one-argument entry handlers (called with the entry and its channel) are
+ * cast to their table's type.
  *
  * Every entry now comes through its unit's header in the include block
  * above. */
 
-void (*TRANSLATED_G32 D_80090EAC[])(DuelEffectChannel *) = {
-    func_80037DA4,
-    func_800380D4,
-    func_80038110,
-    func_80038148,
-    func_800382A8,
-    func_80038334,
-    func_80038388,
-    func_800383B0,
-    func_80038070,
-    (void (*)(DuelEffectChannel *))func_800383DC,
-    func_80038498,
-    func_80038094,
-    func_800384E4,
+void (*TRANSLATED_G32 gText_SecondaryCommandHandlers[])(DuelEffectChannel *) = {
+    Text_ExpandSelectedCardInfo,
+    Text_ResetPenXAndAdvanceY,
+    Text_AdvancePenX,
+    Text_PushFormattedDecimal,
+    Text_SetFontMode,
+    Text_SetGlyphCellSize,
+    Text_SetPenX,
+    Text_SetOutputLimit,
+    Text_EmitGuardianStarGlyph,
+    (void (*)(DuelEffectChannel *))Text_PushStagedString,
+    Text_SetColorIndex,
+    Text_EmitNextSymbolGlyph,
+    Text_SetFastPrintMode,
     Text_StartCampaignDuel,
     DuelEffect_PlayBgmCommand,
     DuelEffect_ProcessBgmCommand,
     DuelEffect_PlaySoundCommand,
-    (void (*)(DuelEffectChannel *))DuelEffect_FadeOutBgmCommand,
-    (void (*)(DuelEffectChannel *))func_80038888,
-    (void (*)(DuelEffectChannel *))func_80038890,
-    func_80038898,
-    func_800388D8,
-    func_800389C4,
-    func_800389D8,
-    func_80038A44,
+    DuelEffect_FadeOutBgmCommand,
+    (void (*)(DuelEffectChannel *))Text_NoOpSecondary12,
+    (void (*)(DuelEffectChannel *))Text_NoOpSecondary13,
+    Text_OpenCampaignMap,
+    Text_ApplyFadeCommand,
+    Text_DisableCompletionWait,
+    Text_JumpBySelectorA,
+    Text_JumpBySelectorB,
     Text_UnlockDuelist,
     Text_CloseChoice,
-    (void (*)(DuelEffectChannel *))Text_ExtendGlyphCode,
-    (void (*)(DuelEffectChannel *))Text_ExtendGlyphCode,
-    (void (*)(DuelEffectChannel *))Text_ExtendGlyphCode,
-    (void (*)(DuelEffectChannel *))Text_ExtendGlyphCode,
-    (void (*)(DuelEffectChannel *))Text_ExtendGlyphCode,
-    (void (*)(DuelEffectChannel *))Text_ExtendGlyphCode,
-    (void (*)(DuelEffectChannel *))Text_HandleDisplayEffectCommand,
+#ifdef VERSION_EUROPE
+    Text_PushPlayerNameStream,
+    Text_SetPenY,
+#endif
+};
+
+void (*gText_apfnPrimaryCommands[])(DuelEffectChannel *) = {
+    Text_ExtendGlyphCode,
+    Text_ExtendGlyphCode,
+    Text_ExtendGlyphCode,
+    Text_ExtendGlyphCode,
+    Text_ExtendGlyphCode,
+    Text_ExtendGlyphCode,
+    Text_HandleDisplayEffectCommand,
     Text_SetStateFromStream,
     Text_DispatchSecondaryCommand,
     Text_HandleCampaignFlagCommand,
@@ -69,8 +75,19 @@ void (*TRANSLATED_G32 D_80090EAC[])(DuelEffectChannel *) = {
     Text_SetCursorOffset,
     Text_NewLine,
     Text_EndStream,
-    func_80039BE0,
-    func_80039AFC,
-    func_80039BE0,
-    func_80039C94,
+};
+
+void (*gDuelEffect_EntryHandlers[])(DuelEffectEntry *, DuelEffectChannel *) = {
+    (void (*)(DuelEffectEntry *, DuelEffectChannel *))DuelEffect_UpdateGlyphConceal,
+    (void (*)(DuelEffectEntry *, DuelEffectChannel *))DuelEffect_UpdateGlyphReveal,
+    (void (*)(DuelEffectEntry *, DuelEffectChannel *))DuelEffect_UpdateGlyphConceal,
+    (void (*)(DuelEffectEntry *, DuelEffectChannel *))DuelEffect_UpdateDelayedGlyphRotation,
+#ifdef VERSION_EUROPE
+    (void (*)(DuelEffectEntry *, DuelEffectChannel *))DuelEffect_UpdateGlyphSpiralFade,
+    (void (*)(DuelEffectEntry *, DuelEffectChannel *))DuelEffect_StartGlyphSpiralReveal,
+    (void (*)(DuelEffectEntry *, DuelEffectChannel *))DuelEffect_StartGlyphSpiralConceal,
+    (void (*)(DuelEffectEntry *, DuelEffectChannel *))DuelEffect_UpdateGlyphLinearFade,
+    (void (*)(DuelEffectEntry *, DuelEffectChannel *))DuelEffect_UpdateGlyphFadeIn,
+    (void (*)(DuelEffectEntry *, DuelEffectChannel *))DuelEffect_UpdateGlyphFadeOut,
+#endif
 };

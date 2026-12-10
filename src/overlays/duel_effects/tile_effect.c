@@ -1,28 +1,44 @@
 #include "../../types.h"
+#include "color_semantic_views.h"
 #include "../../psyq/libgte.h"
 #include "../../psyq/libgpu.h"
 #include "../../psyq/rand.h"
-#include "../../game/func_80058E1C.h"
-#include "../../unmatched.h"
-#include "utility_helpers.h"
+#include "../../game/model_slot_getters.h"
+#include "effect_geometry.h"
 #include "drawing_helpers.h"
 #include "color_helpers.h"
-#include "layered_drawing.h"
+#include "effect_drawing.h"
 #include "textured_quads.h"
 #include "dispatch.h"
 #include "tile_effect.h"
+#include "handler_semantic_views.h"
+#include "packet_semantic_views.h"
+#include "texture_semantic_views.h"
+#include "texture_state_semantic_views.h"
+#include "fallback_semantic_views.h"
+#include "live_handler_data_semantic_views.h"
+#include "../../game/duel_effect_object_pool.h"
 
 #ifdef VERSION_EUROPE
 #define TILE_ROW_STEP 30
 #define TILE_Y_ORIGIN 106
 #define TILE_V_BOTTOM -120
+#define TILE_IMAGE_HEIGHT 212
 #else
 #define TILE_ROW_STEP 28
 #define TILE_Y_ORIGIN 98
 #define TILE_V_BOTTOM 126
+#define TILE_IMAGE_HEIGHT 196
 #endif
 
-void func_80149F90(void *buffer, s32 phase)
+GsIMAGE gDuelEffect_DestroyFlamesTextureImage = { 2, 320, 256, 140, TILE_IMAGE_HEIGHT, NULL, 0, 0, 0, 0, NULL };
+
+TileEffectDescriptor gDuelEffect_DestroyFlamesConfigs[2] = {
+    { 14, 4, 55, 4 },
+    { 14, 4, 55, 16 },
+};
+
+void DuelEffect_RunDestroyFlames(void *buffer, s32 phase)
 {
     TileEffectState *state;
     POLY_GT4 polygon;
@@ -40,13 +56,13 @@ void func_80149F90(void *buffer, s32 phase)
             state->step = 1;
         } else {
             state->step = 0;
-            state->descriptor = &D_8015A648[phase];
-            func_8014F564(state->texture_words, &D_8015A62C, 1);
+            state->descriptor = &gDuelEffect_DestroyFlamesConfigs[phase];
+            DuelEffect_PackTexturePageClut(state->texture_words, &gDuelEffect_DestroyFlamesTextureImage, 1);
             for (k = 0; k < 5; k++) {
                 for (i = 0; i < 7; i++) {
-                    func_8014F010(state->colors_a[k][i], 0x80);
-                    func_8014F010(state->colors_c[k][i], 0x80);
-                    func_8014F010(state->colors_b[k][i], 0x80);
+                    DuelEffect_SetGrayColor(&state->colors_a[k][i], 0x80);
+                    DuelEffect_SetGrayColor(&state->colors_c[k][i], 0x80);
+                    DuelEffect_SetGrayColor(&state->colors_b[k][i], 0x80);
                     state->active[k][i] = 0;
                     state->sparkle[k][i] = rand() % 4;
                     state->cursor[k] = 6;
@@ -62,13 +78,13 @@ void func_80149F90(void *buffer, s32 phase)
     } else {
         if (state->step != 0) {
             if (state->step == 1) {
-                func_8014E35C(1);
+                DuelEffect_DrawErrorCross(1);
             } else {
-                func_8014E35C(0);
+                DuelEffect_DrawErrorCross(0);
             }
             state->step++;
             if (state->step >= 0xB5) {
-                D_8009B261 = 1;
+                gDuelEffect_bRequestFinished = 1;
             }
             return;
         }
@@ -77,17 +93,17 @@ void func_80149F90(void *buffer, s32 phase)
         tile->tpage = state->texture_words[0];
         tile->clut = state->texture_words[1];
         setPolyFT4(spark);
-        spark->tpage = ((TileEffectTextureWords *)&D_8015B748)[state->descriptor->texture].page;
-        spark->clut = ((TileEffectTextureWords *)&D_8015B748)[state->descriptor->texture].clut;
+        spark->tpage = gDuelEffect_TexturePageClutPairs.pairs[state->descriptor->texture][0];
+        spark->clut = gDuelEffect_TexturePageClutPairs.pairs[state->descriptor->texture][1];
         for (k = 0; k < 5; k++) {
             for (i = 0; i < 7; i++) {
-                if ((u16)func_8014D3AC(state->colors_a[k][i]) != 0 ||
-                    (u16)func_8014D3AC(state->colors_c[k][i]) != 0 ||
-                    (u16)func_8014D3AC(state->colors_b[k][i]) != 0) {
-                    setRGB0(tile, state->colors_a[k][i][0], state->colors_a[k][i][1], state->colors_a[k][i][2]);
-                    setRGB1(tile, state->colors_a[k][i][0], state->colors_a[k][i][1], state->colors_a[k][i][2]);
-                    setRGB2(tile, state->colors_c[k][i][0], state->colors_c[k][i][1], state->colors_c[k][i][2]);
-                    setRGB3(tile, state->colors_c[k][i][0], state->colors_c[k][i][1], state->colors_c[k][i][2]);
+                if ((u16)DuelEffect_HasNonzeroColor(&state->colors_a[k][i]) != 0 ||
+                    (u16)DuelEffect_HasNonzeroColor(&state->colors_c[k][i]) != 0 ||
+                    (u16)DuelEffect_HasNonzeroColor(&state->colors_b[k][i]) != 0) {
+                    setRGB0(tile, state->colors_a[k][i].r, state->colors_a[k][i].g, state->colors_a[k][i].b);
+                    setRGB1(tile, state->colors_a[k][i].r, state->colors_a[k][i].g, state->colors_a[k][i].b);
+                    setRGB2(tile, state->colors_c[k][i].r, state->colors_c[k][i].g, state->colors_c[k][i].b);
+                    setRGB3(tile, state->colors_c[k][i].r, state->colors_c[k][i].g, state->colors_c[k][i].b);
                     tile->x0 = k * 28 - 70;
                     tile->y0 = i * TILE_ROW_STEP - TILE_Y_ORIGIN;
                     tile->x1 = k * 28 - 42;
@@ -113,9 +129,9 @@ void func_80149F90(void *buffer, s32 phase)
                     quad[3].vy = tile->y3 + state->jitter[k][i];
                     quad[3].vz = 0;
                     if (state->active[k][i] == 1) {
-                        func_80153F28(state->colors_a[k][i], 0xF);
-                        func_80153F28(state->colors_c[k][i], 0x1F);
-                        setRGB0(spark, state->colors_b[k][i][0], state->colors_b[k][i][1], state->colors_b[k][i][2]);
+                        DuelEffect_DarkenColor(&state->colors_a[k][i], 0xF);
+                        DuelEffect_DarkenColor(&state->colors_c[k][i], 0x1F);
+                        setRGB0(spark, state->colors_b[k][i].r, state->colors_b[k][i].g, state->colors_b[k][i].b);
                         if (state->descriptor->texture == 4) {
                             setUV4(spark, state->sparkle[k][i] * 32 - 0x80, 0x40,
                                    state->sparkle[k][i] * 32 - 0x61, 0x40,
@@ -135,12 +151,12 @@ void func_80149F90(void *buffer, s32 phase)
                         spark->y2 = quad[2].vy + state->radius[k][i];
                         spark->x3 = quad[3].vx + state->radius[k][i];
                         spark->y3 = quad[3].vy + state->radius[k][i];
-                        func_80152F9C(spark, 1);
-                        func_80153F28(state->colors_b[k][i], 8);
+                        DuelEffect_SubmitOffsetFt4(spark, 1);
+                        DuelEffect_DarkenColor(&state->colors_b[k][i], 8);
                         state->sparkle[k][i] = (state->sparkle[k][i] + 1) % 4;
-                        func_801530B0(tile, 1);
+                        DuelEffect_SubmitOffsetGt4(tile, 1);
                     } else {
-                        func_801530B0(tile, 0);
+                        DuelEffect_SubmitOffsetGt4(tile, 0);
                     }
                 }
             }
@@ -162,7 +178,7 @@ void func_80149F90(void *buffer, s32 phase)
         state->frame += frame_step;
         state->updates++;
         if (state->descriptor->frames < state->frame) {
-            D_8009B261 = 1;
+            gDuelEffect_bRequestFinished = 1;
         }
     }
 }

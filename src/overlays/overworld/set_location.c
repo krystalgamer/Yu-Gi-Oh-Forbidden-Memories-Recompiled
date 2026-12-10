@@ -1,51 +1,61 @@
-#define GINPUT_PAD1_HELD_IS_VOLATILE
-#define D_800E9ECE_AS_SCALAR
-#define D_800E9ECF_AS_SCALAR
-#define MAIN_MODE_STATE_NEXT_AS_SCALAR
-#define MAIN_MODE_STATE_ACTIVE_AS_SCALAR
-#define GCAMPAIGN_SCENE_INDEX_AS_SCALAR
 #include "../../types.h"
-#include "../../unmatched.h"
-#include "../../game/func_800540B4.h"
+#include "../../game/model.h"
 #include "camera_state.h"
 #include "camera_transition.h"
 #include "location_objects.h"
 #include "location_marker.h"
 #include "../../game/campaign_flags.h"
-#include "../../game/model_slot_setup.h"
-#include "../../game/model.h"
-#include "../../game/model_scene_setup.h"
-#include "../../game/display_object_core.h"
+#include "../../game/model_slot_control.h"
+#include "../../game/display_object_system.h"
 #include "../../psyq/libgte.h"
 #include "../../psyq/libgpu.h"
 #include "../../psyq/libgs.h"
 #include "../../game/sound.h"
-#include "../../game/display_object_helpers.h"
-#include "../../game/text_box_runtime.h"
+#include "../../game/duel_effect_text.h"
 #include "../../game/input.h"
-#include "../../game/sorted_entry.h"
+#include "../../game/sorted_entry_render.h"
 #include "../../game/trig_constants.h"
-#include "../../game/display_object_interpolation.h"
-#include "../../game/display_object_render_spotlight_mask.h"
 #include "../../game/fade.h"
 #include "campaign_map.h"
-#include "../../game/view_state.h"
+#include "../../game/view_state_orbit.h"
 #include "../../game/main_services.h"
-#include "../../game/model_slot_data.h"
-#include "../../game/func_8005922C.h"
-#include "../../game/text_render_state.h"
-#include "../../game/text_box_lifecycle.h"
+#include "../../game/model_slot_support.h"
 
 #include "../../game/high_memory_addresses.h"
+#include "../../game/shared_work_base.h"
 #include "../../game/main_mode_state.h"
+
+/* The live map state, zero-initialized and common (this unit builds with
+   gcc_2_8_1_g0_split_comm); each layout's set_location_commons subsegment
+   places it in that image's order. */
+DisplayObject *gCampaignMap_pLocationMarker;
+s32 gCampaignMap_dwTweenRefX;
+s32 gCampaignMap_dwTweenRefZ;
+s32 gCampaignMap_nTweenFramesLeft;
+DisplayObject *gCampaignMap_pSpotlight;
+s32 gCampaignMap_dwTweenRefXStep;
+s32 gCampaignMap_dwTweenRefZStep;
+s32 gCampaignMap_dwTweenYaw;
+s32 gCampaignMap_dwTweenPitch;
+u8 gCampaignMap_bTransitionFlags;
+s32 gCampaignMap_dwTweenYawStep;
+s32 gCampaignMap_dwTweenPitchStep;
+DisplayObject *gCampaignMap_apExitObjects[CAMPAIGN_MAP_LOCATION_OBJECT_COUNT];
+s32 gCampaignMap_MoveState;
+u8 gCampaignMap_Location;
+u8 gCampaignMap_bEnterSceneState;
+s32 gCampaignMap_dwTweenDistance;
+s32 gCampaignMap_dwTweenDistanceStep;
+u8 gCampaignMap_LocationPrev;
+u8 D_80169619;
 
 void CampaignMap_ClearLocationObjects(void)
 {
     s32 i;
 
     for (i = 0; i < 4; i++) {
-        DisplayObject_ReleaseIfPresent(D_801695F8[i]);
-        D_801695F8[i] = 0;
+        DisplayObject_ReleaseIfPresent(gCampaignMap_apExitObjects[i]);
+        gCampaignMap_apExitObjects[i] = 0;
     }
 }
 
@@ -53,7 +63,7 @@ void CampaignMap_RebuildLocationObjects(s32 index)
 {
     MapLocation *record;
     CampaignMapExit *entry;
-    u8 *object;
+    DisplayObject *object;
     s32 i;
 
     CampaignMap_ClearLocationObjects();
@@ -66,37 +76,45 @@ void CampaignMap_RebuildLocationObjects(s32 index)
                 object = DisplayObject_AcquireSlot(DisplayObject_FindFreeGeneralSlot(), 2);
                 DisplayObject_ConfigureSpriteAtPositionWithResource(
                     object, entry->x, entry->y, 0, 2,
-                    entry->field_08, 0x17, 0x100, D_801AF000
+                    entry->direction_variant, 0x17, 0x100, gDisplay_abResourceBank0
                 );
                 DisplayObject_SetDepthOffset(object, 5);
-                *(u16 *)(object + 8) |=
+                object->flags |=
                     DISPLAY_OBJECT_FLAG_TEXTURE_CELL_OFFSET |
                     DISPLAY_OBJECT_FLAG_SCREEN_SPACE;
-                D_801695F8[i] = object;
+                gCampaignMap_apExitObjects[i] = object;
             }
         }
     }
 }
 
-u8 *CampaignMap_CreateLocationLabel(s32 unused)
+#if defined(VERSION_JAPAN) || defined(VERSION_EUROPE)
+#define CAMPAIGN_MAP_LABEL_RENDER_MODE 0x10
+#else
+#define CAMPAIGN_MAP_LABEL_RENDER_MODE 0xC
+#endif
+struct DuelEffectChannel *CampaignMap_CreateLocationLabel(s32 unused)
 {
-    u8 *object;
+    struct DuelEffectChannel *object;
 
     object = TextBox_Create(
-        0, gCampaignMap_Location + 0x8350, 0x60, 0x18, 0x80, 0xC
+        0, gCampaignMap_Location + 0x8350, 0x60, 0x18, 0x80,
+        CAMPAIGN_MAP_LABEL_RENDER_MODE
     );
-    func_80039A60((struct DuelEffectChannel *)object);
+    TextBox_BuildBlockingWithGlyphScratch(object);
     return object;
 }
+
+#undef CAMPAIGN_MAP_LABEL_RENDER_MODE
 
 void CampaignMap_SetCameraFromLocation(s32 index)
 {
     MapLocation *entry = gCampaignMap_aLocationTable + index;
-    ViewState *camera = &D_800F2848;
+    ViewState *camera = &gViewState_Current;
 
-    camera->field_04 = (u16)entry->camera_field_04;
-    camera->angle = (u16)entry->camera_angle;
-    camera->field_00 = (u16)entry->camera_field_00;
+    camera->orbit_angle = entry->camera_orbit_angle;
+    camera->angle = entry->camera_angle;
+    camera->distance = entry->camera_distance;
     camera->view.vrx = entry->view_x;
     camera->view.vrz = entry->view_z;
     ViewState_ApplyOrbit();
@@ -104,7 +122,7 @@ void CampaignMap_SetCameraFromLocation(s32 index)
 
 void CampaignMap_UpdateView(void)
 {
-    ViewState *camera = &D_800F2848;
+    ViewState *camera = &gViewState_Current;
     u32 flags;
 
     SetGeomScreen(camera->projection);
@@ -112,27 +130,27 @@ void CampaignMap_UpdateView(void)
     SetFarColor(0, 0, 0);
     SetFogNearFar(0x7D0, 0x960, camera->projection);
 
-    flags = D_8009B30C;
+    flags = gModel_dwFogDrawFlags;
     if (flags & 2) {
-        D_8009B314 += 0xA;
-        if (D_8009B314 >= D_8009B308) {
-            D_8009B30C = flags & ~3;
+        gSortedEntry_nCount += 0xA;
+        if (gSortedEntry_nCount >= gSortedEntry_nSortedCount) {
+            gModel_dwFogDrawFlags = flags & ~3;
         }
-        D_8009B310 = D_8009B304;
+        gSortedEntry_pCursor = gSortedEntry_pBase;
     }
-    func_800540B4(2);
+    Model_DrawSlot(2);
 }
 
 void CampaignMap_ResetCamera(void)
 {
-    ViewState *camera = &D_800F2848;
+    ViewState *camera = &gViewState_Current;
     /* A second pointer, to the view itself: storing the three reference
        coordinates through camera->view instead drops an instruction. */
-    GsRVIEW2 *view = &D_800F2848.view;
+    GsRVIEW2 *view = &gViewState_Current.view;
 
-    camera->field_00 = 0x6A4;
+    camera->distance = 0x6A4;
     camera->angle = 0x640;
-    camera->field_04 = 0x180;
+    camera->orbit_angle = 0x180;
     camera->field_0C = 0;
     camera->view.rz = 0;
     camera->view.super = 0;
@@ -147,78 +165,84 @@ void CampaignMap_ResetCamera(void)
     ViewState_ApplyOrbit();
 }
 
+#ifdef VERSION_JAPAN
+#define CAMPAIGN_MAP_CAMERA_FAST_BUTTON PAD_BUTTON_CIRCLE
+#else
+#define CAMPAIGN_MAP_CAMERA_FAST_BUTTON PAD_BUTTON_CROSS
+#endif
 void CampaignMap_MoveCameraDpad(void)
 {
-    ViewState *camera = &D_800F2848;
+    ViewState *camera = &gViewState_Current;
     s32 step;
 
-    if ((gInput_wPad1Held &
+    if ((gInput_awPadHeld[0] &
          (PAD_DIRECTION_MASK | PAD_BUTTON_L1_R1_MASK)) != 0) {
-        if ((gInput_wPad1Held & PAD_BUTTON_TRIGGER_MASK) != 0) {
-            if ((gInput_wPad1Held & PAD_DIRECTION_HORIZONTAL_MASK) != 0) {
-                if ((gInput_wPad1Held & PAD_BUTTON_CROSS) != 0) {
+        if ((gInput_awPadHeld[0] & PAD_BUTTON_TRIGGER_MASK) != 0) {
+            if ((gInput_awPadHeld[0] & PAD_DIRECTION_HORIZONTAL_MASK) != 0) {
+                if ((gInput_awPadHeld[0] & CAMPAIGN_MAP_CAMERA_FAST_BUTTON) != 0) {
                     step = 32;
                 } else {
                     step = 2;
                 }
-                if ((gInput_wPad1Held & PAD_DIRECTION_LEFT) != 0) {
+                if ((gInput_awPadHeld[0] & PAD_DIRECTION_LEFT) != 0) {
                     step = -step;
                 }
                 camera->view.vrx = camera->view.vrx + step;
             }
-            if ((gInput_wPad1Held & PAD_DIRECTION_VERTICAL_MASK) != 0) {
-                if ((gInput_wPad1Held & PAD_BUTTON_CROSS) != 0) {
+            if ((gInput_awPadHeld[0] & PAD_DIRECTION_VERTICAL_MASK) != 0) {
+                if ((gInput_awPadHeld[0] & CAMPAIGN_MAP_CAMERA_FAST_BUTTON) != 0) {
                     step = 32;
                 } else {
                     step = 2;
                 }
-                if ((gInput_wPad1Held & PAD_DIRECTION_DOWN) != 0) {
+                if ((gInput_awPadHeld[0] & PAD_DIRECTION_DOWN) != 0) {
                     step = -step;
                 }
                 camera->view.vrz = camera->view.vrz + step;
             }
         } else {
-            if ((gInput_wPad1Held & PAD_DIRECTION_HORIZONTAL_MASK) != 0) {
-                if ((gInput_wPad1Held & PAD_BUTTON_CROSS) != 0) {
+            if ((gInput_awPadHeld[0] & PAD_DIRECTION_HORIZONTAL_MASK) != 0) {
+                if ((gInput_awPadHeld[0] & CAMPAIGN_MAP_CAMERA_FAST_BUTTON) != 0) {
                     step = 32;
                 } else {
                     step = 2;
                 }
-                if ((gInput_wPad1Held & PAD_DIRECTION_LEFT) != 0) {
+                if ((gInput_awPadHeld[0] & PAD_DIRECTION_LEFT) != 0) {
                     step = -step;
                 }
                 camera->angle = camera->angle + step;
             }
-            if ((gInput_wPad1Held & PAD_DIRECTION_VERTICAL_MASK) != 0) {
-                if ((gInput_wPad1Held & PAD_BUTTON_CROSS) != 0) {
+            if ((gInput_awPadHeld[0] & PAD_DIRECTION_VERTICAL_MASK) != 0) {
+                if ((gInput_awPadHeld[0] & CAMPAIGN_MAP_CAMERA_FAST_BUTTON) != 0) {
                     step = 32;
                 } else {
                     step = 2;
                 }
-                if ((gInput_wPad1Held & PAD_DIRECTION_DOWN) != 0) {
+                if ((gInput_awPadHeld[0] & PAD_DIRECTION_DOWN) != 0) {
                     step = -step;
                 }
-                camera->field_04 = camera->field_04 + step;
+                camera->orbit_angle = camera->orbit_angle + step;
             }
-            if ((gInput_wPad1Held & PAD_BUTTON_L1_R1_MASK) != 0) {
-                if ((gInput_wPad1Held & PAD_BUTTON_CROSS) != 0) {
+            if ((gInput_awPadHeld[0] & PAD_BUTTON_L1_R1_MASK) != 0) {
+                if ((gInput_awPadHeld[0] & CAMPAIGN_MAP_CAMERA_FAST_BUTTON) != 0) {
                     step = 20;
                 } else {
                     step = 4;
                 }
-                if ((gInput_wPad1Held & PAD_BUTTON_R1) != 0) {
+                if ((gInput_awPadHeld[0] & PAD_BUTTON_R1) != 0) {
                     step = -step;
                 }
-                camera->field_00 = camera->field_00 + step;
+                camera->distance = camera->distance + step;
             }
         }
         ViewState_ApplyOrbit();
     }
 }
+#undef CAMPAIGN_MAP_CAMERA_FAST_BUTTON
 
-u8 *CampaignMap_CreateLocationMarker(s32 index)
+DisplayObject *CampaignMap_CreateLocationMarker(s32 index)
 {
-    u8 *object;
+    DisplayObject *object;
     MapLocation *table;
     MapLocation *record;
     MapLocation *entry;
@@ -227,79 +251,80 @@ u8 *CampaignMap_CreateLocationMarker(s32 index)
     table = gCampaignMap_aLocationTable;
     record = table + gCampaignMap_Location;
     DisplayObject_ConfigureSpriteAtPositionWithResource(
-        object, record->f12, record->f14, 0, 1, 0,
-        0x17, 0x100, D_801AF000
+        object, record->marker_x, record->marker_y, 0, 1, 0,
+        0x17, 0x100, gDisplay_abResourceBank0
     );
     DisplayObject_SetDepthOffset(object, 0xA);
-    ((DisplayObject *)object)->flags |=
+    object->flags |=
         DISPLAY_OBJECT_FLAG_TEXTURE_CELL_OFFSET |
         DISPLAY_OBJECT_FLAG_SCREEN_SPACE;
     entry = table + index;
-    ((DisplayObject *)object)->field_30.h.field_30 = (u16)entry->f12;
-    ((DisplayObject *)object)->field_30.h.field_32 = (u16)entry->f14;
+    object->xy.h.x = entry->marker_x;
+    object->xy.h.y = entry->marker_y;
     return object;
 }
 
 void CampaignMap_SetLocation(s32 index)
 {
-    u8 *obj;
+    struct _GsCOORDUNIT *unit;
+    DisplayObject *obj;
     s32 track;
     s32 i;
     s32 location;
-    u8 *marker;
-    MapObject *panel;
+    DisplayObject *marker;
+    DisplayObject *panel;
     u16 flags;
     s32 color[3];
 
     gCampaignMap_Location = index;
     D_80169619 = 0;
-    D_8016960D = 0;
-    D_801695EC = 0;
-    D_801695C8 = 0;
+    gCampaignMap_bEnterSceneState = 0;
+    gCampaignMap_bTransitionFlags = 0;
+    gCampaignMap_pLocationMarker = 0;
     for (i = 3; i >= 0; i--) {
-        D_801695F8[i] = 0;
+        gCampaignMap_apExitObjects[i] = 0;
     }
-    func_800530C4();
-    func_800533D8();
-    func_80056250(2, (u8 *)D_80010000, 0x43000, 0);
-    obj = (u8 *)Model_GetCurrentDataEntry(2);
-    color[0] = 1365;
-    color[1] = 1365;
-    color[2] = 1365;
-    func_8005922C((struct _GsCOORDUNIT *)obj, (VECTOR *)color);
+    Model_ResetSceneView();
+    Model_ResetSceneState();
+    Model_LoadSlot(2, gRuntime_pSharedWorkBase, 0x43000, 0);
+    unit = Model_GetCurrentDataEntry(2);
+    colour[0] = 1365;
+    colour[1] = 1365;
+    colour[2] = 1365;
+    Model_UpdateCoordinateUnitMatrix(unit, (VECTOR *)colour);
     CampaignMap_ResetCamera();
     SetFarColor(0, 0, 0);
-    SetFogNearFar(6000, 8000, D_800F2848.projection);
-    D_800E9DB0[3] = CampaignMap_UpdateView;
-    func_80035668(0);
+    SetFogNearFar(6000, 8000, gViewState_Current.projection);
+    gMain_apFrameServiceCallbacks[3] = CampaignMap_UpdateView;
+    Model_SetFogDrawFlags(0);
     obj = DisplayObject_AcquireSlot(DisplayObject_FindFreeGeneralSlot(), 2);
-    DisplayObject_ConfigureSpriteAtPositionWithResource(obj, 96, 24, 0, 0, 0, 23, 256, D_801AF000);
-    ((DisplayObject *)obj)->flags =
-        ((DisplayObject *)obj)->flags |
+    DisplayObject_ConfigureSpriteAtPositionWithResource(obj, 96, 24, 0, 0, 0, 23, 256, gDisplay_abResourceBank0);
+    obj->flags =
+        obj->flags |
         DISPLAY_OBJECT_FLAG_TEXTURE_CELL_OFFSET |
         DISPLAY_OBJECT_FLAG_SCREEN_SPACE;
     obj = DisplayObject_AcquireSlot(DisplayObject_FindFreeGeneralSlot(), 6);
-    ((DisplayObject *)obj)->field_30.h.field_30 = 160;
-    ((DisplayObject *)obj)->field_30.h.field_32 = 144;
-    ((DisplayObject *)obj)->field_60 = 128;
-    ((DisplayObject *)obj)->field_48.h.field_48 = 32;
-    ((DisplayObject *)obj)->field_48.h.field_4A = 192;
-    ((DisplayObject *)obj)->field_44.h.field_44 = 5120;
-    ((DisplayObject *)obj)->field_44.h.field_46 = 4096;
+    obj->xy.h.x = 160;
+    obj->xy.h.y = 144;
+    obj->field_60.word = 128;
+    obj->field_48.spotlight.inner = 32;
+    obj->field_48.spotlight.outer = 192;
+    obj->field_44.scale.x = 5120;
+    obj->field_44.scale.y = 4096;
     DisplayObject_SetDepthOffset(obj, -10);
     location = gCampaignMap_Location;
-    ((DisplayObject *)obj)->field_4C = (s32)DisplayObject_RenderSpotlightMask;
-    D_801695D8 = (MapObject *)obj;
+    obj->field_4C.draw = DisplayObject_RenderSpotlightMask;
+    gCampaignMap_pSpotlight = obj;
     CampaignMap_SetCameraFromLocation(location);
     CampaignMap_CreateLocationLabel(gCampaignMap_Location);
     CampaignMap_RebuildLocationObjects(gCampaignMap_Location);
     gCampaignMap_LocationPrev = gCampaignMap_Location;
-    if ((u8)gCampaignMap_Location >= 10) {
+    if (gCampaignMap_Location >= 10) {
         marker = CampaignMap_CreateLocationMarker(gCampaignMap_Location);
-        panel = D_801695D8;
-        flags = panel->f8;
-        D_801695C8 = (MapObject *)marker;
-        panel->f8 = flags & 0xFFBF;
+        panel = gCampaignMap_pSpotlight;
+        flags = panel->flags;
+        gCampaignMap_pLocationMarker = marker;
+        panel->flags = flags & ~DISPLAY_OBJECT_FLAG_RENDERABLE;
     }
     track = 0x70A0;
     if (Campaign_TestStoryFlag(CAMPAIGN_FLAG_TOURNAMENT_COMPLETE) != 0) {
@@ -310,149 +335,155 @@ void CampaignMap_SetLocation(s32 index)
 
 void CampaignMap_StartCameraTween(s32 index, s32 steps)
 {
-    ViewState *camera = &D_800F2848;
-    s32 *cameraLong = (s32 *)&D_800F2848;
+    ViewState *camera = &gViewState_Current;
     MapLocation *entry = gCampaignMap_aLocationTable + index;
     s32 x;
     s32 y;
     s32 angle;
-    s32 pitch;
-    s32 dist;
+    s32 refX;
+    s32 refZ;
     s32 stepX;
     s32 stepY;
     s32 turn;
     s32 stepTurn;
-    s32 stepPitch;
-    s32 stepDist;
+    s32 stepRefX;
+    s32 stepRefZ;
 
-    x = camera->field_00;
-    stepX = ((entry->camera_field_00 - x) << 16) / steps;
-    y = camera->field_04;
-    stepY = ((entry->camera_field_04 - y) << 16) / steps;
+    x = camera->distance;
+    stepX = ((entry->camera_distance - x) << 16) / steps;
+    y = camera->orbit_angle;
+    stepY = ((entry->camera_orbit_angle - y) << 16) / steps;
     angle = camera->angle;
     turn = (entry->camera_angle - angle) & TRIG_ANGLE_MASK;
-    D_801695E4 = (angle << 16) | 0x8000;
-    D_801695E8 = (y << 16) | 0x8000;
-    D_80169610 = (x << 16) | 0x8000;
-    pitch = cameraLong[7];
-    dist = cameraLong[9];
-    D_801695CC = (pitch << 16) | 0x8000;
-    D_801695D0 = (dist << 16) | 0x8000;
-    D_80169614 = stepX;
-    D_801695F4 = stepY;
+    gCampaignMap_dwTweenYaw = (angle << 16) | 0x8000;
+    gCampaignMap_dwTweenPitch = (y << 16) | 0x8000;
+    gCampaignMap_dwTweenDistance = (x << 16) | 0x8000;
+    refX = camera->view.vrx;
+    refZ = camera->view.vrz;
+    gCampaignMap_dwTweenRefX = (refX << 16) | 0x8000;
+    gCampaignMap_dwTweenRefZ = (refZ << 16) | 0x8000;
+    gCampaignMap_dwTweenDistanceStep = stepX;
+    gCampaignMap_dwTweenPitchStep = stepY;
     if (turn >= TRIG_ANGLE_HALF_TURN) {
         turn -= TRIG_ANGLE_FULL_TURN - 1;
     }
     stepTurn = (turn << 16) / steps;
-    stepPitch = ((entry->view_x - pitch) << 16) / steps;
-    stepDist = ((entry->view_z - dist) << 16) / steps;
-    D_801695F0 = stepTurn;
-    D_801695DC = stepPitch;
-    D_801695E0 = stepDist;
+    stepRefX = ((entry->view_x - refX) << 16) / steps;
+    stepRefZ = ((entry->view_z - refZ) << 16) / steps;
+    gCampaignMap_dwTweenYawStep = stepTurn;
+    gCampaignMap_dwTweenRefXStep = stepRefX;
+    gCampaignMap_dwTweenRefZStep = stepRefZ;
 }
 
 s32 CampaignMap_UpdateLocationTransition(void)
 {
-    MapObject *obj;
-    MapObject *marker;
+    DisplayObject *obj;
+    DisplayObject *marker;
     ViewState *cam;
     u16 flags;
     u16 raise;
-    s32 step;
+    s16 step;
     s32 timer;
     s32 quotient;
-    cam = &D_800F2848;
-    cam = &D_800F2848;
-    flags = D_801695EC;
+    cam = &gViewState_Current;
+    cam = &gViewState_Current;
+    flags = gCampaignMap_bTransitionFlags;
     if ((flags & 0x80) == 0) {
-        marker = D_801695C8;
-        D_801695EC = flags | 0x80;
+        marker = gCampaignMap_pLocationMarker;
+        gCampaignMap_bTransitionFlags = flags | 0x80;
         if (marker != 0) {
             DisplayObject_SavePosition(marker);
-            marker->f96 = 0;
+            marker->field_60.phase = 0;
         }
-        D_801695D4 = gCampaignMap_MoveState;
+        gCampaignMap_nTweenFramesLeft = gCampaignMap_MoveState;
         CampaignMap_StartCameraTween(
             gCampaignMap_Location, gCampaignMap_MoveState
         );
         if (gCampaignMap_Location < 10) {
             if (gCampaignMap_LocationPrev >= 10) {
-                obj = D_801695D8;
-                obj->f72 = 180;
-                obj->f74 = 340;
-                flags = D_801695EC;
-                raise = obj->f8 | 0x40;
-                D_801695EC = flags | 0x60;
-                obj->f8 = raise;
+                obj = gCampaignMap_pSpotlight;
+                obj->field_48.spotlight.inner = 180;
+                obj->field_48.spotlight.outer = 340;
+                flags = gCampaignMap_bTransitionFlags;
+                raise = obj->flags | DISPLAY_OBJECT_FLAG_RENDERABLE;
+                gCampaignMap_bTransitionFlags = flags | 0x60;
+                obj->flags = raise;
             }
         }
         if (gCampaignMap_LocationPrev < 10 && gCampaignMap_Location >= 10) {
-            D_801695EC |= 0x40;
+            gCampaignMap_bTransitionFlags |= 0x40;
         }
     }
-    flags = D_801695EC;
+    flags = gCampaignMap_bTransitionFlags;
     if ((flags & 0x40) != 0) {
-        marker = D_801695D8;
+        marker = gCampaignMap_pSpotlight;
         if ((flags & 0x20) == 0) {
-            marker->f72 = marker->f72 + 7;
+            marker->field_48.spotlight.inner = marker->field_48.spotlight.inner + 7;
         } else {
-            step = marker->f72 - 7;
-            marker->f72 = step;
-            if ((s16)step < 32) {
-                marker->f72 = 32;
+            step = marker->field_48.spotlight.inner - 7;
+            marker->field_48.spotlight.inner = step;
+            if (step < 32) {
+                marker->field_48.spotlight.inner = 32;
             }
         }
-        marker->f74 = marker->f72 + 160;
+        marker->field_48.spotlight.outer = marker->field_48.spotlight.inner + 160;
     }
-    marker = D_801695C8;
+    marker = gCampaignMap_pLocationMarker;
     if (marker != 0) {
-        if (marker->f96 < 2048) {
+        if (marker->field_60.phase < 2048) {
             quotient = 2048 / gCampaignMap_MoveState;
-            marker->f96 += quotient;
+            marker->field_60.phase += quotient;
             DisplayObject_InterpolatePositionCosine(
-                (DisplayObjectPosition *)marker,
+                marker,
                 gCampaignMap_aLocationTable[
                     gCampaignMap_Location
-                ].f12,
+                ].marker_x,
                 gCampaignMap_aLocationTable[
                     gCampaignMap_Location
-                ].f14,
-                marker->f96
+                ].marker_y,
+                marker->field_60.phase
             );
         }
     }
-    D_801695E4 = D_801695E4 + D_801695F0;
-    D_801695E8 = D_801695E8 + D_801695F4;
-    D_80169610 = D_80169610 + D_80169614;
-    D_801695CC = D_801695CC + D_801695DC;
-    D_801695D0 = D_801695D0 + D_801695E0;
-    cam->angle = D_801695E4 >> 16;
-    cam->field_04 = D_801695E8 >> 16;
-    cam->field_00 = D_80169610 >> 16;
-    cam->view.vrx = D_801695CC >> 16;
-    cam->view.vrz = D_801695D0 >> 16;
-    D_801695D4 = D_801695D4 - 1;
-    if (D_801695D4 == 0) {
+    gCampaignMap_dwTweenYaw = gCampaignMap_dwTweenYaw + gCampaignMap_dwTweenYawStep;
+    gCampaignMap_dwTweenPitch = gCampaignMap_dwTweenPitch + gCampaignMap_dwTweenPitchStep;
+    gCampaignMap_dwTweenDistance = gCampaignMap_dwTweenDistance + gCampaignMap_dwTweenDistanceStep;
+    gCampaignMap_dwTweenRefX = gCampaignMap_dwTweenRefX + gCampaignMap_dwTweenRefXStep;
+    gCampaignMap_dwTweenRefZ = gCampaignMap_dwTweenRefZ + gCampaignMap_dwTweenRefZStep;
+    cam->angle = gCampaignMap_dwTweenYaw >> 16;
+    cam->orbit_angle = gCampaignMap_dwTweenPitch >> 16;
+    cam->distance = gCampaignMap_dwTweenDistance >> 16;
+    cam->view.vrx = gCampaignMap_dwTweenRefX >> 16;
+    cam->view.vrz = gCampaignMap_dwTweenRefZ >> 16;
+    gCampaignMap_nTweenFramesLeft = gCampaignMap_nTweenFramesLeft - 1;
+    if (gCampaignMap_nTweenFramesLeft == 0) {
         CampaignMap_SetCameraFromLocation(gCampaignMap_Location);
-        if ((D_801695EC & 0x20) != 0) {
-            D_801695D8->f72 = 32;
-            D_801695D8->f74 = 192;
+        if ((gCampaignMap_bTransitionFlags & 0x20) != 0) {
+            gCampaignMap_pSpotlight->field_48.spotlight.inner = 32;
+            gCampaignMap_pSpotlight->field_48.spotlight.outer = 192;
         }
-        if (D_801695C8 != 0) {
-            D_801695C8->f48 =
+        if (gCampaignMap_pLocationMarker != 0) {
+            gCampaignMap_pLocationMarker->xy.h.x =
                 gCampaignMap_aLocationTable[
                     gCampaignMap_Location
-                ].f12;
-            D_801695C8->f50 =
+                ].marker_x;
+            gCampaignMap_pLocationMarker->xy.h.y =
                 gCampaignMap_aLocationTable[
                     gCampaignMap_Location
-                ].f14;
+                ].marker_y;
         }
     }
     ViewState_ApplyOrbit();
-    return D_801695D4;
+    return gCampaignMap_nTweenFramesLeft;
 }
 
+#ifdef VERSION_JAPAN
+#define CAMPAIGN_MAP_CANCEL_BUTTON PAD_BUTTON_CROSS
+#define CAMPAIGN_MAP_CONFIRM_BUTTON_MASK (PAD_BUTTON_CIRCLE | PAD_BUTTON_SQUARE)
+#else
+#define CAMPAIGN_MAP_CANCEL_BUTTON PAD_BUTTON_CANCEL
+#define CAMPAIGN_MAP_CONFIRM_BUTTON_MASK PAD_BUTTON_CONFIRM_MASK
+#endif
 s32 CampaignMap_PickExit(void)
 {
     MapLocation *record;
@@ -464,13 +495,13 @@ s32 CampaignMap_PickExit(void)
     exits = record->exits;
     if (gCampaignMap_Location >= 10) {
         if (Campaign_TestStoryFlag(CAMPAIGN_FLAG_TOURNAMENT_COMPLETE) != 0 &&
-            (gInput_wPad1Pressed & PAD_BUTTON_CANCEL) != 0) {
-            SD_SEPlayFull(48);
+            (gInput_awPadPressed[0] & CAMPAIGN_MAP_CANCEL_BUTTON) != 0) {
+            SD_SEPlayFull(SD_SE_COMMIT);
             gCampaignMap_MoveState = 24;
             return 0;
         }
     }
-    if ((gInput_wPad1Pressed & PAD_BUTTON_CONFIRM_MASK) != 0) {
+    if ((gInput_awPadPressed[0] & CAMPAIGN_MAP_CONFIRM_BUTTON_MASK) != 0) {
         ready = record->confirm_gate;
         if (ready != 0) {
             if (Campaign_TestStoryFlag(exits->story_flag) != 0) {
@@ -480,10 +511,10 @@ s32 CampaignMap_PickExit(void)
         if (ready == 0) {
             if (record->confirm_destination != 0) {
                 gCampaignMap_MoveState = 24;
-                SD_SEPlayFull(48);
+                SD_SEPlayFull(SD_SE_COMMIT);
                 return record->confirm_destination;
             }
-            SD_SEPlayFull(48);
+            SD_SEPlayFull(SD_SE_COMMIT);
             return gCampaignMap_Location | 0x8000;
         }
     }
@@ -491,9 +522,9 @@ s32 CampaignMap_PickExit(void)
         if (exits->destination != 16) {
             if (exits->story_flag == 0 ||
                 Campaign_TestStoryFlag(exits->story_flag) != 0) {
-                if ((gInput_wPad1Held & exits->input_mask) != 0) {
+                if ((gInput_awPadHeld[0] & exits->input_mask) != 0) {
                     gCampaignMap_MoveState = exits->move_steps;
-                    SD_SEPlayFull(6);
+                    SD_SEPlayFull(SD_SE_CURSOR);
                     return exits->destination;
                 }
             }
@@ -503,46 +534,49 @@ s32 CampaignMap_PickExit(void)
     return -1;
 }
 
+#undef CAMPAIGN_MAP_CANCEL_BUTTON
+#undef CAMPAIGN_MAP_CONFIRM_BUTTON_MASK
+
 void CampaignMap_UpdateLocation(void)
 {
     MapLocation *table;
     MapLocation *record;
     s32 exit;
 
-    if (D_801695EC != 0) {
+    if (gCampaignMap_bTransitionFlags != 0) {
         if (CampaignMap_UpdateLocationTransition() != 0) {
             return;
         }
-        D_801695EC = 0;
+        gCampaignMap_bTransitionFlags = 0;
         CampaignMap_RebuildLocationObjects(gCampaignMap_Location);
         CampaignMap_CreateLocationLabel(gCampaignMap_Location);
         if (gCampaignMap_Location >= 10) {
-            if (D_801695C8 == 0) {
-                D_801695C8 = (MapObject *)
+            if (gCampaignMap_pLocationMarker == 0) {
+                gCampaignMap_pLocationMarker =
                     CampaignMap_CreateLocationMarker(gCampaignMap_Location);
             }
             table = gCampaignMap_aLocationTable;
             record = table + gCampaignMap_Location;
-            D_801695C8->f48 = (u16)record->f12;
-            D_801695C8->f50 = (u16)record->f14;
+            gCampaignMap_pLocationMarker->xy.h.x = record->marker_x;
+            gCampaignMap_pLocationMarker->xy.h.y = record->marker_y;
         } else {
-            DisplayObject_ReleaseIfPresent(D_801695C8);
-            D_801695C8 = 0;
+            DisplayObject_ReleaseIfPresent(gCampaignMap_pLocationMarker);
+            gCampaignMap_pLocationMarker = 0;
         }
     }
-    if (D_8016960D != 0) {
-        if ((D_8016960D & 0x80) == 0) {
-            D_8016960D = D_8016960D | 0x80;
+    if (gCampaignMap_bEnterSceneState != 0) {
+        if ((gCampaignMap_bEnterSceneState & 0x80) == 0) {
+            gCampaignMap_bEnterSceneState = gCampaignMap_bEnterSceneState | 0x80;
             Fade_InitOut();
-            D_800E9ECF = 2;
+            gFade_State.step = 2;
             CampaignMap_ClearLocationObjects();
-            DisplayObject_ReleaseIfPresent(D_801695C8);
+            DisplayObject_ReleaseIfPresent(gCampaignMap_pLocationMarker);
             SD_BGMFadeOutWithStep(4);
         }
-        D_800F2848.field_00 = D_800F2848.field_00 - 2;
+        gViewState_Current.distance = gViewState_Current.distance - 2;
         ViewState_ApplyOrbit();
-        if ((D_800E9ECE & 0x80) == 0) {
-            D_8009B26C = 2;
+        if ((gFade_State.flags & FADE_FLAG_ACTIVE) == 0) {
+            gMain_bActiveModeState = MAIN_MODE_CAMPAIGN;
             gCampaignSceneIndex = gCampaignMap_Location + 32;
         }
         return;
@@ -553,14 +587,14 @@ void CampaignMap_UpdateLocation(void)
         return;
     }
     if ((exit & 0x8000) != 0) {
-        D_8016960D = 1;
+        gCampaignMap_bEnterSceneState = 1;
         return;
     }
     gCampaignMap_Location = exit;
-    if ((u8)exit < 10) {
-        DisplayObject_ReleaseIfPresent(D_801695C8);
-        D_801695C8 = 0;
+    if (gCampaignMap_Location < 10) {
+        DisplayObject_ReleaseIfPresent(gCampaignMap_pLocationMarker);
+        gCampaignMap_pLocationMarker = 0;
     }
     CampaignMap_ClearLocationObjects();
-    D_801695EC = 1;
+    gCampaignMap_bTransitionFlags = 1;
 }

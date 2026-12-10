@@ -1,0 +1,117 @@
+name: European matching build
+
+on:
+  workflow_call:
+    inputs:
+      retail-cache-key:
+        description: Exact encrypted cache prepared by the coordinating build workflow
+        required: true
+        type: string
+      coordinated:
+        description: Reusable calls restore only; standalone manual runs prepare their own cache
+        default: true
+        type: boolean
+    secrets:
+      YGOFM_CI_FILES:
+        required: true
+      YGOFM_CI_FILES_USERNAME:
+        required: true
+      YGOFM_CI_FILES_PASSWORD:
+        required: true
+  workflow_dispatch:
+
+permissions:
+  contents: read
+concurrency:
+  group: european-matching-build-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  clean-build:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 90
+    env:
+      MAKEFLAGS: -j4
+      USE_SYSTEM_MIPS_BINUTILS: "1"
+      # Splat draws progress bars for every one of thousands of modules.
+      TQDM_DISABLE: "1"
+
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Install host build dependencies
+        run: |
+          sudo rm -f /etc/apt/sources.list.d/*.list \
+                     /etc/apt/sources.list.d/*.sources
+          sudo apt-get update || true
+          sudo apt-get install --yes --no-install-recommends \
+            build-essential \
+            binutils-mips-linux-gnu=2.38-1ubuntu1cross2 \
+            ca-certificates \
+            curl \
+            patch \
+            python3-pip \
+            python3-venv
+
+      - name: Restore and verify European retail inputs
+        uses: ./.github/actions/retail-inputs
+        with:
+          cache-key: ${{ inputs.retail-cache-key }}
+          prepare: ${{ !inputs.coordinated }}
+          region: europe
+          url: ${{ secrets.YGOFM_CI_FILES }}
+          username: ${{ secrets.YGOFM_CI_FILES_USERNAME }}
+          password: ${{ secrets.YGOFM_CI_FILES_PASSWORD }}
+
+      - name: Restore pinned project tools
+        uses: actions/cache@v4
+        with:
+          path: |
+            tools/downloads
+            tools/environments
+            tools/toolchains
+            tools/vendor
+          key: ${{ runner.os }}-project-tools-${{ hashFiles('tools/bootstrap/*.json', 'tools/bootstrap/*.py') }}
+
+      - name: Install or verify pinned tools
+        run: |
+          python3 tools/bootstrap/bootstrap.py
+          python3 tools/bootstrap/binutils_system.py
+          python3 tools/bootstrap/old_gcc_prebuilt.py
+          python3 tools/bootstrap/old_gcc_prebuilt.py --config tools/bootstrap/old_gcc_272_prebuilt.json
+          python3 tools/bootstrap/old_gcc_cygnus.py
+          make check-build-tools
+
+      - name: Verify European inputs and clean exact build
+        run: |
+          make verify-european-inputs
+          make european-match
+          sha256sum --check --strict <<'EOF'
+          49544302dbe341489ae0eaf7888cac002a6160c57454970c434cdcb171d2a40e  tmp/project-build/SLES_039.47
+          EOF
+
+      - name: Restore overlay build caches
+        uses: ./.github/actions/overlay-cache-restore
+        with:
+          region: europe
+
+      - name: Verify the configured European duel-effect bank
+        run: |
+          tools/environments/python/bin/python tools/project/overlay_extract.py extract --region europe --module european_duel_effects
+          tools/environments/python/bin/python tools/project/overlay_build.py build --region europe --module european_duel_effects
+          tools/environments/python/bin/python tools/project/overlay_build.py verify --region europe --module european_duel_effects
+
+      - name: Verify exact European overlay builds
+        env:
+          MAKEFLAGS: -j4
+        run: |
+          make european-match-overlays
+          make european-verify-overlays
+
+      - name: Save overlay build caches
+        uses: ./.github/actions/overlay-cache-save
+        with:
+          region: europe

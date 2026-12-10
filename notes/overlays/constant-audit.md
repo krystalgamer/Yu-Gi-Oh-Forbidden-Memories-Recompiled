@@ -23,7 +23,7 @@ concept the site is using.
 
 | Site | Constant | Backing |
 |---|---|---|
-| `FreeDuel_Init` record walk (4 literals) | `FREE_DUEL_PORTRAIT_IMAGE_SIZE`, `FREE_DUEL_PORTRAIT_RECORD_SIZE` | [`../mrg-files.md`](../mrg-files.md): 40 portrait records of `0x980`, each a `48 x 48` 8-bit image of `0x900` plus palette |
+| `FreeDuel_Init` record walk (4 literals) | `FREE_DUEL_PORTRAIT_IMAGE_SIZE`, `FREE_DUEL_PORTRAIT_RECORD_SIZE`; since replaced by the `DuelistPortrait` record (`src/game/duelist_portrait.h`) | [`../mrg-files.md`](../mrg-files.md): 40 portrait records of `0x980`, each a `48 x 48` 8-bit image of `0x900` plus palette |
 | `Password_RefreshDigitDisplay`, `NameEntry_UpdateDialog` (5 literals) | `TEXT_SINGLE_BYTE_GLYPH_LIMIT`, `TEXT_STRING_TERMINATOR` | Resident `func_80038148` already spells the same two-byte glyph rule with these names |
 
 ## Negative results
@@ -61,9 +61,9 @@ grid. Both facts are real; they are simply about different things.
 ### `0x404040` is a domain mismatch, not a missing constant
 
 The value appears in `name_entry_runtime.c` and `free_duel/screen_runtime.c`,
-and in resident `card_list_render_deck_box_stats.c`. The only constant with
+and in resident `trade_screen_widgets.c`. The only constant with
 that value is
-`DUEL_DISPLAY_COLOR_DIMMED` in [`../../src/game/duel_display.h`](../../src/game/duel_display.h).
+`DUEL_DISPLAY_COLOR_DIMMED` in [`../../src/game/duel_scene.h`](../../src/game/duel_scene.h).
 
 All three sites write a color field — two through `*(u32 *)&obj->r` and
 `*(u32 *)&sp->r`, packing an RGB triple, and the third through
@@ -71,9 +71,9 @@ All three sites write a color field — two through `*(u32 *)&obj->r` and
 positively display-layer color writes.
 
 That is precisely why the duel constant does not fit.
-`Duel_DrawLifePointsAndDeckCounts` (`src/game/duel_draw_status_numbers.c`) documents `0x404040` as the *dim* member of a
+`Duel_DrawLifePointsAndDeckCounts` (`src/game/duel_scene.c`) documents `0x404040` as the *dim* member of a
 shade pair whose *active* sibling is `0x808080`, selected per side by
-`D_8009B1D5`. The overlay sites take part in no such pairing: a name-entry
+`gDuel_bActiveSide`. The overlay sites take part in no such pairing: a name-entry
 object and a sparkle are not one side of a two-sided status readout. Adopting
 the name would import a shade-family relationship that does not exist here.
 
@@ -106,7 +106,7 @@ The former composite `0x28` writes are now expressed as
 `DISPLAY_OBJECT_FLAG_TEXTURE_CELL_OFFSET |
 DISPLAY_OBJECT_FLAG_SCREEN_SPACE`. The `0x20` bit's provenance and consumer
 are both established, and both are now matching C: the consumer is
-`DisplayObject_RenderSpriteSheet` in `src/game/display_object_render_sprite_sheet.c`.
+`DisplayObject_RenderSpriteSheet` in `src/game/display_object_system.c`.
 
    An earlier version of this entry also listed `0x48` as blocked. That was
    wrong: `0x48` is `0x40 | 0x08`, both of which are named, and it contains no
@@ -152,7 +152,7 @@ are both established, and both are now matching C: the consumer is
 
    Worth recording alongside that: the overlay `|= 0x28` writes are **not**
    redundant with the configurator, they override it. In `FreeDuel_Init` the
-   preceding `DisplayObject_ConfigureSpriteAtPositionWithResource(obj, 0, 0, 0, 0, 1, 16, 0, D_801AF000)` passes
+   preceding `DisplayObject_ConfigureSpriteAtPositionWithResource(obj, 0, 0, 0, 0, 1, 16, 0, gDisplay_abResourceBank0)` passes
    texture `0`, so the configurator has just *cleared* `0x20`; the overlay
    then forces it back on. Those callers are therefore opting into the cell
    offset for objects whose texture argument did not request it.

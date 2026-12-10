@@ -110,7 +110,7 @@ package-relative bytes from `+0x65800` to exclusive end `+0x6D800`: the first
 The five-sector phase at package-relative `+0x63000` is likewise identical
 across all seven terrain packages, with SHA-256
 `4d7c12766dec03a2d8faca71801dbc336db55144d52b2aad2f95efc263a2e237`.
-It is copied to `0x80100000`, but matching `func_80056250` only checks that
+It is copied to `0x80100000`, but matching `Model_LoadSlot` only checks that
 pointer for null and never reads the bytes; its `0x63000` and `4` arguments
 are unused. The current image therefore establishes a real transfer but no
 payload role. The full negative evidence is recorded in
@@ -120,7 +120,7 @@ payload role. The full negative evidence is recorded in
 
 Resident `DuelScene_UpdateResultOutro` requests 34 WA sectors beginning at sector `0x1DAB`,
 which is archive range `0xED5800-0xEE6800`. Matching callback
-`func_80020BE4` accounts for the complete package:
+`DuelResult_LoadOutroPackageStage` accounts for the complete package:
 
 | WA range | Size | Callback behavior |
 |---:|---:|---|
@@ -135,6 +135,14 @@ win/lose graphics described in
 [`modding-tutorial-evidence.md`](modding-tutorial-evidence.md). Those visual
 labels come from the tutorial; the package boundaries, upload geometry, and
 final destination come from the resident request and matching callback.
+
+A `duel_result_rewards` trace (#418; interpreter CPU, setup confirmed)
+captured this load once after a won Free Duel, about 20 seconds before
+`Duel_AwardCard` ran. The callback ran modes 0 to 3 at disc LBA `0x4521`
+(WA_MRG's `0x2776` plus `0x1DAB`) with a `0x11000`-byte total. Mode 0 queued
+the `0x10000`-byte image phase to VRAM `(0,0x100)`, mode 1 set the
+`256 x 4` rectangle at `(0, 248)`, and the final pointer was `0x801AF000`,
+matching the table above.
 
 ### Menu background and symbol package
 
@@ -183,7 +191,7 @@ package and compliance-module contract.
 ### Campaign scene package
 
 Matching
-[`Campaign_LoadScenePackage`](../src/game/campaign_load_scene_package.c)
+[`Campaign_LoadScenePackage`](../src/game/script_scene.c)
 requests the same 49 WA sectors beginning at `0x1E57` for every argument,
 which is archive range `0xF2B800-0xF44000`. Matching callback
 `Campaign_LoadScenePackageStage` accounts for all four transfer phases:
@@ -202,9 +210,9 @@ requested `0x18800` bytes exactly, and none supplies an executable module.
 See the [complete upload and F6 selection contract](dialog-portrait-bank.md).
 
 The argument initializes the event-script state at `D_8009B2A4`, not the
-archive location. Matching [`Main_RunCampaign`](../src/game/main_run_campaign.c)
+archive location. Matching [`Main_RunCampaign`](../src/game/main_mode_runners.c)
 passes `gCampaignSceneIndex`. When neither dialog-active nor started state
-intervenes, [`Script_RunTick`](../src/game/script_run_tick.c) uses a nonzero
+intervenes, [`Script_RunTick`](../src/game/script_scene.c) uses a nonzero
 value directly to index the script's `u16` offset table. A zero state does
 not start an event, but does not prevent the loader from requesting the
 shared resource package.
@@ -220,8 +228,8 @@ which is archive range `0xF44000-0xF6F800`. Resident callback
 | `0xF44000-0xF54000` | `0x10000` / 32 sectors | Schedules the main image payload through the GPU/VRAM transfer path. |
 | `0xF54000-0xF54800` | `0x800` / 1 sector | Stages palette data; the following callback phase uploads the complete block as a `256 x 4` rectangle to VRAM `(0, 240)`. |
 | `0xF54800-0xF55000` | `0x800` / 1 sector | Schedules a transfer to `0x801AF000`; its later role remains unnamed. |
-| `0xF55000-0xF6D000` | `0x18000` / 48 sectors | Transfers to the arena pointer at `D_80010000[0]`, which is `0x80100000`. `FreeDuel_Init` consumes the first `0x17C00` bytes as 40 portrait records of `0x980` bytes each; the final `0x400` bytes are zero padding. |
-| `0xF6D000-0xF6F800` | `0x2800` / 5 sectors | Transfers through `D_800101D8` to `0x80168000`, producing the tracked Free Duel executable overlay. |
+| `0xF55000-0xF6D000` | `0x18000` / 48 sectors | Transfers to the arena pointer at `gRuntime_pSharedWorkBase`, which is `0x80100000`. `FreeDuel_Init` consumes the first `0x17C00` bytes as 40 portrait records of `0x980` bytes each; the final `0x400` bytes are zero padding. |
+| `0xF6D000-0xF6F800` | `0x2800` / 5 sectors | Transfers through `gFile_pScreenBankBase` to `0x80168000`, producing the tracked Free Duel executable overlay. |
 
 Each portrait record contains a `48 x 48` 8-bit image (`0x900` bytes)
 followed by a 64-color CLUT (`0x80` bytes). The executable phase has SHA-256
@@ -253,7 +261,7 @@ which is archive range `0xF6F800-0xF97800`. Its matching callback
 The final phase shares the password front-end image but differs inside its
 last data sector, so it remains a distinct verified binary rather than an
 interchangeable copy. Its entry points and both phase hashes are documented
-under [`src/overlays/name_entry/`](../src/overlays/name_entry/).
+in the [password overlay README](../src/overlays/password/README.md#name-entry-package-and-shared-image).
 
 ### Password screen package
 
@@ -327,7 +335,7 @@ The three resident copies have distinct addresses and consumers:
 |---:|---|---|---|
 | `0x800117C8` | `gFile_szSuMrgPath` | `M:/mrgSU/SU.mrg` | Matching `File_RequestMainMenuPackage` passes it to `File_RequestAsyncTransfer` with file selector `1`, sector `0`, and count `0x73`; this is the named SU request that supplies the main-menu package. |
 | `0x80011580` | `gFile_szModelMrgPath` | `M:/mrgSU/model.mrg` | Referenced by `Model_LoadMonsterMerge` in the resident model-loader cohort. |
-| `0x800114F8` | `D_800114F8` | `M:/mrgSU/SU.mrg` | A second live copy referenced by `Model_LoadMonsterMerge` and `func_800507D0`; its exact role remains unnamed. |
+| `0x800114F8` | `gModel_szSuMrgPath` | `M:/mrgSU/SU.mrg` | A second live copy referenced by `Model_LoadMonsterMerge` and `Model_UpdateCreditsPresentation`; named for those model-side consumers. |
 
 These strings support the merge-script model and may identify the original
 source module that included generated offsets. The duplicate `SU.mrg` strings

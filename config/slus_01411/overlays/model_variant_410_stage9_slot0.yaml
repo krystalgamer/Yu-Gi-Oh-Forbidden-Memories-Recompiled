@@ -1,0 +1,66 @@
+name: model_variant_410_stage9_slot0
+sha1: 3e52e7fbafe7071f6795a8e3d9ab7e8edb94a65e
+
+options:
+  basename: model_variant_410_stage9_slot0
+  base_path: ../../..
+  target_path: tmp/overlays/model_variant_410_stage9_slot0/module.bin
+  elf_path: tmp/overlays/model_variant_410_stage9_slot0/build/model_variant_410_stage9_slot0.elf
+  platform: psx
+  compiler: PSYQ
+  endianness: little
+  asm_path: tmp/overlays/model_variant_410_stage9_slot0/asm
+  src_path: src
+  build_path: tmp/overlays/model_variant_410_stage9_slot0/build
+  asset_path: tmp/overlays/model_variant_410_stage9_slot0/assets
+  cache_path: tmp/overlays/model_variant_410_stage9_slot0/cache
+  data_path: data
+  nonmatchings_path: nonmatchings
+  matchings_path: matchings
+  ld_script_path: tmp/overlays/model_variant_410_stage9_slot0/model_variant_410_stage9_slot0.ld
+  generated_asm_macros_directory: tmp/overlays/model_variant_410_stage9_slot0/include
+  lib_path: tmp/overlays/model_variant_410_stage9_slot0/lib
+  o_path: tmp/overlays/model_variant_410_stage9_slot0/build
+  undefined_funcs_auto_path: tmp/overlays/model_variant_410_stage9_slot0/undefined_funcs_auto.txt
+  undefined_syms_auto_path: tmp/overlays/model_variant_410_stage9_slot0/undefined_syms_auto.txt
+  symbol_addrs_path:
+    - config/slus_01411/overlays/model_variant_410_stage9_slot0_symbols.txt
+  find_file_boundaries: false
+  check_consecutive_segment_types: false
+  o_as_suffix: true
+  use_legacy_include_asm: false
+  create_asm_dependencies: true
+  ld_dependencies: true
+  subalign: 2
+  section_order:
+    - ".text"
+    - ".rodata"
+    - ".data"
+    - ".sdata"
+    - ".sbss"
+    - ".bss"
+
+segments:
+  - name: module_header
+    type: code
+    start: 0x0
+    vram: 0x8013B000
+    align: 4
+    subsegments:
+      - [0x0, .data, overlays/model_variant/module_header]
+  - name: module
+    type: code
+    start: 0x4
+    vram: 0x8013B004
+    align: 4
+    subsegments:
+      - [0x4, c, overlays/model_variant/e584_h401_entry]
+      - [0xFE4, c, overlays/model_variant/e584_h401_bands]
+      - [0x1764, c, overlays/model_variant/e584_h401_sheet]
+      - [0x1CA4, c, overlays/model_variant/e584_h401_webs]
+      - [0x2210, c, overlays/model_variant/e584_h401_rays]
+      - [0x2728, c, overlays/model_variant/e584_h401_spokes]
+      - [0x2A3C, c, overlays/model_variant/e584_h401_rings]
+      - [0x2DBC, c, overlays/model_variant/e584_h401_quad]
+      - [0x3124, data, overlays/model_variant_410_stage9_slot0/data]
+  - [0x5000]

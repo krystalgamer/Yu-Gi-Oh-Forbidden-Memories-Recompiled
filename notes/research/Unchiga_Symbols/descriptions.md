@@ -46,7 +46,7 @@ matched bodies — tracked in suspects.md, not here, until 100%.)
 
 **Local reconciliation (2026-09-08):** the `0x8002CCE4` row above is retained
 as upstream evidence, but its byte-toggle/notify description does not match
-the current [matching source](../../../src/game/library_update_card_used_flag.c).
+the current [matching source](../../../src/game/campaign_story_flags.c).
 The helper sets or clears one bit in the shared save flag bank at
 `0x801D0618`; modifier `0x8000` selects clear, and there is no notification
 call. The tester at `0x8002CCA8` normally returns the selected mask or zero,
@@ -71,7 +71,7 @@ these helpers are not limited to Library flags or to story-only storage.
 
 **Local reconciliation (2026-09-08):** the `0x8002D180` row is retained as
 upstream evidence, not a recovered fusion-recipe field identity. The retail
-Exodia sequencer `func_80018FEC` stores `0x309` in `D_800EF658` at
+Exodia sequencer `DuelScene_UpdateExodiaResult` stores `0x309` in `D_800EF658` at
 `0x800193D8`, then requests main mode `1` with return mode `3`. Matching
 `Main_RunAnimatedBattle` recognizes that selector and chooses its special
 initialization/polling path; it also sets the GTE projection on every call,

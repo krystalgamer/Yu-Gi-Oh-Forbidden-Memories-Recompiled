@@ -20,6 +20,7 @@ from splat.util.compiler import IDO
 import build_baseline
 import clean
 import generate_build_config
+import build_incremental
 from build_incremental import digest_value, sha256
 from workspace import WorkspaceError, require_workspace_root, resolve_within
 
@@ -29,6 +30,11 @@ class IncrementalSplitError(RuntimeError):
 
 
 CACHE_PATH = "tmp/incremental/split-cache.json"
+
+
+def cache_path() -> str:
+    """The split state beside the object cache build_incremental uses."""
+    return f"{build_incremental.cache_directory()}/split-cache.json"
 CONFIG_PATH = "config/slus_01411/split.yaml"
 GENERATED_CONFIG = "tmp/generated/slus_01411.split.yaml"
 OUTPUT_ROOTS = ("tmp/generated", "tmp/splat")
@@ -56,6 +62,8 @@ INPUT_FILES = (
     "tools/project/split_incremental.py",
     "tools/project/build_incremental.py",
     "tools/project/build_baseline.py",
+    "tools/project/compile_defines.py",
+    "tools/project/unit_objects.py",
     "tools/project/workspace.py",
     "tools/project/clean.py",
     "tools/bootstrap/tools.json",
@@ -63,6 +71,9 @@ INPUT_FILES = (
     "tools/bootstrap/bootstrap-requirements.lock",
     "tools/environments/python/bin/splat",
 )
+# Splat loads every module in this directory as a segment type, so the whole
+# directory is a split input.
+EXTENSIONS_DIRECTORY = "tools/splat_extensions"
 
 
 def resolved_relative_path(root: Path, path: Path) -> tuple[str, Path]:
@@ -86,6 +97,17 @@ def source_file_paths(root: Path, directory: Path) -> dict[str, Path]:
             name, resolved = resolved_relative_path(root, path)
             if path.suffix == ".c":
                 result[name] = resolved
+    return result
+
+
+def extension_file_paths(root: Path, directory: Path) -> dict[str, Path]:
+    result: dict[str, Path] = {}
+    for path in sorted(directory.rglob("*")):
+        if "__pycache__" in path.parts or path.suffix in {".pyc", ".pyo"}:
+            continue
+        if path.is_file():
+            name, resolved = resolved_relative_path(root, path)
+            result[name] = resolved
     return result
 
 
@@ -203,10 +225,13 @@ def input_signature(root: Path) -> str:
         raise IncrementalSplitError(
             "incremental splitting requires the resident single-linker layout; use make split"
         )
+    extension_inputs: dict[str, Path] = {}
     if options.extensions_path is not None:
-        raise IncrementalSplitError(
-            "incremental splitting cannot fingerprint arbitrary extension inputs; use make split"
-        )
+        if options.extensions_path.resolve() != resolve_within(root, EXTENSIONS_DIRECTORY):
+            raise IncrementalSplitError(
+                "incremental splitting cannot fingerprint arbitrary extension inputs; use make split"
+            )
+        extension_inputs = extension_file_paths(root, options.extensions_path)
 
     source_directory = options.src_path.resolve(strict=True)
     relative_path(root, source_directory)
@@ -221,6 +246,8 @@ def input_signature(root: Path) -> str:
         name: sha256(resolve_within(root, name, must_exist=True))
         for name in INPUT_FILES
     }
+    for name, path in extension_inputs.items():
+        inputs[name] = sha256(path)
     for path in (
         options.target_path,
         *options.symbol_addrs_paths,
@@ -285,8 +312,8 @@ def output_snapshot(root: Path) -> dict[str, str]:
 
 
 def state_file(root: Path) -> Path:
-    path = resolve_within(root, CACHE_PATH)
-    if path != root / CACHE_PATH:
+    path = resolve_within(root, cache_path())
+    if path != root / cache_path():
         raise IncrementalSplitError("split cache path must not contain symlinks")
     return path
 
@@ -327,6 +354,7 @@ def regenerate(root: Path) -> None:
     build_baseline.run(root, [sys.executable, "tools/project/generate_build_config.py"])
     splat = resolve_within(root, "tools/environments/python/bin/splat", must_exist=True)
     build_baseline.run(root, [str(splat), "split", GENERATED_CONFIG])
+    build_baseline.finalize_linker_script(root)
 
 
 def prepare(root: Path) -> bool:
@@ -352,7 +380,7 @@ def prepare(root: Path) -> bool:
     if input_signature(root) != signature:
         raise IncrementalSplitError("split inputs changed during generation; retry the build")
     state_path.parent.mkdir(parents=True, exist_ok=True)
-    if resolve_within(root, f"{CACHE_PATH}.tmp") != root / f"{CACHE_PATH}.tmp":
+    if resolve_within(root, f"{cache_path()}.tmp") != root / f"{cache_path()}.tmp":
         raise IncrementalSplitError("split cache temporary path must not contain symlinks")
     generate_build_config.write_json(
         state_path,
@@ -365,7 +393,8 @@ def main() -> int:
     try:
         prepare(require_workspace_root())
     except (
-        IncrementalSplitError, build_baseline.BuildError, clean.CleanError,
+        IncrementalSplitError, build_incremental.IncrementalBuildError,
+        build_baseline.BuildError, clean.CleanError,
         generate_build_config.GenerationError, WorkspaceError,
         OSError, UnicodeError, ValueError, TypeError, KeyError,
         json.JSONDecodeError, yaml.YAMLError,

@@ -2,20 +2,18 @@
 #define MEMORIES_DECOMP_DUEL_EFFECT_8_H
 
 #include "../../types.h"
-#include "../../game/duel_effect_request.h"
-#include "../../game/func_80058E1C.h"
-#include "../../game/model_state_setters.h"
-#include "../../game/screen_projection.h"
+#include "../../game/duel_effect_object_pool.h"
+#include "../../game/model_slot_getters.h"
+#include "../../game/model_scene_runtime.h"
+#include "../../game/model_slot_support.h"
 #include "../../psyq/string.h"
-#include "utility_helpers.h"
+#include "effect_geometry.h"
 #include "packet_helpers.h"
 #include "drawing_tail.h"
-#include "layered_drawing.h"
+#include "effect_drawing.h"
 #include "drawing_helpers.h"
 #include "textured_quads.h"
 #include "color_helpers.h"
-#define D_8009B264_VISIBLE
-#include "../../unmatched.h"
 
 typedef struct {
     CVECTOR color;
@@ -37,7 +35,7 @@ typedef struct {
 } DuelEffect8Config;
 
 typedef struct {
-    DuelEffect8Config *G32 config;
+    DuelEffect8Config *config;
     SVECTOR rays[32];
     SVECTOR positions[64];
     SVECTOR velocities[64];
@@ -50,10 +48,5 @@ typedef struct {
     u16 cross_frame;
     CVECTOR color;
 } DuelEffect8Work;
-
-extern VECTOR D_80146014;
-extern DuelEffect8Config D_8015A514[6];
-
-void func_80147B18(void *buffer, s32 phase);
 
 #endif

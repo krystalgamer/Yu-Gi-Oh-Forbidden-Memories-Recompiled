@@ -1,0 +1,26 @@
+#ifndef MEMORIES_DECOMP_MODEL_VARIANT443_RIBBONS_H
+#define MEMORIES_DECOMP_MODEL_VARIANT443_RIBBONS_H
+
+#include "model_variant.h"
+
+/* One 0x2E8-byte ribbon of header 443: a seventeen-point spine and a copy of
+ * it moved along the view, both projected, per point the screen angle and
+ * projected width, a colour, the drawn length, the phase state, the view
+ * offset, the depth and the width's screen offset. */
+typedef struct {
+    SVECTOR a[17];
+    long sa[17];
+    s32 angle[17];
+    SVECTOR b[17];
+    long sb[17];
+    s32 width[17];
+    CVECTOR inner, outer;
+    VECTOR scale;
+    s32 field_238, field_23C, count, field_244, state, length;
+    VECTOR velocity;
+    s32 otz[17];
+    s16 ox[17];
+    s16 oy[17];
+} Variant443Ribbon;
+
+#endif

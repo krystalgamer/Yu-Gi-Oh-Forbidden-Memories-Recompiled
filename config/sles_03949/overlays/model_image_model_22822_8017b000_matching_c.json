@@ -1,0 +1,17 @@
+{
+  "functions": [
+    {
+      "address": "0x8017B004",
+      "profile": "gcc_2_8_1_g0_split",
+      "size": "0x122C",
+      "source": "src/overlays/model_variant/h437_entry_pal.c"
+    },
+    {
+      "address": "0x8017C230",
+      "profile": "gcc_2_8_1_g0_split",
+      "size": "0x658",
+      "source": "src/overlays/model_variant/image22822_blooms.c"
+    }
+  ],
+  "schema": 1
+}

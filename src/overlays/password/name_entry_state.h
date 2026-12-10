@@ -10,65 +10,67 @@
  * name_entry_frame.h and name_entry_keyboard.h already cover this screen's
  * drawing prefix and its keyboard entry points; neither is a home for the
  * screen's data. The fourteen-function name-entry pipeline uses this header
- * as the single view of that state: eleven functions in
- * name_entry_runtime.c, two in name_entry_dialog.c, and
- * NameEntry_UpdateKeyboard in name_entry_keyboard_update.c.
+ * as the single view of that state: all fourteen live in
+ * name_entry_runtime.c.
  *
- * What the uses show, without renaming anything:
+ * What the uses show (the evidence-backed ones are named):
  *
- *   D_8016D400  A flag byte. Tested with `& 0x10`, set with `| 4`, cleared
+ *   gNameEntry_bStateFlags  A flag byte. Tested with `& 0x10`, set with `| 4`, cleared
  *               on setup.
- *   D_8016D402  The keyboard row, cleared on setup, stepped and wrapped
- *               through a signed compare, and used to index D_8016ABC0.
+ *   gNameEntry_bKeyboardRow  The keyboard row, cleared on setup, stepped and wrapped
+ *               through a signed compare, and used to index gNameEntry_aRowLinks.
  *               Every declarer spells it u8 and casts (s8) at each use.
- *   D_8016D426  A saved copy of D_8016D402, restored back into it.
- *   D_8016D408  A counter handed to each spawned glyph as obj->f106 and
+ *   gNameEntry_bSavedRow  A saved copy of gNameEntry_bKeyboardRow, restored back into it.
+ *   gNameEntry_bGlyphSequence  A counter handed to each spawned glyph as obj->f106 and
  *               then incremented.
- *   D_8016D434  The cursor's target x, D_8016D401 * 20 + 22.
- *   D_8016D436  The cursor's target y, D_8016D402 * 18 + 24, from which the
+ *   gNameEntry_wCursorTargetX  The cursor's target x, gNameEntry_bKeyboardColumn * 20 + 22.
+ *   gNameEntry_wCursorTargetY  The cursor's target y, gNameEntry_bKeyboardRow * 18 + 24, from which the
  *               tween step (target - current) << 8 / 8 is built.
- *   D_8016D43C  The object the length adjuster works on.
+ *   gNameEntry_pCaret  The object the length adjuster works on.
  *
- *   D_8016D401  The keyboard column, stepped and wrapped at 15.
- *   D_8016D42C  The caret position: scaled by 2 to index the name buffer, by
+ *   gNameEntry_bKeyboardColumn  The keyboard column, stepped and wrapped at 15.
+ *   gNameEntry_bCaretPos  The caret position: scaled by 2 to index the name buffer, by
  *               16 for the glyph x, and shifted left 4 for the glyph lookup.
- *   D_8016D4D2  The pending dialog id, masked with 0xFFF at its one reader.
- *   D_8016D418  The name buffer, pointed at gSaveData_aPlayerNameSjis.
+ *   gNameEntry_wPendingDialogId  The pending dialog id, masked with 0xFFF at its one reader.
+ *   gNameEntry_pNameBuffer  The name buffer, pointed at gSaveData_aPlayerNameSjis.
  *
  * Before the source coalesce, setup and runtime carried a few different
  * spellings. The setup path only stored zero, 244, or one pointer and never
- * constrained those types; the runtime's old `u16 *` view of D_8016D418 cast
+ * constrained those types; the runtime's old `u16 *` view of gNameEntry_pNameBuffer cast
  * to s32 before arithmetic and did not use its pointee type. The merged source
  * therefore keeps the evidence-backed declarations in module_state.h.
  */
-/* Four more of the same family, each with exactly one reader or writer in
- * the image and each declared privately until now.
+/* Four more of the same family, each declared privately until now.
  *
- *   D_8016D403  Cleared to 0 by the name-entry reset in
- *               name_entry_runtime.c. Nothing else touches it.
+ *   gNameEntry_bGlyphVramSlot  Cleared to 0 by the name-entry reset in
+ *               name_entry_runtime.c; the Japanese NameEntry_SpawnGlyphSprite
+ *               uses it to pick one of sixteen gNameEntry_aGlyphVramRects and
+ *               then advances it modulo 16.
  *   D_8016D41C  Cleared to 0 by the dialog teardown in
- *               name_entry_dialog.c. Nothing else touches it.
- *   D_8016D4D0  Set to 2 by the same reset in name_entry_runtime.c.
- *   D_8016D4D4  A flag word, and the only one of the four with more than a
- *               single site: func_8016913C tests 0x4000, clears it with
- *               `&= 0xBFFF` and raises it again with `|= 0x4000`.
+ *               NameEntry_UpdateDialog. Nothing else touches it.
+ *   gNameEntry_bCharacterSet  The keyboard character set: the reset sets 2
+ *               (0 in the Japanese build), and the Japanese mode key cycles it
+ *               through 0, 1 and 2, rebuilding the keyboard each time.
+ *   gNameEntry_wSelectionFrameFlags  Bit 0x4000 marks the selection-frame
+ *               tween in progress: NameEntry_UpdateKeyboard raises it when it
+ *               starts a move, steps the frame while it is set and clears it
+ *               with `&= 0xBFFF` when the eight-step tween ends.
  *
- * The first three were ALSO declared in the func_8016913C candidate, which
+ * The first three were ALSO declared in the NameEntry_UpdateKeyboard candidate, which
  * never named them anywhere else -- dead declarations rather than a second
- * opinion, and were deleted along with that unit's equally unused
- * `extern DuelEffectChannel D_800EB1C0;`. */
-extern DuelEffectChannel D_800EB1C0;
+ * opinion. */
 
 /* The selection frame the keyboard moves. NameEntry_Init positions it and
  * installs the drawing callback described by name_entry_frame.h; the fields
  * combine the drawing fields with the ones the keyboard tween needs.
  * NameEntrySelectionFrameView is an alias of this same central contract.
  *
- * NameEntry_Init stores +0x30, +0x32, +0x3C, +0x3E and +0x4C through the u8
- * pointer DisplayObject_AcquireSlot returned, then stores that pointer here with a cast.
- * NameEntry_UpdateKeyboard reads and writes x, y, width, widthBonus and timer
- * and writes stepX and stepY. NameEntry_SpawnGlyphSprite reads x and y.
- * The drawing callback additionally constrains priority and height.
- * ygo_types.h defines the combined SelectionFrame; the observed prefix is
- * not a claim about the complete display-object allocation. */
+ * NameEntry_Init stores +0x30, +0x32, +0x3C, +0x3E and +0x4C through the
+ * DisplayObject it acquired and publishes that object in
+ * gNameEntry_pSelectionFrame (a DisplayObject *). NameEntry_UpdateKeyboard
+ * moves it through the record's own members: xy.s, field_3C.size.w (width),
+ * resource_uv.b.u (width bonus), field_60.frames (timer) and the motion velocities.
+ * NameEntry_SpawnGlyphSprite reads xy.s. Only the drawing callback keeps
+ * the SelectionFrame view in ygo_types.h, which additionally constrains
+ * priority and height; it is not a claim about the complete allocation. */
 #endif

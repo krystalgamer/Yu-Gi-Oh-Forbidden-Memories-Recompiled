@@ -76,9 +76,8 @@ coverage. Declarations moved from outside the Psy-Q tree use these owners:
 |---|---|---|
 | [`crt.h`](../src/psyq/crt.h) | `__main`, `__do_global_dtors` | Resident GCC/Psy-Q startup callbacks, identified from the unique `NOHEAP.OBJ` signature. |
 | [`libcd_abi_variants.h`](../src/psyq/libcd_abi_variants.h) | `CdIntToPos_8007E600`, `CdPosToInt_8007E710` | Address-qualified interfaces for the second resident copies of byte-identical LIBCD routines. |
-| [`libgte_abi_variants.h`](../src/psyq/libgte_abi_variants.h) | `NormalClip_800879A0`, `RotAverageNclip3_nom_80089CF0` | Address-qualified aliases preserve locally observed arities while `libgte.h` retains the canonical declarations. |
 | [`libspu_internal.h`](../src/psyq/libspu_internal.h) | `func_80074E60` | Unidentified 32-byte LIBSPU entry immediately preceding the confirmed `_SpuInit`; the address-based name avoids inventing semantics. |
-| [`sdk_internal.h`](../src/psyq/sdk_internal.h) | `func_80058F10`, `func_800862C0` | Unidentified SDK entries used by the embedded graphics getter and graphics frame setup. Their address-based names and existing ABIs are retained without assigning a library or return meaning. |
+| [`sdk_internal.h`](../src/psyq/sdk_internal.h) | `Graphics_GetDefaultOrderingTable`, `func_800862C0` | SDK-classified entries used by the model renderers and graphics frame setup. `Graphics_GetDefaultOrderingTable` (`0x80058F10`) is named on game semantics, not as a library identity. Its `lui`/`lw`/`jr`/`nop` body returns `gGraphics_apOrderingTables[2]`, the ordering table `DisplayObject_AcquireSlot` assigns new objects, in all seven executables. Its 824 source call sites pass that result to `GsSort*` as the `GsOT`. The withdrawn `GsGetWorkBase` identification stays withdrawn: the LIBGS work base is the word `GsSetWorkBase` stores, and no Psy-Q 4.6 catalogue object matches this getter uniquely. `func_800862C0` keeps its address-based name and existing ABI. |
 
 Moving a declaration does not authorize normalizing its types. Candidate
 contract hashes include the declaration source and spelling, so ownership
@@ -112,6 +111,188 @@ retained.
 the option changes the evidence text, not signature matching. Selecting 4.7
 also fails unless the directory's complete `*.json` set is exactly
 `LIBDS.LIB.json`, so it cannot widen the exception to other 4.7 libraries.
+
+### Regional names from the library objects
+
+The regional inventories hold the same library code, but most of their
+`sdk_asm` rows were still `func_` placeholders. A name was applied there only
+when game C needed one.
+[`tools/project/psyq_library_objects.py`](../tools/project/psyq_library_objects.py)
+carries the North American names across. It does not use a signature
+catalogue: it reads the raw Psy-Q 4.6 `.LIB` archives, also an un-vendored
+input. Each member is an `LNK` object whose patch records list exactly the
+words the linker rewrites. Masking those words gives an exact pattern for the
+object's `.text`.
+
+    tools/environments/python/bin/python tools/project/psyq_library_objects.py \
+        --library-dir <psyq46>/LIB --check
+    tools/environments/python/bin/python tools/project/psyq_library_objects.py \
+        --library-dir <psyq46>/LIB --image slpm_86398 --report
+
+A regional placeholder is renamed only when all four conditions hold:
+
+- the object matches the regional image exactly once;
+- its label lands on a preserved `sdk_asm` start;
+- the same object and label offset match exactly once in the North American
+  image, on a named inventory function;
+- no other object proposes a different name, and the name is unused in that
+  inventory.
+
+The regional row takes the North American *inventory* name rather than the
+object's label, so every choice pinned in `psyq_signature_resolutions.json`
+carries over. `--check` is the control: on the North American image, 425
+proposals equal the inventory name. The one remaining address, `0x8007E7F0`,
+is `CdControlB`, where the LIBDS duplicates `DsControl`/`DsControlB` lose to
+the pinned resolution. The result has zero disagreements. A control that
+confirms no name at all (an empty or unrelated library directory) is
+inconclusive: `--check`, `--report` and `--apply` all stop with exit status 2
+and write nothing.
+
+Library code that the North American image does not link (`Mcx*`, `PAD_dr`,
+the LIBDS reset path and others) has no inventory name to carry. Those rows
+keep their placeholders until they are reviewed under the catalogue rules
+above.
+
+| Image | Renamed | Already named | No North American name | Not a function start |
+|---|---:|---:|---:|---:|
+| `slpm_86398` | 227 | 203 | 48 | 4 |
+| `sles_03947` | 256 | 156 | 19 | 6 |
+| `sles_03948` | 410 | 2 | 19 | 6 |
+| `sles_03949` | 412 | 0 | 19 | 6 |
+| `sles_03950` | 412 | 0 | 19 | 6 |
+| `sles_03951` | 412 | 0 | 19 | 6 |
+
+The European renames touch only the five `functions.csv` inventories. The
+SDK functions that shared European C calls are bound under their SDK names
+(`SetMem = 0x80073D98;` in `sles_03948/link_symbols.ld`, `SetMem =
+0x80073B94;` in `sles_03947/symbols.txt`), so no wrapper redefines them.
+
+#### Second-pass carry-over from the North American inventory
+
+The library-object pass names only the labelled function of each matched
+object, so the other functions of multi-function objects (the `INTR`,
+`LIBDS` command-queue and `DS_*` system paths, GPU `_otc`/`_addque` helpers,
+`valiable_init`, `gte_set_lc`/`gte_read_lc`, the MDEC entry points and
+others) stayed placeholders. A second pass compares each remaining regional
+`psyq` placeholder with the North American inventory directly: the two
+bodies must have the same size and identical instruction words with `jal`
+targets and 16-bit immediates masked, the masked body must occur exactly once
+in each image, every `jal` whose target is named in both inventories must
+reach the same name, the North American name must not be a `func_` or an
+address-qualified `*_8xxxxxxx` duplicate marker, and the name must not
+already be used in the regional inventory or `symbols.txt`. Placeholders that
+any source, symbol or linker file spells as `func_` are left alone.
+
+| Image | Renamed |
+|---|---:|
+| `slpm_86398` | 92 |
+| `sles_03947` | 93 |
+| `sles_03948` | 103 |
+| `sles_03949` | 104 |
+| `sles_03950` | 104 |
+| `sles_03951` | 103 |
+
+As in the first pass only the name column of the six `functions.csv` files
+changes; each rename has a `regional/<image>/function` row in
+`semantic-symbol-map.csv`. Masked bodies matching more than one North
+American function, code the North American image does not link, and
+duplicate regional copies keep their placeholders.
+
+The French, German, Italian and Spanish inventories also still called the
+LIBGPU `FONT.OBJ` entry points `FntOpen` (`0x8007EF48`) and `FntPrint`
+(`0x8007F520`) by `func_` placeholders, although each image's
+`link_symbols.ld` already binds both names to those addresses. The English
+European and Japanese inventories carry both names, and each English European
+copy has the same size and masked words at the same offset from the shared
+neighbours (`FntLoad`/`FntFlush` and `FntFlush`/`ResetGraph`). The four
+inventories now spell the two names too, 8 rows in total. Only the inventory
+name column changes.
+
+#### Regional LIBCD copies anchored by their neighbours
+
+Four LIBCD entry points were left by both passes in every regional image:
+`CdIntToPos`, `CdReady`, `CdGetSector2` and `CdSyncCallback`. Each regional
+body has the same size and masked words as its North American namesake, but
+the masked body also matches other North American functions: the
+`CdIntToPos_8007E600` copy, the other one-call wrappers such as `CdFlush`,
+`CdGetSector`, and the other callback setters. The library keeps the same
+order in every image, so the nearest named rows on each side fix the shift
+(`CD_set_test_parmnum`/`CdDataCallback`, `CD_getsector`/`CD_getsector2` and
+`CdReadyCallback`/`SetDumpFnt`). A placeholder takes the North American
+inventory name only when the function at the same offset from both
+neighbours has that name, the same size and the same masked body, the name
+is unused in the image's inventory and `symbols.txt`/`link_symbols.ld`, and
+no source or linker file spells the placeholder. All six images gain the
+four names, 24 rows in total. Only the name column of the six
+`functions.csv` files changes, and each rename has a
+`regional/<image>/function` row in `semantic-symbol-map.csv`.
+
+Five more LIBCD rows in the French, German, Italian and Spanish inventories
+were placeholders even though each image's `link_symbols.ld` already binds
+the name to that address for shared game C: `CdPosToInt`, `CdFlush`,
+`CdGetSector` and the second copies `CdIntToPos_8007E600` and
+`CdPosToInt_8007E710`. The English European and Japanese inventories
+already carry all five names, and each English European copy has the same
+size and masked words at the same offset from the shared neighbours. The four
+inventories now spell those names too, 20 rows in total. The address-qualified
+pair keeps the North American suffix that the linker binding and
+`libcd_abi_variants.h` use. Only the inventory name column changes.
+
+### Regional-only LIBMCX
+
+Japan and the five PAL executables link the PocketStation library LIBMCX,
+which North America does not, so neither pass above had a North American
+name to carry. The Psy-Q 4.6 signature catalogue (lab313ru
+`psx_psyq_signatures` revision `e9e46e7e`, `LIBMCX.LIB.json` SHA-256
+`4e8f6d6d2774410706ecb86dcfd51ff92dd6704822bda39ea1ad418b3d0d6652`) names them directly. Six of its objects, `MCXCMD1`,
+`MCXCMD23`, `MCXRESI`, `MCXINIT`, `MCXMAIN` and `MCXDSR`, each match every
+regional image exactly once with relocated fields masked, and no other
+library object claims a different name at any of those addresses. Each
+image gets the same 17 names at the catalogue label offsets. Five are
+public entry points declared in `src/psyq/libmcx.h`: `McxGetApl`, `McxCardType`,
+`McxStartCom`, `McxStopCom` and `McxSync`. `McxGetMcxInfo` is not declared in
+that header; its name comes only from the catalogue's label at `MCXCMD23` +0x2C,
+the function that directly follows `McxCardType` in the same object. The
+other eleven are the library-internal `_mcx*` routines, also named from the
+catalogue labels.
+
+The call sites agree with the catalogue. `MemCardDialog_Update` brackets
+the card session with `McxStartCom` after `MemCardStart` and `McxStopCom`
+before `MemCardStop`. Save state 2 issues `McxCardType(0)` and
+`McxGetApl(0, &apl)` and waits on `McxSync(mode, &cmd, &result)`. Those are
+the `libmcx.h` contracts, so `mem_card_dialog.c` now includes that header
+for the Japanese and PAL builds instead of declaring `func_` prototypes.
+
+The PAL bindings had the two close calls swapped. `MemCardStop` was bound
+to `McxStopCom`'s address, and the placeholder `func_8008D6F0` to the real
+`MemCardStop`, so the European source spelled the order the other way
+round. All five PAL images now bind both names at their real addresses,
+and every regional build shares one `McxStopCom(); MemCardStop();` spelling.
+
+Rows inside those objects that carry only placeholder labels, such as the
+two after `McxGetApl` in `MCXCMD1`, keep their `func_` names. Each rename
+has a `regional/<image>/function` row in
+`semantic-symbol-map.csv`.
+
+### Regional LIBGPU helpers anchored by their neighbours
+
+Four private `LIBGPU.LIB/SYS.OBJ` helpers were left by both carry-over passes
+in every regional image: `get_cs`, `get_ce`, `_status` and `_getctl`. Each
+regional body has the same size and masked words as its North American
+namesake, but the masked body also matches other North American functions:
+`get_cs` and `get_ce` differ only in immediates, `_status` has the same shape
+as `MDEC_status`, and the two-instruction `_getctl` matches many getters.
+`SYS.OBJ` keeps the same order in every image, so the nearest named rows on
+each side fix the shift (`get_mode`/`get_ofs`, `get_tw`/`_otc` and
+`_ctl`/`_cwb`). A placeholder takes the North American inventory name only
+when the function at the same offset from both neighbours has that name, the
+same size and the same masked body, the name is unused in the image's
+inventory and `symbols.txt`/`link_symbols.ld`, and no source or linker file
+spells the placeholder. All six images gain the four names, 24 rows in total.
+Only the name column of the six `functions.csv` files changes, and each
+rename has a `regional/<image>/function` row in `semantic-symbol-map.csv`.
+The regional copies of `memset_80082228` stay placeholders, because the North
+American name is address-qualified.
 
 ### Catalogue input contract
 
@@ -207,6 +388,78 @@ The `CdMix` and `GsSetRefView2` records explicitly leave original-library
 identity unresolved: equal packet/view layouts and identical permitted
 catalogue signatures do not discriminate their alternative exports.
 
+### Regional LIBAPI helpers anchored by their neighbours
+
+Two LIBAPI functions were still `func_` placeholders in the regional
+inventories: `_IsVSync` from `PAD.OBJ` and the `_96_remove` BIOS stub from
+`C114.OBJ`. Each regional body has the same size and masked words as its North
+American namesake, but neither masked body is unique: `_IsVSync` occurs three
+times in each regional image, with two more copies in the memory-card library
+code, and `_96_remove` matches dozens of three-word BIOS stubs. The library
+keeps the
+same order in every image, so the nearest named rows on each side fix the
+shift: `_Pad1`/`InitPAD2` for `_IsVSync` and
+`restartIntr`/`ReturnFromException` for `_96_remove`. A placeholder takes
+the North American inventory name only when the function at the same offset
+from both neighbours has that name, the same size and the same masked body,
+the name is unused in the image's inventory and
+`symbols.txt`/`link_symbols.ld`, and no source or linker file spells the
+placeholder. All six images gain `_IsVSync`, and the five PAL images gain
+`_96_remove`; Japan already names its `_96_remove`. That makes 11 rows. Only
+the name column of the six `functions.csv` files changes, and each rename has
+a `regional/<image>/function` row in `semantic-symbol-map.csv`.
+
+### Other regional-only library objects
+
+The same Psy-Q 4.6 catalogue (lab313ru `psx_psyq_signatures` revision
+`e9e46e7e`) names more regional placeholders that North America does not
+link, or whose bodies the masked-body pass could not place uniquely:
+
+| Names | Images | Evidence |
+|---|---|---|
+| `DS_init`, `DS_*_callback`, `DS_last*`, `DS_status`, `DS_shell_open`, `DS_restart`, `DS_system_active`, `parcpy`, `rescpy`, `_DsPacket2`, `DsQueueLen` | Japan | `LIBDS.LIB` `DSSYS_1.OBJ` and `DSSYS_2.OBJ` each match exactly once |
+| `PAD_dr` | Japan | `LIBAPI.LIB` `A22.OBJ` matches exactly once; `PadRead` calls it |
+| `SetVideoMode`, `GetVideoMode` | Japan (`GetVideoMode` only), PAL | `LIBETC.LIB` `VMODE.OBJ` matches exactly once; PAL `Main_Init` calls `SetVideoMode(1)`, which is `MODE_PAL` |
+| `index`, `rindex` | all six | `LIBC2.LIB` `STRINGS.OBJ` matches exactly once. `STRRCHR.OBJ` matches the `rindex` bytes too, but only `STRINGS.OBJ` supplies the `index` in front of it |
+| `__do_global_dtors`, `__main` | English Europe, French | `NOHEAP.OBJ` matches exactly once; the other images already carry these names |
+
+The four callback setters that `StUnSetRing` calls are byte-identical to
+other setters, so no catalogue match settles them. `StUnSetRing` calls
+them in a fixed order, though: data callback, ready callback, then the
+second linked copies of both. North America names those slots
+`CdDataCallback_8007E8A0`, `CdReadyCallback`, `CdDataCallback` and
+`CdReadyCallback_8007A840`, and every regional body matches its North
+American counterpart once relocated fields are masked. The regional rows
+take the same names, and each second copy carries its own image's address,
+for example `CdReadyCallback_800794E0` in Japan.
+
+Left as placeholders: the French and Spanish `0x800852A8` copy of
+`GsGetActiveBuff`, which is spelled `func_800852A8`/`func_spanish_800852A8`
+in about five hundred MODEL linker-symbol files, and every other
+byte-identical pair the catalogue reports without call-site evidence.
+Each rename has a `regional/<image>/function` row in
+`semantic-symbol-map.csv`.
+
+### Regional LIBPRESS helpers anchored by their neighbours
+
+Three LIBPRESS helpers were still `func_` placeholders in every regional
+inventory: `MDEC_in_sync`, `MDEC_out_sync` and `MDEC_status`. Each regional
+body has the same size and masked words as its North American namesake, but
+the masked body also matches another North American function:
+`MDEC_in_sync` and `MDEC_out_sync` differ only in immediates, and
+`MDEC_status` has the same shape as the LIBGPU `_status`. The library keeps
+the same order in every image, so the nearest named rows on each side,
+`MDEC_out` and `DecDCTvlcSize2`, fix the shift. A placeholder takes the North
+American inventory name only when the function at the same offset from both
+neighbours has that name, the same size and the same masked body, the name
+is unused in the image's inventory and `symbols.txt`/`link_symbols.ld`, and
+no source or linker file spells the placeholder. All six images gain the
+three names, 18 rows in total. Only the name column of the six
+`functions.csv` files changes, and each rename has a
+`regional/<image>/function` row in `semantic-symbol-map.csv`. The regional
+copies of the following `timeout_800901EC` stay placeholders, because the
+North American name is address-qualified.
+
 ### Patched LIBDS cross-reference
 
 The one 4.7 catalogue permitted above is LIBDS, so the sweep can be run
@@ -256,7 +509,7 @@ new helper at `0x8007C458` retains its address name because no original symbol
 for that split boundary has been recovered.
 
 Four game sources already called three of these by address. `file_stream.c`
-and `main_run_boot_sequence.c` call `DsInit`, and `func_80013C28.c`
+(now part of `file_transfer_runtime.c`) and `main_boot_frontend.c` call `DsInit`, and `func_80013C28.c`
 issues every loader command through `DsCommand` and
 `DsPacket`. Their private prototypes are gone in favour of `libds.h`, with
 `DslLOC *` and `DslCB` casts at the call sites. The build stays byte-identical.
@@ -267,6 +520,15 @@ read helper. Matching sound-transfer callers first select an SPU RAM
 destination with `SpuSetTransferStartAddr`, then pass a source buffer and byte
 count to this entry and require that full count back. This call graph rules out
 the byte-identical `SpuRead` signature proposal.
+
+The French, German, Italian and Spanish inventories still called `SpuInit`
+(`0x800753D8`) and `SpuSetReverb` (`0x80076158`) by `func_` placeholders,
+although each image's `link_symbols.ld` already binds both names to those
+addresses. The English European and Japanese inventories carry both names,
+and each English European copy has the same size and masked words at the
+same offset from the shared neighbours (`GetVideoMode`/`_SpuInit` and
+`SpuQuit`/`_SpuIsInAllocateArea`). The four inventories now spell the two
+names too, 8 rows in total. Only the inventory name column changes.
 
 The removed `0x8007A840` conflict is resolved as
 `CdReadyCallback_8007A840`. It replaces and returns `D_800934E4`, and
@@ -287,14 +549,26 @@ loads `GsOT.tag` at offset `+0x10` and directly calls confirmed `DrawOTag`;
 that linked callee distinguishes it from the `GsDrawOtIO` proposal. Matching
 `Graphics_BeginFrame` now calls it through the canonical `libgs.h` interface.
 
+The French, German, Italian and Spanish inventories still called
+`GsSetProjection` (`0x80085748`) and `GsSetWorkBase` (`0x80086248`) by `func_`
+placeholders, although each image's `link_symbols.ld` already binds both names
+to those addresses. The English European and Japanese inventories carry both
+names, and each English European copy has the same size and masked words at
+the same offset from the shared neighbours (`GsInit3D`/`GsSetFlatLight` and
+`Gssub_make_matrix`/`GsGetLs`). The four inventories now spell the two names
+too, 8 rows in total. Only the inventory name column changes. The French and
+Spanish `GsGetActiveBuff` copy at `0x800852A8` stays a placeholder, for the
+MODEL linker-symbol reason given under the regional-only library objects.
+
 Two further identifications originally used address-qualified aliases in
-`libgte_abi_variants.h` to preserve candidate caller views. Both projection
-helpers now use the canonical three-input declaration directly.
+a `libgte_abi_variants.h` header to preserve candidate caller views. Both
+projection helpers now use the canonical three-input declaration directly,
+and the unused header is gone.
 
 | Address | Identity | Blocker |
 |---|---|---|
-| `0x80089CF0` | `RotAverageNclip3_nom`, unique `LIBGTE.LIB/NOM_7.OBJ` match | Matching `func_80041E7C` and `func_80041F90` in [`display_object_projection_checks.c`](../src/game/display_object_projection_checks.c) both use the canonical three-vector declaration. A residual pointer in `$a3` is not evidence of a fourth SDK input. |
-| `0x800879A0` | `NormalClip`, unique `LIBGTE.LIB/SMP_05.OBJ` match | Matching [`func_80015EF4`](../src/game/func_80015EF4.c) calls `NormalClip` through the canonical three-`long` declaration in `libgte.h`, passing the first three projected `POLY_GT4` vertex words. |
+| `0x80089CF0` | `RotAverageNclip3_nom`, unique `LIBGTE.LIB/NOM_7.OBJ` match | Matching `DisplayObject_ProjectPackedRotationFacing` and `DisplayObject_ProjectRotationFacing` in [`display_object_projection_checks.c`](../src/game/display_object_system.c) both use the canonical three-vector declaration. A residual pointer in `$a3` is not evidence of a fourth SDK input. |
+| `0x800879A0` | `NormalClip`, unique `LIBGTE.LIB/SMP_05.OBJ` match | Matching [`Duel_RenderFieldCard3D`](../src/game/duel_scene.c) calls `NormalClip` through the canonical three-`long` declaration in `libgte.h`, passing the first three projected `POLY_GT4` vertex words. |
 
 The verified 52-byte routine at `0x80089CF0` reads vector data through
 `$a0`, `$a1`, and `$a2`, never `$a3`. It executes RTPT, AVSZ3, and then NCLIP.
@@ -302,14 +576,110 @@ Using its canonical three-input call removes both projection helpers' former
 `$a3` register bindings and matches their retail instruction bytes. The fourth
 pointer in the historical alias was unnecessary, so the alias is retired.
 
-`func_80041E7C` reads GTE data register 24 through official `gte_stopz`, so its
-result is the signed NCLIP area in MAC0, not the depth in OTZ (register 7).
+#### Regional LIBDS copies anchored by their neighbours
+
+Twenty LIBDS functions stayed `func_` placeholders in the regional
+inventories after both carry-over passes. Each regional body has the same
+size and masked instruction words as one North American function, but that
+masked body also matches several other North American functions (the
+four-word `DS_*_callback` setters, the `DS_last*` getters, `parcpy`/`rescpy`
+and so on), so neither unique-body pass could pick one. The library is
+linked in the same order in every image, so the nearest named rows on each
+side fix the shift. A placeholder takes the North American inventory name
+only when the function at the same offset from both of those neighbours
+has that name, the same size and the same masked body, the name is unused
+in the image's inventory and `symbols.txt`/`link_symbols.ld`, and no source
+or linker file spells the placeholder. Wherever both images name a `jal`
+target, they name the same one.
+
+| Image | Renamed |
+|---|---:|
+| `sles_03947` | 20 |
+| `sles_03948` | 20 |
+| `sles_03949` | 20 |
+| `sles_03950` | 20 |
+| `sles_03951` | 20 |
+| `slpm_86398` | 4 |
+
+The PAL images gain `DsQueueLen`, `DS_vsync_callback`, `DS_sync_callback`,
+`DS_ready_callback`, `DS_start_callback`, `DS_lastcom`, `DS_lastmode`,
+`DS_lastpos`, `DS_lastseek`, `DS_lastread`, `DS_status`, `DS_shell_open`,
+`DS_restart`, `DS_system_active`, `parcpy`, `rescpy`, `StCdInterrupt2`,
+`DS_sync`, `DS_ready` and `DsShellOpen`. Japan gains the last four; its
+`DSSYS` neighbours differ, so the rest of its copies stay placeholders. Only
+the name column of the six `functions.csv` files changes, and each rename
+has a `regional/<image>/function` row in `semantic-symbol-map.csv`. The
+file-local helpers in the table below keep their regional placeholders too.
+
+`DisplayObject_ProjectPackedRotationFacing` reads GTE data register 24
+through official `gte_stopz`, so its result is the signed NCLIP area in MAC0, not the depth in OTZ (register 7).
 The packed rotation bytes, full-width geometry offsets, wrapped output
 halfwords, translation `(0, 0, 300)`, and three scratchpad vertices are
 preserved. A 402-case ILP32 witness checks the setup protocol and complete
 scratchpad effects at O0/O2, with five semantic mutations rejected. The local
 retail MIPS comparison covers the same cases; geometry callees are scripted,
 not an implementation of RTPT or NCLIP arithmetic.
+
+### Library-local helpers without names
+
+Ten North American `sdk_asm` rows keep their `func_` names because the library
+gives them none. Each one sits inside a uniquely matched Psy-Q library object,
+but at a file-local helper. The
+[lab313ru catalogue](https://github.com/lab313ru/psx_psyq_signatures/tree/e9e46e7e133ef275a79bfce650924f98edb086bc)
+labels those positions `text_XXX` (a local code start) or `loc_XXX` (a
+branch target). The library objects export no symbol for them. None is a
+BIOS A0/B0/C0 stub: none loads a function number into `$t1` and jumps
+through `0xA0`, `0xB0` or `0xC0`. All are ordinary library code that calls
+other SDK functions (`DS_cw`, `DS_stop`, `CdReadyCallback` and so on).
+
+The object and offset establish provenance only, as the coverage report
+above does. A descriptive name would be a project invention, not a Psy-Q
+identity, so these stay address-based until a primary source names them.
+
+| Address | Size | Library object | Offset | Catalogue label | Catalogue |
+|---|---|---|---|---|---|
+| `0x8007BAD0` | `0xA4` | `LIBDS.LIB/DSSYS_2.OBJ` | `+0x1240` | `text_1240` | 4.7 LIBDS cross-reference |
+| `0x8007BB74` | `0xD4` | `LIBDS.LIB/DSSYS_2.OBJ` | `+0x12E4` | `text_12E4` | 4.7 LIBDS cross-reference |
+| `0x8007BC48` | `0x2C` | `LIBDS.LIB/DSSYS_2.OBJ` | `+0x13B8` | `text_13B8` | 4.7 LIBDS cross-reference |
+| `0x8007C458` | `0x88` | `LIBDS.LIB/DSSYS_1.OBJ` | `+0x7D8` | `text_7D8` | 4.7 LIBDS cross-reference |
+| `0x8007D234` | `0x9C` | `LIBDS.LIB/DSREAD.OBJ` | `+0x454` | `text_454` | 4.6 coverage report |
+| `0x8007E258` | `0x30` | `LIBDS.LIB/DSREADY.OBJ` | `+0x508` | `text_508` | 4.6 coverage report |
+| `0x80089910` | `0x8C` | `LIBGTE.LIB/DIVFT4A.OBJ` | `+0x490` | `text_490` | 4.6 coverage report |
+| `0x8008B554` | `0x2C` | `LIBCARD.LIB/PATCH.OBJ` | `+0x44` | `text_44` | 4.6 coverage report |
+| `0x8008B580` | `0x44` | `LIBCARD.LIB/PATCH.OBJ` | `+0x70` | none | 4.6 coverage report |
+| `0x8008B5C4` | `0x24` | `LIBCARD.LIB/PATCH.OBJ` | `+0xB4` | `text_B4` | 4.6 coverage report |
+
+The offsets are relative to each object's start. That start is the retail
+address of an exported label at a known offset:
+- `DSSYS_2.OBJ`: `DsQueueLen` (`0x8007BAC0`) is at `+0x1230`;
+- `DSSYS_1.OBJ`: `DS_init` (`0x8007BC80`) is at `+0x0`;
+- `DSREAD.OBJ`: `DsReadBreak` (`0x8007D214`) is at `+0x434`;
+- `DSREADY.OBJ`: `ER_active` (`0x8007E288`) is at `+0x538`;
+- `DIVFT4A.OBJ`: `RCpolyFT4` (`0x80089480`) is at `+0x0`;
+- `PATCH.OBJ`: `_patch_card_info` (`0x8008B510`) is at `+0x0`.
+
+The four DSSYS helpers match no 4.6 object uniquely, so their offsets come
+from the permitted 4.7 LIBDS catalogue. `0x8008B580` falls between
+`PATCH.OBJ`'s `loc_5C` and `loc_84` and has no catalogue label or caller. It
+looks like code that the memory-card patch routines copy into place rather
+than call.
+
+### Regional LIBSPU delay setters anchored by their neighbours
+
+The two LIBSPU delay setters `_spu_FsetDelayW` and `_spu_FsetDelayR` were
+still `func_` placeholders in every regional inventory. The two regional
+bodies have the same size and masked words as their North American
+namesakes, but they differ from each other only in immediates, so the masked
+body matches both North American functions and the earlier unique-body passes
+skipped them. The library keeps the same order in every image, so the
+nearest named rows on each side, `_spu_FsetPCR` and `_spu_Fw1ts`, fix the
+shift. A placeholder takes the North American inventory name only when the
+function at the same offset from both neighbours has that name, the same
+size and the same masked body, the name is unused in the image's inventory
+and `symbols.txt`/`link_symbols.ld`, and no source or linker file spells the
+placeholder. All six images gain both names, 12 rows in total. Only the name
+column of the six `functions.csv` files changes, and each rename has a
+`regional/<image>/function` row in `semantic-symbol-map.csv`.
 
 ## CRT startup routines
 
@@ -320,9 +690,18 @@ The PS-X EXE header and [memory map](memory-map.md) place the entry point at
 
 | Address | Inventory symbol | Size | Locally observed behavior |
 |---|---|---:|---|
-| `0x800129D8` | `entrypoint` | `0xA0` | Clears `[bss_start, bss_end)` as words, derives the stack from the word at `D_8009AF10`, records two startup memory values at `D_800906E4` and `D_800906E8`, initializes `$gp` and `$fp`, calls `Main_Init`, and executes a `break` instruction if that call returns. |
-| `0x80012A78` | `__main` | `0x70` | Returns immediately when the guard word at `0x800906E0` is already nonzero. Otherwise it sets the guard to one and contains a forward callback-table walk beginning at `D_80010000`; the linked callback count is zero in this executable. |
-| `0x80012AE8` | `__do_global_dtors` | `0x68` | Returns when the same guard word is zero and otherwise contains the paired callback-table walk beginning at `D_80010000`; its linked callback count is also zero. |
+| `0x800129D8` | `entrypoint` | `0xA0` | Clears `[bss_start, bss_end)` as words, derives the stack from the word at `_ramsize`, records two startup memory values at `D_800906E4` and `D_800906E8`, initializes `$gp` and `$fp`, calls `Main_Init`, and executes a `break` instruction if that call returns. |
+| `0x80012A78` | `__main` | `0x70` | Returns immediately when the guard word at `0x800906E0` is already nonzero. Otherwise it sets the guard to one and contains a forward callback-table walk beginning at `0x80010000` (`gRuntime_pSharedWorkBase`); the linked callback count is zero in this executable. |
+| `0x80012AE8` | `__do_global_dtors` | `0x68` | Returns when the same guard word is zero and otherwise contains the paired callback-table walk beginning at `0x80010000` (`gRuntime_pSharedWorkBase`); its linked callback count is also zero. |
+
+The two CRT words `entrypoint` reads, `_ramsize` and `_stacksize`, are C
+objects in `file_transfer_runtime.c` in every image. Each image's
+`symbols.txt` binds both names at that image's own address (North America
+`0x8009AF10`/`0x8009AF14`, Japan `0x8009AE50`/`0x8009AE54`, Europe
+`0x8009BE8C`/`0x8009BE90`, the four language builds `0x8009C2A0`/`0x8009C2A4`),
+so the CRT assembly references them by name. The earlier
+`D_8009BE8C = _ramsize;`-style aliases in the regional `link_symbols.ld` files
+are gone.
 
 The adjacent 36-byte startup metadata block is now C-owned by
 [`src/psyq/startup_data.c`](../src/psyq/startup_data.c), rather than emitted by
@@ -336,12 +715,15 @@ literals. The compiled object's `.data` relocation table is:
 ```text
 OFFSET    TYPE       VALUE
 0000000c  R_MIPS_32  entrypoint
-00000014  R_MIPS_32  D_800906E0
+00000014  R_MIPS_32  initialized_data_start
 0000001c  R_MIPS_32  D_8009B4A8
 ```
 
-`initialized_data_start` is the C macro for `D_800906E0`, so the middle
-relocation names that symbol directly. There is no fourth relocated data word;
+`initialized_data_start` is a linker-ish CRT symbol, not a C object or a
+`#define` alias: `startup_data.h` declares it, and the North American
+`link_symbols.ld` (the only image that builds this unit) binds it to the first
+`.data` word, `D_800906E0`. The middle relocation therefore names it, and the
+linked word is the same address. There is no fourth relocated data word;
 the zero at record offset `+0x00` is a literal null value. The complete
 executable remains byte-identical.
 
@@ -359,6 +741,15 @@ its labels put `__main` at `0x80012A78` and `__do_global_dtors` at
 The same object labels `0x800129D8` as `__SN_ENTRY_POINT`. That address keeps
 the project's own `entrypoint`, which is a naming choice rather than a
 disagreement about identity; the corroboration is recorded here instead.
+
+The French inventory row at `0x80090DD8` was named `D_80090DD8_French`, but
+`link_symbols.ld` binds `exit` there, and its twelve bytes equal the English
+European `exit` at `0x80090BD4` and the German, Italian and Spanish `exit`
+rows at the same address. North America identifies `exit` from the unique
+`LIBC2.LIB/EXIT.OBJ` signature. The inventory row now spells `exit`. The
+separate `D_80090DD8_French` label in `symbols.txt` stays, because it is the
+native NA-address literal described in
+[card-list text rows](card-list-text-rows.md).
 
 ## Confirmed interface anchors
 
@@ -550,12 +941,12 @@ Every row below is now an applied project symbol.
 | `0x8007E370` | `DsShellOpen` | Public `D2_003.OBJ` identity in the 4.6/4.7 catalogues; the complete wrapper calls confirmed private `DS_shell_open` and directly returns its shell-open state. |
 | `0x8007E390` | `DsFlush` | Applied Psy-Q 4.6 identity from the unique 64-byte `LIBDS.LIB/D2_005.OBJ` signature. |
 | `0x8007E790` | `DsLastPos` | Applied Psy-Q 4.6 identity from the unique 96-byte `LIBDS.LIB/D3_008.OBJ` signature. |
-| `0x8007E7F0` | `CdControlB` | Applied confirmed identity for the three-argument CD command that blocks until the internal completion code is `2`; matching `func_8005C62C` uses the canonical `libcd.h` declaration for its set-location and physical-seek commands. |
+| `0x8007E7F0` | `CdControlB` | Applied confirmed identity for the three-argument CD command that blocks until the internal completion code is `2`; matching `Movie_SeekAndStartRead` uses the canonical `libcd.h` declaration for its set-location and physical-seek commands. |
 | `0x8007E860` | `CdReadyCallback` | Applied confirmed identity for the setter that replaces and returns the callback invoked with a ready-event status and result pointer; matching `File_StepActiveTransfer` clears it through the canonical `libcd.h` declaration after ending the DS ready system. |
 | `0x8007E880` | `CdSyncCallback` | Applied confirmed identity for the setter that replaces and returns the callback invoked from the command-completion path. |
 | `0x8007E8D0` | `SetDumpFnt` | Applied at offset zero of the unique Psy-Q 4.6 `LIBGPU.LIB/FONT.OBJ` signature; matching setup paths select the debug-font stream returned by `FntOpen`. |
 | `0x8007E9B0` | `FntOpen` | Applied at offset `0xE0` of the unique `FONT.OBJ` signature; matching callers open a 320x240 on-screen debug text window. |
-| `0x8007EC68` | `FntFlush` | Applied at offset `0x398` of the unique `FONT.OBJ` signature; `func_80013360` uses the canonical `libgpu.h` declaration to flush debug-font stream `-1` while adjusting its coordinate pair. |
+| `0x8007EC68` | `FntFlush` | Applied at offset `0x398` of the unique `FONT.OBJ` signature; `Graphics_AdjustScreenOffset` uses the canonical `libgpu.h` declaration to flush debug-font stream `-1` while adjusting its coordinate pair. |
 | `0x8007EF84` | `FntPrint` | Applied at offset `0x6B4` of the unique `FONT.OBJ` signature; the matching duel debug helper prints its effect values and divider strings. |
 | `0x8007F350` | `ResetGraph` | Applied at offset zero of the unique 12,032-byte Psy-Q 4.6 `LIBGPU.LIB/SYS.OBJ` signature. |
 | `0x8007F4C4` | `SetGraphDebug` | Applied at offset `0x174` of the same unique `SYS.OBJ` signature. |
@@ -563,7 +954,7 @@ Every row below is now an applied project symbol.
 | `0x8007F5C4` | `GetGraphDebug` | Applied at offset `0x274` of the same unique `SYS.OBJ` signature. |
 | `0x8007F5D4` | `DrawSyncCallback` | Applied at offset `0x284` of the same unique `SYS.OBJ` signature. |
 | `0x8007F634` | `SetDispMask` | Applied at offset `0x2E4` of the same unique `SYS.OBJ` signature. |
-| `0x8007F6CC` | `DrawSync` | Applied Psy-Q 4.6 identity; `model_handler_registry.c` waits for queued GPU drawing after dispatching a model primitive handler. |
+| `0x8007F6CC` | `DrawSync` | Applied Psy-Q 4.6 identity; `model_primitive_handler.c` waits for queued GPU drawing after dispatching a model primitive handler. |
 | `0x8007F734` | `checkRECT` | Private `SYS.OBJ` rectangle validator identified by the exact `0x3E4` object offset and `0x11C` extent shared with the independently recovered Silent Hill Psy-Q map. |
 | `0x8007F850` | `ClearImage` | Applied at offset `0x500` of the unique Psy-Q 4.6 `LIBGPU.LIB/SYS.OBJ` signature; matching movie paths clear their display rectangles with the configured RGB triplet. |
 | `0x8007F8E0` | `ClearImage2` | Applied at offset `0x590` of the same unique `SYS.OBJ` signature. |
@@ -645,7 +1036,7 @@ Every row below is now an applied project symbol.
 | `0x80084F60` | `GsInitGraph2` | Applied Psy-Q 4.6 identity at offset `0x190` of the same `LIBGS.LIB/GS_001.OBJ` object. |
 | `0x80084FC8` | `valiable_init` | Original SDK misspelling preserved at exact offset `0x1F8` by the same Psy-Q 4.0 and independent map evidence; the function occupies the private state-initialization slot between `GsInitGraph2` and `GsSortClear`. |
 | `0x800851E8` | `GsSortClear` | Applied Psy-Q 4.6 identity at offset `0x418` of the same `LIBGS.LIB/GS_001.OBJ` object. |
-| `0x80085320` | `GsGetActiveBuff` | Applied Psy-Q 4.6 identity. The 16-byte `LIBGS.LIB/GS_0021.OBJ` signature is shared with `LIBSND.LIB/UT_REV_2.OBJ` (`SsUtGetReverbType`); the body returns the halfword at `0x800FE0CC`, which `GsSwapDispBuff` writes and `GsSetDrawBuffOffset` reads, placing it in the LIBGS display-buffer block. Matching movie paths use the result as the active buffer index, and `func_8005B8A0` and `Movie_StopStream` write `D_800FE0CC` directly before calling `GsSwapDispBuff`. |
+| `0x80085320` | `GsGetActiveBuff` | Applied Psy-Q 4.6 identity. The 16-byte `LIBGS.LIB/GS_0021.OBJ` signature is shared with `LIBSND.LIB/UT_REV_2.OBJ` (`SsUtGetReverbType`); the body returns the halfword at `0x800FE0CC`, which `GsSwapDispBuff` writes and `GsSetDrawBuffOffset` reads, placing it in the LIBGS display-buffer block. Matching movie paths use the result as the active buffer index, and `Movie_OpenStream` and `Movie_StopStream` write `D_800FE0CC` directly before calling `GsSwapDispBuff`. |
 | `0x80085330` | `GsSetDrawBuffOffset` | Applied from the unique 272-byte `LIBGS.LIB/GS_0022.OBJ` signature; calls `PutDrawEnv` and mirrors the offset into the GTE with `SetGeomOffset`. |
 | `0x80085440` | `GsSetDrawBuffClip` | Applied from the unique 128-byte `LIBGS.LIB/GS_003.OBJ` signature; installs the clip rectangle through `PutDrawEnv`. |
 | `0x800854C0` | `GsInitVcount` | Applied from the unique 64-byte `LIBGS.LIB/GS_007.OBJ` signature; programs root counter 1 with `SetRCnt` and `StartRCnt`. `Main_Init` calls it through the canonical `libgs.h` declaration during graphics start-up. |
@@ -654,12 +1045,12 @@ Every row below is now an applied project symbol.
 | `0x800855D0` | `GsSetLsMatrix` | Applied Psy-Q 4.6 identity; matching projection paths install their local-screen matrix before GTE projection work. |
 | `0x80085600` | `GsSetLightMatrix` | Applied from the unique 160-byte `LIBGS.LIB/MATRIX5.OBJ` signature; brackets `MulMatrix` with `PushMatrix` and `PopMatrix` before `SetLightMatrix`. |
 | `0x800856A0` | `GsDefDispBuff` | Applied from the unique 160-byte `LIBGS.LIB/GS_103.OBJ` signature; seeds both display buffers and calls `GsSetDrawBuffOffset` and `GsSetDrawBuffClip`. Matching graphics and movie start-up paths pass screen rectangles to it. |
-| `0x80085740` | `GsInit3D` | Applied from the unique 128-byte `LIBGS.LIB/GS_104.OBJ` signature; calls `GsSetDrawBuffOffset`. `func_80013154` calls it with no arguments during start-up. |
+| `0x80085740` | `GsInit3D` | Applied from the unique 128-byte `LIBGS.LIB/GS_104.OBJ` signature; calls `GsSetDrawBuffOffset`. `Main_InitHardware` calls it with no arguments during start-up. |
 | `0x800857E0` | `GsSetFlatLight` | Applied Psy-Q 4.6 identity; the matching scene setup installs three directional light records. |
 | `0x80085C98` | `gte_set_lc` | Private `GS_107.OBJ` label at exact offset `0x4B8` in all three recovered Silent Hill regional maps; Psy-Q 4.0 and the independent PsyZ map preserve the same name and position before `gte_read_lc`. |
 | `0x80085CFC` | `gte_read_lc` | Private `GS_107.OBJ` label at exact offset `0x51C` in all three recovered Silent Hill regional maps; Psy-Q 4.0 and the independent PsyZ map preserve its ordering immediately after `gte_set_lc`. |
 | `0x80085D50` | `GsSetAmbient` | Applied from the unique 48-byte `LIBGS.LIB/GS_110.OBJ` signature; scales its three color arguments by 1/16 and forwards them to `SetBackColor`. |
-| `0x80085DB0` | `GsClearOt` | Applied from the unique 96-byte `LIBGS.LIB/GS_113.OBJ` signature; writes the offset and point halfwords into the `GsOT`, derives its tag pointer from `org` plus `4 << length`, and calls `ClearOTagR`. `func_80013154` already declares the matching `(u16, u16, void *)` prototype. |
+| `0x80085DB0` | `GsClearOt` | Applied from the unique 96-byte `LIBGS.LIB/GS_113.OBJ` signature; writes the offset and point halfwords into the `GsOT`, derives its tag pointer from `org` plus `4 << length`, and calls `ClearOTagR`. `Main_InitHardware` already declares the matching `(u16, u16, void *)` prototype. |
 | `0x80085E10` | `GsSortOt` | Applied from the unique 192-byte `LIBGS.LIB/GS_114.OBJ` signature; walks the source ordering table on the `0x00FFFFFF` address mask and links it into the destination `GsOT`. |
 | `0x80085ED0` | `gte_rotate_z_matrix` | Applied from the unique 192-byte `LIBGS.LIB/GS_119.OBJ` signature; builds a Z rotation from `rsin` and `rcos` and folds it in with `MulMatrix`. Internal LIBGS helper, lower case in the library. |
 | `0x80085F90` | `gte_scale_matrix` | Applied from the unique 288-byte `LIBGS.LIB/GS_120.OBJ` signature. Internal LIBGS helper, lower case in the library. |
@@ -670,7 +1061,7 @@ Every row below is now an applied project symbol.
 | `0x800862D0` | `GsGetLs` | Applied from the unique 720-byte `LIBGS.LIB/GS_134.OBJ` signature; walks a coordinate hierarchy through `GsMulCoord2` and `GsMulCoord3` to build the local-screen matrix. |
 | `0x800865A0` | `GsMulCoord2` | Applied from the unique 128-byte `LIBGS.LIB/MATRIX8.OBJ` signature; combines two coordinate frames with `MulMatrix2` and `ApplyMatrixLV`, then adds the translation components. |
 | `0x80086620` | `GsMulCoord3` | Applied from the unique 128-byte `LIBGS.LIB/MATRIX9.OBJ` signature; the `GsMulCoord2` body using `MulMatrix` and `ApplyMatrixLV`. |
-| `0x800866A0` | `rsin` | Applied Psy-Q 4.6 identity; matching callers use its 4096-unit fixed-point sine output for model and display motion; main-menu entry easing in the binding-free [`MainMenu_UpdateFrontendMenu`](../src/overlays/main_menu/frontend_update.c) uses it the same way. |
+| `0x800866A0` | `rsin` | Applied Psy-Q 4.6 identity; matching callers use its 4096-unit fixed-point sine output for model and display motion; main-menu entry easing in the binding-free [`MainMenu_UpdateFrontendMenu`](../src/overlays/main_menu/frontend.c) uses it the same way. |
 | `0x80086770` | `rcos` | Applied Psy-Q 4.6 identity; matching callers use its 4096-unit fixed-point cosine output alongside `rsin`. |
 | `0x80086810` | `SetFogNearFar` | Applied Psy-Q 4.6 identity; matching campaign-map callers configure near and far depth-cue distances from the current camera projection. |
 | `0x80086DC8` | `InitGeom` | Applied Psy-Q 4.6 identity at offset `0x8` of `LIBGTE.LIB/MSC00.OBJ`; resident startup paths invoke it before further GTE setup. |
@@ -687,7 +1078,7 @@ Every row below is now an applied project symbol.
 | `0x800875E0` | `ApplyMatrixSV` | Applied Psy-Q 4.6 identity from the unique 96-byte `LIBGTE.LIB/MTX_06.OBJ` signature; the halfword-storing variant of `ApplyMatrix` that writes `IR1`-`IR3` into an `SVECTOR`. |
 | `0x80087640` | `TransMatrix` | Applied Psy-Q 4.6 identity from the unique 48-byte `LIBGTE.LIB/MTX_07.OBJ` signature; copies three longs into the `MATRIX` translation vector at offset `0x14`. |
 | `0x80087670` | `ScaleMatrix` | Applied Psy-Q 4.6 identity; matching model paths scale a rotation matrix by a fixed-point vector. |
-| `0x800877B0` | `SetRotMatrix` | Applied Psy-Q 4.6 identity; `func_80041F90` reloads the GTE rotation matrix after negating its first and third columns. |
+| `0x800877B0` | `SetRotMatrix` | Applied Psy-Q 4.6 identity; `DisplayObject_ProjectRotationFacing` reloads the GTE rotation matrix after negating its first and third columns. |
 | `0x800877E0` | `SetLightMatrix` | Applied Psy-Q 4.6 identity from the unique 48-byte `LIBGTE.LIB/MTX_10.OBJ` signature; loads GTE control registers `8`-`12` and `GsSetLightMatrix` calls it. |
 | `0x80087810` | `SetColorMatrix` | Applied Psy-Q 4.6 identity from the unique 48-byte `LIBGTE.LIB/MTX_11.OBJ` signature; loads GTE control registers `16`-`20` from the same five-word layout `SetLightMatrix` uses. |
 | `0x80087840` | `SetTransMatrix` | Applied Psy-Q 4.6 identity from the unique 32-byte `LIBGTE.LIB/MTX_12.OBJ` signature; loads GTE control registers `5`-`7` from the `MATRIX` translation vector, and `GsSetLsMatrix` calls it directly after `SetRotMatrix`. |
@@ -706,12 +1097,12 @@ Every row below is now an applied project symbol.
 | `0x80089C20` | `NormalColorCol` | Applied from the unique 32-byte Psy-Q 4.6 `LIBGTE.LIB/SMP_7.OBJ` signature; the zero-wildcard pattern exactly covers the inventory function extent. |
 | `0x80089C70` | `AverageZ3` | Applied from the unique 32-byte Psy-Q 4.6 `LIBGTE.LIB/SMP_00_7.OBJ` signature; the zero-wildcard pattern exactly covers the inventory function extent. |
 | `0x80089CC0` | `RotTransSV` | Applied from the unique 48-byte Psy-Q 4.6 `LIBGTE.LIB/SMP_01_1.OBJ` signature; the zero-wildcard pattern exactly covers the inventory function extent, and matching `func_800580D4` uses the canonical `libgte.h` declaration. |
-| `0x80089D30` | `GsScanAnim` | Applied at offset zero of the unique exact Psy-Q 4.6 `LIBHMD.LIB/ANIM.OBJ` signature. Matching `model_packet_handlers.c` first passes the animation packet with a null output, then passes a null packet repeatedly to enumerate `GsTYPEUNIT` records through the canonical `libhmd.h` interface. |
-| `0x80089DD8` | `GsLinkAnim` | Applied at offset `0xA8` of the same unique `ANIM.OBJ` signature. Matching `model_packet_handlers.c` passes its sequence-table slot and animation packet, then advances the sequence cursor by the returned count. |
+| `0x80089D30` | `GsScanAnim` | Applied at offset zero of the unique exact Psy-Q 4.6 `LIBHMD.LIB/ANIM.OBJ` signature. Matching `Model_LinkSlotAnimationUnit` (`model_animation_unit.c`) first passes the animation packet with a null output, then passes a null packet repeatedly to enumerate `GsTYPEUNIT` records through the canonical `libhmd.h` interface. |
+| `0x80089DD8` | `GsLinkAnim` | Applied at offset `0xA8` of the same unique `ANIM.OBJ` signature. Matching `Model_LinkSlotAnimationUnit` passes its sequence-table slot and animation packet, then advances the sequence cursor by the returned count. |
 | `0x80089E20` | `GsU_00000000` | Applied from the unique exact Psy-Q 4.6 `LIBHMD.LIB/00000000.OBJ` signature. Canonical `libhmd.h` declares the shared `u32 *(GsARGUNIT *)` handler shape; matching model packet and primitive dispatch returns this entry for default types, and both handler-registry directions treat its address as the no-handler sentinel. |
-| `0x80089E40` | `GsU_02000000` | Applied from the unique exact Psy-Q 4.6 `LIBHMD.LIB/02000000.OBJ` signature. Matching `func_800603DC` returns the canonical handler for the exact primitive type word `0x02000000`. |
-| `0x80089ED0` | `GsU_02000001` | Applied from the unique exact Psy-Q 4.6 `LIBHMD.LIB/02000001.OBJ` signature. Matching `func_800603DC` returns the canonical handler for the exact primitive type word `0x02000001`. |
-| `0x8008A4A0` | `GsGetLwUnit` | Applied at offset zero of the unique exact Psy-Q 4.6 `LIBHMD.LIB/LWUNIT.OBJ` signature. Canonical `libhmd.h` takes a `GsCOORDUNIT *` and output `MATRIX *`; matching `model_slot_properties.c` uses those types before `GsSetLsMatrix`, while `func_800580D4` and `func_80059B90` pass the same 0x50-byte unit and 32-byte output through local byte views. |
+| `0x80089E40` | `GsU_02000000` | Applied from the unique exact Psy-Q 4.6 `LIBHMD.LIB/02000000.OBJ` signature. Matching `Model_GetImagePrimitiveHandler` returns the canonical handler for the exact primitive type word `0x02000000`. |
+| `0x80089ED0` | `GsU_02000001` | Applied from the unique exact Psy-Q 4.6 `LIBHMD.LIB/02000001.OBJ` signature. Matching `Model_GetImagePrimitiveHandler` returns the canonical handler for the exact primitive type word `0x02000001`. |
+| `0x8008A4A0` | `GsGetLwUnit` | Applied at offset zero of the unique exact Psy-Q 4.6 `LIBHMD.LIB/LWUNIT.OBJ` signature. Canonical `libhmd.h` takes a `GsCOORDUNIT *` and output `MATRIX *`; matching `model_slot_support.c` uses those types before `GsSetLsMatrix`, while `func_800580D4` and `func_80059B90` pass the same 0x50-byte unit and 32-byte output through local byte views. |
 | `0x8008AD50` | `GsSetRefView2` | Retained project alias; matching model paths install a shared 32-byte reference-view record, but GsRVIEW2/GsRVIEWUNIT layouts and the GS_131/RVWUNIT masked signatures are identical, so original export identity remains unresolved. |
 | `0x8008B120` | `scale_view_param` | Private helper shared by the byte-identical `GS_131.OBJ`/`RVWUNIT.OBJ` variants. PsyZ names it in both objects, independent maps preserve its first-helper position, and recovered HMD SDK source contains the same static view-parameter scaler. |
 | `0x8008B20C` | `select_max_param` | Private helper named by both PsyZ object reconstructions and independent maps; it selects the dominant scaled view parameter between `scale_view_param` and `len_param`. |
@@ -782,14 +1173,14 @@ Every row below is now an applied project symbol.
 | `0x8008E320` | `bcopy` | Applied Psy-Q 4.6 identity from the unique 64-byte `LIBC2.LIB/BCOPY.OBJ` signature. |
 | `0x8008E360` | `bzero` | Applied Psy-Q 4.6 identity from the unique 48-byte `LIBC2.LIB/BZERO.OBJ` signature; `AiScript_Init` clears its three resident state blocks through this entry point. |
 | `0x8008E390` | `memcpy` | Applied Psy-Q 4.6 identity from the unique 64-byte `LIBC2.LIB/MEMCPY.OBJ` signature. |
-| `0x8008E3D0` | `memset` | Applied Psy-Q 4.6 identity from the unique 48-byte `LIBC2.LIB/MEMSET.OBJ` signature; matching model paths clear eight-byte vector records, and `func_8005EBF4` clears its four-pointer keyframe control-point array through the canonical `memory.h` declaration. |
+| `0x8008E3D0` | `memset` | Applied Psy-Q 4.6 identity from the unique 48-byte `LIBC2.LIB/MEMSET.OBJ` signature; matching model paths clear eight-byte vector records, and `Model_EvaluateKeyframeSpline` clears its four-pointer keyframe control-point array through the canonical `memory.h` declaration. |
 | `0x8008E400` | `qsort` | Applied Psy-Q 4.6 identity from the unique 400-byte `LIBC.LIB`/`LIBC2.LIB` `QSORT.OBJ` signature; matching callers sort resident and overlay record arrays. |
 | `0x8008E550` | `qsexc` | Private exchange helper called at every swap site in `qsort`; its complete body swaps exactly the requested number of bytes between two elements, matching the historical libc `qsexc` contract. |
 | `0x8008E590` | `rand` | Confirmed Psy-Q C runtime implementation: advances `gRand_dwSeed` with the standard `0x41C64E6D`/`0x3039` recurrence and returns bits 16–30, matching `RAND_MAX` 32767 in `rand.h`. |
 | `0x8008E5C0` | `srand` | Confirmed Psy-Q C runtime seed entry point; directly stores its argument in `gRand_dwSeed`. |
 | `0x8008E5D0` | `strcat` | Applied Psy-Q 4.6 identity from the unique 176-byte `LIBC2.LIB/STRCAT.OBJ` signature. |
 | `0x8008E680` | `strcmp` | Applied Psy-Q 4.6 identity from the unique 112-byte `LIBC2.LIB/STRCMP.OBJ` signature; the matching memory-card directory search compares each entry against the requested name. |
-| `0x8008E6F0` | `strcpy` | Applied Psy-Q 4.6 identity from the unique 80-byte `LIBC2.LIB/STRCPY.OBJ` signature; matching `MemCardDialog_Request` in `mem_card_dialog_runtime.c` copies the requested path into `D_800EFE18`. |
+| `0x8008E6F0` | `strcpy` | Applied Psy-Q 4.6 identity from the unique 80-byte `LIBC2.LIB/STRCPY.OBJ` signature; matching `MemCardDialog_Request` in `mem_card_dialog.c` copies the requested path into `D_800EFE18`. |
 | `0x8008E740` | `strlen` | Applied Psy-Q 4.6 identity from the unique 64-byte `LIBC2.LIB/STRLEN.OBJ` signature. |
 | `0x8008E780` | `strncmp` | Applied Psy-Q 4.6 identity from the unique 128-byte `LIBC2.LIB/STRNCMP.OBJ` signature. |
 | `0x8008E800` | `strncpy` | Applied Psy-Q 4.6 identity from the unique 112-byte `LIBC2.LIB/STRNCPY.OBJ` signature. |
@@ -899,10 +1290,10 @@ the identity, and its length exactly equals the inventory function extent.
 The canonical declarations are already present in `libgte.h`, and the
 independent Unchiga catalogue agrees at all three addresses. These remain
 resident SDK assembly entries rather than game-owned C.
-Matching `func_800580D4` supplies its byte-oriented input through a
-layout-only cast at the `RotTransSV` boundary instead of maintaining an
-address-based local prototype, and takes its output as the `GsCOORDUNIT *` it
-is.
+Matching `func_800580D4` takes the SDK `SVECTOR *` input directly and its
+output as the `GsCOORDUNIT *` it is. Its sole caller retains a packed byte
+scratch block and supplies an explicit vector view at the helper boundary;
+the separate flag scratch still uses the SDK's `long *` call view.
 
 Duplicate library copies require address-qualified symbols rather than aliases.
 For example, CD conversion helpers appear more than once in the executable,
@@ -938,6 +1329,160 @@ The callback invocation paths distinguish the two adjacent setter routines:
 This pins `CdReadyCallback` and `CdSyncCallback`, respectively, rather than
 relying on the adjacent function order. Both setters return the previous
 pointer and use the common status-and-result callback shape.
+
+### LIBGS data symbols
+
+The Psy-Q 4.6 `LIBGS.LIB` objects define their state as uninitialised
+external symbols, mostly in `GS_001.OBJ`. The library functions that use
+them are already placed in the inventory, so each symbol is resolved from the
+library's own relocations. Each object's text must equal the retail bytes at
+every unrelocated word. Every `HI16`/`LO16` pair that names the symbol is then
+read back from the retail instructions. Every pair agrees, and the resolved
+size fits the gap to the next symbol. The same resolution reproduces the
+established anchors: `GsDISPENV` (`0x800FE0A8`), the `PSDIDX` word behind
+`gLibGs_sActiveBufferIndex` (`0x800FE0CC`), the `HWD0`/`VWD0` words behind
+`gGraphics_CurrentWidth`/`gGraphics_CurrentHeight`, and the `GsOUT_PACKET_P`
+word behind `gGraphics_pPacketWorkCursor` (`0x800FE240`).
+
+| Symbol | NA | Japan | Europe | Object, size | NA relocations read from |
+|---|---:|---:|---:|---|---|
+| `PSDOFSX` | `0x800FE030` | `0x800FB720` | `0x800FEF98` | `GS_001`, 4 | `GsDefDispBuff`, `GsSetDrawBuffOffset`, `GsSetDrawBuffClip`, `GsSwapDispBuff` |
+| `PSDOFSY` | `0x800FE034` | `0x800FB724` | `0x800FEF9C` | `GS_001`, 4 | the same four functions |
+| `PSDBASEX` | `0x800FE038` | `0x800FB728` | | `GS_001`, 4 | `GsDefDispBuff` |
+| `PSDBASEY` | `0x800FE03C` | `0x800FB72C` | | `GS_001`, 4 | `GsDefDispBuff` |
+| `POSITION` | `0x800FE040` | `0x800FB730` | `0x800FEFA8` | `GS_001`, 4 | `GsSetOrign`, `GsInit3D`, `GsSetDrawBuffOffset` |
+| `GsORGOFSX` | `0x800FE0BC` | `0x800FB7AC` | `0x800FF024` | `GS_001`, 2 | `GsSetDrawBuffOffset`, the seven `GsSort*` primitive objects, `2D_COM0` (`_mk_spr_packet`), `GS_121` (`gte_init`) |
+| `GsORGOFSY` | `0x800FE0BE` | `0x800FB7AE` | `0x800FF026` | `GS_001`, 2 | the same objects |
+| `CLIP2` | `0x800FE0C0` | | | `GS_001`, 8 | `GsSetDrawBuffClip` |
+| `PSDCNT` | `0x800FE0C8` | `0x800FB7B8` | `0x800FF030` | `GS_001`, 4 | `GsSwapDispBuff`, `GsGetLs` |
+| `PSDGPU` | `0x800FE0CE` | `0x800FB7BE` | | `GS_001`, 2 | `GsDefDispBuff`, `GsSetDrawBuffOffset` |
+| `GsLIGHTWSMATRIX` | `0x800FE0E8` | `0x800FB7D8` | `0x800FF050` | `GS_107`, 0x20 | `GS_001` (`GsInitGraph`), `GsSetLightMatrix` |
+| `GsWSMATRIX_ORG` | `0x800FE128` | `0x800FB818` | `0x800FF090` | `GS_123`, 0x20 | `GsSetRefView2` |
+| `GsIDMATRIX` | `0x800FE168` | `0x800FB858` | `0x800FF0D0` | unrecorded, 0x20 | `valiable_init` (writes the unit matrix), `GsSortBg`, `GsSortSprite`, `Gssub_make_matrix` |
+| `GsIDMATRIX2` | `0x800FE188` | `0x800FB878` | `0x800FF0F0` | `GS_128`, 0x20 | `GS_001` (`GsInitGraph`), `GsSetRefView2` |
+
+The symbols use the SDK's own spelling. `src/psyq/libgs.h` declares nine of
+them; `PSDOFSX`, `PSDOFSY`, `PSDGPU`, `GsORGOFSX` and `GsORGOFSY` are library
+symbols that the header does not export. Game code uses only `GsIDMATRIX`:
+MODEL overlay effects copy it as the identity base before `RotMatrix*`.
+`GsIDMATRIX` is bound from its use rather than a library relocation match
+(see its semantic-map row); the exact defining object is not recorded.
+
+An empty cell means that image's inventory does not yet name a function
+whose object relocates the symbol. The `sles_03947` inventory keeps
+`GsSetDrawBuffOffset`, `GsSetDrawBuffClip`, `GsDefDispBuff` and `GsGetLs`
+as `func_` placeholders. The `sles_03948` to `sles_03951` inventories name no
+`Gs*` function, so the same resolution finds nothing there and they get no
+entry.
+
+### Other SDK data symbols
+
+The same relocation reading names the data of the other libraries the image
+links. Each address below comes from HI16/LO16 pairs in objects whose text
+equals the retail bytes outside the patched words, and every pair for a symbol
+agrees. `StCdIntrFlag` (`0x800F5D44`) is the word that
+`gLibCd_nDeferredStreamInterrupt` already names, so it is not repeated here.
+The three callback rows (`CD_cbsync`, `CD_cbready`, `GlobalCallback`) rest on
+section layout as well as relocations; the paragraph after the table gives
+their evidence.
+
+| Symbol | NA | Japan | `sles_03947` | Object | NA relocations read from |
+|---|---:|---:|---:|---|---|
+| `Vcount` | `0x80092AC8` | `0x80092978` | `0x80093AD4` | `LIBETC/INTR_VB` | `VSync` |
+| `_spu_EVdma` | `0x80092B10` | `0x800929C0` | `0x80093B2C` | `LIBSPU/S_INI` | `SpuClearReverbWorkArea`, `SpuIsTransferCompleted`, `SpuQuit` |
+| `_spu_keystat` | `0x80092B14` | `0x800929C4` | `0x80093B30` | `LIBSPU/S_INI` | `SpuGetKeyStatus`, `SpuRGetAllKeysStatus`, `SpuSetKey` |
+| `_spu_trans_mode` | `0x80092B18` | `0x800929C8` | `0x80093B34` | `LIBSPU/S_INI` | `SpuIsTransferCompleted`, `SpuSetTransferMode` |
+| `_spu_rev_flag` | `0x80092B1C` | `0x800929CC` |  | `LIBSPU/S_INI` | `SpuSetReverb` |
+| `_spu_rev_reserve_wa` | `0x80092B20` | `0x800929D0` | `0x80093B3C` | `LIBSPU/S_INI` | `SpuIsReverbWorkAreaReserved`, `SpuReserveReverbWorkArea`, `SpuSetReverb` |
+| `_spu_rev_offsetaddr` | `0x80092B24` | `0x800929D4` | `0x80093B40` | `LIBSPU/S_INI` | `SpuIsReverbWorkAreaReserved`, `SpuReserveReverbWorkArea`, `SpuSetReverb`, `SpuSetReverbModeParam` and others |
+| `_spu_rev_attr` | `0x80092B28` | `0x800929D8` | `0x80093B44` | `LIBSPU/S_INI` | `SpuSetReverbModeParam`, `SpuSetReverbModeType` |
+| `_spu_RQvoice` | `0x80092B3C` | `0x800929EC` | `0x80093B58` | `LIBSPU/S_INI` | `SpuSetKey` |
+| `_spu_RQmask` | `0x80092B40` | `0x800929F0` | `0x80093B5C` | `LIBSPU/S_INI` | `SpuSetKey`, `_SpuSetAnyVoice` |
+| `_spu_voice_centerNote` | `0x80092B44` | `0x800929F4` | `0x80093B60` | `LIBSPU/S_INI` | `SpuSetVoiceAttr` |
+| `_spu_env` | `0x80092B74` | `0x80092A24` | `0x80093B90` | `LIBSPU/S_INI` | `SpuSetKey`, `_SpuSetAnyVoice` |
+| `_spu_isCalled` | `0x80092B78` | `0x80092A28` | `0x80093B94` | `LIBSPU/S_INI` | `SpuQuit` |
+| `_spu_RXX` | `0x80092B88` | `0x80092A38` | `0x80093BA4` | `LIBSPU/SPU` | `SpuGetKeyStatus`, `SpuGetReverb`, `SpuGetVoiceEnvelope`, `SpuRGetAllKeysStatus` and others |
+| `_spu_tsa` | `0x80092BA0` | `0x80092A50` | `0x80093BBC` | `LIBSPU/SPU` | `SpuSetTransferStartAddr` |
+| `_spu_transMode` | `0x80092BA4` | `0x80092A54` | `0x80093BC0` | `LIBSPU/SPU` | `SpuClearReverbWorkArea`, `SpuSetTransferMode`, `_SpuInit` |
+| `_spu_mem_mode_plus` | `0x80092BB0` | `0x80092A60` | `0x80093BCC` | `LIBSPU/SPU` | `SpuClearReverbWorkArea`, `SpuSetTransferStartAddr`, `_SpuIsInAllocateArea` |
+| `_spu_inTransfer` | `0x80092BBC` | `0x80092A6C` | `0x80093BD8` | `LIBSPU/SPU` | `SpuIsTransferCompleted`, `SpuWrite` |
+| `_spu_transferCallback` | `0x80092BC0` | `0x80092A70` | `0x80093BDC` | `LIBSPU/SPU` | `SpuClearReverbWorkArea`, `SpuQuit`, `SpuWrite` |
+| `_spu_IRQCallback` | `0x80092BC4` | `0x80092A74` | `0x80093BE0` | `LIBSPU/SPU` | `SpuQuit` |
+| `_spu_AllocBlockNum` | `0x80092BE8` |  |  | `LIBSPU/S_M` | `_SpuInit` |
+| `_spu_AllocLastNum` | `0x80092BEC` |  |  | `LIBSPU/S_M` | `_SpuInit` |
+| `_spu_memList` | `0x80092BF0` |  |  | `LIBSPU/S_M` | `_SpuInit`, `_SpuIsInAllocateArea` |
+| `_spu_zerobuf` | `0x80092BF8` |  |  | `LIBSPU/ZEROBUF` | `SpuClearReverbWorkArea` |
+| `_spu_rev_startaddr` | `0x80093118` | `0x80092FC8` | `0x80094134` | `LIBSPU/S_RMP0` | `SpuClearReverbWorkArea`, `SpuSetReverbModeParam`, `SpuSetReverbModeType`, `_SpuInit` |
+| `_spu_rev_param` | `0x80093148` | `0x80092FF8` | `0x80094164` | `LIBSPU/S_RMP2` | `SpuSetReverbModeParam`, `SpuSetReverbModeType` |
+| `CD_cbsync` | `0x800934E0` | `0x80093390` | `0x800944FC` | `LIBCD/BIOS_1`, `.data`+0x8 | (layout; see below) |
+| `CD_cbready` | `0x800934E4` | `0x80093394` | `0x80094500` | `LIBCD/BIOS_1`, `.data`+0xC | `CdReadyCallback_8007A840` |
+| `CD_debug` | `0x800934E8` | `0x80093398` | `0x80094504` | `LIBCD/BIOS_1` | `DsSearchFile` |
+| `DS_active` | `0x80093500` | `0x800933B0` |  | `LIBCD/BIOS_1` | `StUnSetRing` |
+| `GPU_printf` | `0x80094664` | `0x80094514` |  | `LIBGPU/SYS` | `SetDumpFnt` |
+| `rsin_tbl` | `0x80094938` | `0x800947E8` | `0x80095824` | `LIBGTE/SINCOS` | `rcos`, `rsin` |
+| `SQRT` | `0x800951A8` | `0x80095058` | `0x80096094` | `LIBGTE/SQRTBL` | `SquareRoot0` |
+| `rcossin_tbl` | `0x80095638` | `0x800954E8` | `0x80096524` | `LIBGTE/CSTBL` | `RotMatrix`, `RotMatrixX`, `RotMatrixY`, `RotMatrixYXZ` and others |
+| `_ctype_` | `0x80099EE8` |  |  | `LIBC2/CTYPE_0` | `_putchar`, `prnt` |
+| `_spu_RQ` | `0x800F5D20` | `0x800F3410` | `0x800F6C88` | `LIBSPU/SPU`, 0x14 bytes | `SpuSetKey`; `_SpuSetAnyVoice` uses `_spu_RQ - 0x188` as a register-indexed shadow base (relocation overrides) |
+| `Stframe_no` | `0x800F5D38` | `0x800F3428` |  | `LIBCD/CDROM`, 0x4 bytes | `StCdInterrupt`, `StClearRing`, `StSetStream` |
+| `Stsector_offset` | `0x800F5D3C` | `0x800F342C` |  | `LIBCD/CDROM`, 0x2 bytes | `StCdInterrupt`, `StClearRing`, `StSetStream` |
+| `StRgb24` | `0x800F5D40` | `0x800F3430` |  | `LIBCD/CDROM`, 0x4 bytes | `StCdInterrupt`, `StSetStream` |
+| `StCHANNEL` | `0x800F5D48` | `0x800F3438` |  | `LIBCD/CDROM`, 0x4 bytes | `StCdInterrupt`, `StSetStream` |
+| `StStartFrame` | `0x800F5D4C` | `0x800F343C` |  | `LIBCD/CDROM`, 0x4 bytes | `StCdInterrupt`, `StSetMask` |
+| `CChannel` | `0x800F5D50` | `0x800F3440` |  | `LIBCD/CDROM`, 0x4 bytes | `StCdInterrupt`, `StSetStream` |
+| `StFinalSector` | `0x800F5D54` | `0x800F3444` | `0x800F6CE0` | `LIBCD/CDROM`, 0x4 bytes | `StCdInterrupt`, `StClearRing`, `data_ready_callback` |
+| `StEmu_Idx` | `0x800F5D58` | `0x800F3448` |  | `LIBCD/CDROM`, 0x4 bytes | `StCdInterrupt` |
+| `StRingIdx1` | `0x800F5D5C` | `0x800F344C` | `0x800F6CB4` | `LIBCD/CDROM`, 0x4 bytes | `StCdInterrupt`, `StClearRing`, `data_ready_callback` |
+| `StRingIdx2` | `0x800F5D60` | `0x800F3450` | `0x800F6CB8` | `LIBCD/CDROM`, 0x4 bytes | `StCdInterrupt`, `StClearRing`, `data_ready_callback` |
+| `StRingIdx3` | `0x800F5D64` | `0x800F3454` | `0x800F6CBC` | `LIBCD/CDROM`, 0x4 bytes | `StClearRing`, `StFreeRing`, `StGetNext` |
+| `StEmu_Addr` | `0x800F5D68` | `0x800F3458` |  | `LIBCD/CDROM`, 0x4 bytes | `StCdInterrupt`, `StSetStream` |
+| `StEndFrame` | `0x800F5D6C` | `0x800F345C` | `0x800F6CB0` | `LIBCD/CDROM`, 0x4 bytes | `StCdInterrupt`, `StGetNext`, `StSetMask` |
+| `StSTART_FLAG` | `0x800F5D70` | `0x800F3460` |  | `LIBCD/CDROM`, 0x4 bytes | `StCdInterrupt`, `StSetMask` |
+| `StRingBase` | `0x800F5D74` | `0x800F3464` |  | `LIBCD/CDROM`, 0x4 bytes | `StCdInterrupt` |
+| `StRingAddr` | `0x800F5D78` | `0x800F3468` | `0x800F6CC4` | `LIBCD/CDROM`, 0x4 bytes | `StCdInterrupt`, `StFreeRing`, `StGetNext`, `data_ready_callback` and others |
+| `StRingSize` | `0x800F5D7C` | `0x800F346C` | `0x800F6CD0` | `LIBCD/CDROM`, 0x4 bytes | `StCdInterrupt`, `StClearRing`, `StFreeRing`, `StGetNext` |
+| `StFunc1` | `0x800F5D90` | `0x800F3480` | `0x800F6CF8` | `LIBCD/C_005`, 0x4 bytes | `data_ready_callback` |
+| `StFunc2` | `0x800F5D94` | `0x800F3484` |  | `LIBCD/C_005`, 0x4 bytes | `StCdInterrupt` |
+| `StMode` | `0x800F5DD8` | `0x800F34C8` | `0x800F6D40` | `LIBCD/BIOS_1`, 0x4 bytes | `DsRead2`, `StCdInterrupt`, `data_ready_callback` |
+| `GlobalCallback` | `0x800F8390` | `0x800F5A80` | `0x800F92F8` | `LIBDS/DSCB`, 0xC bytes | `CQ_sync_system`, `DsInit`, `DsReset` (offsets; see below) |
+| `USTACK` | `0x800FE278` | `0x800FB968` | `0x800FF1E0` | `LIBHMD/MAPUNIT`, 0x80 bytes | `GsGetLsUnit`, `GsGetLwUnit`, `GsGetLwsUnit` |
+
+An empty cell means that inventory does not yet name a function whose object
+relocates the symbol.
+
+The three callback rows:
+
+- `BIOS_1.OBJ` defines `CD_cbsync`, `CD_cbready` and `CD_debug` at `.data`
+  offsets 0x8, 0xC and 0x10, and `DS_active` at 0x28. `CD_debug` resolves
+  from its own relocations in all three images, and `DS_active` in the two
+  that name it; where both exist they put that `.data` at the same base (North
+  America `0x800934D8`, Japan `0x80093388`), which gives the two callback
+  slots. `CdReadyCallback_8007A840` and its Japanese
+  (`0x800794E0`) and `sles_03947` (`0x8007ABD4`) copies have the text of
+  `LIBCD.LIB/S_015.OBJ` outside the relocated fields, and their HI16/LO16 pair
+  lands on the `+0xC` slot. `S_014.OBJ` (`CdSyncCallback`) has the same masked
+  text, which is why the layout, not the text, separates the two. The other
+  objects that relocate `CD_cbsync` (`S_016.OBJ`, `EVENT.OBJ`) do not match
+  the retail text, so no relocation names `+0x8` directly; each image does
+  reach that word from eight sites.
+- `GlobalCallback` is `DSCB.OBJ`'s 0xC-byte uninitialised external. In the
+  Japanese image `LIBDS.LIB/DSSYS_2.OBJ` matches and its relocations, including
+  the `+4` and `+8` addends at 0x12F4 and 0x1324, resolve to `0x800F5A80`. The
+  North American and European images carry the patched LIBDS covered above
+  (`DsCommand` is `0x274` bytes in both, against the Japanese `0x244`), so DSSYS_2 does not
+  match there; instead the North American `CQ_sync_system`, `DsInit` and
+  `DsReset`, and the same three sites in `sles_03947`, reach the base at the
+  same relative offsets as DSSYS_2's three base relocations (0x598, 0x700,
+  0x83C; 0x168 and 0x13C apart). In every image `+4` and `+8` are each reached
+  twice: once from the LIBDS system code and once from a 0x14-byte setter.
+  `DSCB_1.OBJ`, `DSCB_2.OBJ` and `DSCB_3.OBJ` (`DsSyncCallback`,
+  `DsReadyCallback`, `DsStartCallback`) share that masked text and differ only
+  in the addend (+0, +4, +8), so with the base fixed the two setters are
+  `DsReadyCallback` and `DsStartCallback`. The North American setters at `0x8007E860` and
+  `0x8007E880` are the ones the inventory names `CdReadyCallback` and
+  `CdSyncCallback`, so `D_800F8394` and `D_800F8398` are `GlobalCallback+4`
+  and `GlobalCallback+8`, not LIBCD's `CD_cbready`/`CD_cbsync`. This change
+  names the data only; the two function names are left as they are.
 
 ## Shared declaration policy
 
@@ -1040,7 +1585,7 @@ Game sources now include `libapi.h` directly for the confirmed pad lifecycle,
 raw memory-card operations, memory-card and sound events, critical sections,
 and directory iteration. `MemCard_FindFiles` uses the real `DIRENTRY`,
 `firstfile`, and `nextfile` interfaces. No current game C directly includes
-`kernel.h`. The higher-level dialog path in `mem_card_dialog_runtime.c`
+`kernel.h`. The higher-level dialog path in `mem_card_dialog.c`
 separately includes `libmcrd.h` for its `MemCard*` lifecycle, as detailed
 below.
 
@@ -1058,10 +1603,10 @@ environment or rectangle type.
 
 The resident block at `0x800F56F0` now has field-level evidence matching the
 32-byte `GsRVIEW2` record: viewpoint and reference-point triplets, roll, and a
-parent-coordinate pointer. Matching `func_800530C4` initializes all eight
+parent-coordinate pointer. Matching `Model_ResetSceneView` initializes all eight
 words and submits the block to `GsSetRefView2`; `Model_UpdateViewMetrics`
 copies the same eight-word boundary and derives a distance plus two 4096-unit
-angles from the two points; `model_scene_states.c` resubmits the same base
+angles from the two points; `model_scene_runtime.c` resubmits the same base
 through a layout-compatible cast. Matching `ViewState_ApplyViewpointOffset`
 separately uses an embedded native `GsRVIEW2` at object offset `+0x10` and
 calls the canonical one-argument interface byte-identically. Other matching
@@ -1078,9 +1623,9 @@ depend on GTE, GPU, and `libgs` declarations without including those headers.
 
 Matching game C now uses `libgpu.h` across image transfers, display
 environments, primitive records, and GPU synchronization. Representative
-migrations include `duel_card_record_lifecycle.c`, `func_800289BC.c`,
-`file_cd_helpers.c`, `model_apply_texture_tint.c`, and
-`model_handler_registry.c`. The main-menu value-bar renderer
+migrations include `duel_scene.c`, `card_preview.c`,
+`file_cd_helpers.c`, `model_slot_control.c`, and
+`model_primitive_handler.c`. The main-menu value-bar renderer
 `MainMenu_DrawValueSetup` in `value_setup.c` (formerly
 `value_setup_visuals.c`, and `starchip_bars.c` before that) uses native `POLY_G4`/`POLY_GT4` stack records and
 their `setPolyG4`/`setPolyGT4` constructors. It renders the two-value editor,
@@ -1107,10 +1652,10 @@ object, packet, and sorting paths also use `libgs.h`, including
 `view_state_orbit.c`,
 `Graphics_SubmitTextureWindowPacket` in
 [`gpu_packets.c`](../src/game/gpu_packets.c),
-`model_scene_setup.c`, `model_scene_states.c`, and `model_texture_upload.c`.
+`model_scene_controllers.c`, `model_scene_runtime.c`, and `model_texture_upload.c`.
 Current hierarchical-model C also includes `libhmd.h`. Representative
-consumers are `model_packet_handlers.c` for `GsSEQ`, `GsTYPEUNIT`, and the
-animation APIs; `model_slot_updates.c` for the `GsCOORDUNIT` layout; and
+consumers are `model_animation_unit.c` for `GsSEQ`, `GsTYPEUNIT`, and the
+animation APIs; `model_scene_runtime.c` for the `GsCOORDUNIT` layout; and
 `model_handler_registry.c` for the imported HMD handler sentinels. These
 imports justify their specific API and field uses; a local render or model
 record still requires field-level and resident-call evidence before migration
@@ -1164,8 +1709,8 @@ without changing how the function pointer is installed.
 
 The tracked `libgpu.h` declares both `LoadImage` and `LoadImage2` with the
 same `RECT *` / `u32 *` argument shape. Both current matching `LoadImage`
-callers, `duel_card_record_lifecycle.c` and `func_800289BC.c`, use that interface.
-`model_apply_texture_tint.c` likewise uses the shared `LoadImage2` prototype while
+callers, `duel_scene.c` and `card_preview.c`, use that interface.
+`model_slot_control.c` likewise uses the shared `LoadImage2` prototype while
 retaining rectangle-compatible local storage. Other image-transfer callers
 may retain local record views where an SDK structure changes exact code
 generation.
@@ -1194,7 +1739,7 @@ redefinition rather than a harmless compatibility choice. Selecting
 change register allocation and the emitted instruction schedule and therefore
 requires an exact-match check. Matching game C now uses `libgte.h` across
 camera, model, duel, display, image-transfer, and spatial-sound paths.
-Matching `src/game/display_object_projection_checks.c` includes
+Matching `src/game/display_object_system.c` includes
 `inline_c.h` for `gte_stopz`. The matching helpers use
 `gcc_2_8_1_g8_psyq_stopz`: its compiler and MASPSX
 flags are identical to `gcc_2_8_1_g8`, with no assembly filter. The explicit
@@ -1243,8 +1788,8 @@ SPU-audio streaming interface.
 
 `DECDCTTAB` also establishes an exact prefix boundary inside the resident
 movie work area. The SDK type contains 34,816 `u16` entries, or `0x11000`
-bytes. Matching `func_8005B8A0` builds the VLC table at `D_8009B498` and then
-starts the CD stream ring exactly at `D_8009B498+0x11000`; matching
+bytes. Matching `Movie_OpenStream` builds the VLC table at `gMovie_pWorkArea` and then
+starts the CD stream ring exactly at `gMovie_pWorkArea+0x11000`; matching
 `Movie_WaitAndDecodeFrame` passes that same base as the table argument to
 `DecDCTvlc2`.
 This proves the table prefix, not an SDK identity for the full allocation:
@@ -1267,7 +1812,7 @@ SDK implementations reproduce the retail register accesses and call graph.
 The final generic local `timeout` is address-qualified in the linked symbol
 table while retaining its recovered role.
 
-The resident movie setup path combines these layers: `func_8005B8A0` reaches
+The resident movie setup path combines these layers: `Movie_OpenStream` reaches
 the CD `St*` ring/stream calls and `DecDCTvlcBuild`. That call chain is evidence
 for cooperating APIs, not evidence that their similarly named stream
 interfaces are interchangeable. Matching movie setup and teardown C now
@@ -1276,8 +1821,8 @@ includes `libcd.h` for `StSetRing`, `StClearRing`, `StSetStream`, and
 `DecDCTReset(1)` call used when its decode wait times out.
 
 The direct `libpress.h` consumer inventory is complete at three matching
-sources. `func_8005B8A0.c` resets the decoder, installs
-`func_8005C1F4` through `DecDCToutCallback`, and builds the game-owned VLC
+sources. `movie_frame_pipeline.c` resets the decoder, installs
+`Movie_OnDecodeOutput` through `DecDCToutCallback`, and builds the game-owned VLC
 table through a layout-only `u16 *` cast. `movie_frame_pipeline.c` clears that
 callback during teardown and uses `DecDCTin`, `DecDCTout`, and `DecDCTvlc2`
 for frame processing. `mdec_sync.c` supplies the timeout-driven
@@ -1296,7 +1841,7 @@ requires the additional call-graph evidence recorded in its row:
 
 | Address | Current symbol | Signature evidence | Local corroboration |
 |---|---|---|---|
-| `0x80073704` | `PCopen` | The exact-size 32-byte `OPEN.OBJ` / `PCopen` signature matches once. | [`HostFile_ReadRange`](../src/game/file_query_wrappers.c) and [`HostFile_GetSize`](../src/game/file_query_wrappers.c) pass a path followed by zero flags and permissions, then test the returned handle. |
+| `0x80073704` | `PCopen` | The exact-size 32-byte `OPEN.OBJ` / `PCopen` signature matches once. | [`HostFile_ReadRange`](../src/game/model_scene_runtime.c) and [`HostFile_GetSize`](../src/game/model_scene_runtime.c) pass a path followed by zero flags and permissions, then test the returned handle. |
 | `0x80073724` | `PCclose` | The exact-size 16-byte `CLOSE.OBJ` / `PCclose` signature matches once. | Both matching file helpers pass the handle after their final seek or read. |
 | `0x80073734` | `PClseek` | The exact-size 36-byte `LSEEK.OBJ` / `PClseek` signature matches once. | Callers use `(handle, 0, 2)` to obtain the file length and `(handle, offset, 0)` to select an absolute read position. |
 | `0x80073758` | `PCread` | The 192-byte `READ.OBJ` / `PCread` and `WRITE.OBJ` / `PCwrite` catalogue signatures are byte-identical, so the signature alone cannot choose a name. | The body calls the unique `_SN_read` wrapper below, and `HostFile_ReadRange` treats its return as the number of bytes placed in successive destination chunks; that call graph resolves the identity. |
@@ -1358,7 +1903,7 @@ defines `NULL` as integer zero and `WEOF` as `0xFFFFFFFF`. `stdarg.h` uses a
 `void *` `va_list` and advances it through arguments rounded up to
 `sizeof(int)`, encoding the old compiler's stack and alignment assumptions.
 These are target/compiler support declarations, not portable host-build
-substitutes. Matching `func_80052D2C.c` includes `stdarg.h` directly and uses
+substitutes. Matching `model_scene_controllers.c` includes `stdarg.h` directly and uses
 its `va_list`, `va_start`, and `va_arg` definitions to consume the model-slot
 initializer's signed 32-bit arguments. No current game C includes `stddef.h`
 directly, although `stdlib.h` includes it.
@@ -1367,11 +1912,11 @@ directly, although `stdlib.h` includes it.
 pointer, frame pointer, registers `s0`-`s7`, and global pointer. It is the
 single-task form and carries no signal mask or host-thread context.
 Three functions use it. `Main_Init` establishes the
-shared `D_800E9DC0` save point with `setjmp`; `Main_RunGameOver`
+shared `gMain_RecoveryJmpBuf` save point with `setjmp`; `Main_RunGameOver`
 returns to it through `longjmp(..., 1)` from the Game Over path; and
-`DebugMenu_Exit` (`debug_menu_leave_entries.c`) returns through `longjmp(..., 2)`. `Main_Init` remains a
-implementation in `src/game/main_init.c`, while `Main_RunGameOver` now
-matches from `src/game/main_mode_runners.c`; `debug_menu_leave_entries.c` is the other
+`DebugMenu_Exit` (`debug_menu.c`) returns through `longjmp(..., 2)`. `Main_Init` remains a
+implementation in `src/game/main.c`, while `Main_RunGameOver` now
+matches from `src/game/main_mode_runners.c`; `debug_menu.c` is the other
 matching user. The imported `longjmp`
 prototype has no compiler attribute, so `DebugMenu_Exit` repeats the compatible
 declaration with GCC's `noreturn` attribute: its `0x30`-byte target ends at the
@@ -1389,12 +1934,12 @@ There is no `FILE` type or `fopen`/`fread` family, and the `getc`/`putc`
 signatures use integer handles rather than stream pointers. It must not be
 substituted for the debugger-host file service in `libsn.h` or the retail
 disc and memory-card APIs. Seven matching sources include it. The `printf`
-callers are `ai_script_control_flow.c` and `ai_script_state_ops.c` for VM
-error/checkpoint output, `duel_magic_effect_dispatch.c` for the copied field
-grid y value, `func_80046A08.c` for sound-bank setup values, and the password
+callers are `ai_script.c` for VM
+error/checkpoint output, `duel_scene.c` for the copied field
+grid y value, `sd_update_bank_load.c` for sound-bank setup values, and the password
 overlay's `name_entry_main.c` for its save-buffer address and size.
 `mem_card_driver.c` uses `sprintf` for `MemCard_FindFiles` and three request
-formatters; `func_8005106C.c` formats a three-number string immediately passed
+formatters; `Model_PlaySlotAnimationSounds` in `model_scene_controllers.c` formats a three-number string immediately passed
 to `FntPrint`. The `File_SetPositionTable` candidate is the separate eighth
 formatted output caller and keeps `printf` unprototyped: adding any
 declaration changes GCC 2.8.1's loop layout by three instructions.
@@ -1412,18 +1957,16 @@ provides both `abs(int)` and an `ABS` macro whose argument can be evaluated
 more than once. `convert.h` declares decimal and base-selectable integer
 parsers plus `labs`. `qsort.h` retains the original `int (*)()` comparator
 prototype; changing a matching caller to a modern fully prototyped callback
-can change argument setup. Exactly three matching sources call qsort through
-it:
-[`duel_request_combined_deck_data.c`](../src/game/duel_request_combined_deck_data.c) sorts `COMBINED_DECK_SIZE` two-byte card ids through
-`Util_CompareS16` before compacting duplicates; `card_list_sort.c` builds
+can change argument setup. Four matching sources call qsort through it:
+[`duel_scene.c`](../src/game/duel_scene.c) sorts `COMBINED_DECK_SIZE` two-byte card ids through
+`Util_CompareS16` before compacting duplicates; `build_deck.c` builds
 mode-specific keys for sixteen-byte `CardListSortItem` rows and chooses
-`func_80032BD4` or `BuildDeck_CompareCard`; and the main-menu overlay's
-`trade_inventory.c` sorts `CARD_COUNT` four-byte id/count entries through one
-of six `int (*)()` comparators selected by the inventory mode.
-`sorted_entry_relink.c` is a deliberate fourth qsort caller without the header:
-giving qsort itself a declaration changes its argument setup, so the file
-keeps that call unprototyped while taking only the `SortedEntry_Compare`
-declaration from `sorted_entry_compare.h`.
+`func_80032BD4` or `BuildDeck_CompareCard`; the main-menu overlay's
+`MainMenu_RefreshTradeInventory` (`trade_screen.c`) sorts `CARD_COUNT` four-byte id/count entries through one
+of six `int (*)()` comparators selected by the inventory mode; and
+`sorted_entry_relink.c` defines `SortedEntry_Compare` just above
+`SortedEntry_SortAndRelink`, which hands it to qsort over eight-byte
+`SortedEntry` records.
 
 `rand.h` fixes `RAND_MAX` at 32767 and exposes the `rand`/`srand` pair whose
 resident implementation is documented separately in [`rng.md`](rng.md).
@@ -1431,7 +1974,7 @@ Matching resident C includes `rand.h` directly. The password/name-entry
 starter generator and module main, plus the five matching main-menu sort
 comparators, now use `rand.h` rather than duplicate the runtime declaration.
 Newly integrated `Duel_ShuffleDeck`, `DebugMenu_Update`, `Main_RunFrontendLoop`, and
-`func_80050584` also include `rand.h` for their resident RNG calls.
+`Model_UpdateCreditsMonsterSlot` also include `rand.h` for their resident RNG calls.
 
 The imported string headers form a compatibility stack rather than three
 independent libraries. `string.h` only includes `strings.h`; `strings.h`
@@ -1444,21 +1987,19 @@ an exact hand-written copy loop with `memcpy` or `bcopy` still requires a full
 executable match because GCC may choose different load/store sequences.
 
 The `memory.h` consumer inventory is complete at seven matching sources.
-`ai_script_vm.c` uses `bzero` to clear the interpreter state, operand memory,
+`ai_script.c` uses `bzero` to clear the interpreter state, operand memory,
 and auxiliary block. The six `memset` consumers are
-`model_build_camera_relative_coordinate_unit.c`, `func_8005D994.c`,
-`model_distance_queries.c`, `func_80059B90.c`, `model_effect_state.c`, and
-`func_80052D2C.c`. The former
-`model_update_view_metrics.c` user, `func_800580D4`, now shares that
-translation unit with `Model_UpdateViewMetrics`, and the call
-`model_scene_setup.c` held went to `func_80052D2C.c` with the functions split
-out of it. Across those
+`model_slot_support.c`, `func_8005D994.c`,
+`model_scene_runtime.c`, `model_camera_effects.c`, and
+`model_scene_controllers.c`. The former
+`model_slot_control.c` user, `func_800580D4`, now shares that
+translation unit with `Model_UpdateViewMetrics`. Across those
 files the calls clear vector-sized work records or the four-pointer
 control-point array before later fields are filled.
 
 The `strings.h` inventory is exactly two matching sources:
 `mem_card_driver.c` calls `strcmp` while searching directory entries, and
-`mem_card_dialog_runtime.c` calls `strcpy` when staging a requested path. No
+`mem_card_dialog.c` calls `strcpy` when staging a requested path. No
 current game C includes the compatibility-only `string.h` wrapper directly.
 
 Do not add `src/types.h` to an imported header solely for uniformity. Headers
@@ -1482,7 +2023,7 @@ pair is not interchangeable with the buffer-oriented `PadInitDirect` and
 `PadStopCom` interface in `libpad.h`. Matching `ai_script_vm.c` includes
 `libetc.h` for the post-dispatch `VSync(1)` query in
 [the AI interpreter](ai-structures.md#interpreter-dispatch-and-yielding),
-not a wait-for-VBlank call. `func_8004E9A0.c` uses `VSync(-1)` to choose
+not a wait-for-VBlank call. `Model_StepBackgroundVramAnimation` in `model_scene_controllers.c` uses `VSync(-1)` to choose
 time-varying image-copy frames.
 No current game C uses the header's simple-pad interfaces.
 
@@ -1504,9 +2045,11 @@ These three memory-card-adjacent headers are not interchangeable.
 separate `Mcx` device command family, and `mcgui.h` combines card metadata
 with background, controller, sound, texture, and cursor resources for
 `McGuiSave`/`McGuiLoad`. Matching memory-card dialog C includes `libmcrd.h`
-for `MemCardStart`, `MemCardSync`, and `MemCardStop`. No current game C
-includes `libmcx.h` or `mcgui.h`, so those rows document the imported header
-boundaries rather than claiming a resident function identity.
+for `MemCardStart`, `MemCardSync`, and `MemCardStop`. In the Japanese and
+PAL builds it also includes `libmcx.h` for the PocketStation calls
+described under "Regional-only LIBMCX". No current game C includes
+`mcgui.h`, so that row documents the imported header boundary rather than
+claiming a resident function identity.
 
 The real `src/psyq/libds.h` and `src/psyq/libcd.h` provide parallel record
 families. The resident file-search anchor is `DsSearchFile`; matching
@@ -1575,6 +2118,15 @@ game's published input state. Matching `Input_ReadRawPads`, called from
 | `+1` | Controller/type byte; the game requires its low nibble to be nonzero. |
 | `+2`, `+3` | Active-low 16-bit button word, read in high-byte/low-byte order. |
 
+`input.h` now declares the global as two `InputRawPadPacket` records rather
+than one flat byte array. The record names only these four consumed bytes
+(`status`, `format`, `buttons_hi`, `buttons_lo`); the remaining receive
+storage is an uninterpreted `payload`. Its asserted size is still
+`INPUT_RAW_PAD_BUFFER_SIZE`, including the existing European wrapper's
+`0x24` allocation. This is a storage view, not a claim that every controller
+transmits a fixed-size packet. `InitPAD` still receives byte pointers and
+the same per-port lengths. The established global symbol is retained.
+
 The parser XORs the button word with `0xFFFF`, turning pressed buttons into
 set bits. Port 1 is accumulated into the low half of
 `gInput_dwPendingHeld`; port 2 is shifted into the high half. This agrees with
@@ -1590,6 +2142,14 @@ while `INPUT_PENDING_HIGH_BIT` is the unsigned top bit of the combined word.
 The decoder's byte order, pending-word accumulation, and low-half/high-half
 volatile publication order remain unchanged.
 
+[retired `test_input_raw_pad_packets.py`](https://github.com/krystalgamer/memories-decomp/blob/4b5667dae10ffb9c72df1a242ee060e654214ae1/tools/project/tests/test_input_raw_pad_packets.py) compares the resident
+decoder with an independent byte-layout oracle in native ILP32 builds at
+O0 and O2. Each build covers all 65,536 button words and every status/format
+byte pair, for 131,072 cases, including independent port validity, nonzero
+pending masks and unchanged receive-buffer contents. This is a decoder
+witness, not controller hardware or SDK emulation; the complete retail
+executable match remains the code-generation acceptance gate.
+
 The two default repeat settings are counter states, not two independent
 durations. `Input_InitPads` and `Main_ResetFrontendRuntime` set
 `gInput_bRepeatDelay` to `INPUT_REPEAT_THRESHOLD` (`24`) and
@@ -1602,10 +2162,10 @@ For one continuously held button starting from a zero counter and a unit
 increment on every update, the per-button generator emits on updates
 `1, 24, 28, 32, 36, ...`. The subsequent spacing is four updates, not twenty.
 This calculation precedes the saved-event merge and does not establish a
-frame or millisecond interval: `D_8009B0D8` supplies the increment, and byte
+frame or millisecond interval: `gGraphics_nBaseFrameStep` supplies the increment, and byte
 truncation occurs before the threshold comparison.
 
-The game-side consumers `func_80020988` and `DebugMenu_Update` use the named
+The game-side consumers `Duel_UpdateCardUseConfirmation` and `DebugMenu_Update` use the named
 direction and button masks in `input.h` without merging their repeat and
 newly-pressed reads. The former accepts the confirm/cancel union but tests
 Cancel first when choosing its return value. The latter retains its separate
@@ -1658,7 +2218,7 @@ to one byte, submits the command and parameter pointer, then repeatedly polls
 the command handle while passing through the caller's result pointer. It
 returns one only when the internal completion code is `2`, and zero when
 command submission fails. Game callers corroborate the command contract:
-`func_8005C62C` issues command `0x02` (`CdlSetloc`) followed by `0x16`
+`Movie_SeekAndStartRead` issues command `0x02` (`CdlSetloc`) followed by `0x16`
 (`CdlSeekP`), while another caller loops on command `0x09` (`CdlPause`).
 
 `CdFlush` at `0x8007E350` calls `0x8007BE00`, which clears the
@@ -1685,20 +2245,22 @@ library variant.
 
 ### Rectangle layout evidence
 
-`Duel_SetupCardRecord` builds two consecutive eight-byte records in `D_80177EA4`.
+`Duel_SetupCardRecord` builds two consecutive eight-byte records in
+`gDuel_aCardUploadRects` (originally `D_80177EA4`).
 Each record receives signed halfword stores at offsets `0`, `2`, `4`, and `6`,
 then is passed to the resident `LoadImage` function at `0x8007F978`:
 
 | Record | `+0` | `+2` | `+4` | `+6` |
 |---|---|---|---|---|
 | card image | x coordinate | y coordinate | width `0x14` | height `0x20` |
-| palette row | x coordinate `0x380` | y coordinate | width `0x40` | height `1` |
+| auxiliary row | x coordinate `0x380` | y coordinate | width `0x40` | height `1` |
 
 This verifies the Psy-Q `RECT` ABI surface as four signed 16-bit fields in
 `x`, `y`, `w`, `h` order and a total size of eight bytes. The declaration
 lives in the real `src/psyq/libgpu.h`; `Duel_SetupCardRecord` uses it for both GPU
-transfer rectangles while retaining the original byte-offset arithmetic that
-selects each record.
+transfer rectangles while retaining the original paired-slot indexing that
+selects each record. The layout and `LoadImage` calls establish the upload
+role independently of the auxiliary row's contents.
 
 Before replacing a local definition:
 
@@ -1736,7 +2298,7 @@ The accepted `gcc_2_8_1_g8_split_psyq_rtps` profile now uses
 `tools/project/normalize_psyq_rtps.py` to translate only the RTPS marker to
 `0x4A180001`; `func_80015D18` uses that path. The
 `gcc_2_8_1_g8_split_psyq_rtps_no_cse_skip_blocks` variant used by
-`func_80029934` changes only the named CSE option, not this translation.
+`Library_DrawWireframeGlobe` changes only the named CSE option, not this translation.
 
 This is not a general GTE allowance. The RTPS profiles still accept only the
 exact official `gte_ldv0`, `gte_rtps`, and `gte_stsxy` expansions. The
@@ -1761,23 +2323,23 @@ The existing C sources expose several useful starting points:
 | Current source pattern | SDK target | Required proof |
 |---|---|---|
 | Local `InitPAD` / `StartPAD` declarations | `libapi.h` | Initial migration complete in `src/game/input_pads.c`; the real prototypes preserve the exact build. |
-| Local four-byte CD position buffers | `DslLOC` in `libds.h`; `CdlLOC` in `libcd.h` | Typed migration is established in [`file_stream.c`](../src/game/file_stream.c) and `Movie_WaitAndDecodeFrame` in [`movie_frame_pipeline.c`](../src/game/movie_frame_pipeline.c): `File_GetPosition` explicitly views `DslFILE.pos` as `CdlLOC`, while movie streaming keeps native `CdlLOC` storage; [`func_8005C62C.c`](../src/game/func_8005C62C.c) retains an integer parameter and converts it to `u8 *` at the two `CdControlB` calls and to `DslLOC *` at the `DsRead2` boundary. |
-| `DslFILE` in [`libds.h`](../src/psyq/libds.h) | Ds file-search result | Migration complete in [`file_stream.c`](../src/game/file_stream.c) and `File_Exists` in [`file_cd_helpers.c`](../src/game/file_cd_helpers.c); the latter preserves its integer wrapper interface with explicit casts at the SDK boundary. |
-| Local movie-sector metadata | `StHEADER` in `libcd.h` / `libds.h` | Native migration is established by `Movie_WaitAndDecodeFrame` in [`movie_frame_pipeline.c`](../src/game/movie_frame_pipeline.c): `StGetNext` supplies the typed header, whose `loc`, `nSectors`, `frameCount`, `width`, and `height` fields drive stream bounds and frame geometry; `libpress.h` remains the separate owner of the `DecDCT*` codec interfaces. |
-| Game-owned movie work-area prefix | `DECDCTTAB` in `libpress.h` | ABI-compatible submission boundaries are established across [`func_8005B8A0.c`](../src/game/func_8005B8A0.c) and `Movie_WaitAndDecodeFrame` in [`movie_frame_pipeline.c`](../src/game/movie_frame_pipeline.c): the 34,816-entry `u16` table occupies exactly `0x11000` bytes at the work-area base, the CD ring begins immediately afterward, and `DecDCTvlc2` receives the same base as its table argument; retain the shared `u8 *` because the rest of the allocation contains unrelated streaming state. |
+| Local four-byte CD position buffers | `DslLOC` in `libds.h`; `CdlLOC` in `libcd.h` | Typed migration is established in [`file_transfer_runtime.c`](../src/game/file_transfer_runtime.c) and `Movie_WaitAndDecodeFrame` in [`movie_frame_pipeline.c`](../src/game/movie_pipeline.c): `File_GetPosition` explicitly views `DslFILE.pos` as `CdlLOC`, while movie streaming keeps native `CdlLOC` storage; [`mdec_sync.c`](../src/game/movie_pipeline.c) defines `Movie_SeekAndStartRead` with a native `CdlLOC *` parameter, converts it to `u8 *` at the two `CdControlB` calls, and to `DslLOC *` at the `DsRead2` boundary. |
+| `DslFILE` in [`libds.h`](../src/psyq/libds.h) | Ds file-search result | Migration complete in [`file_transfer_runtime.c`](../src/game/file_transfer_runtime.c) and `File_Exists` in [`file_cd_helpers.c`](../src/game/movie_pipeline.c); the latter preserves its integer wrapper interface with explicit casts at the SDK boundary. |
+| Local movie-sector metadata | `StHEADER` in `libcd.h` / `libds.h` | Native migration is established by `Movie_WaitAndDecodeFrame` in [`movie_frame_pipeline.c`](../src/game/movie_pipeline.c): `StGetNext` supplies the typed header, whose `loc`, `nSectors`, `frameCount`, `width`, and `height` fields drive stream bounds and frame geometry; `libpress.h` remains the separate owner of the `DecDCT*` codec interfaces. |
+| Game-owned movie work-area prefix | `DECDCTTAB` in `libpress.h` | ABI-compatible submission boundaries are established across [`movie_frame_pipeline.c`](../src/game/movie_pipeline.c) and `Movie_WaitAndDecodeFrame` in [`movie_frame_pipeline.c`](../src/game/movie_pipeline.c): the 34,816-entry `u16` table occupies exactly `0x11000` bytes at the work-area base, the CD ring begins immediately afterward, and `DecDCTvlc2` receives the same base as its table argument; retain the shared `u8 *` because the rest of the allocation contains unrelated streaming state. |
 | Local 40-byte memory-card directory buffers | `DIRENTRY` in `kernel.h`; `firstfile` / `nextfile` in `libapi.h` | Migration complete in `mem_card_driver.c`: its size guard ties the SDK record to `MEM_CARD_DIRECTORY_ENTRY_SIZE`, and `DIRENTRY *` stepping drives enumeration; the free-space and name consumers deliberately retain byte-oriented 40-byte views. |
-| `RECT` in `src/psyq/libgpu.h` | GPU transfer rectangle | Typed migration is established in `Duel_SetupCardRecord`, the native local `RECT` records in [`main_menu_load_package_stage.c`](../src/game/main_menu_load_package_stage.c) and `func_800533D8`, and `func_80057544`/`func_800577B0` in [`model_texture_transfer.c`](../src/game/model_texture_transfer.c); preserve byte-offset selection and layout-compatible casts elsewhere when exact code generation requires them. |
+| `RECT` in `src/psyq/libgpu.h` | GPU transfer rectangle | Typed migration is established in `Duel_SetupCardRecord`, the native local `RECT` records in [`main_menu_load_package_stage.c`](../src/game/main_menu_load_package_stage.c) and `Model_ResetSceneState`, and `func_80057544`/`func_800577B0` in [`model_slot_control.c`](../src/game/model.c); preserve byte-offset selection and layout-compatible casts elsewhere when exact code generation requires them. |
 | Game-owned TIM metadata buffer | `GsIMAGE` in `libgs.h` | ABI-compatible migration is established in `model_texture_upload.c`: `GsGetTimInfo` fills the 28-byte local texture record, whose image and CLUT rectangles and pointers are then consumed through a native local `RECT` by the upload path; retain `ModelTextureParams` because later mode-specific coordinate edits are game-owned. |
-| Game-owned 2D primitive builders and ordering-table pointers | `GsSPRITE`, `GsBOXF`, and `GsOT` in `libgs.h` | ABI-compatible submission boundaries are established in `checkerboard_background.c`, `duel_card_stat_display.c`, `func_80031784.c`, and `fade_runtime.c`: local records and opaque ordering-table pointers are cast only for `GsSortFastSprite` or `GsSortBoxFill`; retain the local builders because their scratchpad word/halfword access shapes and submitted field subsets are exact-code evidence. |
+| Game-owned 2D primitive builders and ordering-table pointers | `GsSPRITE`, `GsBOXF`, and `GsOT` in `libgs.h` | ABI-compatible submission boundaries are established in `checkerboard_background.c`, `build_deck.c` and `fade_runtime.c`: local records and opaque ordering-table pointers are cast only for `GsSortFastSprite` or `GsSortBoxFill`; retain the local builders because their scratchpad word/halfword access shapes and submitted field subsets are exact-code evidence. |
 | Local `MoveImage` / `LoadImage2` / `StoreImage2` / `IsIdleGPU` declarations | `libgpu.h` | Initial migration complete in `Model_ApplyTextureTint`; the four adjacent signed halfwords remain a local rectangle-compatible view. |
-| Local `DrawSync` declaration | `libgpu.h` | Initial migration complete in `model_handler_registry.c`; mode `0` waits for queued GPU work after model primitive dispatch. |
-| Local draw/display environment buffers | `DRAWENV` and `DISPENV` | Migrations complete at two proven consumers: `file_cd_helpers.c` uses `DISPENV.disp` with `GetDispEnv` / `MoveImage2`, while `Movie_DecodeAndPresentFrame` in [`movie_frame_pipeline.c`](../src/game/movie_frame_pipeline.c) uses `DRAWENV.clip.x/y` with `GetDrawEnv` to center decoded movie frames; other buffers still require complete size, alignment, and field-use evidence. |
-| Game-owned camera records | `GsRVIEW2` in `libgs.h` | Native migration is established for the embedded record at object offset `+0x10` in `view_state_orbit.c`; the separate 32-byte block at `0x800F56F0` is submitted through layout-compatible casts in `model_scene_setup.c` and `model_scene_states.c`, while other matching users retain eight-word or field-specific views for exact code generation. |
-| Local vector and matrix records | `SVECTOR`, `VECTOR`, `MATRIX` | Partial migration established: `model_build_camera_relative_coordinate_unit.c` uses native `SVECTOR` and `MATRIX` storage, while projection paths use layout-compatible SDK casts for `RotAverage3`, `ScaleMatrix`, `GsSetLsMatrix`, and `SetRotMatrix`; retain local render records where full layout or exact code generation is not proven. |
-| Local GTE and GPU function declarations | `libgte.h`, `libgpu.h` | Naming the library functions removed the reason these files had private declarations. `main_run_boot_sequence.c` (`FntLoad`), `model_build_camera_relative_coordinate_unit.c` and matching `func_800580D4` (`RotMatrix_gte`, `RotMatrixZXY`), `func_8005922C.c` (`RotMatrixYXZ_gte`), `func_80052D2C.c` (`RotMatrix_gte`), `model_slot_properties.c` (`RotTrans`), matching `func_80041E7C` and the retained `func_80041F90` candidate (`RotMatrixZYX_gte`) now take the prototype from the header and cast at the call where the game's own pointer types differ, and matching [`func_80015EF4`](../src/game/func_80015EF4.c) drops its own `RotColorDpq` and `RotMatrixZYX_gte` declarations the same way. Adopting the real return types changed nothing: the build stays byte-identical. |
-| Decoded-audio buffers inside `g_SDValue` | `SpuDecodedData` in `libspu.h` | ABI-compatible migration established in `func_80045054` (now grouped in `src/game/sound_output_state.c`), which passes the `0x1000`-byte region at `g_SDValue+0x53C` to `SpuReadDecodedData`; retain the shared `SDValue` byte-array split because other matching users require narrower views. |
-| Game-owned voice attribute blocks | `SpuVoiceAttr` in `libspu.h` | ABI-compatible migration is established in the candidates `func_8004A43C` and `SD_SetVoiceVolume` (formerly in `sound_voice_setup.c` and `sound_voice_volume.c`), and in `SD_ApplyVoiceSlotVolume` (grouped in `sound_voice_selection.c`), `SD_MuteSecondaryVoices` and `SD_RestoreSecondaryVoiceVolumes` (formerly in `sound_secondary_playback.c`): each passes a layout-compatible state block or temporary packet to `SpuSetVoiceAttr`; retain the local records because only their submitted fields and masks are proven. |
-| Game-owned common output attribute block | `SpuCommonAttr` in `libspu.h` | ABI-compatible migration is established in `sound_output_transition.c`: `func_8004671C` fills its 40-byte local record and passes it to `SpuSetCommonAttr`; retain the local `Entry` layout because only the submitted fields and exact compiler shape are proven. `field14` aligns with `cd.reverb`, but mask `707` omits `SPU_COMMON_CDREV`, so that identity is positional only. |
+| Local `DrawSync` declaration | `libgpu.h` | Initial migration complete in `model_primitive_handler.c`; mode `0` waits for queued GPU work after model primitive dispatch. |
+| Local draw/display environment buffers | `DRAWENV` and `DISPENV` | Migrations complete at two proven consumers: `file_cd_helpers.c` uses `DISPENV.disp` with `GetDispEnv` / `MoveImage2`, while `Movie_DecodeAndPresentFrame` in [`movie_frame_pipeline.c`](../src/game/movie_pipeline.c) uses `DRAWENV.clip.x/y` with `GetDrawEnv` to center decoded movie frames; other buffers still require complete size, alignment, and field-use evidence. |
+| Game-owned camera records | `GsRVIEW2` in `libgs.h` | Native migration is established for the embedded record at object offset `+0x10` in `view_state_orbit.c`; the separate 32-byte block at `0x800F56F0` is submitted through layout-compatible casts in `model_scene_controllers.c` and `model_scene_runtime.c`, while other matching users retain eight-word or field-specific views for exact code generation. |
+| Local vector and matrix records | `SVECTOR`, `VECTOR`, `MATRIX` | Partial migration established: `model_slot_support.c` uses native `SVECTOR` and `MATRIX` storage, while projection paths use layout-compatible SDK casts for `RotAverage3`, `ScaleMatrix`, `GsSetLsMatrix`, and `SetRotMatrix`; retain local render records where full layout or exact code generation is not proven. |
+| Local GTE and GPU function declarations | `libgte.h`, `libgpu.h` | Naming the library functions removed the reason these files had private declarations. `main_boot_frontend.c` (`FntLoad`), `model_slot_support.c` and matching `func_800580D4` (`RotMatrix_gte`, `RotMatrixZXY`), `model_slot_support.c` (`RotMatrixYXZ_gte`), `model_scene_controllers.c` (`RotMatrix_gte`), `model_slot_support.c` (`RotTrans`), matching `DisplayObject_ProjectPackedRotationFacing` and the retained `DisplayObject_ProjectRotationFacing` candidate (`RotMatrixZYX_gte`) now take the prototype from the header and cast at the call where the game's own pointer types differ, and matching [`Duel_RenderFieldCard3D`](../src/game/duel_scene.c) drops its own `RotColorDpq` and `RotMatrixZYX_gte` declarations the same way. Adopting the real return types changed nothing: the build stays byte-identical. |
+| Decoded-audio buffers inside `g_SDValue` | `SpuDecodedData` in `libspu.h` | ABI-compatible migration established in `SD_MeasureCdAudioLevel` (now grouped in `src/game/sound_output_state.c`), which passes the `0x1000`-byte region at `g_SDValue+0x53C` to `SpuReadDecodedData`; retain the shared `SDValue` byte-array split because other matching users require narrower views. |
+| Game-owned voice attribute blocks | `SpuVoiceAttr` in `libspu.h` | ABI-compatible migration is established in the candidates `SD_UpdateSecondaryObjectPitch` and `SD_SetVoiceVolume` (formerly in `sound_voice_setup.c` and `sound_voice_volume.c`), and in `SD_ApplyVoiceSlotVolume` (grouped in `sound_voice_selection.c`), `SD_MuteSecondaryVoices` and `SD_RestoreSecondaryVoiceVolumes` (formerly in `sound_secondary_playback.c`): each passes a layout-compatible state block or temporary packet to `SpuSetVoiceAttr`; retain the local records because only their submitted fields and masks are proven. |
+| Game-owned common output attribute block | `SpuCommonAttr` in `libspu.h` | ABI-compatible migration is established in `sound_output_transition.c`: `SD_InitSpuCommonVolume` fills its 40-byte local record and passes it to `SpuSetCommonAttr`; retain the local `Entry` layout because only the submitted fields and exact compiler shape are proven. `field14` aligns with `cd.reverb`, but mask `707` omits `SPU_COMMON_CDREV`, so that identity is positional only. |
 | Memory-card I/O event lifecycle | `OpenEvent` / `EnableEvent` / `CloseEvent`, `SwCARD` / `HwCARD`, and `EvSp*` / `EvMdINTR` constants | Migration complete in `mem_card_driver.c`: the eight `long` handles remain game-owned storage while the callbacks, constants, and prototypes come from `libapi.h`. |
 
 These migrations are game-source refactors and must remain byte-identical.

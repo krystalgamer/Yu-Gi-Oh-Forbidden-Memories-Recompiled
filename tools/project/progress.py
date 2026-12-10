@@ -8,12 +8,21 @@ import sys
 from pathlib import Path
 from typing import Any
 
+from classify_functions import (
+    ClassificationError,
+    classify_function,
+    load_regions,
+    validate_coverage,
+)
 from function_inventory import (
     Function,
     InventoryError,
     load_inventory,
     parse_generated_function_tree,
+    validate_function_order,
 )
+from overlay_extract import OverlayError, load_manifest as load_overlay_manifest
+from regional_inventory import load_matching_ranges
 from workspace import WorkspaceError, require_workspace_root, resolve_within
 
 
@@ -38,12 +47,16 @@ def parse_integer(value: Any, description: str) -> int:
     raise ProgressError(f"{description} must be an integer or integer string")
 
 
-def load_text_size(root: Path) -> int:
+def load_image_map(root: Path, config: str) -> dict[str, Any]:
     path = resolve_within(
-        root, "config/slus_01411/image_map.json", must_exist=True
+        root, f"{config}/image_map.json", must_exist=True
     )
     with path.open("r", encoding="utf-8") as handle:
-        image_map = json.load(handle)
+        return json.load(handle)
+
+
+def load_text_size(root: Path, config: str = "config/slus_01411") -> int:
+    image_map = load_image_map(root, config)
     for region in image_map["regions"]:
         if region["name"] == "text":
             start = parse_integer(region["file_start"], "text.file_start")
@@ -189,12 +202,28 @@ def format_percentage(value: int, total: int) -> str:
     return f"{value / total:.2%}"
 
 
+def overlay_copies(module: dict[str, Any]) -> int:
+    """Number of physical images a module stands for, counting its duplicates."""
+    return 1 + len(module.get("duplicate_sector_offsets") or [])
+
+
 def load_overlay_inventories(root: Path) -> dict[str, dict[str, int]]:
     directory = resolve_within(root, "config/slus_01411/overlays")
+    _, modules = load_overlay_manifest(root, "usa")
+    copies = {
+        Path(module["layout"]).stem: overlay_copies(module)
+        for module in modules
+        if isinstance(module.get("layout"), str)
+    }
     overlays: dict[str, dict[str, int]] = {}
     for path in sorted(directory.glob("*_functions.csv")):
         name = path.name[: -len("_functions.csv")]
         functions = load_inventory(path)
+        for function in functions:
+            if function.module != f"overlay/{name}":
+                raise ProgressError(
+                    f"{name}: unexpected function module {function.module}"
+                )
         matching = [
             function for function in functions if function.status == "matching_c"
         ]
@@ -203,95 +232,236 @@ def load_overlay_inventories(root: Path) -> dict[str, dict[str, int]]:
             "function_bytes": sum(function.size for function in functions),
             "matching_c_function_count": len(matching),
             "matching_c_bytes": sum(function.size for function in matching),
+            "copies": copies.get(name, 1),
         }
     return overlays
 
 
-def render_overlay_progress(overlays: dict[str, dict[str, int]]) -> list[str]:
-    if not overlays:
-        return []
-    lines = [
-        "Runtime overlay modules:",
-        "",
-        "| Module | Matching C functions | Matching C bytes |",
-        "|---|---:|---:|",
-    ]
-    for name in sorted(overlays):
-        overlay = overlays[name]
-        count = overlay["matching_c_function_count"]
-        total_count = overlay["function_count"]
-        matched = overlay["matching_c_bytes"]
-        total_bytes = overlay["function_bytes"]
-        lines.append(
-            f"| `{name}` | "
-            f"{count:,} / {total_count:,} "
-            f"({format_percentage(count, total_count)}) | "
-            f"{format_bytes(matched)} / {format_bytes(total_bytes)} "
-            f"({format_percentage(matched, total_bytes)}) |"
+def load_japanese_overlay_inventories(root: Path) -> dict[str, dict[str, int]]:
+    return load_regional_overlay_inventories(
+        root, region="japan", config="config/slpm_86398", region_name="Japanese"
+    )
+
+
+def load_european_overlay_inventories(root: Path) -> dict[str, dict[str, int]]:
+    return load_regional_overlay_inventories(
+        root, region="europe", config="config/sles_03947", region_name="European"
+    )
+
+
+def load_spanish_overlay_inventories(root: Path) -> dict[str, dict[str, int]]:
+    return load_regional_overlay_inventories(
+        root, region="spain", config="config/sles_03951", region_name="Spanish"
+    )
+
+
+def load_italian_overlay_inventories(root: Path) -> dict[str, dict[str, int]]:
+    return load_regional_overlay_inventories(
+        root, region="italy", config="config/sles_03950", region_name="Italian"
+    )
+
+
+def load_german_overlay_inventories(root: Path) -> dict[str, dict[str, int]]:
+    return load_regional_overlay_inventories(
+        root, region="germany", config="config/sles_03949", region_name="German"
+    )
+
+
+def load_regional_overlay_inventories(
+    root: Path, *, region: str, config: str, region_name: str
+) -> dict[str, dict[str, int]]:
+    sector_size, modules = load_overlay_manifest(root, region)
+    directory = resolve_within(root, f"{config}/overlays", must_exist=True)
+    overlays: dict[str, dict[str, int]] = {}
+    for module in modules:
+        layout_name = module.get("layout")
+        if not isinstance(layout_name, str) or not layout_name:
+            raise ProgressError(f"{module['name']}: missing overlay layout")
+        layout = resolve_within(root, layout_name, must_exist=True)
+        name = layout.stem
+        if (
+            layout.parent != directory
+            or module["name"] != f"{region_name.lower()}_{name}"
+        ):
+            raise ProgressError(
+                f"{module['name']}: invalid {region_name} overlay layout"
+            )
+        if name in overlays:
+            raise ProgressError(f"duplicate {region_name} overlay layout: {name}")
+
+        manifest_path = resolve_within(
+            root,
+            layout.with_name(f"{name}_matching_c.json").relative_to(root),
+            must_exist=True,
         )
-    lines.append("")
-    return lines
+        start = parse_integer(module["load_address"], f"{name}.load_address")
+        sectors = parse_integer(module["sector_count"], f"{name}.sector_count")
+        if sectors <= 0:
+            raise ProgressError(f"{name}: sector_count must be positive")
+        end = start + sectors * sector_size
+        ranges = load_matching_ranges(manifest_path)
+        inventory_path = resolve_within(
+            root,
+            layout.with_name(f"{name}_functions.csv").relative_to(root),
+            must_exist=True,
+        )
+        functions = load_inventory(inventory_path)
+        validate_overlay_inventory(
+            functions, ranges, start=start, end=end, name=name
+        )
+        matched = [function for function in functions if function.status == "matching_c"]
+        overlays[name] = {
+            "function_count": len(functions),
+            "function_bytes": sum(function.size for function in functions),
+            "matching_c_function_count": len(matched),
+            "matching_c_bytes": sum(function.size for function in matched),
+            "copies": overlay_copies(module),
+        }
+    return overlays
 
 
-def render_readme_progress(progress: dict[str, Any]) -> str:
-    game_count = progress["game_function_count"]
-    target_count = progress["decompilation_target_function_count"]
-    target_bytes = progress["decompilation_target_function_bytes"]
-    matching_count = progress["matching_c_function_count"]
-    matching_bytes = progress["matching_c_bytes"]
-    assembly_count = progress["assembly_function_count"]
-    assembly_bytes = progress["assembly_function_bytes"]
-    handwritten_count = progress["handwritten_function_count"]
-    handwritten_bytes = progress["handwritten_function_bytes"]
-    sdk_count = progress["sdk_function_count"]
-    sdk_bytes = progress["sdk_function_bytes"]
+def validate_overlay_inventory(
+    functions: list[Function],
+    ranges: list[tuple[int, int]],
+    *,
+    start: int,
+    end: int,
+    name: str,
+) -> None:
+    # Raw image baselines deliberately have no established function boundaries.
+    if functions:
+        validate_function_order(functions, f"{name} function inventory")
+    actual_matches: dict[int, int] = {}
+    for function in functions:
+        if not start <= function.address < function.address + function.size <= end:
+            raise ProgressError(f"{name}: function outside overlay image")
+        if function.module != f"overlay/{name}":
+            raise ProgressError(f"{name}: unexpected function module {function.module}")
+        if function.status not in {"matching_c", "unmatched_asm", "handwritten_asm"}:
+            raise ProgressError(f"{name}: unexpected function status {function.status}")
+        if function.status == "matching_c":
+            actual_matches[function.address] = function.size
+    if actual_matches != dict(ranges):
+        raise ProgressError(
+            f"{name}: matching-C inventory does not agree with the matching manifest"
+        )
 
+
+STATUS_COLUMNS = (
+    "credits",
+    "duel_effects",
+    "exodia",
+    "free_duel",
+    "main_menu",
+    "options",
+    "overworld",
+    "password",
+    "MODEL",
+)
+
+
+def overlay_column(name: str) -> str:
+    """Return the README status column that an overlay layout counts toward."""
+    # NA/JP register the Exodia helpers as SU.MRG MODEL images, and the PAL
+    # credits presentation is registered as model_intro.
+    if name.startswith("model_image_su_"):
+        return "exodia"
+    if name == "model_intro":
+        return "credits"
+    if name.startswith("model_"):
+        return "MODEL"
+    for prefix in ("exodia", "main_menu", "overworld", "password"):
+        if name == prefix or name.startswith(f"{prefix}_"):
+            return prefix
+    return name
+
+
+def summarize_overlay_columns(
+    overlays: dict[str, dict[str, int]],
+) -> dict[str, tuple[int, int]]:
+    columns: dict[str, list[int]] = {}
+    for name, overlay in overlays.items():
+        column = overlay_column(name)
+        # Regions register identical MODEL images either as separate modules or
+        # as duplicate offsets of one module; count every physical image once.
+        weight = overlay.get("copies", 1) if column == "MODEL" else 1
+        totals = columns.setdefault(column, [0, 0])
+        totals[0] += overlay["matching_c_function_count"] * weight
+        totals[1] += overlay["function_count"] * weight
+    return {name: (matched, total) for name, (matched, total) in columns.items()}
+
+
+def format_fraction(matched: int, total: int) -> str:
+    return f"{matched:,}/{total:,}"
+
+
+StatusRow = tuple[str, dict[str, Any], dict[str, str]]
+
+
+def render_status_table(rows: list[StatusRow]) -> str:
+    """Render one row per version; the third item maps a column to a note.
+
+    A note replaces a "—" cell, or is appended to a counted cell.
+    """
+    summaries = [summarize_overlay_columns(resident["overlays"]) for _, resident, _ in rows]
+    extra = sorted(
+        {name for summary in summaries for name in summary} - set(STATUS_COLUMNS)
+    )
+    columns = [*STATUS_COLUMNS, *extra]
+    lines = [
+        "| Version | Main exe | " + " | ".join(columns) + " |",
+        "|---|" + "---:|" * (len(columns) + 1),
+    ]
+    for (label, resident, notes), summary in zip(rows, summaries):
+        cells = [
+            format_fraction(
+                resident["matching_c_function_count"],
+                resident["decompilation_target_function_count"],
+            )
+        ]
+        for name in columns:
+            note = notes.get(name, "")
+            if name in summary:
+                cells.append(format_fraction(*summary[name]) + note)
+            else:
+                cells.append(note or "—")
+        lines.append(f"| {label} | " + " | ".join(cells) + " |")
+    return "\n".join(lines)
+
+
+def render_regional_progress(
+    north_american: dict[str, Any],
+    japanese: dict[str, Any],
+    european: dict[str, Any],
+    spanish: dict[str, Any],
+    french: dict[str, Any],
+    italian: dict[str, Any],
+    german: dict[str, Any],
+) -> str:
+    resident_options = {"options": "in main"}
+    both_password_copies = {"password": "\\*"}
+    rows: list[StatusRow] = [
+        ("North American (`SLUS-01411`)", north_american, resident_options),
+        ("Japanese (`SLPM-86398`)", japanese, resident_options),
+        ("European (`SLES-03947`)", european, both_password_copies),
+        ("French (`SLES-03948`)", french, both_password_copies),
+        ("German (`SLES-03949`)", german, both_password_copies),
+        ("Italian (`SLES-03950`)", italian, both_password_copies),
+        ("Spanish (`SLES-03951`)", spanish, both_password_copies),
+    ]
     return "\n".join(
         (
-            "| Metric | Current |",
-            "|---|---:|",
-            (
-                "| Game C-decompilation targets matched | "
-                f"**{matching_count:,} / {target_count:,} "
-                f"({format_percentage(matching_count, target_count)})** |"
-            ),
-            (
-                "| Game C-decompilation target bytes matched | "
-                f"**{format_bytes(matching_bytes)} / "
-                f"{format_bytes(target_bytes)} "
-                f"({format_percentage(matching_bytes, target_bytes)})** |"
-            ),
-            (
-                "| Remaining game C-decompilation targets | "
-                f"{assembly_count:,} "
-                f"{'function' if assembly_count == 1 else 'functions'}, "
-                f"{format_bytes(assembly_bytes)} |"
-            ),
-            (
-                "| Evidence-backed handwritten game assembly | "
-                f"{handwritten_count:,} functions, "
-                f"{format_bytes(handwritten_bytes)} |"
-            ),
-            f"| Total game-owned functions | {game_count:,} |",
-            (
-                "| Preserved Psy-Q CRT/SDK assembly | "
-                f"{sdk_count:,} functions, {format_bytes(sdk_bytes)} |"
-            ),
-            (
-                "| Total discovered functions | "
-                f"{progress['function_count']:,} |"
-            ),
-            (
-                "| Embedded/unassigned resident text | "
-                f"{format_bytes(progress['unassigned_text_bytes'])} |"
-            ),
+            render_status_table(rows),
             "",
-            *render_overlay_progress(progress.get("overlays", {})),
-            (
-                "_Generated from `config/slus_01411/functions.csv` and "
-                "`config/slus_01411/overlays/*_functions.csv` by "
-                "`tools/project/progress.py`._"
-            ),
+            "_Matched C functions / inventoried functions. Main exe counts "
+            "game-owned code (Psy-Q SDK assembly is kept as-is); MODEL sums "
+            "every other MODEL.MRG image once per disc location. Generated by `make progress` from "
+            "`config/*/functions.csv` and `config/*/overlays/*_functions.csv`._",
+            "",
+            "\\* Every version stores the combined name-entry/password module "
+            "twice, once for the name-entry package and once for the password "
+            "package. The PAL releases register both copies; North America and "
+            "Japan register only the password copy.",
         )
     )
 
@@ -315,11 +485,25 @@ def expected_readme(current: str, generated: str) -> str:
 
 
 def sync_readme(
-    root: Path, progress: dict[str, Any], *, check: bool
+    root: Path,
+    progress: dict[str, Any],
+    japanese: dict[str, Any],
+    european: dict[str, Any],
+    spanish: dict[str, Any],
+    french: dict[str, Any],
+    italian: dict[str, Any],
+    german: dict[str, Any],
+    *,
+    check: bool,
 ) -> str:
     path = resolve_within(root, "README.md", must_exist=True)
     current = path.read_text(encoding="utf-8")
-    expected = expected_readme(current, render_readme_progress(progress))
+    expected = expected_readme(
+        current, render_regional_progress(
+            progress, japanese, european, spanish, french, italian,
+            german,
+        )
+    )
     if check:
         if current != expected:
             raise ProgressError("README.md progress is stale; run make progress")
@@ -331,17 +515,7 @@ def sync_readme(
     return "updated"
 
 
-def calculate(root: Path) -> dict[str, Any]:
-    assembly_root = resolve_within(
-        root, "tmp/splat/asm", must_exist=True
-    )
-    generated = parse_generated_function_tree(assembly_root)
-    inventory_path = resolve_within(
-        root, "config/slus_01411/functions.csv", must_exist=True
-    )
-    functions = load_inventory(inventory_path)
-    validate_inventory(generated, functions)
-    text_bytes = load_text_size(root)
+def summarize_functions(functions: list[Function], text_bytes: int) -> dict[str, Any]:
     function_bytes = sum(function.size for function in functions)
     handwritten = [
         function for function in functions if function.status == "handwritten_asm"
@@ -378,8 +552,6 @@ def calculate(root: Path) -> dict[str, Any]:
         )
 
     return {
-        "target": "SLUS-01411",
-        "text_bytes": text_bytes,
         "function_count": len(functions),
         "function_bytes": function_bytes,
         "game_function_count": len(game),
@@ -395,8 +567,225 @@ def calculate(root: Path) -> dict[str, Any]:
         "matching_c_function_count": len(matching),
         "matching_c_bytes": matching_bytes,
         "modules": modules,
-        "overlays": load_overlay_inventories(root),
         "unassigned_text_bytes": text_bytes - function_bytes,
+    }
+
+
+def calculate(root: Path) -> dict[str, Any]:
+    assembly_root = resolve_within(
+        root, "tmp/splat/asm", must_exist=True
+    )
+    generated = parse_generated_function_tree(assembly_root)
+    inventory_path = resolve_within(
+        root, "config/slus_01411/functions.csv", must_exist=True
+    )
+    functions = load_inventory(inventory_path)
+    validate_inventory(generated, functions)
+    image_map = load_image_map(root, "config/slus_01411")
+    text_bytes = load_text_size(root)
+    return {
+        "target": "SLUS-01411",
+        "target_sha256": image_map["target_sha256"],
+        "text_bytes": text_bytes,
+        **summarize_functions(functions, text_bytes),
+        "overlays": load_overlay_inventories(root),
+    }
+
+
+def validate_regional_inventory(
+    root: Path,
+    functions: list[Function],
+    image_map: dict[str, Any],
+    *,
+    config: str,
+    region_name: str,
+) -> None:
+    regions_path = f"{config}/function_regions.json"
+    regions = load_regions(root, regions_path)
+    text_region = next(
+        (
+            region
+            for region in image_map["regions"]
+            if region.get("name") == "text"
+        ),
+        None,
+    )
+    if text_region is None:
+        raise ProgressError(f"{region_name} image map has no text region")
+    text_start = parse_integer(
+        text_region.get("vram_start"), f"{region_name} text.vram_start"
+    )
+    text_end = parse_integer(
+        text_region.get("vram_end"), f"{region_name} text.vram_end"
+    )
+    if regions[0]["start"] != text_start or regions[-1]["end"] != text_end:
+        raise ProgressError(
+            f"{regions_path}: regions must cover {region_name} resident text "
+            f"{text_start:#010x}..{text_end:#010x}"
+        )
+    validate_function_order(functions, f"{region_name} function inventory")
+    validate_coverage(functions, regions)
+    for function in functions:
+        classified = classify_function(function, regions)
+        if classified != function:
+            raise ProgressError(
+                f"{region_name} function {function.address:#010x} disagrees with "
+                f"{regions_path}"
+            )
+        if function.module == "game":
+            if function.status not in {
+                "matching_c", "unmatched_asm", "handwritten_asm"
+            }:
+                raise ProgressError(
+                    f"{region_name} game function {function.address:#010x} "
+                    "is not game code"
+                )
+        elif function.status != "sdk_asm" or function.module not in {
+            "psyq/crt", "psyq/sdk"
+        }:
+            raise ProgressError(
+                f"{region_name} non-game function {function.address:#010x} "
+                "is not SDK code"
+            )
+        if (
+            function.status == "matching_c"
+            and any(
+                region["start"] <= function.address < region["end"]
+                and region["status"] is not None
+                for region in regions
+            )
+        ):
+            raise ProgressError(
+                f"{region_name} matching C {function.address:#010x} "
+                "is in assembly region"
+            )
+
+    manifest = resolve_within(root, f"{config}/matching_c.json", must_exist=True)
+    expected = dict(load_matching_ranges(manifest))
+    actual = {
+        function.address: function.size
+        for function in functions if function.status == "matching_c"
+    }
+    if actual != expected:
+        raise ProgressError(
+            f"{region_name} matching-C inventory does not agree with "
+            "the matching manifest"
+        )
+
+
+def calculate_japanese(root: Path) -> dict[str, Any]:
+    config = "config/slpm_86398"
+    image_map = load_image_map(root, config)
+    assembly_root = resolve_within(
+        root, "tmp/splat/slpm_86398/asm", must_exist=True
+    )
+    generated = parse_generated_function_tree(assembly_root)
+    inventory_path = resolve_within(
+        root, f"{config}/functions.csv", must_exist=True
+    )
+    functions = load_inventory(inventory_path)
+    validate_inventory(generated, functions)
+    validate_regional_inventory(
+        root,
+        functions,
+        image_map,
+        config=config,
+        region_name="Japanese",
+    )
+    text_bytes = load_text_size(root, config)
+    metrics = summarize_functions(functions, text_bytes)
+    return {
+        "target": "SLPM-86398",
+        "target_sha256": image_map["target_sha256"],
+        "text_bytes": text_bytes,
+        **metrics,
+        "overlays": load_japanese_overlay_inventories(root),
+        "fallback_bytes": text_bytes - metrics["matching_c_bytes"],
+    }
+
+
+def calculate_european(root: Path) -> dict[str, Any]:
+    config = "config/sles_03947"
+    image_map = load_image_map(root, config)
+    assembly_root = resolve_within(
+        root, "tmp/splat/sles_03947/asm", must_exist=True
+    )
+    generated = parse_generated_function_tree(assembly_root)
+    inventory_path = resolve_within(
+        root, f"{config}/functions.csv", must_exist=True
+    )
+    functions = load_inventory(inventory_path)
+    validate_inventory(generated, functions)
+    validate_regional_inventory(
+        root,
+        functions,
+        image_map,
+        config=config,
+        region_name="European",
+    )
+    text_bytes = load_text_size(root, config)
+    metrics = summarize_functions(functions, text_bytes)
+    return {
+        "target": "SLES-03947",
+        "target_sha256": image_map["target_sha256"],
+        "text_bytes": text_bytes,
+        **metrics,
+        "overlays": load_european_overlay_inventories(root),
+        "fallback_bytes": text_bytes - metrics["matching_c_bytes"],
+    }
+
+
+def calculate_spanish(root: Path) -> dict[str, Any]:
+    return calculate_localized(
+        root, "sles_03951", "SLES-03951", "spain", "Spanish"
+    )
+
+
+def calculate_italian(root: Path) -> dict[str, Any]:
+    return calculate_localized(
+        root, "sles_03950", "SLES-03950", "italy", "Italian"
+    )
+
+
+def calculate_french(root: Path) -> dict[str, Any]:
+    return calculate_localized(
+        root, "sles_03948", "SLES-03948", "france", "French"
+    )
+
+
+def calculate_german(root: Path) -> dict[str, Any]:
+    return calculate_localized(
+        root, "sles_03949", "SLES-03949", "germany", "German"
+    )
+
+
+def calculate_localized(
+    root: Path, configuration: str, target: str, region: str, region_name: str
+) -> dict[str, Any]:
+    config = f"config/{configuration}"
+    image_map = load_image_map(root, config)
+    assembly_root = resolve_within(
+        root, f"tmp/splat/{configuration}/asm", must_exist=True
+    )
+    generated = parse_generated_function_tree(assembly_root)
+    functions = load_inventory(
+        resolve_within(root, f"{config}/functions.csv", must_exist=True)
+    )
+    validate_inventory(generated, functions)
+    validate_regional_inventory(
+        root, functions, image_map, config=config, region_name=region_name
+    )
+    text_bytes = load_text_size(root, config)
+    metrics = summarize_functions(functions, text_bytes)
+    return {
+        "target": target,
+        "target_sha256": image_map["target_sha256"],
+        "text_bytes": text_bytes,
+        **metrics,
+        "overlays": load_regional_overlay_inventories(
+            root, region=region, config=config, region_name=region_name
+        ),
+        "fallback_bytes": text_bytes - metrics["matching_c_bytes"],
     }
 
 
@@ -417,16 +806,39 @@ def main() -> int:
     try:
         root = require_workspace_root()
         progress = calculate(root)
+        japanese = calculate_japanese(root)
+        european = calculate_european(root)
+        spanish = calculate_spanish(root)
+        italian = calculate_italian(root)
+        french = calculate_french(root)
+        german = calculate_german(root)
         output = resolve_within(root, "tmp/reports/progress.json")
-        atomic_write_json(output, progress)
+        atomic_write_json(
+            output,
+            {
+                **progress, "japanese": japanese, "european": european,
+                "spanish": spanish,
+                "italian": italian,
+                "french": french,
+                "german": german,
+            },
+        )
         readme_status = sync_readme(
             root,
             progress,
+            japanese,
+            european,
+            spanish,
+            french,
+            italian,
+            german,
             check=arguments.check,
         )
     except (
+        ClassificationError,
         ProgressError,
         InventoryError,
+        OverlayError,
         WorkspaceError,
         OSError,
         UnicodeError,
@@ -452,8 +864,33 @@ def main() -> int:
     )
     print(f"assembly functions: {progress['assembly_function_bytes']:#x} bytes")
     print(f"matching C:         {progress['matching_c_bytes']:#x} bytes")
+    print(
+        "Japanese matching:  "
+        f"{japanese['matching_c_function_count']} functions, "
+        f"{japanese['matching_c_bytes']:#x} bytes"
+    )
+    print(
+        "European matching:  "
+        f"{european['matching_c_function_count']} functions, "
+        f"{european['matching_c_bytes']:#x} bytes"
+    )
+    print(
+        "Spanish matching:   "
+        f"{spanish['matching_c_function_count']} functions, "
+        f"{spanish['matching_c_bytes']:#x} bytes"
+    )
     print(f"unassigned text:    {progress['unassigned_text_bytes']:#x} bytes")
+    print(
+        "Italian matching:   "
+        f"{italian['matching_c_function_count']} functions, "
+        f"{italian['matching_c_bytes']:#x} bytes"
+    )
     print(f"report:             {output.relative_to(root)}")
+    print(
+        "German matching:    "
+        f"{german['matching_c_function_count']} functions, "
+        f"{german['matching_c_bytes']:#x} bytes"
+    )
     print(f"README.md:          {readme_status}")
     return 0
 

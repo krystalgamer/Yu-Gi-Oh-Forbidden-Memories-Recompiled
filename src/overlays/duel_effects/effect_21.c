@@ -1,7 +1,28 @@
 #include "../../types.h"
+#include "color_semantic_views.h"
 #include "effect_21.h"
+#include "../../game/shared_work_base.h"
+#include "geometry_semantic_views.h"
+#include "display_semantic_views.h"
+#include "swords_field_semantic_views.h"
+#include "../../game/duel_effect_object_pool.h"
 
-void func_8014E3EC(void *buffer, s32 phase)
+const VECTOR gDuelEffect_SwordsFieldInitialScale = { ONE, ONE, ONE, 0 };
+
+SVECTOR gDuelEffect_SwordsFieldTilePositions[10][2] = {
+    { { -152, 0, -108, 0 }, { -160, 0, 108, 0 } },
+    { { -108, 0, -112, 0 }, { -106, 0, 112, 0 } },
+    { { -94, 0, -109, 0 }, { -84, 0, 109, 0 } },
+    { { -66, 0, -61, 0 }, { -52, 0, 61, 0 } },
+    { { -17, 0, -106, 0 }, { -11, 0, 106, 0 } },
+    { { 25, 0, -101, 0 }, { 26, 0, 108, 0 } },
+    { { 39, 0, -94, 0 }, { 61, 0, 101, 0 } },
+    { { 72, 0, -74, 0 }, { 81, 0, 94, 0 } },
+    { { 118, 0, -110, 0 }, { 125, 0, 74, 0 } },
+    { { 149, 0, -86, 0 }, { 143, 0, 75, 0 } },
+};
+
+void DuelEffect_RunSwordsField(void *buffer, s32 phase)
 {
     DuelEffect21Work *slots[2];
     MATRIX world;
@@ -10,31 +31,32 @@ void func_8014E3EC(void *buffer, s32 phase)
     SVECTOR rotation;
     VECTOR scale;
     s32 i;
-    s32 a;
-    s32 b;
+    s32 first;
+    s32 second;
 
     memset(&position, 0, sizeof(position));
     memset(&rotation, 0, sizeof(rotation));
-    scale = D_80146158;
-    slots[0] = (DuelEffect21Work *)(D_80010000 + 0x2800);
-    slots[1] = (DuelEffect21Work *)(D_80010000 + 0x2880);
+    scale = gDuelEffect_SwordsFieldInitialScale;
+    /* The shared work area is a raw byte buffer; these slots live at fixed offsets. */
+    slots[0] = (DuelEffect21Work *)(gRuntime_pSharedWorkBase + 0x2800);
+    slots[1] = (DuelEffect21Work *)(gRuntime_pSharedWorkBase + 0x2880);
     if (phase >= 0) {
         if (slots[__builtin_abs(phase) % 2]->enabled != 0) {
-            func_8014F010((u8 *)&slots[__builtin_abs(phase) % 2]->color, 0);
+            DuelEffect_SetGrayColor(&slots[__builtin_abs(phase) % 2]->color, 0);
             slots[__builtin_abs(phase) % 2]->enabled = 0;
-            D_8009B264->field_1A = phase;
+            gDuelEffect_pActiveRequest->phase = phase;
         } else {
             for (i = 0; i < 10; i++) {
                 copyVector(&slots[__builtin_abs(phase) % 2]->positions[i],
-                           &D_8015AB68[i][phase % 2]);
+                           &gDuelEffect_SwordsFieldTilePositions[i][phase % 2]);
             }
             for (i = 0; i < 8; i++) {
-                a = rand() % 10;
-                b = rand() % 10;
-                func_8014FED4(&slots[__builtin_abs(phase) % 2]->positions[a],
-                             &slots[__builtin_abs(phase) % 2]->positions[b]);
+                first = rand() % 10;
+                second = rand() % 10;
+                DuelEffect_SwapVectorRecords(&slots[__builtin_abs(phase) % 2]->positions[first],
+                             &slots[__builtin_abs(phase) % 2]->positions[second]);
             }
-            func_8014F010((u8 *)&slots[__builtin_abs(phase) % 2]->color, 128);
+            DuelEffect_SetGrayColor(&slots[__builtin_abs(phase) % 2]->color, 128);
             /* The original initializes only tile 8 after the eight swaps. */
             slots[__builtin_abs(phase) % 2]->tiles[i] = rand() % 3;
             slots[__builtin_abs(phase) % 2]->enabled = 1;
@@ -49,17 +71,17 @@ void func_8014E3EC(void *buffer, s32 phase)
                     slots[__builtin_abs(phase) % 2]->offsets[i] = 0;
                 }
             }
-            D_8009B264->field_1A = ~(__builtin_abs(phase) % 2);
+            gDuelEffect_pActiveRequest->phase = ~(__builtin_abs(phase) % 2);
         }
     } else {
         Model_SetFrameStepOverride(1);
         PushMatrix();
-        world = *(MATRIX *)Model_GetLightSourceMatrix();
-        func_801513F4(&world, &saved, &position, &rotation, &scale, 2);
+        world = *Model_GetLightSourceMatrix();
+        DuelEffect_SetTransformMatrix(&world, &saved, &position, &rotation, &scale, 2);
         for (i = 0; i < slots[__builtin_abs(phase + 1) % 2]->count; i++) {
             copyVector(&position, &slots[__builtin_abs(phase + 1) % 2]->positions[i]);
             position.vy -= slots[__builtin_abs(phase + 1) % 2]->offsets[i];
-            func_80157494((u8 *)&slots[__builtin_abs(phase + 1) % 2]->color,
+            DuelEffect_DrawTranslatedTileRect(&slots[__builtin_abs(phase + 1) % 2]->color,
                          &position, 30, 80,
                          slots[__builtin_abs(phase + 1) % 2]->tiles[i]);
             slots[__builtin_abs(phase + 1) % 2]->tiles[i] =
@@ -67,10 +89,10 @@ void func_8014E3EC(void *buffer, s32 phase)
             if (slots[__builtin_abs(phase + 1) % 2]->offsets[i] != 0) {
                 slots[__builtin_abs(phase + 1) % 2]->offsets[i] -= 16;
             } else {
-                D_8009B264->field_1D = 1;
+                gDuelEffect_pActiveRequest->progress = 1;
                 slots[__builtin_abs(phase + 1) % 2]->offsets[i] = 0;
                 if (i == 9) {
-                    D_8009B264->field_1D = 2;
+                    gDuelEffect_pActiveRequest->progress = 2;
                 }
             }
         }
@@ -78,14 +100,14 @@ void func_8014E3EC(void *buffer, s32 phase)
             slots[__builtin_abs(phase + 1) % 2]->count = 10;
         }
         if (__builtin_abs(phase) > 2) {
-            func_80153F28((u8 *)&slots[__builtin_abs(phase + 1) % 2]->color, 4);
+            DuelEffect_DarkenColor(&slots[__builtin_abs(phase + 1) % 2]->color, 4);
         }
         PopMatrix();
-        if ((u16)func_8014D378((u8 *)&slots[__builtin_abs(phase + 1) % 2]->color) ||
+        if ((u16)DuelEffect_IsColorBlack(&slots[__builtin_abs(phase + 1) % 2]->color) ||
             slots[__builtin_abs(phase + 1) % 2]->enabled == 0) {
             slots[__builtin_abs(phase + 1) % 2]->enabled = 0;
-            func_8014F010((u8 *)&slots[__builtin_abs(phase + 1) % 2]->color, 0);
-            D_8009B261 = 1;
+            DuelEffect_SetGrayColor(&slots[__builtin_abs(phase + 1) % 2]->color, 0);
+            gDuelEffect_bRequestFinished = 1;
         }
     }
 }

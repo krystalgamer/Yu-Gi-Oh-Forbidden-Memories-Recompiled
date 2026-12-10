@@ -2,15 +2,18 @@
 #define YUGIOH_GAME_DUEL_EFFECT_COMMAND_TABLE_H
 
 #include "../types.h"
+#include "../port_ptr.h"
 
 struct DuelEffectChannel;
 
 /* The duel effect command table at 0x80090EAC.
  *
- * Every entry receives the active DuelEffectChannel. Left unsized
+ * gText_apfnPrimaryCommands and gDuelEffect_EntryHandlers follow it as
+ * separate tables with their own calling conventions.
+ * Every secondary entry receives the active DuelEffectChannel. Left unsized
  * deliberately: Text_DispatchSecondaryCommand selects an entry with a byte
  * taken from a bytecode stream, so nothing at the call site bounds the index
  * and a size here would assert more than is known. */
-extern void (*TRANSLATED_G32 D_80090EAC[])(struct DuelEffectChannel *);
+extern void (*TRANSLATED_G32 gText_SecondaryCommandHandlers[])(struct DuelEffectChannel *);
 
 #endif

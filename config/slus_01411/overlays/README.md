@@ -27,10 +27,8 @@ and trailing module data:
 | `0x5590-0x7800` | `0x8016D590-0x8016F800` | Remaining raw module data |
 
 The first function prologue begins at `0x801680B4`. The trailing boundary is
-required by references to `D_8016D400`. The first `0x190` bytes are one
-consumer-backed `PasswordModuleState`; linker aliases retain the historical
-interior symbol names used by generated assembly while the C object owns the
-storage.
+required by references to `gNameEntry_bStateFlags`. The first `0x190` bytes are
+separate C-defined variables, each bound once.
 
 Both Egypt overworld variants share one layout shape. They are separate
 modules because the resident loader picks the second package when campaign
@@ -46,6 +44,17 @@ story flag `0x47` is set, and their images differ:
 
 The `0x1E54` boundary is the word after the final `jr $ra` and its delay slot,
 which is identical in both variants.
+
+The duel-effect bank is the stage-7 terrain upload at `0x80146000`
+([notes](../../../notes/overlays/duel-effect-bank.md)). All seven terrain copies
+are identical, so one image is built and the other six are checked as
+duplicates:
+
+| File range | Runtime range | Content |
+|---:|---:|---|
+| `0x0000-0x02B0` | `0x80146000-0x801462B0` | Module word, tables and strings |
+| `0x02B0-0x14270` | `0x801462B0-0x8015A270` | MIPS text |
+| `0x14270-0x16000` | `0x8015A270-0x8015C000` | Remaining raw module data |
 
 Run `make match-overlays` to extract the configured modules, split them with
 their module-specific Splat layouts, assemble and link every generated source,
@@ -111,34 +120,32 @@ spellings: the values suggest module identifiers but do not establish their
 semantics. Their owning headers declare the exact four-byte objects.
 
 Main menu additionally maps the adjacent `0x18` bytes of `.rodata` through
-`module_rodata.c`. The typed `D_80180004` comparator table replaces the old
+`module_rodata.c`. The typed `gMainMenu_aCardSortComparators` comparator table replaces the old
 `D_80180000[1]` reach across the section boundary and emits six checked
 function relocations in retail order.
 
-Main menu also owns the complete loaded runtime-state prefix at
-`0x80184558-0x80185CD4`. `module_state.c` emits three consecutive typed
-objects for the frontend, value-setup, and Trade screens, including both
-722-card inventory rows. Their sizes and the consumer-supported nested
-strides are compile-time checked. `main_menu_linker_symbols.txt` preserves
-the historical interior names, including the overlapping array/scalar views
-at `D_801845BC`/`D_801845BE` and `D_80185CC8`/`D_80185CC9`. The remaining
-raw asset tail begins at module offset `0x5CD4`.
+Main menu's runtime state at `0x80184558-0x80185CD2` is common storage:
+`frontend.c`, `value_setup.c` and `trade_screen.c` declare the names they read
+as tentative definitions (`gcc_2_8_1_g0_split_comm`), including both 722-card
+inventory rows, and the `frontend_commons`, `value_setup_commons` and
+`trade_screen_commons` subsegments place them from `main_menu_symbols.txt`.
+The two bytes at `0x8018459E` between the first two blocks are linker fill
+(a `bin`). The remaining raw tail begins at module offset `0x5CD2`.
 
-Password also owns `0x8016D400-0x8016D590` as one zero-initialized
-`PasswordModuleState`. The single object avoids treating sparse interior labels
-as object extents: for example, `D_8016D440` is a four-pointer array and
-`D_8016D4DC` is a halfword even though the next generated labels are much
-farther away. `password_linker_symbols.txt` defines those historical names as
-offset aliases from `gPassword_ModuleState`; the object exports one
-section-defined owner with an exact `0x190`-byte `.data` section.
+Password's zero-initialized state at `0x8016D400-0x8016D4DE` is common
+storage declared by `name_entry_runtime.c` and `shop.c` and placed by the
+`name_entry_runtime_commons` subsegment. Sparse labels are not object
+extents: for example, `gPassword_apDigitCursorDecorations` is a four-pointer
+array even though the next label is 0x90 bytes farther away.
 
 Free Duel additionally maps its complete named state prefix at
 `0x80169030-0x801690A8` through `module_state.c`. The `0x78`-byte object
 section owns the 40-byte availability grid, thumb pointer, one unknown word,
-16-pointer sparkle pool, cursor pointer, and the four-byte storage whose low
-byte is `gFreeDuel_bScreenFlags`. The explicit storage view is required
-because GCC aligns separate byte definitions while retail places the three
-padding bytes directly after the live flag.
+16-pointer sparkle pool, cursor pointer, and `gFreeDuel_bScreenFlags`, defined
+as its four-byte word (the `FREE_DUEL_SCREEN_FLAGS_WORD` arm) while consumers
+read the live low byte. The word definition is required because GCC aligns
+separate byte definitions while retail places the three padding bytes
+directly after the live flag.
 
 Both overworld variants also compile the live location table from
 `overworld/location_table.c`: sixteen typed 66-byte records at
@@ -147,9 +154,10 @@ its own Splat segment between the live text and the remaining raw/alternate
 tail, so `.data` section ordering cannot move it behind the alternate text.
 See [`campaign-map-records.md`](../../../notes/overlays/campaign-map-records.md)
 for field evidence, boundary ownership and the preserved nonzero unknown
-bytes. The aligned live-state prefix at `0x801695C8-0x80169618` now comes
-from `overworld/live_state.c`, with one owning header for its 18 symbols.
-The two following flag bytes share a nonzero raw word and remain in assembly.
+bytes. The live state at `0x801695C8-0x8016961A` is common storage:
+`overworld/set_location.c` declares its 20 objects as tentative definitions
+and the `set_location_commons` subsegment places them; `live_state.h` keeps
+the declarations of the first 18.
 See [the state ownership evidence](../../../notes/overlays/live-state-data.md)
 for widths, alignment and the all-symbol address checks.
 The alternate routine's unresolved call into the live table at `0x80169230`
@@ -159,7 +167,10 @@ The alternate table at `0x80169E54-0x8016A274` now comes from the separate
 `overworld/alternate_location.c` unit, using its own existing record types.
 It is also sixteen 66-byte records and has the same bytes as the live table,
 but both allocations and their distinct consumer contracts remain intact.
-The residual blob starts at `0x2274`; no following state is included.
+The alternate state after it, `0x8016A274-0x8016A2CA`, is common storage
+too: `overworld/alternate_location_tick.c` declares it and the
+`alternate_location_tick_commons` subsegment places it. The residual bytes
+start at `0x22CA`.
 See [the alternate table evidence](../../../notes/overlays/alternate-location-data.md)
 for byte preservation and the interior-label audit.
 
@@ -172,3 +183,82 @@ The rest of the main-menu data remains assembly-owned. The prefix mapping
 stops before the first uncharacterised asset bytes rather than deriving their
 extent from the final state label, so this mapping advances but does not
 complete issue #2602.
+
+The credits package is the last 16 sectors of `SU.MRG` (sector `0x4C7`).
+`Model_UpdateCreditsPresentation` loads it to `0x80180000`, the main-menu
+slot, and uses it for
+the ending's text lines, alongside the model presentation. It calls
+`func_801807B0` once, then `func_80181C4C` and `func_80180A24`, and hands
+`0x80185CD4` inside it to `SD_SetMusicTrackBuffer`:
+
+| File range | Runtime range | Content |
+|---:|---:|---|
+| `0x0000-0x07B0` | `0x80180000-0x801807B0` | Credit strings, CLUT upload rectangles and a jump table |
+| `0x07B0-0x1D38` | `0x801807B0-0x80181D38` | MIPS text (six functions) |
+| `0x1D38-0x8000` | `0x80181D38-0x80188000` | Credit line tables, two line records and the music data |
+
+The `0x1D38` boundary is the word after the final `jr $ra` and its delay slot.
+
+The MODEL primaries are the per-model modules `MODEL.MRG` loads at `0x8013A000`
+(slot 0, sectors `record * 276 + 220`) and `0x8017A000` (slot 1, `+ 222`), two
+sectors each. Twenty North American images reuse the accepted Spanish primary C, now in
+`src/overlays/model_variant/` unchanged, with the same
+`gcc_2_8_1_g0_split` profile, layouts and descriptor owners:
+
+| Family | Models | Images | Matching functions | C bytes |
+|---|---|---:|---:|---:|
+| Copy (`copy.c`) | 150, 167 | 4 | 4 | 1104 |
+| Effect (`effect.c`) | 116, 370, 394, 707, 715 | 10 | 10 | 2160 |
+| Particle (`primary62.c`, `primary63.c`, `primary64.c`) | 8, 416, 141 | 6 | 6 | 13168 |
+
+Each North American slice sits at the same sector offset as its Spanish
+counterpart. Word by word, the only differences are the resident `jal`
+targets and the first header word, which is data. The resident bindings in
+the five `model_primary*_linker_symbols.txt` files come from those `jal`
+pairs, and each agrees with the address the North American executable already
+gives the name (for example `csin` at `0x80086BB0`, `Model_GetActiveSlotIndex` at
+`0x80058DCC`). As in the Spanish images, the descriptor prefixes are real
+storage and every tail stays unclassified, so these rows are not exhaustive
+MODEL coverage. See the
+[MODEL primary evidence](../../../notes/overlays/spanish-model-primary.md).
+
+The MODEL variants are the four 10-sector stages that follow each primary, at
+`record * 276 + 180`, `+ 190`, `+ 200` and `+ 210`, loaded at `0x8013B000`
+(slot 0) or `0x8017B000` (slot 1). They were built with gcc 2.7.2, and their C
+uses the `gcc_2_7_2_cdk_g0` profile (decompals/old-gcc `gcc-2.7.2-cdk`,
+installed by `make compiler-272-prebuilt`). 249 images are registered under
+fifty headers, 124 of them in slot 1. A slot-1 image includes its slot-0
+family's C, and model 54's, 110's, 159's, 401's and 410's images and the
+header-442/592 images are built from the Spanish variant C. Within a header,
+images with the same text share their C byte for byte; the note lists each family's C helpers and images.
+The C lives in `src/overlays/model_variant/` as `variant<header>_*.c`. See the
+[MODEL variant evidence](../../../notes/overlays/model-variants.md).
+
+Fourteen additional USA images use the older headers 71/201 and reuse the
+French header-88 C under `gcc_2_8_1_g0_split`. These are separate from the
+249 GCC 2.7.2 images above. Their complete suffixes remain unclassified raw
+data; see the [USA header-71 evidence](../../../notes/overlays/usa-model-variant71.md)
+for loader records, resident bindings and complete-image validation.
+
+Another 133 USA images, under thirty-four headers, are a single entry whose code
+is a French entry already matched in `src/overlays/model_variant/` (formerly `french_model_variant/`); they
+build from that French source under `gcc_2_8_1_g0_split`, with resident bindings
+read from the USA image's own `jal` targets. Thirty more differ from their French entry only
+in a regional constant (a CLUT or the screen height) and build through North
+American wrappers that set it. Forty-nine more add a North American work-size
+`printf` to their French entry, under a macro the wrappers define. The rest
+build from new North American C in
+`src/overlays/model_variant/variant<header>_entry.c`, with slot-1 images
+going through the matching `_slot1.c` wrapper. Each module's
+`_matching_c.json` records its source, so this README keeps no per-family
+list or image total for them; header-specific evidence lives in
+`notes/overlays/usa-model-variant<header>.md` where a note exists. See the
+[USA French-entry images](../../../notes/overlays/usa-model-french-entries.md).
+
+The 1,189 USA return-two primary images (headers 37 and 40) build their
+eight-byte `jr ra; li v0,2` entry from the accepted
+`model_variant/return_two.c` under
+`gcc_2_8_1_g0_split`, as `model_return_two_<model>_slot<0|1>` modules
+sharing one symbol file per slot. Each keeps its four-byte header and
+4,084-byte tail as unclassified data; see the
+[USA return-two promotion](../../../notes/overlays/spanish-model-return-two.md#usa-promotion).

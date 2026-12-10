@@ -15,7 +15,7 @@ before they become shared C types.
 
 ### Six-state card-move presentation
 
-`func_8001B170` (`0x8001B170`, 1552 bytes) matches all 388 instructions and
+`DuelScene_UpdateCardMove` (`0x8001B170`, 1552 bytes) matches all 388 instructions and
 the six-word table at `0x80010130` under ordinary `gcc_2_8_1_g8_split`.
 The source contains no local extern declarations, fixed registers, or inline
 assembly statements. It uses the existing staging header's tracked-symbol
@@ -41,8 +41,8 @@ differences were resolved by concrete data views and evaluation order:
 The field-record view begins at staging offset 0x4B6B4 and spans exactly
 `DUEL_CARD_RECORD_COUNT * sizeof(DuelCardRecord)` bytes to the existing deck
 view at 0x4B9FC. Static assertions preserve both offsets. The side-ID array
-view spans the adjacent signed bytes D_8009B360 and gDuel_bOpponentID; the
-existing scalar view remains unchanged for other consumers.
+declaration spans the adjacent signed bytes gDuel_bSide0ControllerSelector[0]
+and gDuel_bOpponentID; every consumer takes that one declaration.
 
 The initial 0x4000 guard selects state 4 before returning. States 1 and 2
 deliberately fall through, state 3 owns the position-choice dialog, and the
@@ -66,9 +66,8 @@ G0 split materializes the selector separately and changes allocation.
 No register pins, inline assembly, local externs, or compiler-profile changes
 are needed.
 
-The shared `ai.h` declaration retains the existing return-width distinction:
-the definition and fusion consumers use `s8`, while the leading range helpers
-in `ai_script_control_flow.c` select `s32` to preserve their two call sites
+The shared `ai.h` declaration is the definition's `s32` return (#8857),
+which the leading range helpers in `ai_script.c` use at their two call sites
 without extra sign extension.
 
 ### Sound command filtering without register pins
@@ -78,6 +77,8 @@ without extra sign extension.
 alignment. It uses ordinary `gcc_2_8_1_g8_split` and the existing
 `G_SDVALUE_IN_DATA` declaration in `sound.h`: no register pins, inline
 assembly, mixed small-data threshold, local extern, or new profile is needed.
+The attribute's only effect on the compiler output is to drop the
+`.extern g_SDValue, 4` line that would make MASPSX use `$gp`.
 Earlier candidate/pin measurements below remain historical evidence.
 
 The byte-cursor control flow was corroborated by the user-provided
@@ -244,7 +245,7 @@ Two conditions are easy to get wrong:
   emitting the same `lui $at` / `addu $at` / `lb` sequence as before.
 
 `func_80024D34` (`0x80024D34`, `0x48000` plus `0x36B8`) and
-[`Duel_HasAllExodiaPieces`](../../src/game/duel_draw_resolution.c) (`0x4B9FC`
+[`Duel_HasAllExodiaPieces`](../../src/game/duel_scene.c) (`0x4B9FC`
 in the same blob) are the two worked positives, both on `D_8015C424`.
 
 Register pins are not a substitute here either. GCC constant-folds through the
@@ -313,7 +314,7 @@ target actually has. When the source changes, require count and diff to agree
 before preferring a shape, and treat a candidate that falls *below* the
 target's count as a warning rather than as progress.
 
-`func_8005A3D0` (`0x8005A3D0`, 38 instructions) produced four of these in a
+`Model_FindBranchingChildCoord` (`0x8005A3D0`, 38 instructions) produced four of these in a
 row while the best honest candidate sat at 38 of 38 with 20 differences:
 
 | shape | instructions | diffs |
@@ -356,7 +357,7 @@ for (; j < n; j++, inner++) {
 }
 ```
 
-On `func_8005A3D0` that was worth three instructions, taking the body from 41
+On `Model_FindBranchingChildCoord` that was worth three instructions, taking the body from 41
 to exactly 38. Every body-first spelling reintroduces the fixup and returns to
 41: `do { … } while (j < n)`, `do { … } while (++j < n)`,
 `do { … } while (inner++, j < n)`, and `for (;;)` with two `break`s all score
@@ -385,14 +386,14 @@ applies to the second.
 `func_8004A764` (`0x8004A764`) is the schedule case. Its six terminal attempts
 were all recorded under `gcc_2_8_1_g0`, but the matched neighbour
 `func_8004A7C0` uses `gcc_2_8_1_g0_split`, and the target's
-`lui`/`addiu %hi`/`%lo(D_80011434)` pair is the split form. Under the cohort
+`lui`/`addiu %hi`/`%lo(gSD_adwVoiceMasks)` pair is the split form. Under the cohort
 profile, and with the `Packet` type and the `func_80077450(Packet *)` prototype
 already recovered in `src/game/sound_secondary_playback.c`, the body comes out
 at 23 of 23 instructions, 0x5C of 0x5C bytes, with identical registers and
 identical relocations. Everything from `sw $v0, 0x4C0($v1)` to the epilogue,
 including the `sw $v0, 0x4E4($v1)` branch-delay store, is byte-exact. Only the
 11-instruction prologue is ordered differently: retail finishes the
-`D_80011434` address arithmetic before materialising the `D_8009B458` high
+`gSD_adwVoiceMasks` address arithmetic before materialising the `D_8009B458` high
 half, and sinks `sw $ra` below `ori $a1`.
 
 Six source shapes were probed against it. Stores taken through the packet
@@ -560,27 +561,27 @@ source's.
 
 `Main_Init` (`0x80012B50`, 0x184) is the worked example. Its six recorded
 attempts all fail at `+0x50`, the head of a block of twelve stores to
-`D_8009B098`, `D_8009B09C`, `D_8009B0C0`, `D_8009B0C1`, `D_8009B0C3`,
-`D_8009B0C4`, `D_8009B0C8`, `D_8009B0CC`, `D_8009B0D1`, `D_8009B0D8`,
-`D_8009B230` and the pointer `D_8009B0B4`. Written plain, the block comes out
+`gGraphics_wFlags`, `gMain_dwFrameCounter`, `gGraphics_bSyncVBlankTarget`, `D_8009B0C1`, `gMain_bVBlankSoundPending`,
+`D_8009B0C4`, `D_8009B0C8`, `gGraphics_dwSyncedFrameCount`, `D_8009B0D1`, `D_8009B0D8`,
+`gDuel_bTwoPlayerCardViewMode` and the pointer `D_8009B0B4`. Written plain, the block comes out
 in an order that matches neither the source nor the target, and rewriting the
 source order does not move it — the scheduler is choosing. Declared `volatile`,
 emitted order equals source order and the block can be transcribed straight off
 the target's disassembly.
 
 The same declaration recovers a second thing here. The target zeroes
-`D_8009B09C` and immediately re-reads it:
+`gMain_dwFrameCounter` and immediately re-reads it:
 
 ```
-sw $zero, %gp_rel(D_8009B09C)($gp)
-lw $a1,   %gp_rel(D_8009B09C)($gp)
+sw $zero, %gp_rel(gMain_dwFrameCounter)($gp)
+lw $a1,   %gp_rel(gMain_dwFrameCounter)($gp)
 ```
 
 Plain, GCC forwards the stored zero and the function is one instruction short;
 `volatile` restores the load. But the read and its consumer are thirteen
 instructions apart in the target — the `sw $a1, %gp_rel(D_8009B0C4)($gp)` is
 the last store of the block — and `volatile` forbids moving either, so
-`D_8009B0C4 = D_8009B09C;` as a single statement cannot produce it. It has to
+`D_8009B0C4 = gMain_dwFrameCounter;` as a single statement cannot produce it. It has to
 be a local assigned right after the zeroing and consumed at the end.
 
 Together these take `Main_Init` from a body that diverges at `+0x50` to 97 of
@@ -588,7 +589,7 @@ Together these take `Main_Init` from a body that diverges at `+0x50` to 97 of
 two-instruction address materialisation scheduled at the other end of the block,
 which is the ordinary schedule-tie-break residual.
 
-This block is the same one `func_80012DB4` needs `volatile` on, so the
+This block is the same one `Graphics_SyncFrame` needs `volatile` on, so the
 declaration is a property of these globals rather than a per-function trick.
 
 The diagnostic is worth stating on its own: **a run of stores to distinct
@@ -649,7 +650,7 @@ no source names it yet, and `make match` is unaffected.
 #### Pins can cost an instruction near an incoming argument
 
 The counterpart to the `%hi`-temporary and call-return rules. At this
-snapshot, `func_8003201C` (`0x8003201C`) reached its 40 instructions with the
+snapshot, `BuildDeck_RecountDeckCards` (`0x8003201C`) reached its 40 instructions with the
 right multiset and a two-pair register permutation, and its own cohort
 (`BuildDeck_AddCard`) uses pins freely, so pins are the obvious next step.
 Every one tried makes it **41**: pinning the outer counter to `$6` makes GCC
@@ -679,6 +680,14 @@ index before assigning the output and record pointers, keeps the card ID in
 `$a2` and output pointer in `$a3`, and uses a separate second loop for the
 leading occupied records. That combination matches all `0xA0` bytes and
 relocations under `gcc_2_8_1_g8`.
+
+The unit later carried `gcc_2_8_1_g8_split_no_strength_reduce` to keep that
+byte-cursor form. It now matches under plain `gcc_2_8_1_g8_split` with typed C:
+the outer loop indexes `state->deck_card_quantities[index]` directly, the inner
+loop walks a `CardEntry *` from `state->lists[1].entries`, and the ID test is
+`(s16)record->id == index`. Without the cast the only remaining difference is
+`lhu` for the reference `lh`; the signed compare matches the deck's `-1` empty
+rows.
 
 ### Disassembly artifacts
 
@@ -852,11 +861,11 @@ aspsx 2.81 with `-G8`:
 
 ```
 lbu $3,106($2)          lbu $3,106($2)
-sb  $3,4($5)            sb  $3,D_8009B1B8
+sb  $3,4($5)            sb  $3,gDuel_bSelectedTrapSlot
 ```
 ```
 lbu $3,106($2)          lbu $3,106($2)
-nop # DEBUG: Reuse ...  sb  $3,D_8009B1B8
+nop # DEBUG: Reuse ...  sb  $3,gDuel_bSelectedTrapSlot
 sb  $3,4($5)            (no nop, no DEBUG line)
 ```
 
@@ -873,7 +882,7 @@ defines a global, so that path is never taken in this project.
 `Duel_SelectTrapByCardId` (`0x80025028`, 0xA0) is exact C today. Under `gcc_2_8_1_g8_split`
 it reproduces every instruction and relocation of the target and comes out 0x9C,
 four bytes short, missing exactly one `nop` between `lbu $v1, 0x6A($v0)` and
-`sb $v1, %gp_rel(D_8009B1B8)($gp)`. Inserting that one `nop` into maspsx's output
+`sb $v1, %gp_rel(gDuel_bSelectedTrapSlot)($gp)`. Inserting that one `nop` into maspsx's output
 by hand and assembling with `-G8` matches all 40 instructions.
 
 ##### How much this blocks
@@ -889,7 +898,7 @@ have been matched.
 grep -B2 '%gp_rel' tmp/splat/asm/generated/*.s
 ```
 
-The smallest are `Duel_SelectTrapByCardId` (0xA0) and `func_80012DB4` (0xA8); as with the
+The smallest are `Duel_SelectTrapByCardId` (0xA0) and `Graphics_SyncFrame` (0xA8); as with the
 jump tables, the weight is in the large ones — `func_80019D18` alone is 5,044
 bytes.
 
@@ -923,15 +932,15 @@ unit defined the global, which is why retail has the `nop`.
 
 Two things follow, and both are reproducible on `Duel_SelectTrapByCardId`:
 
-- Declaring the global in the unit (`u8 D_8009B1B8;` instead of `extern`) makes
-  GCC emit `.comm D_8009B1B8,1`, which lands in `sbss_entries`, so `_uses_gp`
+- Declaring the global in the unit (`u8 gDuel_bSelectedTrapSlot;` instead of `extern`) makes
+  GCC emit `.comm gDuel_bSelectedTrapSlot,1`, which lands in `sbss_entries`, so `_uses_gp`
   returns true and the `nop` appears with an unpatched maspsx.
 - By default maspsx then emits that symbol as a *local* `.sbss` label with
   `.space`, which allocates storage and relocates against the section, so it
   will not link at its retail address. `--use-comm-section` makes it emit a real
   `.comm` instead: the relocation is `R_MIPS_GPREL16` against the symbol, the
   symbol is `*COM*`, and `c_symbols.ld` overrides it. The linked image has no
-  `.sbss`, `nm` reports `8009b1b8 A D_8009B1B8`, and the executable hash is
+  `.sbss`, `nm` reports `8009b1b8 A gDuel_bSelectedTrapSlot`, and the executable hash is
   unchanged.
 
 `gcc_2_8_1_g8_split_comm` is that profile. `Duel_SelectTrapByCardId` matches 40 of 40
@@ -946,7 +955,7 @@ function's unit owns one of the globals it touches.
 > mechanism, but the conclusion drawn from them was wrong, and the functions
 > listed as blocked by it are not blocked. See
 > *Correction: the reorder-mode slot is a source-shape problem* at the end of
-> this section for what actually reaches it, and `func_80012DB4` for a function
+> this section for what actually reaches it, and `Graphics_SyncFrame` for a function
 > that was attributed to this and then matched without any tooling change.
 
 A third build-tooling blocker, alongside the jump tables and the load-delay nop,
@@ -977,7 +986,7 @@ That is only wrong where the retail assembler filled one, and it did.
 beq  $2,$0,$L5
 la   $4,D_800EB0F8
 jal  TextBox_Destroy
-sb   $18,D_8009B428
+sb   $18,gMain_bFrontendPhase
 ```
 
 The retail assembler fills both slots, splitting the `la` macro across the
@@ -996,7 +1005,7 @@ GCC emit those four lines.
 
 `-msplit-addresses` looks like an escape, because it turns the address into a
 real `lui` that GCC will schedule into the slot itself. It is not, at least not
-here: the same flag splits the three `D_8009B142/143/144 = 0xFF` stores, which
+here: the same flag splits the three `gGraphics_bClearBlue/Green/Red = 0xFF` stores, which
 the target has as assembler macro expansions through `$at`
 (`lui $at, %hi(...)` / `sb $s1, %lo(...)($at)`). Split, they come out through a
 general register, and the third — now a single instruction — is pulled into the
@@ -1056,7 +1065,7 @@ A third residual class, alongside the register-permutation and
 schedule-permutation ones above. Here the loop is *structurally* different, not
 reordered or misallocated, and no source spelling reaches it.
 
-`func_8005A3D0` (`0x8005A3D0`) is the worked example. Its inner scan in the
+`Model_FindBranchingChildCoord` (`0x8005A3D0`) is the worked example. Its inner scan in the
 target is a plain eight-instruction loop, match test at the top and counter test
 at the bottom:
 
@@ -1097,7 +1106,8 @@ not being done to establish that.
 Everything else about the function is reachable. The cohort supplies the access
 idiom (`func_800593D0`: a `u8 *` model slot with a `u8` count at `+0xE17` and a
 pointer to 0x50-byte entries at `+0xD14`), and the matched neighbour
-`func_8005A53C` supplies the profile. Under `gcc_2_8_1_g0_no_sched1` the first
+`Model_RemapPrimitiveHandlers` supplied the profile (it has since been reshaped
+to match at `gcc_2_8_1_g8_split`). Under `gcc_2_8_1_g0_no_sched1` the first
 instruction is exact — `lbu $v1, 0xE17($a0)`, whose destination register is
 precisely what every one of the six terminal rows missed — and the opening six
 differ only in the loop counter's register, a knock-on of the extra live value
@@ -1146,10 +1156,10 @@ MASPSX cannot see what `as` is about to do.
 `Duel_SelectTrapByCardId` (`0x80025028`) is the worked example, and it is otherwise
 finished. 39 of the target's 40 instructions are byte-exact, registers and
 relocations included, from a body that uses only the cohort's own idioms —
-`ai_turn_action.c` supplies `slot + D_8009B1D5 * 20`, the
+`duel_scene.c` supplies `slot + gDuel_bActiveSide * 20`, the
 `D_801A7AD8[D_800907D8[position]]` indexing, and the `0x6A` object field. The
 one missing instruction is this nop, between `lbu $v1, 0x6A($v0)` and
-`sb $v1, %gp_rel(D_8009B1B8)($gp)`. The build rejects it as
+`sb $v1, %gp_rel(gDuel_bSelectedTrapSlot)($gp)`. The build rejects it as
 `resident text size mismatch`, which is at least a safe failure.
 
 The exposure is bounded but the cost of hitting it is not: an accepted match can
@@ -1166,7 +1176,7 @@ bare-symbol load or store of a small undefined extern as gp-relative for the
 purposes of hazard detection.
 
 A second worked example reaches the same defect from the other side.
-`func_80012DB4` (`0x80012DB4`) has
+`Graphics_SyncFrame` (`0x80012DB4`) has
 
 ```
 lw $v0, %gp_rel(D_8009B0C8)($gp)
@@ -1186,14 +1196,14 @@ from, and in whether the source operand is gp-relative, while failing at exactly
 the same point, is worth more than either on its own: the trigger is the store
 alone.
 
-`func_80012DB4` is also worth reading for its `volatile` requirement, which is
+`Graphics_SyncFrame` is also worth reading for its `volatile` requirement, which is
 unrelated but was what its terminal history actually missed. Four of its six
 rows fail at `+0x2c` with `fbff4014 != 03004010` — `bnez` back to the loop head
 against `beqz` forward. It is a spin loop, and it only compiles that way when
 both globals are `volatile`:
 
 ```c
-while (D_8009B0C8 < D_8009B0C0) {
+while (D_8009B0C8 < gGraphics_bSyncVBlankTarget) {
 }
 ```
 
@@ -1211,13 +1221,13 @@ slot, **GCC filled it**, bracketing the pair in `.set noreorder` itself. So the
 question is never "why did the assembler not fill this", it is "why did GCC
 hand the assembler a reorder-mode branch here when retail's GCC did not".
 
-`func_80012DB4` is the worked example, and it was filed as a MASPSX defect
+`Graphics_SyncFrame` is the worked example, and it was filed as a MASPSX defect
 before being matched with no tooling change at all. Two source facts moved it:
 
-- **Writing the `D_8009AFA3` selection as a ternary** rather than an
+- **Writing the `gGraphics_bFrameStep` selection as a ternary** rather than an
   `if`/`else` makes GCC fill the `beq` slot itself with `li $v0, 1` and emit
   `.set noreorder`. Same instructions either way; only the mode changes.
-- **Dropping `volatile` from `D_8009AFA3`** removes a scheduling barrier that
+- **Dropping `volatile` from `gGraphics_bFrameStep`** removes a scheduling barrier that
   was stranding the `VSync` argument above the stores, so reorg can take
   `move $a0, $zero` into the call delay slot instead of padding it.
 
@@ -1240,7 +1250,7 @@ It does produce the nop. `func_8002E5AC` below goes from one instruction short
 to byte-exact with no other change. But the tree no longer links:
 
 ```
-relocation truncated to fit: R_MIPS_GPREL16 against `D_8009AF0C'
+relocation truncated to fit: R_MIPS_GPREL16 against `gMain_bSoundVSyncBusy'
 relocation truncated to fit: R_MIPS_GPREL16 against `D_8009AF20'
 relocation truncated to fit: R_MIPS_GPREL16 against `runtime_gp'
 ```
@@ -1298,7 +1308,7 @@ the safe direction.
 the fourteen and is complete. Under `gcc_2_8_1_g8_split` it builds **66
 instructions against 67**; every instruction before the gap is byte-exact, and
 everything after it is that one omission shifted by one slot. The gap is the
-familiar one, both operands gp-relative as in `func_80012DB4`:
+familiar one, both operands gp-relative as in `Graphics_SyncFrame`:
 
 ```
 lhu $v0, %gp_rel(D_8009B27C)($gp)
@@ -1515,14 +1525,14 @@ so.**
 
 | candidate | surface signature | result of defining the globals with `--use-comm-section` |
 | --- | --- | --- |
-| `func_8002EE94` | four plain small externs, residual around a `%gp_rel` store | inert: 13 differing, 349 of 359 aligned, imbalance unchanged |
+| `Script_OpSavePrompt` | four plain small externs, residual around a `%gp_rel` store | inert: 13 differing, 349 of 359 aligned, imbalance unchanged |
 | `MemCard_ProcessRequest` | nine plain small externs, `%gp_rel` store / `j` / `nop` tails | inert: 283 differing, nine instructions short, on both profiles |
 
 Both have the signature and neither moves at all. The lever fixes *addressing* -
 whether the assembler can prove a store is one gp-relative instruction - so the
 test is whether the candidate's gp-relative accesses actually differ from the
 target's. If they already agree, the declaration is not the problem, whatever
-sits next to them. `func_8002EE94`'s obstacle is store forwarding and
+sits next to them. `Script_OpSavePrompt`'s obstacle is store forwarding and
 `MemCard_ProcessRequest` was nine instructions short of a structural match in this
 experiment; neither obstacle was an
 addressing fault.
@@ -1586,7 +1596,7 @@ block rooted at `D_8009B458` and hand it to `func_80077450`:
 | `func_8004A6F8` | 108 B | copies three `u16`s from a second argument |
 | `func_8004A764` | 92 B | stores a constant tag and zeroed halfwords |
 
-All three write `D_80011434[index]` to `state + 0x4C0`, a tag to `0x4C4`,
+All three write `gSD_adwVoiceMasks[index]` to `state + 0x4C0`, a tag to `0x4C4`,
 further halfwords in the `0x4C8`-`0x4FC` window, and then call
 `func_80077450(state + 0x4C0)`. The `0x4C0`-`0x4FF` window sits inside the
 `pad04C0[0x40]` hole of `SDSecondaryState` in `src/game/sound.h`.
@@ -1634,8 +1644,8 @@ the register. Declaring it in the translation unit as
 extern u8 * volatile D_8009B458;
 ```
 
-reproduces all three reads, and is the same modelling `func_80049138` already
-uses for `g_SDValue` under `SDVALUE_CUSTOM_EXTERN`. The two globals are the same
+reproduces all three reads, and is the same modelling `SD_RequestMusicPackageLoad` already
+used for `g_SDValue` under the since-removed `SDVALUE_CUSTOM_EXTERN`. The two globals are the same
 kind of thing and should be declared the same way.
 
 Re-scored with the volatile declaration, `func_8004A6F8`, `func_8004A27C` and
@@ -1665,7 +1675,7 @@ and every one produced the identical diff count or a worse one:
 - the global used inline versus bound to a local
 - the call argument given its own local, computed early
 - the same local, computed immediately before the call
-- splitting the table address from the load (`&D_80011434[i]`, then `*entry`)
+- splitting the table address from the load (`&gSD_adwVoiceMasks[i]`, then `*entry`)
 - typing the base as a struct and passing `&state->field_04C0`
 
 A sixth is worth stating separately, because it was the strongest available
@@ -1883,8 +1893,8 @@ it survives longer than it should because the target appears to endorse it.
 base:
 
 ```
-lui   $a1, %hi(D_80011434)
-addiu $a1, $a1, %lo(D_80011434)
+lui   $a1, %hi(gSD_adwVoiceMasks)
+addiu $a1, $a1, %lo(gSD_adwVoiceMasks)
 sll   $v1, $v1, 2
 addu  $v1, $v1, $a1
 lw    $v1, 0($v1)
@@ -1893,12 +1903,12 @@ lw    $v1, 0($v1)
 while the candidate emits the assembler-temp form:
 
 ```
-lui  $at, %hi(D_80011434)
+lui  $at, %hi(gSD_adwVoiceMasks)
 addu $at, $at, $v1
-lw   $v1, %lo(D_80011434)($at)
+lw   $v1, %lo(gSD_adwVoiceMasks)($at)
 ```
 
-Writing `s32 *tbl = D_80011434;` and indexing `tbl[...]` moved the candidate
+Writing `s32 *tbl = gSD_adwVoiceMasks;` and indexing `tbl[...]` moved the candidate
 from one instruction over the target to **two** over, and cost a diff. The
 same lever on `Duel_SelectTrapByCardId` also went one instruction over. Two functions,
 opposite-looking evidence in the disassembly, identical measured outcome.
@@ -1962,7 +1972,7 @@ match, so count is the binding constraint and the diff total is advisory.
 ## The additive CSE lever, and the exact form it has to take
 
 Almost every lever in this note is subtractive: pin a register, disable a
-pass, reorder to prevent a hoist, add a `volatile`. `func_8005C1F4` finished
+pass, reorder to prevent a hoist, add a `volatile`. `Movie_OnDecodeOutput` finished
 on an additive one - **write a redundant expression so that the compiler's own
 CSE produces retail's shape** - and it is worth stating as a rule because nine
 spellings that tried to *suppress* CSE had failed on the same residual first.
@@ -1975,9 +1985,9 @@ this one spelling varied:
 | spelling of the second pointer | instructions | differing |
 | --- | --- | --- |
 | `out = src;` - alias the existing local | 94 | 78 |
-| `base = D_8009B498; ... out = base + 0x40000;` - hoist the global read, repeat only the arithmetic | 94 | 78 |
-| `out = D_8009B498; out = out + 0x40000;` - repeat the read, split the statement | 97 | 28 |
-| **`out = D_8009B498 + 0x40000;` - repeat the whole expression** | **96** | **0** |
+| `base = gMovie_pWorkArea; ... out = base + 0x40000;` - hoist the global read, repeat only the arithmetic | 94 | 78 |
+| `out = gMovie_pWorkArea; out = out + 0x40000;` - repeat the read, split the statement | 97 | 28 |
+| **`out = gMovie_pWorkArea + 0x40000;` - repeat the whole expression** | **96** | **0** |
 
 So the section above is right that an alias for an identical value gives the
 compiler nothing, and hoisting the global into a local is the same thing in
@@ -2004,7 +2014,7 @@ and each produces a different function.
 
 A matched sibling is where this shape came from rather than the diff.
 `func_8005BE3C` assigns four separate locals the identical
-`D_8009B498 + 0x40000`, which is not something anyone would write by hand and
+`gMovie_pWorkArea + 0x40000`, which is not something anyone would write by hand and
 is unreachable from "how do I stop GCC doing this". **A matched neighbour is a
 source of shapes, and shapes are what a diff cannot show.**
 
@@ -2015,7 +2025,7 @@ the natural instinct is to reach for `volatile`, or to shorten the lifetime
 of the loaded value. Neither works, and it is worth recording the measurements
 so the same three attempts are not repeated.
 
-`func_80012DB4` sits one instruction short for exactly this reason. It reads
+`Graphics_SyncFrame` sits one instruction short for exactly this reason. It reads
 `D_8009AFA4` and later writes it, and retail forms the address twice:
 
 ```
@@ -2055,10 +2065,10 @@ about the original declarations rather than noise. A global reached
 absolutely was not a small-data object, and modelling it as a plain scalar
 costs an instruction at every access.
 
-`func_80012DB4` reaches twelve globals gp-relatively and three absolutely:
+`Graphics_SyncFrame` reaches twelve globals gp-relatively and three absolutely:
 
 ```
-lbu  $v1, %gp_rel(D_8009B0C0)($gp)     # one instruction
+lbu  $v1, %gp_rel(gGraphics_bSyncVBlankTarget)($gp)     # one instruction
 lui  $v1, %hi(D_8009AFA4)              # two instructions
 lbu  $v1, %lo(D_8009AFA4)($v1)
 ```
@@ -2102,7 +2112,7 @@ assemble, disassemble, diff against the generated assembly - is much faster
 than a full `make match`. It is also easy to build one that is quietly wrong,
 because it fails by flattering the result rather than by erroring.
 
-Three faults found in one such harness while working `func_80012DB4`, all of
+Three faults found in one such harness while working `Graphics_SyncFrame`, all of
 which made the candidate look closer than it was:
 
 **The assembler needs `-G`.** `build_baseline.py` passes `-G{data_limit}`
@@ -2117,8 +2127,8 @@ This also explains where `%gp_rel` comes from. GCC does not emit it. GCC
 emits a bare symbol reference plus a size directive:
 
 ```
-lhu  $2, D_8009B098
-.extern D_8009B098, 2
+lhu  $2, gGraphics_wFlags
+.extern gGraphics_wFlags, 2
 ```
 
 and the assembler performs the small-data conversion when it is given `-G8`.
@@ -2342,9 +2352,9 @@ is the same padding trap recorded above for `no_sched2`.
 
 | Base | Evidence-backed layout |
 |---|---|
-| `D_800F2848` | Signed 16-bit transform angles/parameters at `+0`, `+2`, and `+4`; object is larger than eight bytes |
+| `gViewState_Current` | Signed 16-bit transform angles/parameters at `+0`, `+2`, and `+4`; object is larger than eight bytes |
 | `gDuel_adwCardStats` | 32-bit card/property table indexed by signed 16-bit ID minus one |
-| `D_800908A0` | Thirty `DuelFieldPosition` signed coordinate pairs. `duel_screen_tables.c` owns that typed shape; the shared header retains a conditional flat-`u16` view for exact-codegen consumers that advance one halfword at a time. |
+| `D_800908A0` | Thirty `DuelFieldPosition` signed coordinate pairs. `duel_scene.c` owns that typed shape; the shared header retains a conditional flat-`u16` view for exact-codegen consumers that advance one halfword at a time. |
 | `D_801A7AD8` | `0x1C`-byte entries: pointer/value at `+0`, signed ID at `+0xC`, unsigned flags at `+0x16` |
 
 Observed `gDuel_adwCardStats` property fields include:
@@ -2396,7 +2406,7 @@ layout. The full record remains only partially typed.
 Analysis around `DisplayObject_AcquireSlot` supports:
 
 - Object stride `0x70`.
-- Linked-list heads at `D_800EFE38` and `D_800F2878`.
+- Linked-list heads at `gDisplayObject_awListHeads` and `gDisplayObject_awListKeys`.
 - Used flag `0x80`.
 - Default type value 2.
 - A type lookup through `D_8009AF74`.
@@ -2457,7 +2467,7 @@ object model through two related parent/child constructors.
 | `func_80019BD0` | Animation object field widths and callback layout |
 | `func_8001B7AC` | `0x0C`-byte global entry selection and child linkage |
 | `func_80028310` | G8 state transition with child creation and cleanup |
-| `func_8002ABB4` | `0x70`-byte object clone/initialization wrapper |
+| `Library_CreateFadingCardOutline` | `0x70`-byte object clone/initialization wrapper |
 | `ScriptImage_RequestTransfer` | Three archive layouts selected by high byte; packed decimal index calculation |
 | `ScriptImage_CreateObject` | Object creation wrapper with signed mode byte |
 | `func_8002EB78` | G8 stream state with split absolute `0x4C`-byte table entries |
@@ -2470,7 +2480,7 @@ object model through two related parent/child constructors.
 | `func_80044DC0` | Signed 16-bit argument, four-byte stack packet, and byte-order selection |
 | `func_80049010` | Shared sequence-state cleanup |
 | `SD_VabTransBodyChunk` | Transfer ID validation, clamped read length, and accumulated byte count |
-| `func_80049CF8` | `0x28`-byte object loop and split table-base relocation |
+| `SD_MuteSecondaryVoices` | `0x28`-byte object loop and split table-base relocation |
 | `SD_StartSequenceTracks` | `0x2C`-byte record initialization and variable-length decoding |
 | `ModelTexture_PackPageClut` | Mixed signed comparisons and unsigned halfword bit extraction |
 | `func_80059000` | `0xE20` record stride and unaligned eight-byte copy |
@@ -2487,7 +2497,7 @@ histories are starting measurements rather than an exploration limit; continue
 with materially distinct hypotheses and preserve later candidates under
 `tmp/` until an exact result can be recorded.
 
-- At this snapshot, `func_8003D334` had exact size and relocations but still
+- At this snapshot, `Checkerboard_DrawBackground` had exact size and relocations but still
   differed in scratchpad-packet initialization and register scheduling. A
   later collaborator-derived C body reproduced all `0x138` bytes and
   relocations under `gcc_2_8_1_g8`.
@@ -2495,7 +2505,7 @@ with materially distinct hypotheses and preserve later candidates under
   in allocation plus one reload around signed division by `0x400`. A later
   post-terminal pass preserved the signed division expressions and store
   ordering, matching all `0x154` bytes under `gcc_2_8_1_g8_split`.
-- At this snapshot, `func_8003AAE4` matched its initialization/call prefix but
+- At this snapshot, `DisplayEffect_FadeInRecord` matched its initialization/call prefix but
   still differed in phase-register and color-replication ordering. The same
   collaborator body later matched all `0x164` bytes and relocations under
   `gcc_2_8_1_g0`.
@@ -2677,7 +2687,7 @@ placeholder is counted as though it were a mnemonic. The two totals then
 agree even when the candidate is genuinely shorter, because the padding makes
 up the difference exactly.
 
-Measured on `func_8001944C`: the histogram reported 70 against 70, while the
+Measured on `DuelCard_CaptureRoundedTexture`: the histogram reported 70 against 70, while the
 diff header reported `target=70 candidate=68`. The candidate was two
 instructions short and the metric said the lengths matched. Re-checking
 `SD_SEStop` after the fix moved it from "one `addu` allocated
@@ -2793,7 +2803,7 @@ local or an inline literal. Written inline, it is materialised at the point
 of use. Bound to a local, it is materialised at the top of the function and
 kept in a register until used.
 
-Measured on `func_8005B4D8` (0x8005B4D8, 73 instructions). The target builds
+Measured on `Graphics_SubmitMaskWritePacket` (0x8005B4D8, 73 instructions). The target builds
 `0xE1000200` and `0xE6000001` in its first five instructions, while their
 uses are eleven and twenty instructions later. Writing them inline placed
 both `lui`/`ori` pairs at the point of use; binding them to locals moved both
@@ -2819,7 +2829,7 @@ under the no-scheduling variant, line the two up, and read off the order of
 the loads, the constant materialisations and the stores. Then apply what that
 tells you and go back to ranking profiles normally.
 
-Both findings above came from that pass on `func_8005B4D8`: the constant
+Both findings above came from that pass on `Graphics_SubmitMaskWritePacket`: the constant
 hoisting was invisible under the scheduling profiles, which spread the
 `lui`/`ori` pairs through the body, and only became legible once scheduling
 was switched off on both sides.
@@ -3096,8 +3106,8 @@ difference is readable directly off the two constants.
 larger. Eight bytes is one `RECT`, and the missing statement was a struct copy
 by value into a local:
 
-    RECT rect = *(RECT *)D_8009B058;
-    LoadImage2(&rect, (u32 *)D_801DD000);
+    RECT rect = *(RECT *)gMainMenu_PackageStageRect;
+    LoadImage2(&rect, (u32 *)gFile_abPackageStagingBuffer);
 
 The give-away in the target is the `lwl`/`lwr` pair feeding a `swl`/`swr`
 pair. That is how GCC copies a small aggregate whose alignment it cannot
@@ -3214,7 +3224,7 @@ the reason was visible in what `$s0` held: `%hi(g_SDValue)`, cached once and
 reused across the calls in the tail.
 
 That followed from declaring the global as an array, `extern SDValue
-*g_SDValue[]` (sound.h's `G_SDVALUE_AGGREGATE` arm), which is not small data,
+*g_SDValue[]` (a since-removed `G_SDVALUE_AGGREGATE` arm of sound.h), which is not small data,
 so `-msplit-addresses` splits the
 address into a register and common-subexpression elimination then keeps it
 alive across calls in a callee-saved one. The target rebuilds `%hi` at each
@@ -3257,7 +3267,7 @@ assignment the original did not.
 necessity.** The probe shows a struct assignment *produces* the shape; it does
 not show the shape *implies* one. Spilling produces the same six instructions -
 a value computed into a frame slot and reloaded to store elsewhere is
-indistinguishable from a structure copy at this level. In `func_80051350` the
+indistinguishable from a structure copy at this level. In `Model_SeparateViewFromSlots` the
 destinations turn out to be indexed as `sp + i*4 + k` later on, so they are
 two-element arrays rather than structures, and the function commits ten
 callee-saved registers, which makes spilling the likelier cause.
@@ -3280,13 +3290,13 @@ Measured while typing `D_801A7AD8`, a `0x1C`-byte duel card record reached
 through raw casts in eleven files. One file converted cleanly and matched. Five
 others, converted identically, did not:
 
-- `duel_phase_entry.c` also passed `D_801A7AD8 + card[0x6A] * DUEL_CARD_RECORD_SIZE`
+- `duel_scene.c` also passed `D_801A7AD8 + card[0x6A] * DUEL_CARD_RECORD_SIZE`
   to a callee. Once the array is typed, that expression scales **twice** - the
   multiply is still written and the pointer arithmetic scales again - which both
   changes the address and grows the text. Rewriting it as `&D_801A7AD8[i]` fixed
   the size and still produced different bytes, so the index form and the
   explicit multiply are not equivalent here either.
-- [`func_8001898C`](../../src/game/duel_phase_entry.c) failed the same way at
+- [`func_8001898C`](../../src/game/duel_scene.c) failed the same way at
   a different address.
 
 The trap is that the first symptom was a **link error about overlapping
@@ -3362,14 +3372,22 @@ What was safe, all confirmed against the full-executable hash:
   scratchpad primitive's.
   - Only reads that follow such a store need it. Loads earlier in the block
     can be plain member reads.
-  - It works only when the cast type differs from the member's declared
-    type. `*(s32 *)&e->field_4C` on an `s32` member folds straight back into
-    a member read; spell it `*(u32 *)&`.
+  - The cast form works only when the cast type differs from the member's
+    declared type. `*(s32 *)&e->field_4C` on an `s32` member folds straight
+    back into a member read; spell it `*(u32 *)&`.
+  - A cast is not needed at all: a read or store through a typed local
+    pointer to the member (`long *vpx = &view->vpx; ... *vpx`, or
+    `u16 *flags = &obj->flags; *flags |= ...`) is the same scalar
+    reference, with the member's own type; Model_UpdateViewMetrics uses
+    that spelling.
   - The mirror case also happens. In `func_800580D4` a volatile pointer load
-    written as `*(GsCOORDUNIT * volatile *)&D_800F2C40[0].field_D18` is a
+    written as `*(GsCOORDUNIT * volatile *)&D_800F2C40[0].root_coordinate` is a
     fixed-address scalar and floated above a store through the varying
     `arg3`. Written as a struct reference,
-    `((volatile ModelSlot *)D_800F2C40)->field_D18`, it stays put.
+    `((volatile ModelSlot *)D_800F2C40)->root_coordinate`, it stays put; a
+    local `volatile ModelSlot *slots = gModel_aSlots;` read as
+    `slots->root_coordinate` (setup_rotation in model.c) is the same
+    struct reference without the cast.
 
 - **When converting a record to a typed pointer, convert every access to it
   at once.** `func_800289BC` reaches a `0x40`-byte record through `u8 *e`
@@ -3412,7 +3430,7 @@ What was safe, all confirmed against the full-executable hash:
   | function | typed as `FileTransferDescriptor *` |
   | --- | --- |
   | `func_800289BC` | matches (once every access is converted) |
-  | `func_80020BE4` | matches |
+  | `DuelResult_LoadOutroPackageStage` | matches |
   | `func_8002F4C0` | one byte: the `0x100` store to +0x32 is scheduled later |
   | `func_800434F4` | matches with typed modes 0/1 and byte views in mode 2 |
   | `Campaign_LoadScenePackageStage` | eight bytes shorter |
@@ -3429,7 +3447,7 @@ What was safe, all confirmed against the full-executable hash:
 
   Nothing distinguished the two all-member conversions by inspection: they
   touch the same members, call the same helpers and do the same
-  `D_8009B0F4` read-modify-write. `func_80020BE4` is the one with
+  `D_8009B0F4` read-modify-write. `DuelResult_LoadOutroPackageStage` is the one with
   `do { } while (0);` blocks already pinning two of its store runs, which is
   a plausible reason and not a measured one. So convert one of these at a
   time and build; do not convert the family in a batch on the strength of a
@@ -3450,7 +3468,7 @@ the barrier was holding it:
 | `Campaign_LoadScenePackageStage` | two instructions deleted |
 | `func_8003A01C` | two instructions deleted (same global, same descriptor) |
 | `func_800580D4` | three instructions deleted (parameter only) |
-| `func_80016784` | three loads floated across scratchpad stores |
+| `Duel_DrawCardFrame` | three loads floated across scratchpad stores |
 | `func_8002A9C0` | two of fourteen reads floated; twelve free |
 
 So before converting offset casts to members, look for the two shapes that
@@ -3463,7 +3481,7 @@ must be measured.
 
 - **The barrier can also be a scratchpad record the same function is
   filling, and then one field converts and the rest do not.**
-  `func_80016784` builds two sprites in scratchpad through pointers of their
+  `Duel_DrawCardFrame` builds two sprites in scratchpad through pointers of their
   own while reading its display object's fields between the stores. Typing
   the object floated all three reads of the color word at `0x0C` across
   those stores; retail keeps every one of them where the source puts it. The
@@ -3472,7 +3490,7 @@ must be measured.
   read in the middle of a run of stores through a differently typed pointer.
 
   Try the member-anchored cast on such a read first, but do not count on it.
-  `*(s32 *)&object->field_0C` restored the barrier in `func_80016784` and
+  `*(s32 *)&object->field_0C` restored the barrier in `Duel_DrawCardFrame` and
   still named the field. It did **not** in `func_8002A9C0`, which fills four
   scratchpad `SVECTOR`s the same way: there `*(u16 *)&o->field_30.h.field_32`
   behaves exactly like the plain member read, because taking a member's
@@ -3623,7 +3641,7 @@ that symbol in a block is what decides it.
 In `func_80045514`, one block keeps `g_SDValue` in a single register across five
 field loads, which only happens if it is read into a local: as a global, each
 store through the other pointer invalidates it and forces a reload. In the same
-block `D_8009B460` is the opposite - the target loads it twice, once for the run
+block `gSD_pFileRequest` is the opposite - the target loads it twice, once for the run
 of stores and once more for the last one - so caching it for the whole block is
 two instructions short, and caching it for the run while writing the final store
 through the global reproduces both loads.
@@ -3892,11 +3910,11 @@ derives a second base register and uses it with small displacements, that base
 is a struct in the original source, and typing it as one is what supplies the
 member reference.
 
-`func_80050F24` (`0x80050F24`, 82 instructions) is the worked example. Written
+`Model_StartBattleSlotAction` (`0x80050F24`, 82 instructions) is the worked example. Written
 with `u8 *` bases and hex offsets it reaches the exact instruction count with
 every register allocated as retail has it, and four `addu`s in the wrong order.
 Regrouping the two unscaled sites closed those; the two scaled sites needed the
-types. Naming `ModelSlot.field_DFE`, giving the `0xCF8`-`0xD13` window the type
+types. Naming `ModelSlot.guardian_star_selection`, giving the `0xCF8`-`0xD13` window the type
 `ModelSlotCF8Block`, and reaching `field_750[]`, `field_0A[]` and `field_0C[]`
 through struct members closes all four.
 
@@ -3904,7 +3922,7 @@ The block's own shape is fixed by evidence rather than guessed: it starts at
 `0xCF8` and cannot reach past `field_D14`, which bounds it at `0x1C` bytes; the
 halfword access at `+0xC` bounds the leading byte array at two elements; and the
 remaining `0x10` bytes are exactly eight halfwords. Both arrays are indexed by
-the same `field_DFE`.
+the same `guardian_star_selection`.
 
 Note the contrast with "Do not name an array base to reproduce a materialised
 base register": that result says introducing a *variable* for a base costs an
@@ -4036,10 +4054,10 @@ the C will produce it from the array form, because it is CSE unifying the
 address and CSE does not care that the load is volatile.
 
 The array form is still what a base whose address is genuinely taken wants, and
-the two can appear in one function. `func_80013360` (`0x80013360`, 85
+the two can appear in one function. `Graphics_AdjustScreenOffset` (`0x80013360`, 85
 instructions) has both: `gInput_wPad1Held` and `gInput_wPad1Pressed` are
 volatile section scalars, re-materialised at each of their six reads, while
-`D_800E9D28` is an array whose base is computed once. `D_8009B098` is a plain
+`D_800E9D28` is an array whose base is computed once. `gGraphics_wFlags` is a plain
 scalar and comes out `%gp_rel`, which fixes the profile at `-G8` on both the
 compiler and the assembler.
 
@@ -4210,7 +4228,7 @@ spellings are not interchangeable even though they compute the same value:
   creates a real conversion in the expression and CSE then shares one `andi`
   across every use of it.
 
-On `func_8005B0B4` this single choice was worth 7 of 15 differing positions,
+On `Color_TintRgb` this single choice was worth 7 of 15 differing positions,
 and none of them looked like a masking problem. The `andi` is what keeps the
 masked value in a *different* pseudo from the unmasked one, so with the `u8`
 local GCC coalesced the two and the whole downstream register assignment
@@ -4227,7 +4245,7 @@ choice several instructions away, not as a missing mask.
 ## An ignored non-void return still changes the caller's allocation
 
 A callee's return type is observable in the caller even when the value is
-thrown away. `func_8005B0B4` ends with `*out = c; return out;`, and with
+thrown away. `Color_TintRgb` ends with `*out = c; return out;`, and with
 `Color_RgbToHsl` (`0x8005A98C`) declared `HsvT *` the closing three-byte struct copy comes out
 based on `$v0` where the target bases it on the parameter's own `$s6`.
 Declaring the same callee `void` -- the value is unused either way, and the
@@ -4480,13 +4498,13 @@ profile was the difference between 79/45 and 78/7 for
 *register mismatch*, not on the separation.
 
 Running all four screens over the resident queue leaves 84 of 140 unmatched
-functions, and the four smallest survivors are `func_8004D75C`,
-`func_8004D58C`, `func_8004DC38` and `func_8004E7B0` -- all leaves, none with a
+functions, and the four smallest survivors are `Model_BuildSlotAnimationTables`,
+`Model_ResetSlotAnimationTables`, `func_8004DC38` and `func_8004E7B0` -- all leaves, none with a
 prior external attempt.
 
 ## A redundant-looking store at the end of a function can force a copy earlier
 
-On `func_8001944C` the last statement before the closing call is
+On `DuelCard_CaptureRoundedTexture` the last statement before the closing call is
 `*(u16 *)buf = 0`, where `buf` holds the same address the function has been
 using since its first call. It looks like it could be spelled through the
 array name instead, and it computes the same thing either way. It cannot.
@@ -4603,7 +4621,7 @@ the scheduler did, not as a profile to ship.
 
 ## Two `%hi` materialisations: sched1 picks the order, local-alloc picks the registers
 
-`func_8001944C` sat at 15 differing positions for six canonical attempts, and
+`DuelCard_CaptureRoundedTexture` sat at 15 differing positions for six canonical attempts, and
 the recorded reason - "the two address materialisations after the loop are
 emitted in the opposite order" - was only half of it. With relocations
 resolved rather than masked the residual was six positions, and they split
@@ -4672,7 +4690,7 @@ different dress: a control that cannot distinguish "this pass did not do it"
 from "the other pass would have done it anyway". **When two passes can both
 produce an effect, disabling one proves nothing; disable them together first
 to establish that the effect is scheduling at all, then re-enable one at a
-time.** The `func_8001944C` result in this file is the shape to copy - there
+time.** The `DuelCard_CaptureRoundedTexture` result in this file is the shape to copy - there
 `-fno-schedule-insns` moved the emission order and left the hard registers
 alone, which separated two questions precisely because the passes disagreed.
 
@@ -4759,9 +4777,9 @@ register declarations; there is no statement-level inline assembly.
 
 Recorded the post-terminal resolution with `record_external_attempt.py`, then
 used `integrate_verified_match.py --evidence-source post-terminal
---allow-register-pins` to integrate `src/game/func_80060E70.c`. #3859 later moved it to `src/candidates/`, and #5 brought it back as pure C.
+--allow-register-pins` to integrate `src/game/func_80060E70.c`. #3859 later moved it to a build-integrated candidate, and #5 brought it back as pure C.
 The only integration adjustment is the relative include of `src/types.h`.
-`func_80039A14` and `TextBox_Create` were checked against the current inventory
+`TextBox_BuildBlocking` and `TextBox_Create` were checked against the current inventory
 and need no callee renames. The promoted candidate entry was removed as required
 by the candidate-store check; its prior forms remain preserved in the cycle
 scratch directories.
@@ -4900,12 +4918,12 @@ collapses to a single gp-relative `lhu` and the function is short. Inheriting a
 neighbour's profile is the right first move and the wrong last one.
 
 **2. A declared size pulls an array in.** `func_800222F4` (#2056) needed
-`u8 D_8009B16C[4]`, not `u8 D_8009B16C[]`, to reach its gp-relative form. An
+`u8 gDuel_wOutcomeFlags[4]`, not `u8 gDuel_wOutcomeFlags[]`, to reach its gp-relative form. An
 unsized array has unknown size, so it can never be small data.
 
 **3. The incomplete array type pushes a symbol out, and
 `section(".data")` is not a substitute for it.** `Main_RunTrade` (#2078) has a
-4-byte slot that `-G8` makes eligible; `extern u8 D_800E9EF0[]` with casts at
+4-byte slot that `-G8` makes eligible; `extern u8 gDisplayObject_apWorkSlots[]` with casts at
 the use sites produces the split form, while adding `section(".data")` to the
 pointer declaration leaves the macro store exactly where it was. #2083 is the
 same finding from the other direction: an array declaration changed the
@@ -4942,7 +4960,7 @@ C. And do not spend a rotation on a target whose `%hi` is held in a callee-saved
 register and reused as a base: that is the separate, still-unmatchable class
 recorded under "Screen for split addressing before starting".
 
-## 2026-09-07: `func_80039794` — load macros select the useful invariant
+## 2026-09-07: `TextBox_UpdateChannels` — load macros select the useful invariant
 
 The existing stored candidate reproduced 103/104 instructions and opcode
 distance 1 with the pinned CI compiler and
@@ -4997,7 +5015,7 @@ cursor reproduces the seven remaining prologue positions. The two cursors,
 The terminal post-policy result was recorded with `record_external_attempt.py`
 and promoted through `integrate_verified_match.py`. All address-based callees
 were checked against the current inventory. The promoted source is
-`src/game/func_80039794.c`; its only promotion adjustment is the relative
+`src/game/text_box_update_channels.c`; its only promotion adjustment is the relative
 `src/types.h` include. The stored candidate entry was removed.
 
 `MAKEFLAGS=-j2 make clean` followed by `MAKEFLAGS=-j2 make match` passed without
@@ -5192,7 +5210,7 @@ two independent walks had to become two, and an anonymous temporary had to be
 folded into the variable that already held the running value. The rule is the
 same in both directions and it is about counting registers, not about
 preferring more or fewer locals.
-## `func_8005106C`: three levers, and a new one for addition operand order
+## `Model_PlaySlotAnimationSounds`: three levers, and a new one for addition operand order
 
 Twenty-six differing positions to zero, on `gcc_2_8_1_g8_split`.
 
@@ -5256,9 +5274,9 @@ returns control to the outer state. This state/loop structure is unchanged.
 
 The earlier candidate established several useful source-shape constraints:
 
-- Keep `w = D_800F2848` before the outer flag test. This retains the high-half
+- Keep `w = gViewState_Current` before the outer flag test. This retains the high-half
   and full address in their function-wide saved registers. Offset zero must
-  still use `D_800F2848[0]`, while the other offsets use `w`: that preserves
+  still use `gViewState_Current[0]`, while the other offsets use `w`: that preserves
   the direct low relocation and prevents the later halfword load from moving
   before the offset-zero store.
 - Keep phase-2 halfword updates in place, followed by the signed comparison.
@@ -5314,7 +5332,7 @@ unchanged; these are extern declarations and do not allocate or move data.
 
 The terminal result was recorded and promoted with the existing tools.
 Only the five include paths were normalized for `func_80018608` in
-[`duel_phase_entry.c`](../../src/game/duel_phase_entry.c), then the integrated
+[`duel_scene.c`](../../src/game/duel_scene.c), then the integrated
 source was remeasured. The clean full-executable gate passed with every
 existing matching entry enabled and retail SHA-256
 `84a54ed74f3d0edd6d81380839f7e4ef5bfb21ecea18be9a062bd6bfa5a45c88`.
@@ -5573,7 +5591,7 @@ others. That is why some small source rewrites flip a whole allocation and
 others do nothing at all, and why the useful lever is often the *number of
 times a variable is mentioned* rather than anything about its type or scope.
 
-`func_8006C120` (0x8006C120) is the worked example. It sat at 119/119
+`Triplet_SubdivideTriangle` (0x8006C120) is the worked example. It sat at 119/119
 instructions and opcode distance 0 with eight differing prologue positions;
 what decides them is how many times the recursion depth is read, and spelling
 the depth test to match retail's count reproduces the prologue exactly.
@@ -5673,7 +5691,7 @@ orderings", and it is why both entries are now bounded rather than open.
 
 ## Pin the neighbour, not the variable whose register you can see
 
-`func_8002EE94` was stuck two words from a match with retail carrying
+`Script_OpSavePrompt` was stuck two words from a match with retail carrying
 `lui $v0,%hi` in a branch delay slot and completing `addiu $s0,$v0,%lo` sixty
 instructions later, where the candidate used `$s0` for both. The candidate
 pinned `box` to `$16` because that is the register retail plainly holds it in,
@@ -5729,9 +5747,9 @@ the cause is allocation.
 
 On `Duel_InitScene` retail's tail is
 
-    lui   $v0, %hi(func_800164FC)
-    lw    $v1, %gp_rel(D_8009B21C)
-    addiu $v0, $v0, %lo(func_800164FC)
+    lui   $v0, %hi(Duel_DrawFieldCards)
+    lw    $v1, %gp_rel(gDuel_pLifePointsPanel)
+    addiu $v0, $v0, %lo(Duel_DrawFieldCards)
     sw    $v1, 0x50($s2)
 
 and the candidate had the `lw` first with the next symbol's `%hi` in the delay
@@ -5753,7 +5771,7 @@ allocation.
 
 ## When a pinned value costs an instruction, pin what consumes it
 
-`func_8005C1F4` (0x8005C1F4) finished on a rule that inverts the usual pin
+`Movie_OnDecodeOutput` (0x8005C1F4) finished on a rule that inverts the usual pin
 advice. Its last residual was four positions naming one value, `slot + 1`,
 which retail keeps in `$a1` and the build put in `$a0`. Pinning that value
 directly was measured across fifteen registers and **every one produced a
@@ -5795,7 +5813,7 @@ Two negative results from the same function are worth as much:
 
 The structural half of this match came from the matched sibling `func_8005BE3C`
 rather than from the diff: it declares a fresh pointer local per group of
-accesses, all assigned the same `D_8009B498 + 0x40000`. That is what makes CSE
+accesses, all assigned the same `gMovie_pWorkArea + 0x40000`. That is what makes CSE
 collapse the repeated global read into a register copy while still rebuilding
 the address arithmetic, which nine earlier spellings had failed to reach by
 trying to *suppress* CSE rather than to give it a second expression to
@@ -5858,7 +5876,7 @@ all left it at 8.
 
 When a residual is the order in which two independent values are computed, the
 instinct is to permute the statements that compute them. That is almost always
-inert, and `func_80031874` (0x80031874) shows why, and what to move instead.
+inert, and `BuildDeck_DrawCardListPage` (0x80031874) shows why, and what to move instead.
 
 Its entry had six statement permutations of three opening loads, a `volatile`
 load on either side, a struct view, a pin on the raw value and inlining each
@@ -5906,7 +5924,7 @@ constant in `func_800283F4`, and the loop-invariant address in
 
 ## A callee's base pointer can reveal a false whole-function lifetime
 
-`func_80056828` (341 instructions) had a hand-transcribed candidate that saved
+`Model_AdvanceSlotLoad` (341 instructions) had a hand-transcribed candidate that saved
 `s0` through `s7`, while retail saves only `s0` through `s6`. The excess came
 from case 8: the fourth argument to `func_8004DC38` had been reconstructed with
 the player index as its first argument, which kept the player live across the
@@ -5916,7 +5934,7 @@ removed the extra saved register and reproduced the target's 56-byte frame.
 The same case exposed three semantic details that instruction count alone had
 hidden. The callback loaded from `D_80010000[3]` or `[4]` starts four bytes into
 the loaded object, the timestamp is reduced modulo 1000, and the current player
-is written to the GP-relative byte `D_8009AFA0`. Pinning the record, callback
+is written to the GP-relative byte `gModel_bActiveSlotIndex`. Pinning the record, callback
 argument, loop cursor and halfword argument to `s2`, `s1`, `s3` and `s5`
 respectively then reproduced retail's register roles throughout the case.
 
@@ -6082,7 +6100,7 @@ were affected here:
 | entry | before | after | direction |
 | --- | --- | --- | --- |
 | `func_80046294` | 8 | 7 | a false difference |
-| `func_80015EF4` | 339 | 340 | a concealed real difference |
+| `Duel_RenderFieldCard3D` | 339 | 340 | a concealed real difference |
 | `MemCard_ProcessRequest` | 285 | 288 | three concealed real differences |
 | `func_80029934` | 230 | 231 | the note was right, the tool was wrong |
 
@@ -6117,8 +6135,8 @@ directions:
 | entry | encoding | mnemonic |
 | --- | --- | --- |
 | `func_80012E5C` | 0 | 2 |
-| `func_80029EC4` | 5 | 7 |
-| `func_80056828` | 24 | 22 |
+| `Library_DrawCardGrid` | 5 | 7 |
+| `Model_AdvanceSlotLoad` | 24 | 22 |
 
 **In all three the durable note was right and the tool was wrong.** That is the
 same result as the relocation bug's fourth row, and it is now a pattern rather
@@ -6166,11 +6184,11 @@ it worth stating as a wall rather than as two separate failures.
   effect relative to a call was measured - before, after, inside the argument
   expression, and in the function designator - and the hoist defeats all four.
   **Resolved:** the placement was never source order. The store between the
-  two is to `D_8009B0C0`; declared `volatile`, reorg's `resource_conflicts_p`
+  two is to `gGraphics_bSyncVBlankTarget`; declared `volatile`, reorg's `resource_conflicts_p`
   makes it conflict with everything, so the call's backward delay-slot search
   stops at the store and cannot take `li $a0,3`. The entry branch takes it, and
   the call is filled *forward* with the constant from beside its first use
-  three calls later (`src/game/func_800283F4.c`).
+  three calls later (`src/game/duel_effect_update_card_viewer_state.c`).
 - **`func_80012E5C`, a loop rotation.** Two independent chains tie on scheduling
   priority, so `INSN_LUID` breaks it. The losing chain is the call's argument
   setup, which has the highest LUID in the block *because* it is emitted at the
@@ -6261,8 +6279,8 @@ finds something is usually measuring noise:
 | `func_80023144` | 3 | 5 to **3** (one pin was costing two positions) |
 | `func_80046294` | 8 | 7 to **5** (a non-monotone pair) |
 | `func_800283F4` | 1 | no subset beats 2 |
-| `func_80031874` | 4 | no subset beats 10 across all 16 |
-| `func_80018FEC` | 1 | no subset beats 114 |
+| `BuildDeck_DrawCardListPage` | 4 | no subset beats 10 across all 16 |
+| `DuelScene_UpdateExodiaResult` | 1 | no subset beats 114 |
 | `func_80012E5C` | 1 | no subset beats 5 |
 
 So pin configuration is exhausted as a lever on every close candidate, and what
@@ -6319,11 +6337,11 @@ A scan of every candidate makes the diagnostic concrete:
 
 | delta | entries |
 | --- | --- |
-| `+1` (retail has one more) | `func_80023D08`, `func_80056828` |
-| `-1` (the build has one more) | `func_800279BC`, `func_80029EC4`, `func_800528AC` |
-| `0` | the six closest candidates, including `func_80018FEC` |
+| `+1` (retail has one more) | `func_80023D08`, `Model_AdvanceSlotLoad` |
+| `-1` (the build has one more) | `func_800279BC`, `Library_DrawCardGrid`, `Model_UpdateTintRequests` |
+| `0` | the six closest candidates, including `DuelScene_UpdateExodiaResult` |
 
-`func_80018FEC` is the instructive row. It reads `0` and is *not* a
+`DuelScene_UpdateExodiaResult` is the instructive row. It reads `0` and is *not* a
 counter-example: it has **two** opposite decisions, one each way, which cancel in
 the count. So a zero delta means "no net delay-slot difference", not "no
 delay-slot problem" - the count is a cheap pointer, not a proof.
@@ -6405,7 +6423,7 @@ Two consequences worth carrying forward:
 
 - **A redundant `move` cannot be requested by naming a value twice.** To
   reproduce one, the two values must be genuinely live at the same time for a
-  reason the compiler can see. `func_800528AC` needs exactly this, and confirms
+  reason the compiler can see. `Model_UpdateTintRequests` needs exactly this, and confirms
   the probe: pinning the source, the destination, or both produces byte-identical
   output, because GCC materialises the address straight into the pinned
   destination and never touches the other register.
@@ -6504,7 +6522,7 @@ not touch any figure. It corrupts only the *reading*.
 
 The diff harness renders both byte streams through `objdump -D` and prints the
 disassembly beside each word. GNU objdump, by default, collapses runs of
-identical bytes and prints `...` in their place. For `func_800528AC` that
+identical bytes and prints `...` in their place. For `Model_UpdateTintRequests` that
 removed **twelve** words from the listing while leaving all 288 in the byte
 stream, so from the first collapsed run onward every line paired a word with the
 text of an instruction twelve slots later.
@@ -6514,7 +6532,7 @@ mnemonics are still plausible MIPS, and the scores are entirely unaffected -
 positions and multisets are computed from the words, never from the text. Only a
 reader is misled, and only about *where* things are.
 
-The damage was real. The entry for `func_800528AC` gained a description of the
+The damage was real. The entry for `Model_UpdateTintRequests` gained a description of the
 loop bottom at `+0x3FC` that is actually at `+0x42C`, a claim that the function
 has "two epilogues, one per return path" when it has one, and three `continue`
 branches said to jump into the middle of the epilogue - which should have been
@@ -6578,7 +6596,7 @@ reuse the parameter identity for the later `lhu`, so that load stays based on
 shape has made the body exact, record it with `--allow-register-pins`, and
 verify the complete linked bytes and relocations.
 
-**Resolved without pins or the volatile read** (`src/game/model_slot_row_tables.c`).
+**Resolved without pins or the volatile read** (`src/game/model_slot_row_tables.c`, now part of `src/game/model_slot_setup.c`).
 Both devices stood in for source structure:
 
 - The `0x20D`/`0x15` tails stay apart because of how jump2 cross-jumps. A jump
@@ -6606,7 +6624,7 @@ Both devices stood in for source structure:
 
 ## Combine deletes a copy whose source is a single-use pseudo dying at it
 
-`func_800528AC` was one `addu` short for several sessions. The missing
+`Model_UpdateTintRequests` was one `addu` short for several sessions. The missing
 instruction was retail's `move $s5,$v0`, the initialiser of the loop's general
 induction variable, and the search for it went through eight source spellings,
 thirty compiler profiles, `-fforce-addr`, declaration order and statement order
@@ -6699,7 +6717,7 @@ Making the flags value block-local also fails in the opposite direction: it no
 longer crosses a call and falls into caller-saved `$v1`. The ordinary-C source
 is therefore structurally complete but bounded at global allocation.
 
-## A pin-dependent exact match for `func_800528AC`
+## A pin-dependent exact match for `Model_UpdateTintRequests`
 
 The integrated source uses a different boundary for the table-base copy. It
 writes the 32-bit address into the low member of a pinned 64-bit union and
@@ -6729,7 +6747,7 @@ only after that lifecycle and the complete instruction shape were understood.
 ## Levers kept from three candidates migrated into the build
 
 `func_80048658`, `func_800482B0` and `func_8005E808` moved from
-`notes/candidates/` into `src/candidates/` (#2493). Their per-function state
+`notes/candidates/` into build-integrated candidates (#2493). Their per-function state
 now lives in the source comment and the inventory row; these are the parts
 that transfer to other functions.
 
@@ -6860,7 +6878,7 @@ Two cautions. `libgs.h` does not parse on its own: it needs `libgte.h` and
 them further down will fail if the new `libgs.h` include goes above it. And
 not every 32-bit write to a `+4` field is an attribute: `0x1000000` (bit 24)
 and `0x2000000` (bit 25) have no name in `libgs.h`, and
-`file_set_position_table.c`'s `D_800E9DF0.attribute = 0x8000000` writes a
+`file_setup.c`'s `D_800E9DF0.attribute = 0x8000000` writes a
 standalone sprite record, not a display object.
 
 ## A narrower parameter type is not free at the call site, but a wider one is
@@ -6876,7 +6894,7 @@ some call sites but not others. Measured one file at a time:
 - `card_preview_update_variant.c` passes a local whose value is either the constant 2 or an
   `lbu` of a `u8` field. GCC 2.8.1 can see the range is already 0..255 and
   emits nothing extra; the build stays byte-exact.
-- `display_effect_process_menu_records.c` passes `n` from `DisplayEffect_UpdateMenuRecord`,
+- `display_effect.c` passes `n` from `DisplayEffect_UpdateMenuRecord`,
   whose range the compiler cannot prove. The
   build breaks at VRAM `0x8003B484`, where the expected `addu` (`0x21`)
   becomes `andi $a1, $a1, 0xFF`. The truncation the prototype now demands is
@@ -6902,7 +6920,7 @@ scalar. That boundary is in the wrong place: an *incomplete* array and a
 *complete* small one are also different addressing decisions.
 
 `D_8015C410` was declared `extern s8 D_8015C410[]` in the
-`func_8003A560` implementation now in `display_effect_resource_setup.c` and
+`func_8003A560` implementation now in `display_effect.c` and
 `extern s8 D_8015C410[5]` in `menu_record_reset.c`. Adopting the bounded
 spelling in the first file does not merely add information. Five bytes is
 under the `-G8` threshold, so once the type is complete GCC treats the symbol
@@ -6937,7 +6955,7 @@ included header already declares, and delete the local copy. Run against
 survey that are easy to get wrong. Writing the whole result down is worth more
 than the one deletion it yields.
 
-**The one real member.** `model_scene_setup.c` declared `extern ModelSlot
+**The one real member.** `model_scene_controllers.c` declared `extern ModelSlot
 D_800F2C40[]` while already including `model.h`, which declares the same symbol
 as `ModelSlot[MODEL_SLOT_COUNT]`. Compatible types, the array is far above the
 `-G8` threshold, and deleting the local line keeps the executable byte-exact.
@@ -6948,8 +6966,8 @@ as deliberate as its neighbours and had to be measured rather than assumed.
 
 **Three traps, each a different kind.**
 
-`func_80024E58.c` / `gDuel_bTerrain` is not a declaration at all. The survey
-believes `duel_terrain_boost.h` declares this symbol; it declares only
+`duel_effect_apply_terrain.c` / `gDuel_bTerrain` is not a declaration at all. The survey
+believes `duel_scene.h` (formerly `duel_terrain_boost.h`) declares this symbol; it declares only
 `gDuel_aTerrainBoost` and `Duel_GetTerrainBoost`. What a regex finds is the
 header's own comment, which lists five example spellings while explaining why
 they differ. Strip comments before scanning and it disappears. The real
@@ -6959,7 +6977,7 @@ bytes of text.
 
 `save_data_payload.c` (then `save_data_checksum.c`) / `gSaveData_dwMaskStateLow` and
 `gSaveData_dwMaskStateHigh` are genuinely declared twice, on purpose.
-`save_data.h` wraps its pair in `#ifndef SAVE_DATA_DECLARE_MASK_STATE_LOCALLY`
+`mem_card.h` (formerly `save_data.h`) wraps its pair in `#ifndef SAVE_DATA_DECLARE_MASK_STATE_LOCALLY`
 and the consumer `#define`s that macro immediately before including the header,
 so it can keep its own declarations further down the file, where the comment
 says the source position preserves GCC 2.8.1's allocation in
@@ -6984,7 +7002,7 @@ mine got two of those three wrong and concluded the class was empty.
 The body reads `D_8009B458` and no parameter. Yet all three of its callers
 declare it as taking one, and pass one:
 
-    extern void func_80049C40(s16 a0);   func_80049010.c
+    extern void func_80049C40(s16 a0);   sd_reset_music_state.c
     extern void func_80049C40(s32);      sound_output.c
     extern void func_80049C40(s16);      sound_runtime.c
 
@@ -7041,7 +7059,7 @@ argument is not reliably a removal: it changes what the register allocator
 does with the surrounding code, and here it cost four bytes rather than
 saving any.
 
-`func_800498F8`, dropping the CONSTANT `0` at `func_80049010.c`:
+`func_800498F8`, dropping the CONSTANT `0` at `sd_reset_music_state.c`:
 
     error: mismatch at file offset 0x398b4, VRAM 0x800490b4:
         expected 0x21, got 0x00
@@ -7076,13 +7094,13 @@ rest from whatever the registers happen to hold. `DisplayObject_ReleaseIfPresent
 "corrected" by writing the missing argument, because there is no expression
 in the caller that produces it.
 
-    Duel_LoadPackageStage  def 2 (duel_load_package_stage.c)  <-  decl 0 in duel_load_terrain_package.c
-    Duel_LoadPackageStage  def 2 (duel_load_package_stage.c)  <-  decl 0 in duel_init_scene.c
-    func_80013154          def 1 (main_services.c)  <-  decl 0 in main_init.c
-    func_80017F04          def 3 (duel_init_scene.c)  <-  decl 1 in func_80018004.c
+    Duel_LoadPackageStage  def 2 (duel_scene.c)  <-  decl 0 in duel_scene.c
+    Duel_LoadPackageStage  def 2 (duel_scene.c)  <-  decl 0 in duel_scene.c
+    Main_InitHardware          def 1 (main_services.c)  <-  decl 0 in main_init.c
+    func_80017F04          def 3 (duel_scene.c)  <-  decl 1 in func_80018004.c
     func_80019B2C          def 1 (func_80019B2C.c)  <-  decl 0 in func_80019BA0.c
-    func_80020BE4          def 2 (func_80020BE4.c)  <-  decl 0 in func_80020F4C.c
-    DuelSelection_UpdateLinkedObject def 1 (duel_selection_update_linked_object.c) <- decl 0 in display_parent_links.c
+    DuelResult_LoadOutroPackageStage          def 2 (func_80020BE4.c)  <-  decl 0 in func_80020F4C.c
+    DuelSelection_UpdateLinkedObject def 1 (duel_selection_update_linked_object.c) <- decl 0 in duel_scene.c
     Widget_SlideSine def 4 (display_object_interpolation.c) <- decl 3 in mem_card_dialog_runtime.c
     CardList_RenderDeckBoxStats def 2 (card_list_render_deck_box_stats.c) <- decl 0 in func_80061008.c
 
@@ -7141,7 +7159,7 @@ about a return type nobody uses, so only reading the definition finds these.
 is checked. No diagnostic exists for this one at all.
 
 **A narrower return that is load-bearing.** `SD_PollSequenceState` is defined `s32` in
-`sound_secondary_playback.c` and declared `s16` in `sound_runtime.c` (now `func_80049EC8.c` and `src/candidates/func_80045F3C.c`), where the
+`sound_secondary_playback.c` and declared `s16` in `sound_runtime.c` (now `sound_secondary_levels.c` and `sound_output_state.c`), where the
 result is compared:
 
     if (... SD_PollSequenceState() != 1)
@@ -7153,6 +7171,11 @@ Widening that declaration to the definition's `s32` -- which is what
 
 Eight bytes. The `s16` forces the value to be narrowed before the comparison,
 and the `sll`/`sra` pair that does it is retail's.
+
+The disagreement was later resolved the other way: the function returns the
+`s16` `sequence_state` halfword, and defining it `s16` leaves its own object
+unchanged, so every caller and the definition now share one `s16`
+declaration.
 
 That last one is worth putting beside `Duel_GetCardEffectVariant`, where the identical
 `s16`-against-`int` disagreement is free. The difference is not the types, it
@@ -7183,12 +7206,12 @@ from every header?
 Three ways it misses a declaration that is really there:
 
   - A declaration inside a header comment is counted as code.
-    `duel_terrain_boost.h` lists five example spellings of `gDuel_bTerrain`
+    `duel_scene.h` (formerly `duel_terrain_boost.h`) lists five example spellings of `gDuel_bTerrain`
     while explaining why they differ, and a scan reads all five.
 
   - A declaration inside `#ifdef` is invisible as a declaration and invisible
-    as a guard. `mem_card.h` wraps a pair in
-    `#ifndef GMEMCARD_NIORESULT_IS_VOLATILE`, so "declared twice" and
+    as a guard. `mem_card.h` once wrapped a pair in
+    `#ifndef GMEMCARD_NIORESULT_IS_VOLATILE` (since removed), so "declared twice" and
     "declared twice deliberately" look identical, and inserting into that
     region silently hides the new declaration from the consumers that do not
     define the macro.
@@ -7216,12 +7239,12 @@ And a second way, found later and worth separating from the first because it
 manufactures conflicts rather than owners. One `extern` statement may carry
 several declarators:
 
-    extern u8 D_8009B368[9], D_8009B362[9], gCampaignSceneIndex;
+    extern u8 D_8009B368[9], gDuel_bPlayerLost[9], gCampaignSceneIndex;
 
 A regex that captures "everything between `extern` and the symbol" as the type
 reads the trailing part of that line as a spelling, and reports
 `gCampaignSceneIndex` as declared both `u8` and
-`u8 D_8009B368[9], D_8009B362[9],`. Two symbols were listed as disputed on
+`u8 D_8009B368[9], gDuel_bPlayerLost[9],`. Two symbols were listed as disputed on
 that basis and neither is: every declarer agrees. The scan has to split on
 commas inside the statement before it decides anything about a type.
 
@@ -7268,7 +7291,7 @@ signedness. `gCardGrid_bCursorColumn` and `gCardGrid_bCursorRow` are the first
 pair measured, and the answer is not the one the shape of the problem suggests.
 
 At that campaign snapshot two sources used them. The cursor functions have
-since been recovered as matching C and grouped in `library_grid_cursor.c` as
+since been recovered as matching C and grouped in `library.c` as
 `Library_GetGridCursorCardId` and `Library_UpdateGridCursor`; both use the
 canonical `s8` declarations and read them into `s32`. `func_8002BFCC.c`
 declares them `u8` and writes
@@ -7326,7 +7349,7 @@ predicts the answer.
                  decrementing past zero gives -1 under s16 and 65535 under
                  u16. The u16 declarer only assigns. Resolves to s16.
 
-    D_8009B35A   func_80039794.c s16, text_box_build_step.c u16
+    D_8009B35A   TextBox_UpdateChannels.c s16, text_box_build_step.c u16
                  The s16 declarer reads it as an index; the u16 declarer only
                  assigns to it. Resolves to s16.
 
@@ -7350,7 +7373,7 @@ declaration change.
 
 ## Element width follows the same rule as sign, but the control is louder
 
-`D_801845C0` in the main-menu value-setup screen was declared `u8 []` by two
+`gTwoPlayerDuel_aSetupEntries` in the main-menu value-setup screen was declared `u8 []` by two
 sources and `u16 []` by two others. That looked like a harder question than
 the twelve signedness pairs, and it was recorded as one in `value_setup.h`,
 because element width changes index scaling as well as the load: `x[6]` is
@@ -7365,8 +7388,8 @@ symbol, and both of those spell it `u16`:
 
 The other two never index it at all. Both take its address as bytes:
 
-    finish_value_setup.c   u8 *state = D_801845C0;
-    start_value_setup.c    state = D_801845C0;
+    finish_value_setup.c   u8 *state = gTwoPlayerDuel_aSetupEntries;
+    start_value_setup.c    state = gTwoPlayerDuel_aSetupEntries;
 
 (All four of those sources are now `value_setup.c`, coalesced under #39. The
 file names above are the ones the question was reasoned about under, and are
@@ -7374,11 +7397,11 @@ left as they were; the conclusion is unaffected, since one unit carries the
 single `u16 []` spelling this section arrived at.)
 
 So the `u8 []` spelling was never a claim about the element width. It was an
-addressing device, the same class as `char D_8009B104[1]` in
+addressing device, the same class as `char gFile_TargetLoc[1]` in
 `file_transfer.h`, and it did not conflict with the `u16` view -- it just
 declined to describe it.
 
-Unifying on `u16 []` and writing `(u8 *)D_801845C0` at the two address-taking
+Unifying on `u16 []` and writing `(u8 *)gTwoPlayerDuel_aSetupEntries` at the two address-taking
 sites builds byte-identical, resident image and overlay both.
 
 The control matters more here than in the signedness cases. Putting an
@@ -7447,7 +7470,7 @@ is:
 
 If none does, the two declarations never meet. A plain declaration can go in
 the header for the small-data group, the divergent files keep their own, and
-no guarded arm is needed. fade.h does this for D_8009B141, and mem_card.h for
+no guarded arm is needed. fade.h does this for gFade_bOrderingTableMode, and mem_card.h for
 D_8009B3D4, whose `.data` declarer main_apply_menu_selection.c does not include it.
 
 If any does, the header needs a guarded pair and every file in that group has
@@ -7473,7 +7496,7 @@ run it before deciding rather than after the build fails.
 
 ## A narrowing parameter is only load bearing if the caller has something to narrow
 
-`duel_effect_entry_control.h` held `func_800373C8` back from the header on the
+`duel_effect_text.h` (formerly `duel_effect_entry_control.h`) held `func_800373C8` back from the header on the
 grounds that it is defined `(DuelEffectChannel *, u8, u8)` while both callers
 declared `(DuelEffectChannel *, s32, s32)`. The caution was reasonable: a
 narrowing parameter changes what the caller has to do to the argument register,
@@ -7509,11 +7532,11 @@ Two of the globals collected into headers during this campaign turned out not to
 be objects at all. They are second names for a point inside an object that
 already has one, and both consumers index them with the object's own stride.
 
-    D_800E9F48   is D_800E9F10 + 0x38, and 0x38 is 2 * DUEL_SELECTION_RECORD_SIZE,
+    gDuel_abSelectionRecord2   is gDuel_abSelectionSides + 0x38, and 0x38 is 2 * DUEL_SELECTION_RECORD_SIZE,
                  so it is record 2 of a side of the selection table. Both names
-                 are indexed `+ D_8009B1D5 * DUEL_SELECTION_SIDE_SIZE`.
+                 are indexed `+ gDuel_bActiveSide * DUEL_SELECTION_SIDE_SIZE`.
 
-    D_800F3A10   is D_800F2C40 + 0xDD0, and model.h already asserts
+    gModel_awSlot0Position   is D_800F2C40 + 0xDD0, and model.h already asserts
                  MODEL_OFFSET(ModelSlot, field_DD0) == 0xDD0, so it is
                  D_800F2C40[0].field_DD0. Both consumers index it
                  `+ index * MODEL_SLOT_SIZE`.
@@ -7535,11 +7558,11 @@ Retail's own relocations decide this, not the arithmetic.
 The two cases differ in how strongly that is shown, which is worth keeping
 straight:
 
-  D_800E9F48   func_8001BD88 and func_8001D670 each take the address of BOTH
+  gDuel_abSelectionRecord2   func_8001BD88 and func_8001D670 each take the address of BOTH
                symbols and each carries its own `addiu $v1, $v1,
-               %lo(D_800E9F48)`. Retail itself uses two names for the region.
+               %lo(gDuel_abSelectionRecord2)`. Retail itself uses two names for the region.
 
-  D_800F3A10   every accessor is matching C, so there is no independent
+  gModel_awSlot0Position   every accessor is matching C, so there is no independent
                listing to appeal to. The matched sites naming the symbol is
                the whole of the evidence. Sufficient, but weaker, and a later
                reader should know which kind they have.
@@ -7559,10 +7582,12 @@ The 84-byte callback at `0x800466C8` matches under the existing uniform
 global addresses. It keeps the shared `SDValue` layout and the existing
 `void(void)` callback contract installed by `SD_InitState`.
 
-The existing `G_SDVALUE_VOLATILE` view supplies the initial pointer read, the
+Reading `g_SDValue` directly supplies the initial pointer read, the
 conditional refresh after writes to `+0x1588` and `+0x1584`, and the final
-pointer capture before the `+0x0512` store and flag update. It replaces the
-retired candidate's two memory barriers; no new declaration view is needed.
+pointer capture before the `+0x0512` store and flag update: the stores
+through the pointer may alias it, so GCC reloads it. An earlier
+`G_SDVALUE_VOLATILE` view and volatile casts gave the same object and were
+removed.
 
 The two source-level exit paths intentionally repeat the final stores. GCC
 merges their machine-code tail while allocating the state pointer to `$v1`
@@ -7575,3 +7600,65 @@ and both exit paths.
 The historical canonical match and six inline-refinement rows remain intact.
 The new `post_terminal_resolution` record identifies the pointer view and
 source-level exit structure as the discriminator beyond that deferred series.
+
+## func_80051610: the last -fno-strength-reduce unit, resolved by typed records
+
+The European slot-decoder build of `model_slot_row_tables.c`
+(`src/game/european/func_80051610.c`, now part of
+`src/game/european/model_slot_setup.c` at `gcc_2_8_1_g8_split`, `0x80051610`,
+`gcc_2_8_1_g0_split_no_strength_reduce`) is intended to be the last resident
+unit on a `*no_strength_reduce*` profile once the per-function conversions
+proposed alongside it land. Each of those units matched the ordinary profile
+locally after its loops stopped advancing cursors beside their counters; until
+they merge, their current manifests still select the flagged profiles. The
+experiments recorded below were run locally and change only the
+`VERSION_EUROPE` branches; the North American build of the shared file still
+matches at `gcc_2_8_1_g0`.
+
+Under `gcc_2_8_1_g0_split` the unchanged source is 395 lines off: the reducer
+adds a `rec+24` giv for the maximum reads, keeps the user cursor `p`, saves
+`unit` in `$s0` and pushes the record count into `$s1`. The closest form drops
+both cursors and addresses every read from the record:
+
+- the maximum reads through `primitive_record + off` and every second-offset
+  access through `*(u16 *)(primitive_record + second_offset)`. Both become
+  reduced givs of the record (`$t0 = rec+28`, `$t1 = rec+off`) whose preheader
+  order, increment order and delay slots all match retail.
+
+That leaves 14 lines in which the switch-assigned second offset is allocated
+to `$v1` instead of retail's `$a0` (the eight switch arms and the `$t1`
+initialisation). With strength reduction the offset is a pseudo of its own
+that dies in the preheader; it conflicts with neither the `$v1` type pseudo
+nor the `$a0` loop temporary, so global allocation takes the first free
+register, `$v1`. Without strength reduction the offset is the loop-live
+cursor itself, which does conflict with the type pseudo and lands in `$a0`.
+
+Recorded experiments, each with its measured distance:
+
+| Variant | Lines |
+| --- | --- |
+| keep `p`; read the maximum through `((u16 *)p)[...]` | 395 |
+| `p = rec + 0x18` | 327 |
+| drop `p`, keep user `q` (orders differ) | 12 |
+| same, `q` increment after the record increment | 6 (wrong preheader order and delay slot) |
+| `q = rec + second_offset` at the loop top | 223-280 (giv rejected, extra saves) |
+| best form with the offset declared at ten other positions, retyped `u32`/`u16`/`s16`/`u8`, or reusing another local | 14 |
+| switching on the primitive kind or `(u16)unit->type` | 14-38 |
+| `page_bias` inside the loop or a `while` loop | 229-235 |
+| `while (remaining_records-- != 0)` | 10 (offset gets `$a0`, but the loop test becomes `move v1,t5; bnez v1`) |
+| index loop `record = primitive_record + i * stride` | ~465 |
+| permuter: 15 minutes on the best form, 13 on the user-`q` form | no improvement |
+
+None of those experiments changed what the source said the data was. The kind
+switch on `(u16)unit->type` is a type discriminator: each arm selects one Psy-Q
+HMD textured polygon layout (flat/gouraud triangle/quad, the `0x200` kinds with
+a four-byte colour/code prefix), and its constants are that layout's `tsb` and
+`cba` offsets, `sizeof` and GPU packet size. Writing the European body around
+those typed records, with one local per role (tpage, colour depth, CLUT value,
+CLUT row/column, current maximum), matches retail at plain
+`gcc_2_8_1_g0_split`. The arms store the `cba` offset in `value`, the local
+that later holds each normal-index candidate, and the loop takes
+`s32 cba_offset = value;` in its guard. That shared lifetime is what gives the
+offset `$a0`; giving every role a fresh local is 184 lines off, and the typed
+member reads alone change nothing. The unit therefore leaves
+`gcc_2_8_1_g0_split_no_strength_reduce`, which no manifest selects any more.

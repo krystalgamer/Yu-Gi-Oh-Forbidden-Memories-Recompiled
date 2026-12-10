@@ -1,0 +1,6 @@
+#ifndef MEMORIES_DECOMP_MODEL_VARIANT418_SPIRAL_H
+#define MEMORIES_DECOMP_MODEL_VARIANT418_SPIRAL_H
+
+#include "model_variant.h"
+
+#endif

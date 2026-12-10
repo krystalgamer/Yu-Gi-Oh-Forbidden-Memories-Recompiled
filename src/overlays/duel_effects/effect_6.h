@@ -2,20 +2,18 @@
 #define MEMORIES_DECOMP_DUEL_EFFECT_6_H
 
 #include "../../types.h"
-#include "../../game/duel_effect_request.h"
-#include "../../game/func_80058E1C.h"
-#include "../../game/model_state_setters.h"
+#include "../../game/duel_effect_object_pool.h"
+#include "../../game/model_slot_getters.h"
+#include "../../game/model_scene_runtime.h"
 #include "../../psyq/string.h"
 #include "../../psyq/rand.h"
-#include "utility_helpers.h"
+#include "effect_geometry.h"
 #include "packet_helpers.h"
 #include "drawing_tail.h"
-#include "layered_drawing.h"
+#include "effect_drawing.h"
 #include "drawing_helpers.h"
 #include "textured_quads.h"
 #include "color_helpers.h"
-#define D_8009B264_VISIBLE
-#include "../../unmatched.h"
 
 typedef struct {
     u8 color[3];
@@ -33,7 +31,7 @@ typedef struct {
 } DuelEffect6Config;
 
 typedef struct {
-    DuelEffect6Config *G32 config;
+    DuelEffect6Config *config;
     SVECTOR trails[16][4];
     SVECTOR velocities[16];
     SVECTOR rings[3][32];
@@ -57,10 +55,5 @@ typedef struct {
     CVECTOR background_color;
     CVECTOR column_color;
 } DuelEffect6Work;
-
-extern VECTOR D_801461F8;
-extern DuelEffect6Config D_8015B30C[6];
-
-void func_80154B30(void *buffer, s32 phase);
 
 #endif

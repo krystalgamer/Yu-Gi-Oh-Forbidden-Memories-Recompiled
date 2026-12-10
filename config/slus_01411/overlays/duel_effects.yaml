@@ -34,33 +34,48 @@ options:
   use_legacy_include_asm: false
   create_asm_dependencies: true
   ld_dependencies: true
+  extensions_path: tools/splat_extensions
   subalign: 2
   section_order: [".text", ".rodata", ".data", ".sdata", ".sbss", ".bss"]
 
 segments:
-  - name: header
+  - name: module_header
     type: code
     start: 0x0
     vram: 0x80146000
     align: 4
     subsegments:
-      - [0x0, data, overlays/duel_effects/header]
+      - [0x0, .data, overlays/duel_effects/module_header]
 
-  - name: effect_22_jump_table
+  - name: header
     type: code
-    start: 0x9C
-    vram: 0x8014609C
+    start: 0x4
+    vram: 0x80146004
     align: 4
     subsegments:
-      - [0x9C, .rodata, overlays/duel_effects/effect_22]
-
-  - name: header_after_effect_22
-    type: code
-    start: 0x180
-    vram: 0x80146180
-    align: 4
-    subsegments:
-      - [0x180, data, overlays/duel_effects/header_after_effect_22]
+      - [0x4, .rodata, overlays/duel_effects/effect_11]
+      - [0x14, .rodata, overlays/duel_effects/cross_lines]
+      # Linker fill between objects, not data.
+      - {start: 0x6A, type: bin, name: overlays/duel_effects/header_6a, linker_section_order: .rodata}
+      - [0x6C, .rodata, overlays/duel_effects/effect_8]
+      - [0x7C, .rodata, overlays/duel_effects/gather_effect]
+      - [0x8C, .rodata, overlays/duel_effects/effect_22]
+      - [0x180, .rodata, overlays/duel_effects/effect_10]
+      - [0x190, .rodata, overlays/duel_effects/effect_24]
+      - [0x1A0, .rodata, overlays/duel_effects/effect_21]
+      - [0x1B0, .rodata, overlays/duel_effects/effect_15]
+      - [0x1C0, .rodata, overlays/duel_effects/effect_13]
+      - [0x1D0, .rodata, overlays/duel_effects/effect_12]
+      - [0x1E0, .rodata, overlays/duel_effects/row_attack_effects]
+      - [0x200, .rodata, overlays/duel_effects/effect_2]
+      - [0x210, .rodata, overlays/duel_effects/effect_19]
+      - [0x220, .rodata, overlays/duel_effects/contour_burst_effects]
+      - [0x240, .rodata, overlays/duel_effects/effect_6]
+      - [0x250, .rodata, overlays/duel_effects/effect_1]
+      - [0x260, .rodata, overlays/duel_effects/life_point_effects]
+      - [0x280, .rodata, overlays/duel_effects/effect_9]
+      - [0x290, .rodata, overlays/duel_effects/effect_4]
+      - [0x2A0, .rodata, overlays/duel_effects/effect_17]
 
   - name: module
     type: code
@@ -73,15 +88,7 @@ segments:
       - [0x1B70, c, overlays/duel_effects/color_test]
       - [0x1BE0, c, overlays/duel_effects/cross_lines]
       - [0x1CAC, c, overlays/duel_effects/color_transition]
-      - [0x1E08, c, overlays/duel_effects/layered_drawing]
-      - [0x21DC, c, overlays/duel_effects/drawing_tail]
-      - [0x2690, c, overlays/duel_effects/gradient_strip]
-      - [0x291C, c, overlays/duel_effects/number_renderer]
-      - [0x2D1C, c, overlays/duel_effects/number_helpers]
-      - [0x2E88, c, overlays/duel_effects/textured_quads]
-      - [0x30A0, c, overlays/duel_effects/primitive_draw]
-      - [0x32F8, c, overlays/duel_effects/gradient_lines]
-      - [0x35F0, c, overlays/duel_effects/display_quads]
+      - [0x1E08, c, overlays/duel_effects/effect_drawing]
       - [0x39DC, c, overlays/duel_effects/effect_8]
       - [0x406C, c, overlays/duel_effects/gather_effect]
       - [0x4A68, c, overlays/duel_effects/tile_effect]
@@ -92,34 +99,56 @@ segments:
       - [0x8FC4, c, overlays/duel_effects/effect_21]
       - [0x9654, c, overlays/duel_effects/ring_vertices]
       - [0x9864, c, overlays/duel_effects/polygon_vertices]
-      - [0x99E4, c, overlays/duel_effects/radial_random_vectors]
-      - [0x9BE8, c, overlays/duel_effects/utility_helpers]
-      - [0xA068, c, overlays/duel_effects/rect_vertices]
-      - [0xA0FC, c, overlays/duel_effects/texture_words]
-      - [0xA1E0, c, overlays/duel_effects/vector_init]
-      - [0xA694, c, overlays/duel_effects/bolt_vertices]
-      - [0xA9D8, c, overlays/duel_effects/quad_helpers]
+      - [0x99E4, c, overlays/duel_effects/effect_geometry]
       - [0xAB18, c, overlays/duel_effects/effect_15]
       - [0xAFD0, c, overlays/duel_effects/effect_13]
       - [0xB9D8, c, overlays/duel_effects/effect_12]
-      - [0xBDF0, c, overlays/duel_effects/projected_wrappers]
-      - [0xBFCC, c, overlays/duel_effects/matrix_setup]
-      - [0xC094, c, overlays/duel_effects/matrix_helpers]
-      - [0xC130, c, overlays/duel_effects/effect_16]
-      - [0xCC20, c, overlays/duel_effects/effect_23]
+      - [0xBDF0, c, overlays/duel_effects/projection_helpers]
+      - [0xC130, c, overlays/duel_effects/row_attack_effects]
       - [0xDA9C, c, overlays/duel_effects/packet_helpers]
       - [0xDDD8, c, overlays/duel_effects/effect_2]
       - [0xE6B4, c, overlays/duel_effects/effect_19]
-      - [0xEB00, c, overlays/duel_effects/effect_18]
-      - [0xF104, c, overlays/duel_effects/effect_0]
+      - [0xEB00, c, overlays/duel_effects/contour_burst_effects]
       - [0xF5AC, c, overlays/duel_effects/effect_6]
       - [0x1016C, c, overlays/duel_effects/contour_quads]
       - [0x10438, c, overlays/duel_effects/effect_1]
-      - [0x10AB4, c, overlays/duel_effects/effect_5]
-      - [0x1147C, c, overlays/duel_effects/effect_7]
+      - [0x10AB4, c, overlays/duel_effects/life_point_effects]
       - [0x12048, c, overlays/duel_effects/effect_9]
       - [0x1274C, c, overlays/duel_effects/effect_4]
       - [0x12E84, c, overlays/duel_effects/effect_17]
-      - [0x14270, data, overlays/duel_effects/data]
+      - [0x14270, .data, overlays/duel_effects/dispatch]
+      - [0x14570, .data, overlays/duel_effects/effect_11]
+      - [0x145A0, .data, overlays/duel_effects/effect_drawing]
+      - [0x14600, .data, overlays/duel_effects/effect_8]
+      - [0x146E4, .data, overlays/duel_effects/gather_effect]
+      - [0x146F8, .data, overlays/duel_effects/tile_effect]
+      - [0x14724, .data, overlays/duel_effects/effect_22]
+      - [0x14994, .data, overlays/duel_effects/effect_10]
+      - [0x14C34, .data, overlays/duel_effects/effect_21]
+      - [0x14CD4, .data, overlays/duel_effects/effect_15]
+      - [0x14D14, .data, overlays/duel_effects/effect_13]
+      - [0x14FB0, .data, overlays/duel_effects/effect_12]
+      - [0x14FC0, .data, overlays/duel_effects/row_attack_effects]
+      - [0x14FE4, .data, overlays/duel_effects/effect_2]
+      # Linker fill between objects, not data.
+      - {start: 0x15142, type: bin, name: overlays/duel_effects/data_15142, linker_section_order: .data}
+      - [0x15144, .data, overlays/duel_effects/contour_burst_effects]
+      - [0x153D8, .data, overlays/duel_effects/effect_6]
+      - [0x1548C, .data, overlays/duel_effects/effect_1]
+      - [0x154BC, .data, overlays/duel_effects/life_point_effects]
+      # Linker fill between objects, not data.
+      - {start: 0x156BA, type: bin, name: overlays/duel_effects/data_156BA, linker_section_order: .data}
+      - [0x156BC, .data, overlays/duel_effects/effect_9]
+      - [0x15770, .data, overlays/duel_effects/effect_4]
+      - [0x157A8, .data, overlays/duel_effects/effect_17]
+      - [0x157C8, bss_commons, overlays/duel_effects/dispatch_commons]
+
+  - name: leftover
+    type: code
+    start: 0x15890
+    vram: 0x8015B890
+    align: 4
+    subsegments:
+      - [0x15890, data, overlays/duel_effects/data_15890]
 
   - [0x16000]

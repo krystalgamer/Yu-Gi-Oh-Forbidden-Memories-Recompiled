@@ -11,6 +11,8 @@ from typing import Any
 
 import yaml
 
+from compile_defines import DefineError, combine_defines, validate_defines
+from unit_objects import ObjectNameError, validate_object
 from workspace import WorkspaceError, require_workspace_root, resolve_within
 
 
@@ -26,9 +28,23 @@ OVERLAY_REGION_PREFIX = "overlay_"
 # Segments whose subsegments this script writes itself; every other segment
 # declares its own in the template.
 GENERATED_SEGMENTS = ("main", "text")
-# Subsegment types Splat disassembles into an assembly blob, and the types
-# that hand a section to the object built from a C translation unit.
-BLOB_SECTION_TYPES = {"data", "rodata", "sdata", "sbss", "bss"}
+# The read-only region before the text. Its entries are copied into the
+# generated segment as declared, so a data-only unit can own `.rodata` there.
+LEADING_SEGMENT = "main"
+LEADING_OWNED_SECTION_TYPES = {".rodata"}
+# Subsegment types Splat disassembles into an assembly blob, with the section
+# suffix of the file it writes, and the types that hand a section to the
+# object built from a C translation unit. The `*_commons` types are the
+# project's Splat extensions (tools/splat_extensions) for commons blocks.
+BLOB_SECTION_TYPES = {
+    "data": "data",
+    "rodata": "rodata",
+    "sdata": "sdata",
+    "sbss": "sbss",
+    "bss": "bss",
+    "sbss_commons": "sbss",
+    "bss_commons": "bss",
+}
 # A text segment's linker script lists .rodata, .data and .bss for every one
 # of its objects, so those sections are claimed there and can only be owned by
 # a translation unit with no text of its own. It lists no small-data section,
@@ -36,6 +52,15 @@ BLOB_SECTION_TYPES = {"data", "rodata", "sdata", "sbss", "bss"}
 TEXT_CLAIMED_SECTION_TYPES = {".data", ".rodata", ".bss"}
 SMALL_SECTION_TYPES = {".sdata", ".sbss"}
 OWNED_SECTION_TYPES = TEXT_CLAIMED_SECTION_TYPES | SMALL_SECTION_TYPES
+# File offset where the zero image turns from small (.sbss) to large (.bss)
+# objects; the global pointer reaches only the former.
+LARGE_BSS_START = 0x8BCA8
+# Template segments folded into the text segment after generation.
+MERGED_DATA_SEGMENTS = (
+    "initialized_data",
+    "bss_image_before_viewport",
+    "bss_image_after_viewport",
+)
 
 
 def parse_integer(value: Any, description: str) -> int:
@@ -95,6 +120,12 @@ def load_matching_functions(
     functions = configuration.get("functions")
     if not isinstance(functions, list):
         raise GenerationError("matching C functions must be a list")
+    try:
+        region_defines = validate_defines(
+            configuration.get("defines"), "config/slus_01411/matching_c.json"
+        )
+    except DefineError as error:
+        raise GenerationError(str(error)) from error
 
     inventory = load_inventory(root)
     profiles = load_profiles(root)
@@ -126,6 +157,24 @@ def load_matching_functions(
             raise GenerationError(
                 f"matching function {address:#010x} uses unknown profile {profile}"
             )
+        try:
+            defines = combine_defines(
+                region_defines,
+                validate_defines(
+                    function.get("defines"), f"matching function {address:#010x}"
+                ),
+                f"matching function {address:#010x}",
+            )
+        except DefineError as error:
+            raise GenerationError(str(error)) from error
+        try:
+            object_override = validate_object(
+                function.get("object"),
+                source_value,
+                f"matching function {address:#010x}",
+            )
+        except ObjectNameError as error:
+            raise GenerationError(str(error)) from error
 
         source = source_cache.get(source_value)
         if source is None:
@@ -168,8 +217,14 @@ def load_matching_functions(
                 "address": address,
                 "size": size,
                 "source": source_value,
-                "segment": source_relative.with_suffix("").as_posix(),
+                "segment": (
+                    object_override
+                    if object_override is not None
+                    else source_relative.with_suffix("").as_posix()
+                ),
+                "object_override": object_override is not None,
                 "profile": profile,
+                "defines": list(defines),
             }
         )
         seen_addresses.add(address)
@@ -183,16 +238,27 @@ def load_matching_functions(
             )
         previous_end = function["address"] + function["size"]
 
-    by_source: dict[str, list[dict[str, Any]]] = {}
+    # A unit is one Splat segment, so grouping follows the object name; an
+    # object override lets one source build several units.
+    by_segment: dict[str, list[dict[str, Any]]] = {}
     for function in parsed:
-        by_source.setdefault(function["source"], []).append(function)
-    for source_value, members in by_source.items():
+        by_segment.setdefault(function["segment"], []).append(function)
+    for segment_name, members in by_segment.items():
+        source_value = members[0]["source"]
+        if any(member["source"] != source_value for member in members):
+            raise GenerationError(
+                f"{segment_name}: object is built from multiple sources"
+            )
         if len(members) == 1:
             continue
         profiles_used = {member["profile"] for member in members}
         if len(profiles_used) != 1:
             raise GenerationError(
                 f"{source_value}: grouped functions use multiple profiles"
+            )
+        if len({tuple(member["defines"]) for member in members}) != 1:
+            raise GenerationError(
+                f"{source_value}: grouped functions use multiple define sets"
             )
         source_text = source_cache[source_value].read_text(encoding="utf-8")
         expected = members[0]["address"]
@@ -221,7 +287,7 @@ def group_translation_units(
         index += 1
         while (
             index < len(functions)
-            and functions[index]["source"] == first["source"]
+            and functions[index]["segment"] == first["segment"]
         ):
             members.append(functions[index])
             index += 1
@@ -231,7 +297,9 @@ def group_translation_units(
                 "size": sum(member["size"] for member in members),
                 "source": first["source"],
                 "segment": first["segment"],
+                "object_override": first.get("object_override", False),
                 "profile": first["profile"],
+                "defines": first.get("defines", []),
                 "members": [member["address"] for member in members],
             }
         )
@@ -336,15 +404,44 @@ def load_data_profiles(root: Path, profiles: set[str]) -> dict[str, str]:
     return result
 
 
+def load_data_defines(root: Path) -> dict[str, list[str]]:
+    """Effective defines of every data C unit that has any."""
+    region = load_json(root, "config/slus_01411/matching_c.json")
+    configuration = load_json(root, "config/slus_01411/data_c.json")
+    result: dict[str, list[str]] = {}
+    try:
+        region_defines = validate_defines(
+            region.get("defines"), "config/slus_01411/matching_c.json"
+        )
+        for unit in configuration.get("units", []):
+            if not isinstance(unit, dict) or not isinstance(unit.get("source"), str):
+                continue
+            defines = combine_defines(
+                region_defines,
+                validate_defines(unit.get("defines"), unit["source"]),
+                unit["source"],
+            )
+            if defines:
+                result[unit["source"]] = list(defines)
+    except DefineError as error:
+        raise GenerationError(str(error)) from error
+    return result
+
+
 def collect_data_sources(
     root: Path,
     segments: list[Any],
     data_profiles: dict[str, str],
     text_sources: list[dict[str, Any]],
+    data_defines: dict[str, list[str]] | None = None,
 ) -> list[dict[str, Any]]:
     """Assembly blobs and C units the template declares outside the text."""
     text_c_sources = {
-        segment["source"] for segment in text_sources if segment["kind"] == "c"
+        f"src/{segment['splat_segment']}.c"
+        if "splat_segment" in segment
+        else segment["source"]
+        for segment in text_sources
+        if segment["kind"] == "c"
     }
     sources: list[dict[str, Any]] = []
     used_profiles: set[str] = set()
@@ -353,7 +450,7 @@ def collect_data_sources(
         if not isinstance(segment, dict):
             continue
         name = segment.get("name")
-        if name in GENERATED_SEGMENTS:
+        if name in GENERATED_SEGMENTS and name != LEADING_SEGMENT:
             continue
         for entry in segment.get("subsegments") or []:
             if not isinstance(entry, list) or len(entry) < 3:
@@ -362,8 +459,19 @@ def collect_data_sources(
             subsegment = entry[2]
             if not isinstance(kind, str) or not isinstance(subsegment, str):
                 continue
+            if name == LEADING_SEGMENT:
+                # The baseline build assembles the leading blobs itself, and
+                # a text unit's read-only data there is placed with its text.
+                # Only a unit with no text is a data component of its own.
+                if (
+                    kind not in LEADING_OWNED_SECTION_TYPES
+                    or f"src/{subsegment}.c" in text_c_sources
+                ):
+                    continue
             if kind in BLOB_SECTION_TYPES:
-                source = f"tmp/splat/asm/data/{subsegment}.{kind}.s"
+                source = (
+                    f"tmp/splat/asm/data/{subsegment}.{BLOB_SECTION_TYPES[kind]}.s"
+                )
                 object_name = f"{subsegment.rpartition('/')[2]}.o"
                 entry_value: dict[str, Any] = {
                     "kind": "asm",
@@ -373,7 +481,9 @@ def collect_data_sources(
             elif kind in OWNED_SECTION_TYPES:
                 source = f"src/{subsegment}.c"
                 if source in text_c_sources:
-                    if kind in TEXT_CLAIMED_SECTION_TYPES:
+                    if kind in TEXT_CLAIMED_SECTION_TYPES and not (
+                        kind in (".bss", ".data") and name in MERGED_DATA_SEGMENTS
+                    ):
                         raise GenerationError(
                             f"{source}: a text translation unit cannot own"
                             f" {kind} in segment {name}, because its text"
@@ -396,6 +506,8 @@ def collect_data_sources(
                     "object": object_name,
                     "profile": profile,
                 }
+                if data_defines and data_defines.get(source):
+                    entry_value["defines"] = data_defines[source]
             else:
                 continue
             if object_name in seen_objects:
@@ -487,6 +599,12 @@ def generate(root: Path) -> tuple[Path, Path, Path]:
                 "source": unit["source"],
                 "object": f"c_{unit['address']:08x}.o",
                 "profile": unit["profile"],
+                **({"defines": unit["defines"]} if unit.get("defines") else {}),
+                **(
+                    {"splat_segment": unit["segment"]}
+                    if unit.get("object_override")
+                    else {}
+                ),
                 "members": [
                     f"0x{address:08X}" for address in unit["members"]
                 ],
@@ -513,8 +631,40 @@ def generate(root: Path) -> tuple[Path, Path, Path]:
     text_segment["subsegments"] = subsegments[leading_count:]
 
     data_sources = collect_data_sources(
-        root, segments, load_data_profiles(root, load_profiles(root)), text_sources
+        root,
+        segments,
+        load_data_profiles(root, load_profiles(root)),
+        text_sources,
+        load_data_defines(root),
     )
+
+    # The initialized data and the zero-filled image follow the text in one
+    # code segment, so every object's .data, .sdata, .sbss and .bss are
+    # linked in the same object order as its text.
+    merged_names = MERGED_DATA_SEGMENTS
+    for name in merged_names:
+        segment = one_segment(name)
+        for entry in segment.get("subsegments") or []:
+            if isinstance(entry, list) and len(entry) >= 3 and entry[1] == "bin":
+                text_segment["subsegments"].append(
+                    {
+                        "start": entry[0],
+                        "type": "bin",
+                        "name": entry[2],
+                        "linker_section_order": (
+                            ".sbss"
+                            if parse_integer(entry[0], "bss start") < LARGE_BSS_START
+                            else ".bss"
+                        ),
+                    }
+                )
+            else:
+                text_segment["subsegments"].append(entry)
+    segments[:] = [
+        segment
+        for segment in segments
+        if not (isinstance(segment, dict) and segment.get("name") in merged_names)
+    ]
 
     generated_directory = resolve_within(root, "tmp/generated")
     split_path = generated_directory / "slus_01411.split.yaml"

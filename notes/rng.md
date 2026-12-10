@@ -56,7 +56,7 @@ the return mask discards most of the updated state.
 
 ## Seeding
 
-`Main_Init` first calls `func_80013154` at `0x80012BE8`. That graphics/input
+`Main_Init` first calls `Main_InitHardware` at `0x80012BE8`. That graphics/input
 initializer calls `srand(RAND_GRAPHICS_INIT_SEED)` with `0x56` at
 `0x80013338`. After it returns, `Main_Init` continues initialization, calls
 `Sound_InitFrontend`, and then calls `srand(RAND_BOOT_SEED)` with
@@ -80,9 +80,9 @@ The generator feeds multiple systems. Confirmed matching-C examples include:
 | `Rand_GetInterval` (`0x800358FC`) | Returns `rand() % divisor` |
 | `AiScript_JumpRandom` (`0x80070C60`) | Chooses whether a scripted branch is taken |
 | `AiScript_SetRandom` (`0x80070E20`) | Writes a value in a scripted inclusive range |
-| `duel_result_runtime.c` | Selects post-duel rewards |
+| `duel_scene.c` | Selects post-duel rewards |
 | `NameEntry_BuildStarterDeck` | Builds the new-game starter deck from seven weighted rows |
-| `main_run_frontend_menus.c` | Advances randomness while the main menu runs |
+| `main_mode_runners.c` | Advances randomness while the main menu runs |
 
 Additional matching and unmatched callers use the same SDK routine for duel
 state, animation timing, and selection logic.
@@ -96,11 +96,11 @@ the callee's random-number consumption.
 
 ### Duel-start shuffle stream consumption
 
-Matching [`Duel_ShuffleDeck`](../src/game/duel_shuffle_deck.c) first prepares 40
+Matching [`Duel_ShuffleDeck`](../src/game/duel_scene.c) first prepares 40
 card IDs and initializes its permutation bytes to `0..39`. A non-null source
 is copied without RNG calls. After preparation, the function performs
 `DUEL_DECK_SHUFFLE_SWAP_COUNT = DECK_SIZE * 4` (`160`) iterations. Each
-iteration calls [`Rand_GetInterval`](../src/game/rand_get_interval.c) twice,
+iteration calls [`Rand_GetInterval`](../src/game/util.c) twice,
 in order, to obtain two indices in the full `0..39` range, then swaps both
 the card IDs and the corresponding permutation bytes. Equal indices do not
 skip either call.
@@ -127,7 +127,7 @@ by the 320 swap-stage calls; the total is not fixed across different outcomes.
 ### Reward-card stream consumption
 
 Each completed call to matching
-[`Duel_SelectCardDrop`](../src/game/duel_result_runtime.c) consumes exactly one
+[`Duel_SelectCardDrop`](../src/game/duel_scene.c) consumes exactly one
 `rand()` value, whether it returns a card ID or zero. Its argument is a
 rank-pool selector (`0` S/A POW, `1` B/C/D,
 `2` S/A TEC), not an opponent ID; the rows are `0x5B4` bytes apart.
@@ -197,7 +197,7 @@ subsequent stream position.
 
 `DisplayEffect_UpdateMenuRecord` and `func_80039F44` each initialize a delay with
 `(rand() & DISPLAY_EFFECT_DELAY_MASK) + DISPLAY_EFFECT_DELAY_BASE`.
-`display_effect_constants.h` names the mask as `0xFF` and the base as `60`
+`display_effect.c` names the mask as `0xFF` and the base as `60`
 (`0x3C`), producing every value from 60 through 315 with equal frequency.
 Both write the display-effect counter at offset `+0x3E`; the initializer
 sets it, and the updater's flag-bit-0 path renews it when the linked object's
@@ -279,31 +279,28 @@ new state, return value, game mode, and frame counter. That trace can identify
 which menus or duel actions consume values and explain apparently exceptional
 timing without relying on visual frames alone.
 
-`tools/trace/rng_boot_timing.lua` implements the boot-through-title slice of
-that trace. After a hard reset it reinstalls its breakpoints at the BIOS shell
+The retired `rng_boot_timing` trace (dropped unrun when #418 capped pending
+traces at five, recoverable from git history) implemented the
+boot-through-title slice of that trace. After a hard reset it reinstalls its breakpoints at the BIOS shell
 and arms before game startup, then records the initial `srand(0x56)`, the later
 `srand(0x55555555)`, every subsequent `rand`/`srand` caller, state transition,
 mode, and VSync frame through the first three seconds of mode 8. A run that
 sees the boot seed but misses the initial seed is reported as partial rather
 than treating the missing row as evidence that the initializer did not run.
-It requires PCSX-Redux's interpreter CPU because it uses execution breakpoints.
-No result has been submitted yet, so the community timing observations above
-remain unconfirmed.
-
-The standalone regression script
-`luajit tools/trace/tests/rng_boot_timing_test.lua` replays mocked PCSX
-callbacks with LuaJIT FFI memory. It covers normal completion without a later
-reseed, a boot-only partial capture, a missing-boot timeout after the initial
-seed, the pre-reset timeout, reset/reinstallation, and the event limit. These
-callback replays are not emulator gameplay observations.
+It required PCSX-Redux's interpreter CPU because it used execution
+breakpoints. No result was ever submitted, so the community timing
+observations above remain unconfirmed. Its replay test covered normal
+completion, a boot-only partial capture, a missing-boot timeout, the
+pre-reset timeout, reset/reinstallation and the event limit; those callback
+replays were never emulator gameplay observations.
 
 ## Research checklist
 
 1. Name the SDK functions only after confirming the Psy-Q signature evidence.
 2. Inventory every caller of `0x8008E590` and every reseed call to
    `0x8008E5C0`.
-3. Run `tools/trace/rng_boot_timing.lua`, then extend the trace through name
-   entry to locate the exact starting-deck consumption range.
+3. Restore and run the retired `rng_boot_timing` trace, then extend it through
+   name entry to locate the exact starting-deck consumption range.
 4. Trace a deterministic duel and separate AI, animation, and reward
    consumption.
 5. Compare emulator frame counts against the PRNG call index; do not treat them

@@ -4,10 +4,13 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import subprocess
 import sys
 from pathlib import Path
 
+from compile_defines import DefineError, define_flags, validate_defines
+from unit_objects import OBJECT_PATTERN
 from workspace import (
     WorkspaceError,
     local_environment,
@@ -29,6 +32,22 @@ def splat_object(source_path: str) -> str:
     """Object path Splat's generated linker script expects for a source."""
     trimmed = source_path[: source_path.rindex(".")]
     return f"{SPLAT_BUILD_DIRECTORY}/{trimmed}.o"
+
+
+def segment_splat_object(segment: dict[str, object]) -> str:
+    """Object path for a generated text or data segment.
+
+    A unit with an object-name override is placed under its own Splat segment
+    name rather than the one its source path would give.
+    """
+    name = segment.get("splat_segment")
+    if name is None:
+        return splat_object(str(segment["source"]))
+    if not isinstance(name, str) or OBJECT_PATTERN.match(name) is None:
+        raise BuildError(f"invalid Splat segment name {name!r}")
+    return f"{SPLAT_BUILD_DIRECTORY}/src/{name}.o"
+
+
 ASM_DIRECTORY = "tmp/project-build/asm"
 OVERLAY_REGION_KIND = "overlay_load_slot"
 OVERLAY_REGION_PREFIX = "overlay_"
@@ -127,8 +146,21 @@ def assemble_c_output(
     assembler: Path,
     source: Path,
     output: Path,
-    data_limit: int,
+    *,
+    reorder: bool = False,
 ) -> Path:
+    """Assemble MASPSX output at -G0, as MASPSX's own assembler run does.
+
+    MASPSX already rewrote the unit's own small data to $gp, so every other
+    reference stays absolute, as with ASPSX; see notes/build.md.
+    """
+    compatibility_flags = assembler_compatibility_flags()
+    if reorder:
+        # Reorder-mode code relies on GNU as filling its delay slots, which
+        # it only does at its default optimization level; -O1 leaves nops.
+        compatibility_flags = [
+            flag for flag in compatibility_flags if flag != "-O1"
+        ]
     output.parent.mkdir(parents=True, exist_ok=True)
     run(
         root,
@@ -136,8 +168,8 @@ def assemble_c_output(
             str(assembler),
             "-EL",
             "-mips1",
-            f"-G{data_limit}",
-            *assembler_compatibility_flags(),
+            "-G0",
+            *compatibility_flags,
             "-o",
             str(output),
             str(source),
@@ -145,6 +177,65 @@ def assemble_c_output(
     )
     normalize_text_alignment(root, output)
     return output
+
+
+def compile_massaged_c(
+    root: Path,
+    assembler: Path,
+    source: Path,
+    segment: dict[str, object],
+    profile: dict[str, object],
+    raw_assembly: Path,
+    output: Path,
+) -> Path:
+    """Build a unit whose profile sets "asm_massage": gcc -S, then
+    asm_massage.massage_unit with the unit's edit files, then GNU as.
+
+    There is no MASPSX step: the massage expands GCC's pseudo-instructions,
+    derives every load-delay nop and writes a fully explicit
+    noreorder/nomacro/noat file, so the assembler encodes it one-to-one. The
+    edit files live beside the source (src/game/foo.c keeps one
+    src/game/foo.massage/<function>.massage per function); see
+    notes/asm-massage.md.
+    """
+    import asm_massage
+
+    compiler = resolve_within(root, str(profile["compiler"]), must_exist=True)
+    compiler_flags = profile.get("compiler_flags")
+    if not isinstance(compiler_flags, list) or not all(
+        isinstance(flag, str) for flag in compiler_flags
+    ):
+        raise BuildError(f"invalid C compiler configuration for {source}")
+    if any(key in profile for key in ("maspsx_flags", "aspsx_version", "assembly_filter")):
+        raise BuildError(f"massaged profile for {source} must not configure MASPSX")
+    try:
+        defines = validate_defines(segment.get("defines"), str(segment["source"]))
+    except DefineError as error:
+        raise BuildError(str(error)) from error
+    run(
+        root,
+        [
+            str(compiler),
+            "-S",
+            *compiler_flags,
+            *define_flags(defines),
+            "-o",
+            str(raw_assembly),
+            str(source),
+        ],
+    )
+    massaged_assembly = raw_assembly.with_name(
+        raw_assembly.name.removesuffix(".compiler.s") + ".massaged.s"
+    )
+    try:
+        edits = asm_massage.read_edits(asm_massage.edit_directory(source))
+        massaged_assembly.write_text(
+            asm_massage.massage_unit(raw_assembly.read_text(encoding="utf-8"), edits),
+            encoding="utf-8",
+        )
+    except asm_massage.MassageError as error:
+        raise BuildError(f"asm massage failed for {source}: {error}") from error
+    return assemble_c_output(root, assembler, massaged_assembly, output)
 
 
 def compile_c(
@@ -174,7 +265,7 @@ def compile_c(
     # script finds them; overlays link their own script and pass their own
     # object directory, so they keep the flat name.
     if use_splat_object_paths:
-        output = resolve_within(root, splat_object(str(segment["source"])))
+        output = resolve_within(root, segment_splat_object(segment))
     else:
         output = resolve_within(root, f"{object_directory}/{object_name}")
     raw_assembly = resolve_within(
@@ -187,6 +278,11 @@ def compile_c(
         root, f"{asm_directory}/{object_name}.maspsx.s"
     )
     raw_assembly.parent.mkdir(parents=True, exist_ok=True)
+
+    if profile.get("asm_massage") is True:
+        return compile_massaged_c(
+            root, assembler, source, segment, profile, raw_assembly, output
+        )
 
     compiler_flags = profile.get("compiler_flags")
     maspsx_flags = profile.get("maspsx_flags")
@@ -208,6 +304,10 @@ def compile_c(
         )
     ):
         raise BuildError(f"invalid C compiler configuration for {source}")
+    try:
+        defines = validate_defines(segment.get("defines"), str(segment["source"]))
+    except DefineError as error:
+        raise BuildError(str(error)) from error
 
     run(
         root,
@@ -215,6 +315,7 @@ def compile_c(
             str(compiler),
             "-S",
             *compiler_flags,
+            *define_flags(defines),
             "-o",
             str(raw_assembly),
             str(source),
@@ -267,12 +368,110 @@ def compile_c(
             f"maspsx failed with exit code {error.returncode}: {source}"
         ) from error
 
+    if "--passthrough" in maspsx_flags:
+        # Code built outside the game's own pipeline (a Sony library compiled
+        # with Psy-Q GCC 2.7.2): MASPSX passes it through untouched and GNU as
+        # fills the delay slots in its default reorder mode, as the original
+        # assembler did. That assembler encoded the `move` pseudo-instruction
+        # as `addu`; GNU as would emit `or`, so spell it out. That assembler
+        # also rounded each section up to sixteen bytes (the safechk objects'
+        # .text, .rdata and .data end in zero padding), which mipsel-none-elf
+        # GNU as does not do.
+        transformed_assembly.write_text(
+            re.sub(
+                r"(?m)^(\s*)move\t(\$\w+),(\$\w+)",
+                r"\1addu\t\2,\3,$0",
+                transformed_assembly.read_text(encoding="utf-8", errors="replace"),
+            )
+            + "".join(
+                f"\t{section}\n\t.align\t4\n"
+                for section in (".text", ".rdata", ".data")
+            ),
+            encoding="utf-8",
+        )
+        return assemble_c_output(
+            root, assembler, transformed_assembly, output, reorder=True
+        )
+
+    export_common_symbols(raw_assembly, transformed_assembly)
+
     return assemble_c_output(
         root,
         assembler,
         transformed_assembly,
         output,
-        data_limit,
+    )
+
+
+def align_large_commons(raw: str, text: str) -> str:
+    """Align .bss tentative definitions by size, as MASPSX does for .sbss.
+
+    The assembler the game was built with aligned every common it allocated
+    by its size (eight bytes and up to 8, four to 4, two to 2); MASPSX applies
+    that rule in .sbss but writes .bss labels unaligned. Every large object in
+    the retail image starts on the boundary the rule gives.
+    """
+    sizes = {
+        name: int(size, 0)
+        for name, size in re.findall(
+            r"^\s*\.l?comm\s+([A-Za-z_$.][\w$.]*)\s*,\s*(\w+)", raw, flags=re.M
+        )
+    }
+    if not sizes:
+        return text
+    lines = text.splitlines(keepends=True)
+    out: list[str] = []
+    section = ""
+    for line in lines:
+        directive = re.match(r"^\s*\.(section\s+(\S+)|text|data|rdata)\b", line)
+        if directive:
+            section = directive.group(2) or "." + directive.group(1)
+        label = re.match(r"^([A-Za-z_$.][\w$.]*):\s*$", line)
+        if section == ".bss" and label and label.group(1) in sizes:
+            size = sizes[label.group(1)]
+            power = 3 if size >= 8 else 2 if size >= 4 else 1 if size >= 2 else 0
+            if power and not (out and out[-1].strip().startswith(".align")):
+                position = len(out)
+                while position and out[position - 1].lstrip().startswith(".globl"):
+                    position -= 1
+                out.insert(position, f"\t.align {power}\n")
+        out.append(line)
+    return "".join(out)
+
+
+def export_common_symbols(raw_assembly: Path, transformed_assembly: Path) -> None:
+    """Give tentative definitions their C linkage after MASPSX allocates them.
+
+    GCC writes a file-scope tentative definition as `.comm` and a static one as
+    `.lcomm`. MASPSX turns both into labels in .sbss or .bss, in GCC's order,
+    but exports exactly the .bss ones: a small tentative definition could not
+    be the storage another unit's extern names, and a large static would be
+    visible to every other unit. Every `.comm` name is exported and every
+    `.lcomm` name is kept local.
+    """
+    raw = raw_assembly.read_text(encoding="utf-8", errors="replace")
+    common = re.findall(r"^\s*\.comm\s+([A-Za-z_$.][\w$.]*)\s*,", raw, flags=re.M)
+    local = set(
+        re.findall(r"^\s*\.lcomm\s+([A-Za-z_$.][\w$.]*)\s*,", raw, flags=re.M)
+    )
+    if not common and not local:
+        return
+    text = transformed_assembly.read_text(encoding="utf-8", errors="replace")
+    if local:
+        text = re.sub(
+            r"^\s*\.globl\s+([A-Za-z_$.][\w$.]*)[ \t]*\n",
+            lambda match: "" if match.group(1) in local else match.group(0),
+            text,
+            flags=re.M,
+        )
+    exported = set(
+        re.findall(r"^\s*\.globl\s+([A-Za-z_$.][\w$.]*)", text, flags=re.M)
+    )
+    missing = [name for name in dict.fromkeys(common) if name not in exported]
+    text = align_large_commons(raw, text)
+    transformed_assembly.write_text(
+        "".join(f"\t.globl {name}\n" for name in missing) + text,
+        encoding="utf-8",
     )
 
 
@@ -405,6 +604,55 @@ def build_text_objects(root: Path, assembler: Path) -> list[Path]:
                 )
             )
     return objects
+
+
+def finalize_linker_script(root: Path) -> None:
+    """Place each C object's .data and .bss once, .bss on an 8-byte boundary.
+
+    Splat lists .data, .rodata and .bss for every object a segment names, so an
+    object whose .rodata sits in an earlier segment also has its .data and .bss listed
+    there. The linker takes the first statement that matches, which would pull
+    a unit's data away from the place split.yaml gives it in the merged data
+    layout. The explicit placement is always the later one.
+
+    The text output section forces SUBALIGN(2) on its inputs, which code and
+    small data need, but the game's linker started every object's .bss on the
+    object's alignment; each compiled unit's .bss placement is aligned to 8,
+    and so is each generated <unit>_bss_commons subsegment, which stands in
+    for its unit's .bss. The step is idempotent.
+    """
+    script = resolve_within(root, "tmp/splat/slus_01411.ld", must_exist=True)
+    lines = script.read_text(encoding="utf-8").splitlines(keepends=True)
+    placement = re.compile(r"^\s*(\S+\.o)\(\.bss\);\s*$")
+    listing = re.compile(r"^\s*(\S+\.o\(\.(?:bss|data)\));\s*$")
+    last: dict[str, int] = {}
+    for index, line in enumerate(lines):
+        match = listing.match(line)
+        if match:
+            last[match.group(1)] = index
+    kept = [
+        line
+        for index, line in enumerate(lines)
+        if not (
+            (match := listing.match(line)) and last[match.group(1)] != index
+        )
+    ]
+    aligned: list[str] = []
+    in_bss = False
+    for line in kept:
+        if re.match(r"^\s*\w+_BSS_START = \.;", line):
+            in_bss = True
+        elif re.match(r"^\s*\w+_BSS_END = \.;", line):
+            in_bss = False
+        if in_bss and placement.match(line) and (
+            "/src/" in line or "_bss_commons.bss.o(" in line
+        ):
+            indent = line[: len(line) - len(line.lstrip())]
+            if not (aligned and aligned[-1].strip() == ". = ALIGN(., 8);"):
+                aligned.append(f"{indent}. = ALIGN(., 8);\n")
+        aligned.append(line)
+    if aligned != lines:
+        script.write_text("".join(aligned), encoding="utf-8")
 
 
 def require_linker_placement(root: Path, source_path: str) -> None:
@@ -607,6 +855,9 @@ def build(root: Path) -> Path:
 
 
 def main() -> int:
+    if sys.argv[1:] == ["--finalize-linker-script"]:
+        finalize_linker_script(require_workspace_root())
+        return 0
     try:
         root = require_workspace_root()
         output = build(root)

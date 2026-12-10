@@ -1,0 +1,102 @@
+# Generated function inventory: closed-CFG functions are generated assembly;
+# every other byte remains raw and unclassified.
+name: spanish_model_image_model_103424_8013b000
+sha1: 98da67763b5527c963b796d8e8f98d85c168ed6b
+
+options:
+  basename: spanish_model_image_model_103424_8013b000
+  base_path: ../../..
+  target_path: tmp/overlays/spanish_model_image_model_103424_8013b000/module.bin
+  elf_path: tmp/overlays/spanish_model_image_model_103424_8013b000/build/spanish_model_image_model_103424_8013b000.elf
+  platform: psx
+  compiler: PSYQ
+  endianness: little
+  asm_path: tmp/overlays/spanish_model_image_model_103424_8013b000/asm
+  src_path: src
+  build_path: tmp/overlays/spanish_model_image_model_103424_8013b000/build
+  asset_path: tmp/overlays/spanish_model_image_model_103424_8013b000/assets
+  cache_path: tmp/overlays/spanish_model_image_model_103424_8013b000/cache
+  data_path: data
+  nonmatchings_path: nonmatchings
+  matchings_path: matchings
+  ld_script_path: tmp/overlays/spanish_model_image_model_103424_8013b000/spanish_model_image_model_103424_8013b000.ld
+  generated_asm_macros_directory: tmp/overlays/spanish_model_image_model_103424_8013b000/include
+  lib_path: tmp/overlays/spanish_model_image_model_103424_8013b000/lib
+  o_path: tmp/overlays/spanish_model_image_model_103424_8013b000/build
+  undefined_funcs_auto_path: tmp/overlays/spanish_model_image_model_103424_8013b000/undefined_funcs_auto.txt
+  undefined_syms_auto_path: tmp/overlays/spanish_model_image_model_103424_8013b000/undefined_syms_auto.txt
+  symbol_addrs_path:
+    - config/sles_03951/overlays/model_image_model_103424_8013b000_symbols.txt
+  find_file_boundaries: false
+  check_consecutive_segment_types: false
+  o_as_suffix: true
+  use_legacy_include_asm: false
+  create_asm_dependencies: true
+  ld_dependencies: true
+  subalign: 2
+  section_order:
+    - ".text"
+    - ".rodata"
+    - ".data"
+    - ".sdata"
+    - ".sbss"
+    - ".bss"
+
+segments:
+  - name: module_header
+    type: code
+    start: 0x0
+    vram: 0x8013B000
+    align: 4
+    subsegments:
+      - [0x0, .data, overlays/model_variant/module_header]
+  - name: entry
+    type: code
+    start: 0x4
+    vram: 0x8013B004
+    align: 4
+    subsegments:
+      - [0x4, c, overlays/model_variant/h446_entry_pal]
+  - name: unmatched_1984
+    type: code
+    start: 0x1984
+    vram: 0x8013C984
+    align: 4
+    subsegments:
+      - [0x1984, c, overlays/model_variant/h446_ribbons_pal]
+  - name: unmatched_2318
+    type: code
+    start: 0x2318
+    vram: 0x8013D318
+    align: 4
+    subsegments:
+      - [0x2318, c, overlays/model_variant/h446_paired_sheets]
+  - name: unmatched_2860
+    type: code
+    start: 0x2860
+    vram: 0x8013D860
+    align: 4
+    subsegments:
+      - [0x2860, c, overlays/model_variant/h446_trail_ribbons_pal]
+  - name: unmatched_32e8
+    type: code
+    start: 0x32E8
+    vram: 0x8013E2E8
+    align: 4
+    subsegments:
+      - [0x32E8, c, overlays/model_variant/h446_sheets]
+  - name: rings
+    type: code
+    start: 0x37D4
+    vram: 0x8013E7D4
+    align: 4
+    subsegments:
+      - [0x37D4, c, overlays/model_variant/h446_rings]
+  - name: unclassified_tail
+    type: code
+    start: 0x3C08
+    vram: 0x8013EC08
+    align: 4
+    subsegments:
+      - [0x3C08, data, overlays/spanish_model_image_model_103424_8013b000/unclassified_tail]
+  - [0x5000]

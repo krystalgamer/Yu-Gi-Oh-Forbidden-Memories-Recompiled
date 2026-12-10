@@ -1,8 +1,3 @@
-#define GINPUT_PAD1_REPEAT_IS_VOLATILE
-#define GINPUT_PAD1_PRESSED_IS_VOLATILE
-#define GINPUT_PAD1_HELD_IS_VOLATILE
-#define MAIN_MODE_STATE_NEXT_AS_SCALAR
-#define MAIN_MODE_STATE_ACTIVE_AS_SCALAR
 #include "../../types.h"
 #include "../../ygo_types.h"
 #include "../../psyq/libgte.h"
@@ -10,41 +5,74 @@
 #include "../../psyq/libgs.h"
 #include "../../game/input.h"
 #include "../../game/campaign_flags.h"
-#include "../../game/display_object_core.h"
-#include "../../game/display_object_lifecycle.h"
+#include "../../game/display_object_system.h"
 #include "../../game/display_object_layout.h"
-#include "../../game/display_object_config.h"
-#include "../../game/display_object_helpers.h"
 #include "../../game/file_transfer.h"
-#include "../../game/duel_rewards.h"
-#include "../../game/func_8003B6AC.h"
-#include "../../game/func_80039794.h"
+#include "../../game/duel_scene.h"
+#include "../../game/text_helpers.h"
+#include "../../game/duel_effect_text.h"
 #include "../../game/text_constants.h"
-#include "../../game/text_box_runtime.h"
 #include "../../game/text_staging.h"
 #include "shop.h"
 #include "../../game/sound.h"
 #include "../../game/fade.h"
-#include "dialog_choice_ref.h"
-#include "../../game/func_800291E0.h"
-#include "../../game/func_80029574.h"
+#include "../../game/card_preview.h"
+#include "../../game/mem_card.h"
 #ifdef MEMORIES_PC
 #include "pc/debug/cheats.h"
 #include "pc/cards/pack_shop.h"
 #include "pc/cards/passwords.h"
 #endif
-#include "../../game/duel_effect_resource_setup.h"
-#include "../../game/text_box_lifecycle.h"
-#include "../../game/save_data.h"
-#include "../../game/duel_effect_resource_record.h"
-#include "../../unmatched.h"
 #include "../../game/main_mode_state.h"
+
+/* The shop state, zero-initialized and common (this unit builds with
+ * gcc_2_8_1_g0_split_comm); each layout's name_entry_runtime_commons
+ * subsegment places it, interleaved with the name-entry state, at that
+ * image's addresses. */
+u8 gPassword_abDigits[8];
+struct DisplayObject *gPassword_pDigitCursorWidget;
+u16 gPassword_wShopState;
+s32 gPassword_nDigitIndex;
+struct DuelEffectResourceRecord *gPassword_pCardCache;
+u32 gPassword_dwPriceRemaining;
+struct DisplayObject *gPassword_apDigitCursorDecorations[4];
+struct DisplayObject *gPassword_pCardPreview;
+u16 gPassword_wCardId;
+
+#ifdef VERSION_JAPAN
+#define PASSWORD_SHOP_CANCEL_BUTTON PAD_BUTTON_CROSS
+#define PASSWORD_SHOP_CONFIRM_BUTTON PAD_BUTTON_CIRCLE
+#define PASSWORD_MESSAGE_BOX_WAIT_FLAG 8
+#define PASSWORD_PREVIEW_Y 0x1E
+#define PASSWORD_TEXT_BOX_COMPLETION_MASK TEXT_BOX_COMPLETION_MASK
+#define PASSWORD_CARD_CACHE_CLUT_X 512
+#define PASSWORD_CURSOR_TEXTURE_PAGE 256
+#define PASSWORD_CURSOR_TEXTURE_Y 240
+#elif defined(VERSION_EUROPE)
+#define PASSWORD_SHOP_CANCEL_BUTTON PAD_BUTTON_CANCEL
+#define PASSWORD_SHOP_CONFIRM_BUTTON PAD_BUTTON_CROSS
+#define PASSWORD_MESSAGE_BOX_WAIT_FLAG 0x10
+#define PASSWORD_PREVIEW_Y 0x14
+#define PASSWORD_TEXT_BOX_COMPLETION_MASK 0x2010
+#define PASSWORD_CARD_CACHE_CLUT_X 640
+#define PASSWORD_CURSOR_TEXTURE_PAGE 640
+#define PASSWORD_CURSOR_TEXTURE_Y 224
+#else
+#define PASSWORD_SHOP_CANCEL_BUTTON PAD_BUTTON_CANCEL
+#define PASSWORD_SHOP_CONFIRM_BUTTON PAD_BUTTON_CROSS
+#define PASSWORD_MESSAGE_BOX_WAIT_FLAG 8
+#define PASSWORD_PREVIEW_Y 0x1E
+#define PASSWORD_TEXT_BOX_COMPLETION_MASK TEXT_BOX_COMPLETION_MASK
+#define PASSWORD_CARD_CACHE_CLUT_X 512
+#define PASSWORD_CURSOR_TEXTURE_PAGE 256
+#define PASSWORD_CURSOR_TEXTURE_Y 240
+#endif
 
 /* The password shop screen: its initialiser, the preview helper, the
    password lookup and the per-tick updater, Password_UpdateShopScreen, which
    is the preview helper's other caller and the lookup's only one.
 
-   Both doors are resident: main_run_password_menu.c calls
+   Both doors are resident: Main_RunPasswordMenu (main_mode_runners.c) calls
    Password_InitShopScreen once and Password_UpdateShopScreen each tick.
    Nothing outside this unit reaches Password_RecreateCardPreview or
    Password_LookupCardID.
@@ -59,9 +87,9 @@ void Password_RefreshDigitDisplay(void)
     s32 i;
     s32 glyph;
 
-    out = D_801B1245;
+    out = gPassword_szDigits;
     for (i = 0; i < 8; i++) {
-        glyph = D_800EAFF8[gPassword_abDigits[i]];
+        glyph = gText_DecimalDigitGlyphMap[gPassword_abDigits[i]];
         if (glyph >= TEXT_SINGLE_BYTE_GLYPH_LIMIT) {
             /* The bare -0x10 is deliberate. `| TEXT_SINGLE_BYTE_GLYPH_LIMIT`
                agrees only after truncation to u8 and changes old-GCC code. */
@@ -74,122 +102,134 @@ void Password_RefreshDigitDisplay(void)
         }
     }
     *out = TEXT_STRING_TERMINATOR;
-    func_8003B6AC(2, 1);
+#if !defined(VERSION_JAPAN) && !defined(VERSION_EUROPE)
+    DuelEffect_SetEntryRangeLayout(2, 1);
+#endif
+#ifdef VERSION_EUROPE
+    TextBox_CreateFlagged(2, 0xFD, 0xA8, 0x68, 0xA0, 0x10, 3);
+#else
     TextBox_Create(2, 0xFD, 0xA8, 0x68, 0xA0, 0x10);
-    boxes = D_800EB0F8;
-    boxes[2].field_5A = 0x10;
-    boxes[2].field_5B = 0x10;
-    func_80039A14((struct DuelEffectChannel *)&boxes[2]);
+#endif
+#if defined(VERSION_JAPAN) || defined(VERSION_EUROPE)
+    TextBox_BuildBlocking(TEXT_CHANNEL(2));
+#else
+    boxes = gText_aChannels;
+    boxes[2].glyph_advance_x = 0x10;
+    boxes[2].line_advance_y = 0x10;
+    TextBox_BuildBlocking(&boxes[2]);
+#endif
 }
 
 void Password_RefreshStarchipDisplay(void)
 {
     DuelEffectChannel *boxes;
 
-    D_801D5608[0].starchips = gLibrary_dwStarchips;
-    func_8003B6AC(3, 1);
+    gText_StagedValues[0].starchips = gLibrary_dwStarchips;
+#if !defined(VERSION_JAPAN) && !defined(VERSION_EUROPE)
+    DuelEffect_SetEntryRangeLayout(3, 1);
+#endif
     TextBox_Create(3, 0xE1, 0x98, 0x28, 0xA0, 0x20);
-    boxes = D_800EB0F8;
-    boxes[3].field_5A = 0x10;
-    boxes[3].field_5B = 0x10;
-    func_80039A14((struct DuelEffectChannel *)&boxes[3]);
+#if defined(VERSION_JAPAN) || defined(VERSION_EUROPE)
+    TextBox_BuildBlocking(TEXT_CHANNEL(3));
+#else
+    boxes = gText_aChannels;
+    boxes[3].glyph_advance_x = 0x10;
+    boxes[3].line_advance_y = 0x10;
+    TextBox_BuildBlocking(&boxes[3]);
+#endif
 }
 
 DuelEffectChannel *Password_CreateMessageBox(int message_id, int flags)
 {
     DuelEffectChannel *object;
 
-    TextBox_Destroy(D_800EB0F8);
+    TextBox_Destroy(gText_aChannels);
     object = TextBox_Create(0, message_id, 0x98, 0x98, 0xA0, 0x40);
-    object->field_53 = 1;
+    object->glyph_delay = 1;
     if (flags & 0xF) {
-        func_80039A14((struct DuelEffectChannel *)object);
+        TextBox_BuildBlocking(object);
     }
     if (flags & 0x80) {
-        object->flags_34 |= 8;
+        object->status.f.flags |= PASSWORD_MESSAGE_BOX_WAIT_FLAG;
     }
     return object;
 }
 
-void Password_UpdateDigitCursor(PasswordCursorView *object)
+void Password_UpdateDigitCursor(DisplayObject *object)
 {
     s16 remaining;
 
-    object->phase += 1;
-    if ((object->updateFlags & 0x40) != 0) {
-        if (DisplayObject_MarkInitialized(
-                (DisplayObjectLifecycle *)object) == 0) {
-            DisplayObject_ResetVelocity((DisplayObjectVelocity *)object);
-            object->step_x =
-                ((object->target_x - object->x) << 8) / object->timer;
-            object->step_y =
-                ((object->target_y - object->y) << 8) / object->timer;
+    object->field_20.b.rotation_z += 1;
+    if ((object->update_state & 0x40) != 0) {
+        if (DisplayObject_MarkInitialized(object) == 0) {
+            DisplayObject_ResetVelocity(object);
+            object->field_34.motion.velocity_x =
+                (((s16)object->field_18.target.x - object->xy.s.x) << 8) / object->field_60.frames;
+            object->field_38.motion.velocity_y =
+                (((s16)object->field_18.target.y - object->xy.s.y) << 8) / object->field_60.frames;
         }
-        DisplayObject_StepPositionXY((DisplayObjectVelocity *)object);
-        remaining = (u16)object->timer - 1;
-        object->timer = remaining;
+        DisplayObject_StepPositionXY(object);
+        remaining = (u16)object->field_60.frames - 1;
+        object->field_60.frames = remaining;
         if (remaining <= 0) {
-            *(s32 *)&object->x = *(s32 *)&object->target_x;
-            object->updateFlags &= 0x3F;
+            object->xy.word = object->field_18.word;
+            object->update_state &= 0x3F;
         }
     }
 }
 
-void Password_UpdateDigitCursorDecoration(u8 *object)
+void Password_UpdateDigitCursorDecoration(DisplayObject *obj)
 {
-    PasswordCursorView *obj = (PasswordCursorView *)object;
-
 #ifdef MEMORIES_PC
     /* The card packs' list: the arrows are its (pack_shop.h). */
-    if (PackShop_Decoration(object)) return;
+    if (PackShop_Decoration(obj)) return;
 #endif
-    switch (obj->kind) {
+    switch (obj->resource_variant) {
     case 0:
         obj->flags |= DISPLAY_OBJECT_FLAG_RENDERABLE;
         if (gPassword_nDigitIndex >= 7) {
             obj->flags &= ~DISPLAY_OBJECT_FLAG_RENDERABLE;
         }
-        obj->x = 0x129;
-        obj->y = 0x68;
+        obj->xy.s.x = 0x129;
+        obj->xy.s.y = 0x68;
         break;
     case 1:
-        obj->x = gPassword_pDigitCursorWidget->x + 5;
-        obj->y = 0x78;
+        obj->xy.s.x = gPassword_pDigitCursorWidget->xy.s.x + 5;
+        obj->xy.s.y = 0x78;
         break;
     case 2:
         obj->flags |= DISPLAY_OBJECT_FLAG_RENDERABLE;
         if (gPassword_nDigitIndex <= 0) {
             obj->flags &= ~DISPLAY_OBJECT_FLAG_RENDERABLE;
         }
-        obj->x = 0xA9;
-        obj->y = 0x68;
+        obj->xy.s.x = 0xA9;
+        obj->xy.s.y = 0x68;
         break;
     case 3:
-        obj->x = gPassword_pDigitCursorWidget->x + 5;
-        obj->y = 0x58;
+        obj->xy.s.x = gPassword_pDigitCursorWidget->xy.s.x + 5;
+        obj->xy.s.y = 0x58;
         break;
     }
 }
 
-void Password_SetDigitCursorTarget(u8 *a)
+void Password_SetDigitCursorTarget(DisplayObject *obj)
 {
-    PasswordCursorView *obj = (PasswordCursorView *)a;
     s32 value = gPassword_nDigitIndex;
 
-    obj->target_y = 0x63;
-    obj->target_x = value * 16 + 0xA3;
+    obj->field_18.target.y = 0x63;
+    obj->field_18.target.x = value * 16 + 0xA3;
 }
 
 void Password_RecreateCardPreview(s32 ignored)
 {
-    PasswordCardPreviewView *obj;
+    DisplayObject *obj;
 
-    func_80029528(0);
-    obj = (PasswordCardPreviewView *)func_800291E0(0, -1, -1);
-    obj->y = 0x1E;
-    obj->phase = 0x80;
+    DuelEffect_ReleaseResourceObjects(0);
+    obj = CardPreview_CreateResourceObjects(0, -1, -1);
+    obj->xy.h.y = PASSWORD_PREVIEW_Y;
+    obj->field_20.b.rotation_y = 0x80;
     obj->flags |= DISPLAY_OBJECT_FLAG_CLIP_TEST;
-    D_8016D4D8 = obj;
+    gPassword_pCardPreview = obj;
 }
 
 void Password_InitShopScreen(void)
@@ -204,7 +244,7 @@ void Password_InitShopScreen(void)
     i = 7;
     p = gPassword_abDigits + i;
     gPassword_nDigitIndex = 0;
-    D_8016D424 = 0;
+    gPassword_wShopState = 0;
     do {
         *p = 0;
         i--;
@@ -213,37 +253,42 @@ void Password_InitShopScreen(void)
     Password_RefreshDigitDisplay();
     Password_RefreshStarchipDisplay();
     Password_CreateMessageBox(226, 1);
-    D_8016D430 = D_800EA0E8;
+    gPassword_pCardCache = gCardPreview_Resources;
     DuelEffect_ClearResourceObjectPointers(0);
-    cardCache = D_8016D430;
+    cardCache = gPassword_pCardCache;
     cardCache->src_x = 320;
     cardCache->src_y = 256;
-    cardCache->field_2C = 512;
-    cardCache->field_2E = 240;
+    cardCache->clut_x = PASSWORD_CARD_CACHE_CLUT_X;
+    cardCache->clut_y = 240;
     o = DisplayObject_AcquireSlot(DisplayObject_FindFreeGeneralSlot(), 2);
+#ifdef VERSION_JAPAN
+    DisplayObject_ConfigureSpriteAtPosition(o, 152, 40, 0, 2, 0, 31, 257);
+#else
     DisplayObject_ConfigureSpriteAtPosition(o, 152, 40, 0, 2, 3, 31, 257);
+#endif
     DisplayObject_SetDepthOffset(o, -8);
     o->flags |= DISPLAY_OBJECT_FLAG_SCREEN_SPACE;
     Password_RecreateCardPreview(1);
     o = DisplayObject_AcquireSlot(DisplayObject_FindFreeGeneralSlot(), 1);
     DisplayObject_ConfigureScreenSprite(
-        o, 256, 120, 32, 32, 16, 128, 30, 256, 240
+        o, 256, 120, 32, 32, 16, 128, 30,
+        PASSWORD_CURSOR_TEXTURE_PAGE, PASSWORD_CURSOR_TEXTURE_Y
     );
     o->attribute &= ~GsROTOFF;
-    o->field_48.h.field_48 = 13;
-    o->field_48.h.field_4A = 13;
+    o->field_48.pivot.x = 13;
+    o->field_48.pivot.y = 13;
     o->attribute |= (GsALON | GsAONE);
     DisplayObject_SelectOrderingTable1(o);
     DisplayObject_SetDepthOffset(o, 10);
-    o->update = (DisplayObjectCallback)Password_UpdateDigitCursor;
-    Password_SetDigitCursorTarget((u8 *)o);
+    o->update = Password_UpdateDigitCursor;
+    Password_SetDigitCursorTarget(o);
     hook = Password_UpdateDigitCursorDecoration;
-    slot = D_8016D440;
-    /* A non-struct store, through the union's address: as o->field_30.word
+    slot = gPassword_apDigitCursorDecorations;
+    /* A non-struct store, through the union's address: as o->xy.word
        GCC lets the gPassword_pDigitCursorWidget store pass it, and the
        target copies the position first. */
-    *(u32 *)&o->field_30 = *(u32 *)&o->field_18;
-    gPassword_pDigitCursorWidget = (PasswordCursorView *)o;
+    *(u32 *)&o->xy = o->field_18.word;
+    gPassword_pDigitCursorWidget = o;
     i = 0;
     do {
         o = DisplayObject_AcquireSlot(DisplayObject_FindFreeGeneralSlot(), 2);
@@ -273,7 +318,7 @@ s32 Password_LookupCardID(void)
     return 0;
 #else
     s32 packed = 0;
-    s32 *entry = D_801A8008;
+    PasswordShopCard *entry = &gFile_StagingBuffer.shop_cards[1];
     s32 index;
     s32 i;
 
@@ -284,13 +329,13 @@ s32 Password_LookupCardID(void)
 
     index = 1;
     for (;;) {
-        if (entry[0] == -1) {
+        if (entry->price == -1) {
             return 0;
         }
-        if (packed == entry[1]) {
+        if (packed == entry->password) {
             return index;
         }
-        entry += 2;
+        entry++;
         index++;
     }
 #endif
@@ -298,8 +343,8 @@ s32 Password_LookupCardID(void)
 
 void Password_UpdateShopScreen(void)
 {
-    PasswordCursorView *cursor;
-    PasswordCardPreviewView *widget;
+    DisplayObject *cursor;
+    DisplayObject *widget;
     s32 index;
     s32 state;
     SaveDataWorkspace *pool;
@@ -311,18 +356,20 @@ void Password_UpdateShopScreen(void)
     u16 flags4;
     u16 card;
 
-    func_80039794();
-    if ((gPassword_pDigitCursorWidget->updateFlags & 0x40) != 0) {
+    TextBox_UpdateChannels();
+    if ((gPassword_pDigitCursorWidget->update_state & 0x40) != 0) {
         return;
     }
-    if ((D_800EB12C & TEXT_BOX_COMPLETION_MASK) != TEXT_BOX_FLAG_DONE) {
+    /* One word load covers flags and initial_string_id. */
+    if ((gText_aChannels[0].status.word & PASSWORD_TEXT_BOX_COMPLETION_MASK) !=
+        TEXT_BOX_FLAG_DONE) {
         return;
     }
-    state = D_8016D424 & 0x1F;
+    state = gPassword_wShopState & 0x1F;
     switch (state) {
     case 0:
-        if ((gInput_wPad1Held & PAD_DIRECTION_HORIZONTAL_MASK) != 0) {
-            if ((gInput_wPad1Held & PAD_DIRECTION_RIGHT) != 0) {
+        if ((gInput_awPadHeld[0] & PAD_DIRECTION_HORIZONTAL_MASK) != 0) {
+            if ((gInput_awPadHeld[0] & PAD_DIRECTION_RIGHT) != 0) {
                 index = gPassword_nDigitIndex + 1;
                 gPassword_nDigitIndex = index;
                 if (index >= 8) {
@@ -337,16 +384,16 @@ void Password_UpdateShopScreen(void)
                     return;
                 }
             }
-            SD_SEPlayFull(47);
+            SD_SEPlayFull(SD_SE_CHANGE);
             cursor = gPassword_pDigitCursorWidget;
-            Password_SetDigitCursorTarget((u8 *)cursor);
-            cursor->timer = 8;
-            cursor->updateFlags |= 0x40;
+            Password_SetDigitCursorTarget(cursor);
+            cursor->field_60.frames = 8;
+            cursor->update_state |= 0x40;
             return;
         }
-        if ((gInput_wPad1Repeat & PAD_DIRECTION_VERTICAL_MASK) != 0) {
+        if ((gInput_awPadRepeat[0] & PAD_DIRECTION_VERTICAL_MASK) != 0) {
             step = gPassword_abDigits[gPassword_nDigitIndex];
-            if ((gInput_wPad1Repeat & PAD_DIRECTION_UP) != 0) {
+            if ((gInput_awPadRepeat[0] & PAD_DIRECTION_UP) != 0) {
                 step = step + 1;
                 if (step >= 10) {
                     step = 0;
@@ -357,7 +404,7 @@ void Password_UpdateShopScreen(void)
                     step = 9;
                 }
             }
-            SD_SEPlayFull(7);
+            SD_SEPlayFull(SD_SE_DECIDE);
             gPassword_abDigits[gPassword_nDigitIndex] = step;
             Password_RefreshDigitDisplay();
             return;
@@ -368,16 +415,16 @@ void Password_UpdateShopScreen(void)
             return;
         }
 #endif
-        if ((gInput_wPad1Pressed & PAD_BUTTON_CANCEL) != 0) {
-            SD_SEPlayFull(8);
+        if ((gInput_awPadPressed[0] & PASSWORD_SHOP_CANCEL_BUTTON) != 0) {
+            SD_SEPlayFull(SD_SE_CANCEL);
             SD_BGMFadeOut();
             Fade_WaitOut();
-            D_8009B26C = D_8009B269;
+            gMain_bActiveModeState = gMain_bReturnMode;
             return;
         }
-        if ((gInput_wPad1Pressed & PAD_BUTTON_CROSS) != 0) {
+        if ((gInput_awPadPressed[0] & PASSWORD_SHOP_CONFIRM_BUTTON) != 0) {
             card = Password_LookupCardID();
-            D_8016D4DC = card;
+            gPassword_wCardId = card;
             if (card == 0) {
 #ifdef MEMORIES_PC
                 /* No card's: a pack's password? (pack_shop.h) */
@@ -385,112 +432,115 @@ void Password_UpdateShopScreen(void)
                     return;
                 }
 #endif
-                SD_SEPlayFull(9);
+                SD_SEPlayFull(SD_SE_BUZZER);
                 return;
             }
-            D_8016D424 = 1;
-            SD_SEPlayFull(48);
+            gPassword_wShopState = 1;
+            SD_SEPlayFull(SD_SE_COMMIT);
         }
         return;
     case 1:
-        flags = D_8016D424;
+        flags = gPassword_wShopState;
         if ((flags & 0x8000) == 0) {
-            D_8016D424 = flags | 0x8000;
-            func_80029164(0, D_8016D4DC);
+            gPassword_wShopState = flags | 0x8000;
+            CardPreview_RequestResourceTransfer(0, gPassword_wCardId);
             return;
         }
         if ((flags & 0x4000) == 0) {
-            if (((D_8009B0F4 & FILE_TRANSFER_REQUEST_BLOCKED_MASK) |
-                 D_8009B134) != 0) {
+            if (((gFile_dwTransferState & FILE_TRANSFER_REQUEST_BLOCKED_MASK) |
+                 gFile_dwCancelRequestState) != 0) {
                 return;
             }
-            D_8016D424 = flags | 0x4000;
-            Password_RecreateCardPreview(D_8016D4DC);
+            gPassword_wShopState = flags | 0x4000;
+            Password_RecreateCardPreview(gPassword_wCardId);
             return;
         }
-        D_8016D4D8->phase = D_8016D4D8->phase + 8;
-        if (D_8016D4D8->phase == 0) {
-            D_8016D4D8->flags &= ~DISPLAY_OBJECT_FLAG_CLIP_TEST;
+        gPassword_pCardPreview->field_20.b.rotation_y =
+            gPassword_pCardPreview->field_20.b.rotation_y + 8;
+        if (gPassword_pCardPreview->field_20.b.rotation_y == 0) {
+            gPassword_pCardPreview->flags &= ~DISPLAY_OBJECT_FLAG_CLIP_TEST;
             SD_SEPlayFull(12);
-            D_8016D424 = 2;
+            gPassword_wShopState = 2;
         } else {
             return;
         }
         /* fallthrough */
     case 2:
-        flags2 = D_8016D424;
+        flags2 = gPassword_wShopState;
         if ((flags2 & 0x8000) == 0) {
-            D_8016D424 = flags2 | 0x8000;
+            gPassword_wShopState = flags2 | 0x8000;
 #ifdef MEMORIES_PC
-            D_801D5608[0].pair.lo = Cards_PasswordPrice(D_8016D4DC);
+            gText_StagedValues[0].pair.lo = Cards_PasswordPrice(gPassword_wCardId);
 #else
-            D_801D5608[0].pair.lo = D_801A8000[D_8016D4DC].price;
+            /* The shared staging buffer is raw bytes; this screen loads the
+               price table into it. */
+            gText_StagedValues[0].pair.lo = gFile_StagingBuffer.shop_cards[gPassword_wCardId].price;
 #endif
-            D_801D5608[0].pair.hi = D_8016D4DC;
-            if (
+            gText_StagedValues[0].pair.hi = gPassword_wCardId;
 #ifdef MEMORIES_PC
-                D_8016D4DC <= CARD_COUNT &&
-#endif
+            if (gPassword_wCardId <= CARD_COUNT &&
                 Campaign_TestStoryFlag(
-                    D_8016D4DC + CAMPAIGN_FLAG_PASSWORD_USED_BASE) != 0) {
+#else
+            if (Campaign_TestStoryFlag(
+#endif
+                    gPassword_wCardId + CAMPAIGN_FLAG_PASSWORD_USED_BASE) != 0) {
                 Password_CreateMessageBox(229, 128);
                 return;
             }
-            if (
-#ifndef MEMORIES_PC
-                gLibrary_dwStarchips < D_801A8000[D_8016D4DC].price
-#else
-                gLibrary_dwStarchips < Cards_PasswordPrice(D_8016D4DC)
+#ifdef MEMORIES_PC
+            if (gLibrary_dwStarchips < Cards_PasswordPrice(gPassword_wCardId)
                 /* A mod's chest with no room for another copy: EXCHANGE
                    is red and only QUIT answers, as when the starchips
                    fall short, so neither the price nor the password
                    goes on a copy the chest would not keep. */
-                || Duel_ChestFull(D_8016D4DC)
-#endif
+                || Duel_ChestFull(gPassword_wCardId)
             ) {
+#else
+            if (gLibrary_dwStarchips < gFile_StagingBuffer.shop_cards[gPassword_wCardId].price) {
+#endif
                 Password_CreateMessageBox(228, 0);
             } else {
                 Password_CreateMessageBox(227, 0);
             }
-            D_8016D424 |= 0x4000;
+            gPassword_wShopState |= 0x4000;
             return;
         }
         if ((flags2 & 0x4000) != 0) {
-            D_8016D424 = flags2 & 0xBFFF;
-            if (D_8009B34D == 0) {
+            gPassword_wShopState = flags2 & 0xBFFF;
+            if (gDialog_bChoice == 0) {
 #ifdef MEMORIES_PC
-                if (D_8016D4DC <= CARD_COUNT)
+                if (gPassword_wCardId <= CARD_COUNT)
 #endif
                 Library_UpdateCardUsedFlag(
-                    D_8016D4DC + CAMPAIGN_FLAG_PASSWORD_USED_BASE);
-                Duel_AwardCard(D_8016D4DC);
-                D_8016D424 = 3;
+                    gPassword_wCardId + CAMPAIGN_FLAG_PASSWORD_USED_BASE);
+                Duel_AwardCard(gPassword_wCardId);
+                gPassword_wShopState = 3;
                 return;
             }
         }
-        D_8016D424 = 4;
+        gPassword_wShopState = 4;
         return;
     case 3:
-        flags3 = D_8016D424;
+        flags3 = gPassword_wShopState;
         if ((flags3 & 0x8000) == 0) {
-            D_8016D424 = flags3 | 0x8000;
-            card = D_8016D4DC;
+            gPassword_wShopState = flags3 | 0x8000;
+            card = gPassword_wCardId;
 #ifdef MEMORIES_PC
-            D_8016D438 = Cards_PasswordPrice(card);
+            gPassword_dwPriceRemaining = Cards_PasswordPrice(card);
 #else
-            D_8016D438 = D_801A8000[card].price;
+            gPassword_dwPriceRemaining = gFile_StagingBuffer.shop_cards[card].price;
 #endif
         }
 #ifdef MEMORIES_PC
         /* A free card (a mod's price of 0): nothing to count. The count
            below would take its step of 1 from 0, wrap and run through
            four billion starchips; the disc has no free card. */
-        if (D_8016D438 == 0) {
-            D_8016D424 = 4;
+        if (gPassword_dwPriceRemaining == 0) {
+            gPassword_wShopState = 4;
             return;
         }
 #endif
-        count = D_8016D438;
+        count = gPassword_dwPriceRemaining;
         step = 1;
         if (count >= 10) {
             step = count / 10;
@@ -507,29 +557,29 @@ void Password_UpdateShopScreen(void)
         if (step == 0) {
             step = 1;
         }
-        pool = (SaveDataWorkspace *)D_801D0000;
-        D_8016D438 -= step;
+        pool = &gSaveData_Workspace;
+        gPassword_dwPriceRemaining -= step;
 #ifdef MEMORIES_PC
         /* Game > Cheats > Free spending: the count runs, the balance stays. */
         if (!Cheats_FreeSpending())
 #endif
         pool->state.starchips -= step;
-        if (D_8016D438 == 0) {
-            D_8016D424 = 4;
+        if (gPassword_dwPriceRemaining == 0) {
+            gPassword_wShopState = 4;
         }
         Password_RefreshStarchipDisplay();
         return;
     case 4:
-        flags4 = D_8016D424;
+        flags4 = gPassword_wShopState;
         if ((flags4 & 0x8000) == 0) {
-            D_8016D424 = flags4 | 0x8000;
-            D_8016D4D8->flags |= DISPLAY_OBJECT_FLAG_CLIP_TEST;
+            gPassword_wShopState = flags4 | 0x8000;
+            gPassword_pCardPreview->flags |= DISPLAY_OBJECT_FLAG_CLIP_TEST;
         }
-        widget = D_8016D4D8;
-        widget->phase = widget->phase + 8;
-        if ((s8)D_8016D4D8->phase < 0) {
+        widget = gPassword_pCardPreview;
+        widget->field_20.b.rotation_y = widget->field_20.b.rotation_y + 8;
+        if ((s8)gPassword_pCardPreview->field_20.b.rotation_y < 0) {
             Password_CreateMessageBox(226, 0);
-            D_8016D424 = 0;
+            gPassword_wShopState = 0;
         }
         return;
 #ifdef MEMORIES_PC

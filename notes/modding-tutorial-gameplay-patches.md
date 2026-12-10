@@ -269,8 +269,8 @@ The tutorial then installs two hooks:
 | `0x22418` | `0x80031C18` | Load the selected card's deck count and test it against `3` | Jump to `0x801CF248`, select a per-card limit, update the list-display comparison and its color constant, then resume at `0x80031C24` |
 | `0x24064` | `0x80033864` | Load the selected card's deck count before `sltiu $v0, $v0, 3` | Jump to `0x801CF364`, return the selected limit in `$a0`, and replace the fixed comparison with `sltu $v0, $v0, $a0` |
 
-The first hook lies in `func_80031874`, the Build Deck list renderer matched in
-`src/game/func_80031874.c`; the second lies in the exact matching deck-add path
+The first hook lies in `BuildDeck_DrawCardListPage`, the Build Deck list renderer matched in
+`src/game/build_deck.c`; the second lies in the exact matching deck-add path
 `BuildDeck_UpdateChestPaneInput`.
 
 The injected lookup contains 26 little-endian halfword slots:
@@ -444,7 +444,7 @@ The tutorial changes one immediate byte at each of two SLUS offsets:
 | `0x959C` | `0x80018D9C` | `16 00 E2 28` | `slti $v0, $a3, 0x16` | Exclusive end of the required-ID range |
 
 Both instructions are in exact matching
-[`Duel_HasAllExodiaPieces`](../src/game/duel_draw_resolution.c). The source
+[`Duel_HasAllExodiaPieces`](../src/game/duel_scene.c). The source
 copies `HAND_SIZE` hand-slot indices, then searches those slots for each card
 ID from `EXODIA_FIRST_CARD_ID` through `EXODIA_CARD_ID_END - 1`. Those
 constants expand to `0x11`, five pieces, and exclusive end `0x16`. A matched
@@ -456,15 +456,16 @@ pieces:
 for (card_id = EXODIA_FIRST_CARD_ID;
      card_id < EXODIA_CARD_ID_END;
      card_id++) {
-    for (i = 0; i < HAND_SIZE; i++) {
+    for (i = 0;; i++) {
+        if (i >= HAND_SIZE) {
+            return 0;
+        }
         if (buf[i] >= 0 &&
-            D_8015C424_cards.cards[buf[i]].id == card_id) {
+            gDuel_abCardStagingBuffer.deck.cards[buf[i]].id == card_id) {
             buf[i] = -1;
-            goto found;
+            break;
         }
     }
-    return 0;
-found:;
 }
 return 1;
 ```
@@ -532,9 +533,9 @@ Opponent IDs below `39` call the shuffle helper with `(player_deck, NULL)`.
 Duel Master K is opponent `39`, so the retail comparison fails and the
 fallthrough changes the call to `(player_deck, player_deck)`. The matching C
 for
-[`Duel_ShuffleBothDecks`](../src/game/duel_shuffle_deck.c) passes those
+[`Duel_ShuffleBothDecks`](../src/game/duel_scene.c) passes those
 two arguments independently to the player and CPU
-[`Duel_ShuffleDeck`](../src/game/duel_shuffle_deck.c) calls. Exact matching
+[`Duel_ShuffleDeck`](../src/game/duel_scene.c) calls. Exact matching
 `Duel_ShuffleDeck` confirms that a null source generates `DECK_SIZE` cards
 from `gDuel_awOpponentDeckPool`, while a non-null source copies its
 `DECK_SIZE` card IDs before shuffling. Duel Master K therefore receives a
@@ -610,14 +611,14 @@ initialized data:
 | Direct damage | `0x8B738-0x8B73C` | `0x8009AF38-0x8009AF3C` | `5, 10, 20, 50, 100` | `x10` |
 
 The two application handlers are contiguous in matching
-[`duel_card_effects.c`](../src/game/duel_card_effects.c), and
+[`duel_scene.c`](../src/game/duel_scene.c), and
 `DUEL_LIFE_POINT_EFFECT_COUNT` names their shared five-effect width. This
 relationship is therefore established by the accepted source layout as well
 as by the tutorials' parallel tables.
 
 The recovery table maps, in order, to Mooyan Curry, Red Medicine, Goblin's
 Secret Remedy, Soul of the Pure, and Dian Keto the Cure Master. Exact
-matching [`func_800250C8`](../src/game/duel_card_effects.c) subtracts
+matching [`func_800250C8`](../src/game/duel_scene.c) subtracts
 `DUEL_LIFE_POINT_RECOVERY_FIRST_CARD_ID` (`338`) to obtain table indices
 `0`-`4`, indexes `gDuel_abLifePointRecoveryUnits`, and multiplies the selected
 byte by `DUEL_LIFE_POINT_RECOVERY_SCALE` (`100`). During presentation setup,
@@ -630,7 +631,7 @@ same amount and clamps it to zero.
 
 The damage table maps to Sparks, Hinotama, Final Flame, Ookazi, and
 Tremendous Fire. Exact matching
-[`func_8002525C`](../src/game/duel_card_effects.c) subtracts
+[`func_8002525C`](../src/game/duel_scene.c) subtracts
 `DUEL_DIRECT_DAMAGE_FIRST_CARD_ID` from the current card ID, loads that entry
 from `gDuel_abDirectDamageUnits`, and multiplies it by
 `DUEL_DIRECT_DAMAGE_SCALE` (`10`) before reducing the selected LP halfword at
@@ -759,7 +760,7 @@ therefore establish that the injected code replaces and extends trap
 selection rather than merely changing card data.
 
 The first payload is especially invasive. `Model_SetSlotProperties`
-(`0x80053248`) and `Model_LoadMonsterMerge` index `D_80091008` in
+(`0x80053248`) and `Model_LoadMonsterMerge` index `gModel_abBackgroundRecords` in
 `0xB2`-byte steps; the `0x216`-byte write is exactly three such entries.
 Thirty-five bytes in that retail destination are nonzero. Direct jumps from
 the larger payload to `0x80091018`, `0x8009103C`, and `0x8009116C` show that

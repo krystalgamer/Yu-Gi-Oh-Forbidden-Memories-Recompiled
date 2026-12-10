@@ -21,7 +21,7 @@ typedef struct {
 } DuelEffect5Config;
 
 typedef struct {
-    DuelEffect5Config *G32 config;
+    DuelEffect5Config *config;
     SVECTOR rising_positions[64];
     SVECTOR positions[64];
     SVECTOR velocities[64];
@@ -43,10 +43,5 @@ typedef struct {
     CVECTOR color;
     CVECTOR number_color;
 } DuelEffect5Work;
-
-extern VECTOR D_80146218;
-extern DuelEffect5Config D_8015B450[10];
-
-void func_80157E10(void *buffer, s32 phase);
 
 #endif

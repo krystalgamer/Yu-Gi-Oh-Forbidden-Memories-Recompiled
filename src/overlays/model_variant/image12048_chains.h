@@ -1,0 +1,37 @@
+#ifndef FRENCH_MODEL_IMAGE12048_CHAINS_H
+#define FRENCH_MODEL_IMAGE12048_CHAINS_H
+
+#include "../../types.h"
+#include "../model_variant/model_variant.h"
+
+typedef struct {
+    /* pos, sxy, angle and edge are contiguous: 27 SVECTOR-sized slots, and
+       edge[j] sits 18 slots after pos[j]. span is that whole region. */
+    union {
+        struct {
+            SVECTOR pos[9];
+            long sxy[9];
+            s32 angle[9];
+            SVECTOR edge[9];
+        } f;
+        SVECTOR span[27];
+    } u;
+    long edge_sxy[9];
+    s32 width[9];
+    u8 unknown_120[0x24];
+    CVECTOR color[9];
+    s32 stage;
+    s32 dir[3];
+    u8 unknown_178[4];
+    s32 start;
+    s32 end;
+    s32 yaw;
+    s32 pitch;
+    s32 wave;
+    s32 sway;
+    s32 depth[9];
+    s16 dx[9];
+    s16 dy[9];
+} Chains12048Chain;
+
+#endif

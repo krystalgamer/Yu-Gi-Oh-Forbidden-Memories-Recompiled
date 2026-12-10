@@ -2,8 +2,8 @@ gFreeDuel_bCursorColumn = 0x8009B366;
 gFreeDuel_bCursorRow = 0x8009B367;
 gFreeDuel_bTargetColumn = 0x8009B36C;
 gFreeDuel_bTargetRow = 0x8009B36D;
-gInput_wPad1Pressed = 0x8009B398;
-gInput_wPad1Held = 0x8009B3A4;
+gInput_awPadPressed = 0x8009B398;
+gInput_awPadHeld = 0x8009B3A4;
 DisplayObject_FindFreeGeneralSlot = 0x8004002C;
 DisplayObject_AcquireSlot = 0x800400AC;
 DisplayObject_ReleaseIfPresent = 0x8004036C;
@@ -14,7 +14,25 @@ DisplayObject_SetDepthOffset = 0x800428EC;
 DisplayObject_ResetVelocity = 0x800429D8;
 DisplayObject_StepPositionXY = 0x80042A78;
 BuildDeck_EnterNarrowConfirmMode = 0x80033C90;
+Main_StartDuel = 0x80024DC8;
+gSaveData_Workspace = 0x801D0000;
 gDuel_awPlayerDeck = 0x801D0200;
 TextBox_Create = 0x80035BE4;
 TextBox_CreateFlagged = 0x80035C38;
+TextBox_UpdateChannels = 0x80039794;
 SD_BGMPlay = 0x8003FF08;
+
+gText_StagedStringId = 0x8009B32E;
+gGraphics_dwSyncedFrameCount = 0x8009B0CC;
+gDuel_bPlayerLost = 0x8009B362;
+gDuel_bPostDuelMainMode = 0x8009B368;
+
+TextBox_BuildBlockingWithGlyphScratch = 0x80039A60;
+
+
+gGraphics_aImageTransferRects = 0x800E9D70;
+gMain_bActiveModeState = 0x8009B26C;
+gMain_bReturnMode = 0x8009B269;
+gText_aChannels = 0x800EB0F8;
+gDisplay_abResourceBank0 = 0x801AF000;
+gText_StagedValues = 0x801D5608;

@@ -41,22 +41,22 @@ typedef char TextStagingValues_size_must_be_0x80[
     sizeof(TextStagingValues) == 0x80 ? 1 : -1
 ];
 typedef char TextStagingValues_defense_offset_must_be_4[
-    (u32)&((TextStagingValues *)0)->card_stats.defense == 4 ? 1 : -1
+    OFFSETOF(TextStagingValues, card_stats.defense) == 4 ? 1 : -1
 ];
 typedef char TextStagingValues_rank_offset_must_be_8[
-    (u32)&((TextStagingValues *)0)->card_stats.rank == 8 ? 1 : -1
+    OFFSETOF(TextStagingValues, card_stats.rank) == 8 ? 1 : -1
 ];
 typedef char TextStagingValues_count_offset_must_be_4[
-    (u32)&((TextStagingValues *)0)->card.count == 4 ? 1 : -1
+    OFFSETOF(TextStagingValues, card.count) == 4 ? 1 : -1
 ];
 typedef char TextStagingValues_deck_offset_must_be_4[
-    (u32)&((TextStagingValues *)0)->build_deck.deck == 4 ? 1 : -1
+    OFFSETOF(TextStagingValues, build_deck.deck) == 4 ? 1 : -1
 ];
 typedef char TextStagingValues_needed_offset_must_be_4[
-    (u32)&((TextStagingValues *)0)->blocks.needed == 4 ? 1 : -1
+    OFFSETOF(TextStagingValues, blocks.needed) == 4 ? 1 : -1
 ];
 typedef char TextStagingValues_invalid_side_offset_must_be_0x40[
-    (u32)&((TextStagingValues *)0)->deck_validation.invalid_side == 0x40
+    OFFSETOF(TextStagingValues, deck_validation.invalid_side) == 0x40
         ? 1 : -1
 ];
 
@@ -77,14 +77,6 @@ typedef char TextStagingValues_invalid_side_offset_must_be_0x40[
  * The starchip balance is the union's `starchips` member, the same word at
  * offset 0 as `library_count`. Password_RefreshStarchipDisplay stages it
  * through that member, so no separate linker alias remains. */
-extern TextStagingValues D_801D5608[];
-
-/* The result controller stages its sign-extended dropped-card id at this
- * separate word, not inside the 0x80-byte view above. Only element zero
- * is measured. The incomplete s32 array retains the retail split absolute
- * store; a scalar .data declaration instead selects an $at store.
- * The image backs at least four bytes at 0x801D56A8, before the color
- * slots at 0x801D5708. No total allocation size is inferred from that gap. */
-extern s32 D_801D56A8[];
+extern TextStagingValues gText_StagedValues[];
 
 #endif

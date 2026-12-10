@@ -2,19 +2,17 @@
 #define MEMORIES_DECOMP_DUEL_EFFECT_9_H
 
 #include "../../types.h"
-#include "../../game/duel_effect_request.h"
-#include "../../game/func_80058E1C.h"
-#include "../../game/model_state_setters.h"
+#include "../../game/duel_effect_object_pool.h"
+#include "../../game/model_slot_getters.h"
+#include "../../game/model_scene_runtime.h"
 #include "../../game/sound.h"
 #include "../../psyq/string.h"
-#include "utility_helpers.h"
+#include "effect_geometry.h"
 #include "packet_helpers.h"
-#include "layered_drawing.h"
+#include "effect_drawing.h"
 #include "drawing_helpers.h"
 #include "drawing_tail.h"
 #include "color_helpers.h"
-#define D_8009B264_VISIBLE
-#include "../../unmatched.h"
 
 typedef struct {
     u8 color[3];
@@ -32,7 +30,7 @@ typedef struct {
 } DuelEffect9Config;
 
 typedef struct {
-    DuelEffect9Config *G32 config;
+    DuelEffect9Config *config;
     SVECTOR negative;
     SVECTOR positions[32];
     SVECTOR velocities[32];
@@ -55,10 +53,5 @@ typedef struct {
     CVECTOR effects_color;
     CVECTOR positive_color;
 } DuelEffect9Work;
-
-extern VECTOR D_80146238;
-extern DuelEffect9Config D_8015B650[5];
-
-void func_801593A8(void *buffer, s32 phase);
 
 #endif

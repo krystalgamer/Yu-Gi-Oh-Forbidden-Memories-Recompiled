@@ -22,8 +22,6 @@ PSXLONG MemCard_SetIOResultErrorCB(void)
 
 PSXLONG MemCard_SetIOResultNewCardCB(void)
 {
-    u8 *page = (u8 *)0x800A0000;
-
-    *(volatile s32 *)(page - 0x4BB0) = 3;
+    gMemCard_nIOResult = 3;
     return 0;
 }

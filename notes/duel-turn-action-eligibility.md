@@ -9,7 +9,7 @@ rules:
 - a monster may attack at most once per turn; and
 - a monster that has attacked may not change position again that turn.
 
-The contract is carried by bit `0x4000` in `DuelCardRecord.flags`, named
+The contract is carried by bit `0x4000` in `DuelCardRecord.status.f.flags`, named
 `DUEL_CARD_FLAG_USED_THIS_TURN` in
 [`duel_card_layout.h`](../src/game/duel_card_layout.h). The conclusions below
 come from the matching record constructor and reset code plus the resident
@@ -21,7 +21,7 @@ scene, input, sound, and transfer state are excluded.
 ### Placement starts unused
 
 Matching
-[`Duel_SetupCardRecord`](../src/game/duel_card_record_lifecycle.c) constructs a
+[`Duel_SetupCardRecord`](../src/game/duel_scene.c) constructs a
 field record by assigning:
 
 ```c
@@ -59,7 +59,7 @@ to the field-action filters.
 ### The next draw phase clears used
 
 Matching `DuelScene_UpdateDrawPhase` in
-[`duel_phase_entry.c`](../src/game/duel_phase_entry.c) scans all 30 field
+[`duel_scene.c`](../src/game/duel_scene.c) scans all 30 field
 records at the next draw-phase entry. It clears
 `DUEL_CARD_FLAG_USED_THIS_TURN` on occupied records while preserving their
 other flags. Unoccupied records have their complete flag word cleared.
@@ -73,8 +73,8 @@ This makes `0x4000` a turn-local action latch:
 ## Attack selection
 
 The human field-action loop is scene state 5 (`DuelScene_UpdateFieldActions`). Its monster
-attack branch loads a 32-bit word beginning at record offset `+0x14`, so the
-high half is `DuelCardRecord.flags`, and applies:
+attack branch loads `DuelCardRecord.status.word`, the 32-bit word beginning at record offset `+0x14`, so the
+high half is `DuelCardRecord.status.f.flags`, and applies:
 
 ```text
 (word_at_0x14 & 0xC8000000) == 0x80000000
@@ -118,7 +118,7 @@ record only when:
 ```
 
 An accepted position change installs `func_8001D240` on the card object.
-Matching [`func_8001D240.c`](../src/game/func_8001D240.c) toggles only
+Matching [`duel_scene.c`](../src/game/duel_scene.c) toggles only
 `DUEL_CARD_FLAG_DEFENSE_POSITION`; it does not set the used bit.
 
 Consequently:
@@ -131,8 +131,8 @@ Consequently:
 ## Visible feedback and resulting rules
 
 Matching
-[`Duel_ApplyCardObjectFlags`](../src/game/duel_apply_card_object_flags.c)
-maps `DUEL_CARD_FLAG_USED_THIS_TURN` to the dimmed card color. The visible
+[`Duel_ApplyCardObjectFlags`](../src/game/duel_scene.c)
+maps `DUEL_CARD_FLAG_USED_THIS_TURN` to the dimmed card colour. The visible
 dim state therefore reflects the same record bit used by attack and
 position-change eligibility, rather than a separate UI-only status.
 

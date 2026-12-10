@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Validate and build tracked, non-linked resident C candidates."""
+"""Validate and build tracked, non-linked resident and overlay C candidates."""
 
 from __future__ import annotations
 
@@ -14,8 +14,16 @@ import subprocess
 import sys
 from dataclasses import dataclass
 from pathlib import Path
+from typing import Iterable
 
 from build_baseline import BuildError, compile_c, tool
+from c_statements import (
+    ASM_ALIAS,
+    canonical_declaration_index,
+    normalized_statement,
+    strip_c_comments,
+    top_level_statements,
+)
 from workspace import local_environment
 
 
@@ -46,15 +54,7 @@ RELOCATION = re.compile(
     r"(?P<kind>R_MIPS_\S+)\s+(?P<value>\S+)\s*$"
 )
 IDENTIFIER = re.compile(r"^[A-Za-z_]\w*$")
-ASM_ALIAS = re.compile(
-    r'\basm\s*\(\s*"(?P<name>[A-Za-z_]\w*)"\s*\)'
-)
 LOCAL_INCLUDE = re.compile(r'^\s*#\s*include\s+"(?P<path>[^"]+)"', re.MULTILINE)
-EXCLUDED_HEADER_DIRECTORIES = {
-    "candidates",
-    "candidates_target",
-    "overlays",
-}
 
 
 class CandidateBuildError(RuntimeError):
@@ -91,110 +91,6 @@ class Candidate:
 
 def sha256(data: bytes) -> str:
     return hashlib.sha256(data).hexdigest()
-
-
-def strip_c_comments(text: str) -> str:
-    output: list[str] = []
-    index = 0
-    quote: str | None = None
-    escaped = False
-    while index < len(text):
-        char = text[index]
-        follow = text[index + 1] if index + 1 < len(text) else ""
-        if quote is not None:
-            output.append(char)
-            if escaped:
-                escaped = False
-            elif char == "\\":
-                escaped = True
-            elif char == quote:
-                quote = None
-            index += 1
-            continue
-        if char in ('"', "'"):
-            quote = char
-            output.append(char)
-            index += 1
-            continue
-        if char == "/" and follow == "*":
-            output.extend((" ", " "))
-            index += 2
-            while index < len(text):
-                char = text[index]
-                follow = text[index + 1] if index + 1 < len(text) else ""
-                if char == "*" and follow == "/":
-                    output.extend((" ", " "))
-                    index += 2
-                    break
-                output.append("\n" if char == "\n" else " ")
-                index += 1
-            continue
-        if char == "/" and follow == "/":
-            output.extend((" ", " "))
-            index += 2
-            while index < len(text) and text[index] != "\n":
-                output.append(" ")
-                index += 1
-            continue
-        output.append(char)
-        index += 1
-    return "".join(output)
-
-
-def normalized_statement(text: str) -> str:
-    lines = [
-        line
-        for line in text.splitlines()
-        if not line.lstrip().startswith("#")
-    ]
-    return " ".join(" ".join(lines).split())
-
-
-def top_level_statements(text: str) -> list[str]:
-    text = strip_c_comments(text)
-    statements: list[str] = []
-    start = 0
-    depth = 0
-    braces: list[bool] = []
-    quote: str | None = None
-    escaped = False
-    for index, char in enumerate(text):
-        if quote is not None:
-            if escaped:
-                escaped = False
-            elif char == "\\":
-                escaped = True
-            elif char == quote:
-                quote = None
-            continue
-        if char in ('"', "'"):
-            quote = char
-            continue
-        if char == "{":
-            prefix = normalized_statement(text[start:index])
-            transparent = bool(
-                re.search(r'\bextern\s+"C"\s*$', prefix)
-            )
-            braces.append(transparent)
-            if transparent:
-                start = index + 1
-            else:
-                depth += 1
-            continue
-        if char == "}":
-            transparent = braces.pop() if braces else False
-            if not transparent and depth > 0:
-                depth -= 1
-            if transparent or depth == 0:
-                start = index + 1
-            continue
-        if char != ";" or depth != 0:
-            continue
-        statement = normalized_statement(text[start:index + 1])
-        if statement:
-            statements.append(statement)
-        start = index + 1
-    return statements
 
 
 def extern_symbol(statement: str) -> str:
@@ -293,44 +189,6 @@ def candidate_contract_symbols(
             if declaration_identifier(statement) in identifiers:
                 symbols.add(extern_symbol(statement))
     return sorted(symbols)
-
-
-def canonical_declaration_index(
-    symbols: set[str],
-    header_root: Path | None = None,
-    overlay_module: str | None = None,
-) -> dict[str, list[tuple[str, str]]]:
-    """Canonical declarations of symbols, by header.
-
-    Resident candidates see only resident headers. An overlay candidate also
-    sees its own module's headers under overlays/<module>/, and no other
-    module's, because those are the headers its source can include.
-    """
-    header_root = header_root or ROOT / "src"
-    index = {symbol: [] for symbol in symbols}
-    for path in sorted(header_root.rglob("*.h")):
-        relative_path = path.relative_to(header_root)
-        parts = relative_path.parts
-        own_overlay = (
-            overlay_module is not None
-            and len(parts) > 2
-            and parts[0] == "overlays"
-            and parts[1] == overlay_module
-        )
-        if parts and parts[0] in EXCLUDED_HEADER_DIRECTORIES and not own_overlay:
-            continue
-        relative = relative_path.as_posix()
-        for statement in top_level_statements(
-            path.read_text(encoding="utf-8", errors="surrogateescape")
-        ):
-            statement_symbols = symbols & set(
-                re.findall(r"\b[A-Za-z_]\w*\b", statement)
-            )
-            for symbol in statement_symbols:
-                index[symbol].append((relative, statement))
-    for declarations in index.values():
-        declarations.sort()
-    return index
 
 
 def canonical_contract_sites(
@@ -568,6 +426,68 @@ def target_words(candidate: Candidate) -> bytes:
     )
 
 
+def target_text(generated: str, name: str) -> str | None:
+    """One function's retail target, cut from a generated Splat asm file."""
+    lines = generated.splitlines()
+    start = next(
+        (
+            index
+            for index, line in enumerate(lines)
+            if (match := FUNCTION.fullmatch(line)) is not None
+            and match.group("name") == name
+        ),
+        None,
+    )
+    if start is None:
+        return None
+    try:
+        end = lines.index(f"endlabel {name}", start)
+    except ValueError:
+        return None
+    first = next(
+        (index for index, line in enumerate(lines) if FUNCTION.fullmatch(line)),
+        start,
+    )
+    header = lines[:first]
+    while header and not header[-1].strip():
+        header.pop()
+    return "\n".join(header + [""] + lines[start : end + 1]) + "\n"
+
+
+def write_target(address: int, module: str | None) -> Path:
+    """Copy an unmatched function's generated asm to its target path."""
+    row = load_inventory(module).get(address)
+    if row is None or row["status"] != "unmatched_asm":
+        raise CandidateBuildError(
+            f"{address:#010x}: not an unmatched_asm inventory row"
+        )
+    name = row["name"]
+    generated = (
+        ROOT / "tmp/splat/asm"
+        if module is None
+        else ROOT / f"tmp/overlays/{module}/asm"
+    )
+    if not generated.is_dir():
+        raise CandidateBuildError(
+            f"{generated.relative_to(ROOT)} is absent; run the "
+            f"{'normal' if module is None else 'overlay'} split first"
+        )
+    for path in sorted(generated.rglob("*.s")):
+        text = target_text(path.read_text(encoding="utf-8"), name)
+        if text is not None:
+            target = (
+                candidate_directory(TARGET_DIRECTORY, module)
+                / f"{name}.S"
+            )
+            target.parent.mkdir(parents=True, exist_ok=True)
+            target.write_text(text, encoding="utf-8")
+            return target
+    raise CandidateBuildError(
+        f"{name}: no generated nonmatching block under "
+        f"{generated.relative_to(ROOT)}"
+    )
+
+
 def note_candidate_paths(root: Path) -> list[str]:
     candidates: set[Path] = set()
     for directory in (
@@ -588,11 +508,11 @@ def note_candidate_paths(root: Path) -> list[str]:
 def candidate_code_paths(root: Path) -> tuple[set[str], set[str]]:
     sources = {
         path.relative_to(root).as_posix()
-        for path in (root / "src/candidates").rglob("func_*.c")
+        for path in (root / "src/candidates").rglob("*.c")
     }
     targets = {
         path.relative_to(root).as_posix()
-        for path in (root / "src/candidates_target").rglob("func_*.S")
+        for path in (root / "src/candidates_target").rglob("*.S")
     }
     return sources, targets
 
@@ -718,7 +638,8 @@ def load_candidates(
         target = configured_path(
             item.get("target"), candidate_directory(TARGET_DIRECTORY, module), ".S"
         )
-        key = f"func_{address:08X}"
+        # Files carry the inventory name, address-based until a rename.
+        key = row["name"]
         if source.name != f"{key}.c" or target.name != f"{key}.S":
             raise CandidateBuildError(
                 f"{address:#010x}: source and target filenames must use {key}"
@@ -985,6 +906,7 @@ def build_candidates(
     profiles: dict[str, dict[str, object]],
     print_hashes: bool,
     overlays: bool = False,
+    module: str | None = None,
 ) -> None:
     """Compile each candidate and compare its fingerprint.
 
@@ -992,12 +914,15 @@ def build_candidates(
     ELF. The overlay build (--overlays) compiles overlay candidates; each
     one's undefined symbols must resolve in its own module's ELF, which
     carries the resident addresses the module references, or in the
-    resident ELF when that has been built too.
+    resident ELF when that has been built too. `module` limits the overlay
+    build to the candidates of the one module the overlay build was asked
+    to build.
     """
     selected = [
         candidate
         for candidate in candidates
         if (candidate.module is not None) == overlays
+        and (module is None or candidate.module == module)
     ]
     assembler = tool(ROOT, "as")
     nm = tool(ROOT, "nm")
@@ -1073,22 +998,44 @@ def main() -> int:
         help="build overlay candidates against the overlay build instead of "
         "resident candidates against the resident build",
     )
+    parser.add_argument(
+        "--write-target",
+        metavar="ADDRESS",
+        help="copy this unmatched function's generated asm (with --module "
+        "for an overlay) to src/candidates_target and exit",
+    )
+    # The overlay build's own selectors, so `make build-overlays
+    # OVERLAY_FLAGS=...` checks exactly the candidates of the modules it built.
+    parser.add_argument("--region", default="usa")
+    parser.add_argument("--module")
+    parser.add_argument("--skip-verified", metavar="RECORD")
     args = parser.parse_args()
     selected_modes = sum(
         (
             args.check,
             args.print_hashes,
             args.print_contract_hashes,
+            args.write_target is not None,
         )
     )
+    if (
+        (args.module is not None and args.write_target is None)
+        or args.skip_verified is not None
+        or args.region != "usa"
+    ) and not args.overlays:
+        parser.error("--region, --module and --skip-verified need --overlays")
     if selected_modes > 1:
         parser.error(
-            "--check, --print-hashes and --print-contract-hashes "
-            "are mutually exclusive"
+            "--check, --print-hashes, --print-contract-hashes and "
+            "--write-target are mutually exclusive"
         )
     try:
         if Path.cwd().resolve() != ROOT:
             raise CandidateBuildError("run this command from the repository root")
+        if args.write_target is not None:
+            target = write_target(int(args.write_target, 16), args.module)
+            print(target.relative_to(ROOT).as_posix())
+            return 0
         candidates, profiles = load_candidates(
             verify_contracts=not args.print_contract_hashes,
         )
@@ -1096,9 +1043,20 @@ def main() -> int:
             print_contract_hashes(candidates)
         elif args.check:
             print(f"candidate sources: OK ({len(candidates)})")
+        elif args.overlays and (
+            args.region != "usa" or args.skip_verified is not None
+        ):
+            # Overlay candidates bind to the North American module
+            # inventories, and a --skip-verified build leaves the verified
+            # modules' ELFs unbuilt; the plain USA overlay build checks them.
+            print("overlay candidate builds: skipped for this overlay selection")
         else:
             build_candidates(
-                candidates, profiles, args.print_hashes, overlays=args.overlays
+                candidates,
+                profiles,
+                args.print_hashes,
+                overlays=args.overlays,
+                module=args.module,
             )
     except (
         CandidateBuildError,

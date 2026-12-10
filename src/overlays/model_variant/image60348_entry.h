@@ -1,0 +1,48 @@
+#ifndef MEMORIES_DECOMP_IMAGE60348_ENTRY_H
+#define MEMORIES_DECOMP_IMAGE60348_ENTRY_H
+
+#include "../../types.h"
+#include "../model_variant/model_variant.h"
+#include "../../game/model_slot_getters.h"
+#include "../../game/model_slot_support.h"
+#include "../../game/model_texture_upload.h"
+#include "../../game/model_update_view_metrics.h"
+#include "../../game/model_queue_tint_request.h"
+#include "../../game/model_scene_runtime.h"
+#include "../../game/camera_view.h"
+#include "../../game/graphics_packet_submission.h"
+#include "../../psyq/libhmd.h"
+#include "../../psyq/sdk_internal.h"
+#include "../../psyq/string.h"
+
+typedef struct {
+    ModelVariantElementHead head;
+    u16 echo, released;
+    ModelVariantElementTransform xform;
+    VECTOR target;
+} Image60348Element;
+
+typedef struct {
+    ModelVariantEntryHead head;
+    s32 direction;
+    s16 delay;
+    u16 radius, height, tpage[3], clut[3], unknown_1E;
+    POLY_FT4 sprite;
+    POLY_GT4 strip;
+    POLY_GT3 shard;
+    SVECTOR inner[33], outer[33], corners[4], ring[17], rim[17];
+    SVECTOR spikes[4], flash_corners[4];
+    SVECTOR cone_inner[17], cone_outer[17], cone_middle[17];
+    u8 flags[5], ring_count, echo_count;
+    ModelTintColor tint_start, tint_end;
+    /* Echo rows retain one age slot for each of the eight rings. */
+    Image60348Element rings[8], echoes[16][8], bursts[8];
+} Image60348State;
+
+extern MATRIX GsIDMATRIX;
+extern GsIMAGE gFrenchModelVariant681_aImages[3];
+extern ModelVariantReleaseCommand gFrenchModelVariant681_aConfigs[];
+
+s32 FrenchModelVariant681_HandleRequest(Image60348State *context, s32 command);
+
+#endif

@@ -81,7 +81,7 @@ The offset maps to VRAM `0x800175D0`:
 ```
 
 At that address, matching
-[`Duel_InitSideStates`](../src/game/duel_state_init.c) contains:
+[`Duel_InitSideStates`](../src/game/duel_scene.c) contains:
 
 ```mips
 addiu $v0, $zero, 0x1F40
@@ -116,9 +116,9 @@ value at `+0x14`, then clamps it to the `+0x16` value. The display counter at
 The constant is used only when `gDuel_bOpponentID >= 0`, the ordinary duel
 path. The negative-opponent-ID path is the 2P Duel setup: menu result `2`
 dispatches to
-[`Main_RunTwoPlayerDuelSetup`](../src/game/main_run_two_player_duel_setup.c),
+[`Main_RunTwoPlayerDuelSetup`](../src/game/main_mode_runners.c),
 which initializes
-`D_8009B234` and `D_8009B236` with `DUEL_STARTING_LIFE_POINTS` and passes
+`gDuel_wTwoPlayerSide0LifePoints` and `gDuel_wTwoPlayerSide1LifePoints` with `DUEL_STARTING_LIFE_POINTS` and passes
 both addresses to `MainMenu_StartValueSetup` at `0x80180FD8`. Its matching
 input handler
 [`MainMenu_UpdateValueSetup`](../src/overlays/main_menu/value_setup.c) uses
@@ -162,7 +162,7 @@ method preserves the instruction opcode: decimal 9000 is hexadecimal
 
 The tutorial identifies SLUS offset `0x8864`, whose retail bytes are
 `FF 00 02 24`. The offset maps to `0x80018064`, inside the exact matching C
-for `func_80018004`:
+for `Duel_CreateHandCardDisplayObject`:
 
 ```text
 0x80010000 + (0x8864 - 0x800) = 0x80018064
@@ -188,12 +188,12 @@ if (D_8009B1C8->field_1F != 0) {
 }
 ```
 
-`func_8003AAE4` later passes `field_67` to `func_8003A1EC`, which uses it as
+`DisplayEffect_FadeInRecord` later passes `field_67` to `func_8003A1EC`, which uses it as
 the resource index for image lookup and display-object setup. Replacing the
 immediate byte with `0x00` or `0x01` therefore changes the selected opponent
 card image resource; it does not alter the duel's underlying card data.
 
-`func_80017DB4` contains the same negative-mode `field_67 = 0xFF` override
+`Duel_UpdateCardDisplayMarker` contains the same negative-mode `field_67 = 0xFF` override
 for another card-object update path. The tutorial's one-byte edit does not
 change that site, so static evidence alone does not prove that every
 opponent-card object keeps the replacement index through all later updates.
@@ -209,19 +209,18 @@ A partial controlled run confirmed that the script applied phase-0 immediate
 mist and has no visible stats; with the patch active, the player could see the
 actual cards in his hand. The displayed card also changed as he selected each
 fusion ingredient. The execution breakpoints did not capture
-`func_80018004` returning, however, and phase `1` never ran. The observation
+`Duel_CreateHandCardDisplayObject` returning, however, and phase `1` never ran. The observation
 therefore confirms the visible meaning of resource `0` in this path, but not
 whether a later update restores `0xFF` or what resource `1` displays.
 
-`tools/trace/opponent_card_resource_indices.lua` remains pending for a
-two-phase interpreter run. It now warns when phase 0 is armed in duel mode but
-no execution breakpoint has fired, so a CPU-core setup failure is visible
-before another long observation.
+The two-phase `opponent_card_resource_indices` trace was retired unrun when
+#418 capped pending traces at five, so both questions stay open; the script
+remains recoverable from git history for a later run.
 
 **Confidence:**
 
 - **Confirmed** that `0x8864` is the low immediate byte of the negative-mode
-  `field_67 = 0xFF` assignment in `func_80018004`.
+  `field_67 = 0xFF` assignment in `Duel_CreateHandCardDisplayObject`.
 - **Confirmed** that `field_67` becomes an image resource index and does not
   modify card identity or duel state.
 - **Confirmed** by controlled replay that resource `0` exposes the opponent's
@@ -470,7 +469,7 @@ SHA-256: 26704e08cfa8e4504e20c8d51e7cb860c985fd8b7e4c885b1c626c6207fa1de8
 The matching main-menu overlay identifies one direct consumer.
 `MainMenu_InitFrontendMenu` (`0x8018001C`) installs
 `MainMenu_DrawFrontendBackground` (`0x80180B4C`) in callback slot
-`D_800E9DB0`. That
+`gMain_apFrameServiceCallbacks`. That
 function assigns CLUT value `0x3D00`, now written as `getClut(0, 244)`, to
 native `POLY_FT4` packets that tile the complete `320 x 240` screen before a
 full-screen `POLY_G4` shade. The screen-coordinate uses retain the existing
@@ -493,20 +492,29 @@ calls provide a complete static inventory:
 | VRAM row | SU offset | Matching main-menu consumer |
 |---:|---:|---|
 | `240` | `+0x30000` | The eleven `gMain_apMenuEntries` objects created by `MainMenu_InitFrontendMenu`, plus copies created by `MainMenu_SpawnFrontendEntryAfterimage` |
-| `241` | `+0x30200` | The three persistent singleton objects `D_80184558`, `D_8018455C`, and `D_80184560` created by `MainMenu_InitFrontendMenu` |
+| `241` | `+0x30200` | The three persistent singleton objects `gMainMenu_pTitleLogo`, `gMainMenu_pCopyrightNotice`, and `D_80184560` created by `MainMenu_InitFrontendMenu` |
 | `242` | `+0x30400` | No direct consumer in the matching main-menu overlay |
 | `243` | `+0x30600` | No direct consumer in the matching main-menu overlay |
 | `244` | `+0x30800` | The full-screen tiled background drawn by `MainMenu_DrawFrontendBackground` |
-| `245` | `+0x30A00` | The dedicated `D_801845A4` sprite created by `MainMenu_StartValueSetup` |
+| `245` | `+0x30A00` | The dedicated `gTwoPlayerDuel_pSetupPanel` sprite created by `MainMenu_StartValueSetup` |
 
 Rows `242` and `243` may be retained for another data-driven or resident use;
-the absence of a direct overlay initializer is not proof that their color
-data is globally unused. The code also does not establish visual names for
-the three row-`241` singleton objects, so those remain identified by ownership
-rather than appearance.
+the absence of a direct overlay initializer is not proof that their colour
+data is globally unused. The code alone does not establish visual names for
+the three row-`241` singleton objects; their names come from decoding the
+resource bank artwork (see `notes/overlays/main-menu-display-ownership.md`).
 
-The resident startup request in `func_80013154` and movie entry/exit requests
-in `func_8005B8A0` and `Movie_StopStream` use the same `320 x 240` dimensions
+The third singleton now has the behavioral C view
+`gMainMenu_pStartPrompt`: its visible update branch pulses its shade, handles
+the Start button and hides it before opening the menu wheel. That is input
+and lifecycle evidence, not identification of its texture or wording.
+The other two singleton names remain native. The separately loaded
+bank at `0x801AF800` is `gDisplay_abResourceBank1`, retaining the
+original unsized byte view; see
+[main-menu display ownership](overlays/main-menu-display-ownership.md).
+
+The resident startup request in `Main_InitHardware` and movie entry/exit requests
+in `Movie_OpenStream` and `Movie_StopStream` use the same `320 x 240` dimensions
 with `GsInitGraph` or `GsInitGraph2`. `graphics_constants.h` names those
 arguments as `GRAPHICS_DEFAULT_WIDTH` and `GRAPHICS_DEFAULT_HEIGHT`.
 These are requested display dimensions, not buffer-placement coordinates:
@@ -854,14 +862,14 @@ row locations, but not six distinct category assignments.
 row chosen from the card's packed type (`gDuel_adwCardStats` bits 26-30),
 and no code path selects the Fusion or Effect rows:
 
-- The large card, in every view, is built by `func_800291E0`
+- The large card, in every view, is built by `CardPreview_CreateResourceObjects`
   (`duel_effect_resource_setup.c`): its frame object gets texture value
   `0x108 + k` (monster, Magic/Equip, Trap, Ritual for `k` 0-3), which
   `DisplayObject_ConfigureSpriteResource` turns into CLUT `(256, 248 + k)`.
-- The 2D small card, `func_80016784` (`duel_card_frame_draw.c`), draws its
+- The 2D small card, `Duel_DrawCardFrame` (`duel_card_frame_draw.c`), draws its
   face through `DisplayObject_SubmitPacket` with CLUT `(256, 241)` plus
   1/2/3 for Magic/Equip, Trap and Ritual.
-- The 3D field card, `func_80015EF4`, uses row `0xF1 + field_42` of its
+- The 3D field card, `Duel_RenderFieldCard3D`, uses row `0xF1 + field_42` of its
   display object.
 - The Library grid's mini-cards are a separate 4bpp texture with only four
   16-color palettes, `(0x160-0x190, 247)` (`LIBRARY_CARD_SELECTOR_*`); there
@@ -928,7 +936,7 @@ requests 34 sectors beginning at WA sector `0x1DAB`, exactly covering
 0x22   * 0x800 = 0x11000
 ```
 
-Its exact matching callback, `func_80020BE4`, assigns the front `0x10000`
+Its exact matching callback, `DuelResult_LoadOutroPackageStage`, assigns the front `0x10000`
 bytes to the image-transfer phase. The two tutorial image offsets are
 therefore the starts of the package's two `0x8000`-byte halves. The tutorial
 associates the first half with the rank, statistics, card, and general
@@ -1048,7 +1056,7 @@ That function consumes the record in this order:
 | `FF` | End of the containing text string | |
 
 After storing those fields, the handler selects duel mode. `Main_RunDuel`
-later indexes the two continuation values with `D_8009B362 * 2`.
+later indexes the two continuation values with `gDuel_bPlayerLost * 2`.
 `FreeDuel_Init` independently uses the same outcome byte to select the
 per-duelist result counter: value `0` leaves the pointer on the wins halfword,
 while value `1` advances it to losses. Index `0` is therefore the win path and
@@ -1128,7 +1136,7 @@ duel record itself; Simon Muran's record begins at `0x1A1FA6`.
   in the untouched SLUS, and that Bandit Keith's retail continuation pair is
   `7C 7D`, not `7D 7C`.
 - **Confirmed** that `0x74` and `0x75` are respectively the win and loss
-  continuations: `Main_RunDuel` indexes them with `D_8009B362`, while
+  continuations: `Main_RunDuel` indexes them with `gDuel_bPlayerLost`, while
   `FreeDuel_Init` independently maps values `0` and `1` to the wins and losses
   counters.
 - **Tentative** for music names that have not been corroborated by an audio
@@ -1198,7 +1206,7 @@ map to resident addresses `0x8009AF24`-`0x8009AF29`:
 | `0x8B729` | `0x8009AF29` | `255` | `25500` | Widespread Ruin (`686`) |
 
 The matching trap-selection path in
-[`Duel_SelectAttackTrap`](../src/game/duel_trap_resolution.c) sizes the table
+[`Duel_SelectAttackTrap`](../src/game/duel_scene.c) sizes the table
 with
 `DUEL_ATTACK_TRAP_COUNT` and scans from
 `DUEL_ATTACK_TRAP_COUNT - 1` through zero. For each available trap it loads
@@ -1306,7 +1314,7 @@ type-`0xD` effect object, copies the target card display object's
 `x`/`y`/depth fields into it, and staggers the effect depth by field slot.
 The Spellbinding Circle branch sets effect state `2`, subtracts `500` from
 the target `DuelCardRecord.stat_modifier` at offset `+0x12`, and stores
-`-500` in the effect object's signed `field_12`. The alternate branch sets
+`-500` in the effect request's signed `number`. The alternate branch sets
 effect state `1` and performs the same paired writes with `-1000`, matching
 Shadow Spell's stronger two-level reduction documented by the card behavior
 research.
@@ -1391,7 +1399,7 @@ immediately before that range is zero, so the complete instruction at
 00 5C 02 3C    lui $v0, 0x5C00
 ```
 
-That instruction maps to `0x8002ADEC` in `func_8002ACA4`, which is reached
+That instruction maps to `0x8002ADEC` in `Library_UpdateCardView`, which is reached
 from the Library menu update path. Retail code has just loaded the selected
 card's packed word from `gDuel_adwCardStats[card_id - 1]`. It then extracts
 bits `26`-`30` and calls `Model_LoadMonsterMerge` only when the value is less

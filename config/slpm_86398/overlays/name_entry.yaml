@@ -1,0 +1,85 @@
+name: japanese_name_entry
+sha1: 333d17ff992564d793d5503e9f38386f7c4bf44b
+
+options:
+  basename: japanese_name_entry
+  base_path: ../../..
+  target_path: tmp/overlays/japanese_name_entry/module.bin
+  elf_path: tmp/overlays/japanese_name_entry/build/japanese_name_entry.elf
+  platform: psx
+  compiler: PSYQ
+  endianness: little
+
+  asm_path: tmp/overlays/japanese_name_entry/asm
+  src_path: src
+  build_path: tmp/overlays/japanese_name_entry/build
+  asset_path: tmp/overlays/japanese_name_entry/assets
+  cache_path: tmp/overlays/japanese_name_entry/cache
+  data_path: data
+  nonmatchings_path: nonmatchings
+  matchings_path: matchings
+
+  ld_script_path: tmp/overlays/japanese_name_entry/japanese_name_entry.ld
+  generated_asm_macros_directory: tmp/overlays/japanese_name_entry/include
+  lib_path: tmp/overlays/japanese_name_entry/lib
+  o_as_suffix: true
+  undefined_funcs_auto_path: tmp/overlays/japanese_name_entry/undefined_funcs_auto.txt
+  undefined_syms_auto_path: tmp/overlays/japanese_name_entry/undefined_syms_auto.txt
+
+  symbol_addrs_path:
+    - config/slpm_86398/overlays/password_symbols.txt
+
+  find_file_boundaries: false
+  check_consecutive_segment_types: false
+  use_legacy_include_asm: false
+  create_asm_dependencies: true
+  ld_dependencies: true
+  extensions_path: tools/splat_extensions
+  subalign: 2
+
+  section_order:
+    - ".rodata"
+    - ".text"
+    - ".data"
+    - ".sdata"
+    - ".sbss"
+    - ".bss"
+
+segments:
+  - name: module_header
+    type: code
+    start: 0x0
+    vram: 0x80168000
+    align: 4
+    subsegments:
+      - [0x0, .data, overlays/password/module_header]
+
+  - name: module
+    type: code
+    start: 0x4
+    vram: 0x80168004
+    # The module state ends on a halfword (+0x51E6).
+    align: 2
+    subsegments:
+      - [0x4, .rodata, overlays/password/shop]
+      - [0x18, c, overlays/password/func_801680B4]
+      - [0x9C, c, overlays/password/name_entry_runtime]
+      - [0x198C, c, overlays/password/shop]
+      - [0x2650, c, overlays/password/name_entry_main]
+      - [0x2840, .data, overlays/password/name_entry_runtime]
+      # Linker fill between objects, not data.
+      - [0x28DA, bin, overlays/japanese_password/data_28da]
+      - [0x28DC, .data, overlays/password/name_entry_main]
+      # Linker fill between objects, not data.
+      - [0x5104, bin, overlays/japanese_password/data_5104]
+      - [0x5108, bss_commons, overlays/japanese_password/name_entry_runtime_commons]
+
+  - name: leftover
+    type: code
+    start: 0x51E6
+    vram: 0x8016D1E6
+    align: 2
+    subsegments:
+      - [0x51E6, bin, overlays/japanese_password/data]
+
+  - [0x7800]

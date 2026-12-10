@@ -1,15 +1,11 @@
 #include "../types.h"
+#include "graphics_packet_submission.h"
 #include "../psyq/libgte.h"
 #include "../psyq/libgpu.h"
 #include "../psyq/libgs.h"
 #include "gpu_packets.h"
 
-#define GPU_PACKET_CODE_OFFSET(prefix_words) \
-    ((u32)&((u32 *)0)[prefix_words] + (u32)&((P_CODE *)0)->code)
-#define GPU_PACKET_TAG(packet) ((P_TAG *)(packet))
-#define GPU_PACKET_BYTES(packet) ((u8 *)(packet))
-
-void func_8005B260(u32 *src, GsOT *ot, s32 idx, s32 flags)
+void Graphics_SubmitDrawModePacket(void *src, GsOT *ot, s32 idx, s32 flags)
 {
     u32 *s;
     u32 draw;
@@ -21,22 +17,23 @@ void func_8005B260(u32 *src, GsOT *ot, s32 idx, s32 flags)
     draw = 0xE1000200;
     s = src;
     index = idx;
-    len = GPU_PACKET_TAG(s)->len;
-    D_800FE240[0] = *s++;
-    D_800FE240[1] = ((flags & 3) << 5) | draw;
-    dst = D_800FE240;
+    len = getlen(s);
+    gGraphics_pPacketWorkCursor[0] = *s++;
+    gGraphics_pPacketWorkCursor[1] = ((flags & 3) << 5) | draw;
+    dst = gGraphics_pPacketWorkCursor;
     dst = dst + 2;
     for (i = len - 1; i != -1; i--) {
         *dst++ = *s++;
     }
     draw = (u8)(len + 1);
     i = draw;
-    GPU_PACKET_TAG(D_800FE240)->len = i;
+    setlen(gGraphics_pPacketWorkCursor, i);
     if (flags >= 0) {
-        GPU_PACKET_BYTES(D_800FE240)[GPU_PACKET_CODE_OFFSET(2)] |= 2;
+        /* The copied primitive's colour/code word follows the tag and draw-mode words. */
+        ((P_CODE *)&gGraphics_pPacketWorkCursor[2])->code |= 2;
     }
-    addPrim(&ot->org[index & 0xFFFF], D_800FE240);
-    D_800FE240 = D_800FE240 + (len + 2);
+    addPrim(&ot->org[index & 0xFFFF], gGraphics_pPacketWorkCursor);
+    gGraphics_pPacketWorkCursor = gGraphics_pPacketWorkCursor + (len + 2);
 }
 
 void Graphics_SubmitTextureWindowPacket(
@@ -56,28 +53,28 @@ void Graphics_SubmitTextureWindowPacket(
     s32 index;
     u32 first;
 
-    len = GPU_PACKET_TAG(src)->len;
+    len = getlen(src);
     index = idx;
     first = src[0];
-    D_800FE240[0] = first;
+    gGraphics_pPacketWorkCursor[0] = first;
     src++;
-    D_800FE240[1] = 0xE2000000
+    gGraphics_pPacketWorkCursor[1] = 0xE2000000
                   | ((((-maskx) & 0xFF) / 8) & 0x1F)
                   | (((((-masky) & 0xFF) / 8) & 0x1F) << 5)
                   | ((((offx & 0xFF) / 8) & 0x1F) << 10)
                   | ((((offy & 0xFF) / 8) & 0x1F) << 15);
-    dst = D_800FE240 + 2;
+    dst = gGraphics_pPacketWorkCursor + 2;
     from = src;
     for (i = len - 1; i != -1; i--) {
         *dst++ = *from++;
     }
-    D_800FE240[len + 2] = 0xE2000000;
-    setlen(D_800FE240, len + 2);
-    addPrim(&ot->org[index & 0xFFFF], D_800FE240);
-    D_800FE240 = D_800FE240 + (len + 3);
+    gGraphics_pPacketWorkCursor[len + 2] = 0xE2000000;
+    setlen(gGraphics_pPacketWorkCursor, len + 2);
+    addPrim(&ot->org[index & 0xFFFF], gGraphics_pPacketWorkCursor);
+    gGraphics_pPacketWorkCursor = gGraphics_pPacketWorkCursor + (len + 3);
 }
 
-void func_8005B4D8(u32 *src, GsOT *ot, s32 idx, s32 flags)
+void Graphics_SubmitMaskWritePacket(u32 *src, GsOT *ot, s32 idx, s32 flags)
 {
     u32 *s;
     u32 draw_mode;
@@ -91,19 +88,20 @@ void func_8005B4D8(u32 *src, GsOT *ot, s32 idx, s32 flags)
     mask_on = 0xE6000001;
     s = src;
     index = idx;
-    len = GPU_PACKET_TAG(s)->len;
-    D_800FE240[0] = *s++;
-    D_800FE240[1] = ((flags & 3) << 5) | draw_mode;
-    D_800FE240[2] = mask_on;
-    dst = D_800FE240 + 3;
+    len = getlen(s);
+    gGraphics_pPacketWorkCursor[0] = *s++;
+    gGraphics_pPacketWorkCursor[1] = ((flags & 3) << 5) | draw_mode;
+    gGraphics_pPacketWorkCursor[2] = mask_on;
+    dst = gGraphics_pPacketWorkCursor + 3;
     for (i = len - 1; i != -1; i--) {
         *dst++ = *s++;
     }
-    *(D_800FE240 + len + 3) = 0xE6000000;
-    setlen(D_800FE240, len + 3);
+    *(gGraphics_pPacketWorkCursor + len + 3) = 0xE6000000;
+    setlen(gGraphics_pPacketWorkCursor, len + 3);
     if (flags >= 0) {
-        GPU_PACKET_BYTES(D_800FE240)[GPU_PACKET_CODE_OFFSET(3)] |= 2;
+        /* The copied primitive's colour/code word follows the tag, draw-mode and mask words. */
+        ((P_CODE *)&gGraphics_pPacketWorkCursor[3])->code |= 2;
     }
-    addPrim(&ot->org[index & 0xFFFF], D_800FE240);
-    D_800FE240 = D_800FE240 + (len + 4);
+    addPrim(&ot->org[index & 0xFFFF], gGraphics_pPacketWorkCursor);
+    gGraphics_pPacketWorkCursor = gGraphics_pPacketWorkCursor + (len + 4);
 }

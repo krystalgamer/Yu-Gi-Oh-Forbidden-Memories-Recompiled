@@ -15,18 +15,20 @@ initialization returns without advancing the new phase.
 
 The matching source uses the existing display-object, card-record, deck-card,
 selection, hand, side-statistics, effect-request and resource layouts.
-`D_800E9EF0` is shared work storage, not an object pool: this controller reaches
+`gDisplayObject_apWorkSlots` is shared work storage, not an object pool: this controller reaches
 six consecutive pointer words, including the independently named word at
 `0x800E9F04`. It must not be reduced to a five-element array.
 
-`D_8009B150` retains the unsigned halfword used by card use. Placement also
-requires a signed read of those same two bytes. `DuelPlacementCardIdCell`
-expresses that read without allocating or enlarging storage. Bit 15 marks a
+`gDuel_wPlacementCardId` is the signed halfword placement tests; the card-id
+reads take its low twelve bits through a `u16` conversion. One test, right
+after the cursor's `xy` store, still reads it through `DuelPlacementCardIdCell`:
+as a struct member that load stays after the store, where a plain read is
+hoisted above it. Bit 15 marks a
 fusion result; the low twelve bits identify the resource. The six-byte
 `DuelDeckCardRecord` supplies the signed index byte and image-block index.
 Fusion readback is an 8-by-88-pixel rectangle into a 1,408-byte block.
 
-The tentative `D_8009B206` definition and uniform
+The tentative `gDuel_wEquipCardId` definition and uniform
 `gcc_2_8_1_g8_split_comm` profile preserve a real load-delay nop on equipment-id
 publication. The initialized data owner remains unchanged. An extern-only
 control loses that nop and fails the instruction execution comparison.
@@ -35,7 +37,7 @@ control loses that nop and fails the instruction execution comparison.
 
 - Retain the selected display object **after** its null guard. Assigning it in
   the short-circuit condition folds the load/copy and removes one instruction.
-- Publish the primary object's flags through `D_800E9EF0[0]`, not a cached
+- Publish the primary object's flags through `gDisplayObject_apWorkSlots[0]`, not a cached
   local work-base read. Old GCC otherwise forwards the cached pointer, removes
   retail's reload and emits a different fade-call tail.
 - The successful first equipment check enters the resource request directly.
@@ -70,7 +72,7 @@ emulation. Their sources and generated retail-derived fixtures stay under
 local `tmp/`. Neither behavioral equivalence nor function-only byte equality
 replaces the clean complete-executable match gate.
 
-`tools/project/tests/test_card_placement_match.py` recompiles the tracked unit
+[retired `test_card_placement_match.py`](https://github.com/krystalgamer/memories-decomp/blob/4b5667dae10ffb9c72df1a242ee060e654214ae1/tools/project/tests/test_card_placement_match.py) recompiles the tracked unit
 with the production profile and checks its complete linked text and both
 tables. It requires the legal target, local toolchain and a matched baseline;
 it stores no retail bytes in the repository.

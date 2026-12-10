@@ -1,0 +1,5039 @@
+/* Duel effect text: channel setup (the state reset, text-box rectangle and
+ * entry initialisation), the text-box lifecycle, the occupancy table and
+ * entry markers, the glyph draw callback, entry appending, the
+ * little-endian stream readers, the choice widget layout, cursor and update,
+ * the pulse colour, entry control, the text state callbacks, line wrapping
+ * and the extended glyph code; then the text commands: the stream state
+ * command, the secondary duel-effect command table entries, the campaign
+ * duel start, the sound, fade and object commands, the primary control-byte
+ * handlers and text-box layout helpers, TextBox_BuildStep, the text-box
+ * runtime, the display-object fade helpers and callbacks, entry processing
+ * and the menu record reset. In every executable these are one contiguous
+ * run of text (0x80035A64-0x80039F1C in the US build). */
+#include "../types.h"
+#include "scratchpad.h"
+
+#include "duel_effect_states.h"
+#include "duel_effect_text.h"
+#include "display_object_system.h"
+#ifdef MEMORIES_PC
+#include "pc/cards/cards.h"
+#include "pc/free_duel/duelists.h"
+#include "pc/text/text.h"
+#include "pc/text/number_width.h"
+#include "pc/cards/stars.h"
+#include "pc/cards/card_text_colors.h"
+#include "pc/cards/duel_ui.h"
+#include "pc/cards/type_icons.h"
+
+/* A star's second name, left out: an empty string in the names bank. */
+static const u8 no_star_name[] = {0xFF};
+#endif
+#ifdef MEMORIES_PC
+#include "pc/text/number_width.h"
+#include "pc/cards/card_text_colors.h"
+#endif
+#ifdef MEMORIES_PC
+#include "pc/text/text.h"
+#endif
+#ifdef MEMORIES_PC
+#include "gpu_packets.h"
+#include "pc/text/glyphs.h"
+#include "pc/text/hd_text.h"
+#include "pc/cards/stars.h"
+#include "pc/cards/duel_ui.h"
+#include "pc/cards/type_icons.h"
+
+/* A glyph past the retail font's is in a texture bank (glyphs.h), which a
+   sprite packet names in bits the sprite's own tpage cannot carry through
+   GsSortFastSprite: they go on the packet's draw-mode word, and so does
+   HD text's mark on the glyphs (hd_text.h). */
+static void sort_glyph_sprite(GsSPRITE *spr, GsOT *ot, s32 pri)
+{
+    u32 *packet = gGraphics_pPacketWorkCursor;
+
+    GsSortFastSprite(spr, ot, pri);
+    if (packet != gGraphics_pPacketWorkCursor) {
+        packet[1] |= spr->tpage & (0x7800 | HD_TEXT_MARK);
+    }
+}
+#define GsSortFastSprite sort_glyph_sprite
+#endif
+#ifdef MEMORIES_PC
+#include "pc/text/glyphs.h"
+#include "pc/cards/stars.h"
+#include "pc/cards/duel_ui.h"
+#include "pc/cards/type_icons.h"
+#endif
+#ifdef MEMORIES_PC
+#include "pc/text/glyphs.h"
+#endif
+#ifdef MEMORIES_PC
+#include "pc/cards/cards.h"
+#include "pc/free_duel/duelists.h"
+#include "pc/text/glyphs.h"
+#include "pc/text/number_width.h"
+#include "pc/text/menu_cut.h"
+#include "pc/text/language.h"
+#include "pc/text/text.h"
+#include "pc/cards/duel_ui.h"
+#endif
+#ifdef MEMORIES_PC
+#include "pc/cards/card_text_colors.h"
+#endif
+#ifdef MEMORIES_PC
+#include "pc/text/menu_cut.h"
+#include "pc/text/text.h"
+#endif
+
+void DuelEffect_ResetState(void)
+{
+    s32 i = 4;
+    DuelEffectChannel *entry = gText_aChannels;
+
+    do {
+        entry->status.f.flags = 0;
+        entry->prompt_object = 0;
+        entry->aux_object = 0;
+        entry->render_object = 0;
+        entry++;
+    } while (--i != 0);
+#ifndef VERSION_EUROPE
+    /* The European build makes no occupancy reset here. */
+    DuelEffect_ResetOccupancy();
+#endif
+    DuelEffect_ResetEntryMarkers();
+}
+
+void TextBox_SetRect(int index, int x, int y, int width, int height)
+{
+    DuelEffectChannel *entry = &gText_aChannels[index];
+    entry->rect_x = x;
+    entry->rect_y = y;
+    entry->rect_width = width;
+    entry->rect_height = height;
+}
+
+#ifdef VERSION_EUROPE
+/* The European channel is 100 bytes. The low two flag bits pick one of
+   four text sizes, the same four as the European Text_SetFontMode (8 and 16
+   by default), and output_limit is cleared. */
+DuelEffectChannel *DuelEffect_InitEntry(int index, int value, int flags)
+{
+    DuelEffectChannel *channel;
+    unsigned short *range;
+    s32 narrow;
+    s32 wide;
+    s32 size;
+
+    channel = &gText_aChannels[index];
+    channel->status.f.flags = flags | DUEL_EFFECT_CHANNEL_FLAG_ACTIVE;
+    channel->status.f.initial_string_id = value;
+    narrow = 8;
+    wide = 16;
+    size = flags & 3;
+    channel->channel_index = index;
+    channel->color_index = 0;
+    channel->pen_x = 0;
+    channel->pen_y = 0;
+    channel->glyph_advance_x = narrow;
+    channel->line_advance_y = wide;
+    switch (size) {
+    case 1:
+        channel->glyph_advance_x = narrow;
+        channel->line_advance_y = narrow;
+        break;
+    case 2:
+        channel->glyph_advance_x = 12;
+        channel->line_advance_y = wide;
+        break;
+    case 3:
+        channel->glyph_advance_x = wide;
+        channel->line_advance_y = wide;
+        break;
+    }
+    channel->glyph_delay = 1;
+    range = &gDuelEffect_awEntryRangeBoundaries[index];
+    channel->depth_offset = 0;
+    channel->output_limit = 0;
+    channel->entry_range_start = range[0];
+    channel->entry_range_count = range[1] - range[0];
+#ifdef MEMORIES_PC
+    /* A new box: no digits of a number squeezed into the last one are left
+       (Text_PushFormattedDecimal, number_width.h). */
+    NumberWidth_Reset(index);
+    CardTextColors_ResetChannel(channel);
+#endif
+    return channel;
+}
+#else
+DuelEffectChannel *DuelEffect_InitEntry(int index, int value, int flags)
+{
+    int offset = index << 1;
+    DuelEffectChannel *channel;
+#ifdef VERSION_JAPAN
+    unsigned char *range;
+#else
+    unsigned short *range;
+#endif
+    channel = &gText_aChannels[index];
+    flags |= DUEL_EFFECT_CHANNEL_FLAG_ACTIVE;
+    /* The do/while (0) loop notes are a barrier to GCC's first scheduling
+       pass, which would otherwise sink the flags OR to its store; retail
+       ORs right after the channel address. */
+    do {
+#ifdef VERSION_JAPAN
+        channel->line_advance_y = 16;
+        channel->glyph_advance_x = 16;
+#else
+        channel->glyph_advance_x = 8;
+        channel->line_advance_y = 12;
+#endif
+    } while (0);
+    channel->glyph_delay = 2;
+#ifdef VERSION_JAPAN
+    /* The 16-bit boundaries are stored modulo 256 in the compact channel. */
+    range = (unsigned char *)gDuelEffect_awEntryRangeBoundaries + offset;
+#else
+    range = &gDuelEffect_awEntryRangeBoundaries[index];
+#endif
+    channel->channel_index = index;
+    channel->status.f.initial_string_id = value;
+    channel->color_index = 0;
+    channel->status.f.flags = flags;
+    channel->pen_x = 0;
+    channel->pen_y = 0;
+    channel->depth_offset = 0;
+#ifdef VERSION_JAPAN
+    channel->output_limit = 0;
+    channel->entry_range_start = range[0];
+    channel->entry_range_count = range[2] - range[0];
+#else
+    channel->output_limit = 0;
+    channel->entry_range_start = range[0];
+    channel->entry_range_count = range[1] - range[0];
+#endif
+#ifdef MEMORIES_PC
+    /* A new box: no digits of a number squeezed into the last one are left
+       (Text_PushFormattedDecimal, number_width.h). */
+    NumberWidth_Reset(index);
+    CardTextColors_ResetChannel(channel);
+#endif
+    return channel;
+}
+#endif
+
+void TextBox_Destroy(DuelEffectChannel *record)
+{
+#ifdef MEMORIES_PC
+    CardTextColors_DestroyChannel(record);
+#endif
+#ifdef VERSION_EUROPE
+    /* The European build leaves an inactive channel alone and no longer
+       clears the channel's occupancy value. */
+    if (record->status.f.flags & DUEL_EFFECT_CHANNEL_FLAG_ACTIVE) {
+        DuelEffect_ClearMatchingMarker(record->channel_index);
+        record->status.f.flags = 0;
+        DisplayObject_ReleaseIfPresent(record->prompt_object);
+        DisplayObject_ReleaseIfPresent(record->aux_object);
+        DisplayObject_ReleaseIfPresent(record->render_object);
+        record->prompt_object = 0;
+        record->aux_object = 0;
+        record->render_object = 0;
+    }
+#else
+    DuelEffect_ClearOccupancyValue(record->channel_index);
+    DuelEffect_ClearMatchingMarker(record->channel_index);
+    record->status.f.flags = 0;
+    DisplayObject_ReleaseIfPresent(record->prompt_object);
+    DisplayObject_ReleaseIfPresent(record->aux_object);
+    DisplayObject_ReleaseIfPresent(record->render_object);
+    record->prompt_object = 0;
+    record->aux_object = 0;
+    record->render_object = 0;
+#endif
+}
+
+#ifdef VERSION_EUROPE
+/* European only: destroys the channel at an index into gText_aChannels. */
+void TextBox_DestroyIndex(s32 index)
+{
+    TextBox_Destroy(&gText_aChannels[index]);
+}
+#endif
+
+DuelEffectChannel *TextBox_Create(
+    s32 index,
+    s32 string_id,
+    s32 x,
+    s32 y,
+    s32 width,
+    s32 height
+)
+{
+    TextBox_SetRect(index, x, y, width, height);
+    return DuelEffect_InitEntry(index, string_id, 0);
+}
+
+DuelEffectChannel *TextBox_CreateFlagged(
+    s32 index,
+    s32 string_id,
+    s32 x,
+    s32 y,
+    s32 width,
+    s32 height,
+    s32 flags
+)
+{
+#ifdef VERSION_EUROPE
+    /* The European build hands the flags to DuelEffect_InitEntry. */
+    TextBox_SetRect(index, x, y, width, height);
+    return DuelEffect_InitEntry(index, string_id, flags);
+#else
+    DuelEffectChannel *result;
+
+    TextBox_SetRect(index, x, y, width, height);
+    result = DuelEffect_InitEntry(index, string_id, 0);
+    result->status.f.flags |= flags;
+    return result;
+#endif
+}
+
+#include "duel_effect_entry_state.h"
+
+/* Zero-initialized storage this unit owns at 0x800EAF08-0x800EAFF8 in the
+ * US build; the generated duel_effect_text_commons subsegment places it.
+ * Nothing in the European builds reads it, and their images have no such
+ * storage. */
+#ifndef VERSION_EUROPE
+u8 gDuelEffect_aOccupancyValues[240];
+#endif
+
+/* Small globals other units own, declared here as common symbols the
+ * way the original read them through $gp. */
+u8 gDuelEffect_OccupancyStartRow;
+u8 gDuelEffect_OccupancyStartColumn;
+
+#ifndef VERSION_EUROPE
+void DuelEffect_ClearOccupancyValue(int value)
+{
+    int index;
+    u8 *entry = gDuelEffect_aOccupancyValues;
+    value++;
+    for (
+        index = 0;
+        index < DUEL_EFFECT_OCCUPANCY_COUNT;
+        index++, entry++
+    ) {
+        if (*entry == value) {
+            *entry = 0;
+        }
+    }
+}
+#endif
+
+/* Clears the gDuelEffect_aOccupancyValues occupancy table (see DuelEffect_ClearOccupancyValue) and resets its
+   scan cursor to (0,0). */
+#ifndef VERSION_EUROPE
+void DuelEffect_ResetOccupancy(void) {
+    u8 *entry;
+    int remaining;
+    entry = gDuelEffect_aOccupancyValues;
+    remaining = DUEL_EFFECT_OCCUPANCY_COUNT - 1;
+    do {
+        *entry = 0;
+        remaining = remaining - 1;
+        entry = entry + 1;
+    } while (remaining >= 0);
+    gDuelEffect_OccupancyStartColumn = 0;
+    gDuelEffect_OccupancyStartRow = 0;
+}
+#endif
+
+#ifndef VERSION_EUROPE
+s32 DuelEffect_FindFreeOccupancySlot(void)
+{
+    s32 col = gDuelEffect_OccupancyStartColumn;
+    s32 row = gDuelEffect_OccupancyStartRow;
+    s32 count = 0x100;
+    do {
+        s32 index = row * 16 + col;
+        if (gDuelEffect_aOccupancyValues[index] == 0)
+            return index;
+        col++;
+        if ((col & 3) == 0) {
+            row++;
+            if (row >= 0xF)
+                row = 0x10;
+            if ((row & 3) == 0)
+                row -= 4;
+            else
+                col -= 4;
+            if (col >= 0x10) {
+                row += 4;
+                col = 0;
+                if (row >= 0x10)
+                    row = 0;
+            }
+        }
+        count--;
+    } while (count != 0);
+    return -1;
+}
+#endif
+
+/* Clears the marker on each regional entry whose owner_channel_tag equals channel_index + 1. */
+void DuelEffect_ClearMatchingMarker(int channel_index) {
+    DUEL_EFFECT_ENTRY_STORAGE_TYPE *entry;
+    int remaining;
+    u8 owner_tag;
+#ifdef MEMORIES_PC
+    /* Scans every entry of the PAL layout in use (800; duel_effect.h). */
+    remaining = DUEL_EFFECT_ENTRY_TOTAL;
+#else
+    remaining = DUEL_EFFECT_ENTRY_STORAGE_COUNT;
+#endif
+    channel_index = channel_index + 1;
+    entry = gDuelEffect_aEntries;
+    do {
+        owner_tag = entry->owner_channel_tag;
+        if (owner_tag == channel_index) {
+            entry->entry_flags = 0;
+        }
+        remaining -= 1;
+        entry += 1;
+    } while (remaining != 0);
+}
+
+/* Clears the marker byte in every entry; the North American layout also
+   clears layout_selector, the Japanese and European ones do not. */
+void DuelEffect_ResetEntryMarkers(void) {
+    DUEL_EFFECT_ENTRY_STORAGE_TYPE *entry;
+    int remaining;
+    /* Old GCC preserves the regional initialization order in the output. */
+#if defined(VERSION_JAPAN) || defined(VERSION_EUROPE)
+    entry = gDuelEffect_aEntries;
+#ifdef MEMORIES_PC
+    /* All entries of the PAL layout in use (800; duel_effect.h). */
+    remaining = DUEL_EFFECT_ENTRY_TOTAL;
+#else
+    remaining = DUEL_EFFECT_ENTRY_STORAGE_COUNT;
+#endif
+#else
+#ifdef MEMORIES_PC
+    /* All entries of the PAL layout in use (800; duel_effect.h). */
+    remaining = DUEL_EFFECT_ENTRY_TOTAL;
+#else
+    remaining = DUEL_EFFECT_ENTRY_STORAGE_COUNT;
+#endif
+    entry = gDuelEffect_aEntries;
+#endif
+    for (; remaining != 0; remaining = remaining - 1) {
+        entry->entry_flags = 0;
+#if !defined(VERSION_JAPAN) && !defined(VERSION_EUROPE)
+        entry->layout_selector = 0;
+#endif
+        entry = entry + 1;
+    }
+}
+
+/*
+ * TextBox_DrawEntries, a display-object draw callback (two parameters, the object
+ * and its ordering table), installed in a display object's +0x4C slot by
+ * TextBox_RefreshDisplayObjects.
+ *
+ * Levers measured on this body:
+ * - each loop walks a single cursor from the start of the glyph record and
+ *   reads every field at its offset from there (a typed DuelEffectEntry in
+ *   North America). A cursor biased into the middle of the record, or a
+ *   second cursor for the glyph code, makes strength reduction add another
+ *   induction register;
+ * - the tpage attribute flag is read into `w` before the byte at +0x66, and
+ *   that byte load is held in a do/while. Together they put the load after
+ *   the flag test, which is where retail has it, and they also let the
+ *   scheduler split the 0x1F8000A0 constant's lui and ori the way retail
+ *   does;
+ * - `b` is a u32: its width decides the operand order of the tpage `or`;
+ * - the four RotAverageNclip4 corner vectors are stored vector by vector
+ *   (x, y, z of each in turn) with literal -8 and 8. Grouping the stores by
+ *   value, or naming the 8, materialises the constants ahead of the three
+ *   vector addresses, which retail computes first.
+ */
+#include "../psyq/libgte.h"
+#include "../psyq/libgpu.h"
+#include "../psyq/libgs.h"
+#include "display_object.h"
+#include "main.h"
+
+#if defined(VERSION_JAPAN) || defined(VERSION_EUROPE)
+
+/* Europe shares the scratchpad setup and polygon submission with Japan, but
+ * walks 0x16-byte records with 8x16, 12x16, 16x16 and special 32x16 glyphs.
+ * Europe hoists &vec[2], &vec[3] and &vec[4] out of the glyph loop and keeps
+ * them as offsets from vec. The tpage is therefore an if/else whose arms both
+ * end in `tpage = t | b`. With a plain `if (w) b |= 0x80;`, cse2 skips the
+ * guarded block, still knows vec's scratchpad address in the loop preheader,
+ * and turns the three hoisted addresses into separate constants. The later
+ * jump pass merges the identical arm tails, which leaves retail's single `or`.
+ *
+ * The Japanese renderer walks 0x18-byte glyph records and draws each glyph
+ * from a single byte: it has neither the Shift-JIS table nor the half-width
+ * glyphs, so every glyph is 16 pixels square.
+ *
+ * Case 1 falls through to case 0 for the plain sprite. With one
+ * GsSortFastSprite call, pri has one reference fewer, so gcc spills it and
+ * gives $s7 to the (u16)pri it hoists out of the loop for case 2's calls,
+ * as retail does; two calls give pri $s7 instead. */
+void TextBox_DrawEntries(DisplayObject *obj, GsOT *ot)
+{
+    s32 x;
+    s32 y;
+    MATRIX *mat;
+    s32 pri;
+    POLY_FT4 *ft4;
+    SVECTOR *vec;
+    PSXLONG *res;
+    DuelEffectTextSprite *sprites[3];
+    DuelEffectTextSprite *spr;
+    POLY_GT4 *gt4;
+#ifdef VERSION_EUROPE
+    EuropeanDuelEffectEntry *p;
+#else
+    JapaneseDuelEffectEntry *p;
+#endif
+    s32 t;
+    s32 w;
+    s32 su;
+    s32 tpage;
+    s32 tt;
+    u8 f;
+    u32 b;
+#ifdef VERSION_EUROPE
+    u32 halfWidth;
+    u32 halfHeight;
+    u32 attribute;
+#endif
+
+    SetGeomScreen(0x12C);
+    x = obj->xy.s.x;
+    y = obj->xy.s.y;
+    pri = (s16)obj->ot_depth;
+    if (!(obj->flags & DISPLAY_OBJECT_FLAG_SCREEN_SPACE)) {
+        x = x - gGraphics_sViewportX;
+        y = y - gGraphics_sViewportY;
+    }
+    ft4 = &TEXT_BOX_DRAW_SCRATCH->ft4;
+    vec = TEXT_BOX_DRAW_SCRATCH->gte.vectors;
+#ifdef VERSION_EUROPE
+    /* This boundary preserves the European object's incoming-argument spill. */
+    do {
+        mat = &TEXT_BOX_DRAW_SCRATCH->gte.rotation.matrix;
+    } while (0);
+#else
+    mat = &TEXT_BOX_DRAW_SCRATCH->gte.rotation.matrix;
+#endif
+    res = TEXT_BOX_DRAW_SCRATCH->work;
+    gt4 = &TEXT_BOX_DRAW_SCRATCH->gt4;
+    sprites[0] = &TEXT_BOX_DRAW_SCRATCH->sprites[0].sprite;
+    sprites[1] = &TEXT_BOX_DRAW_SCRATCH->sprites[1].sprite;
+    sprites[2] = &TEXT_BOX_DRAW_SCRATCH->sprites[2].sprite;
+    SetPolyGT4(gt4);
+    SetSemiTrans(&TEXT_BOX_DRAW_SCRATCH->gt4, 1);
+    /* Retail sets the SDK packet's colour with one sw; setRGB0 stores bytes. */
+    *(u32 *)&ft4->r0 = 0x808080;
+    setlen(ft4, 9);
+    setcode(ft4, 0x2C);
+    ft4->clut = (obj->field_40.clut.y << 6) |
+                (((u16)obj->field_40.clut.x >> 4) & 0x3F);
+    t = (obj->attribute >> 0x17) & 0x60;
+    w = obj->attribute & 0x01000000;
+    do {
+        b = obj->texture_page;
+    } while (0);
+    if (w) {
+        b |= 0x80;
+        tpage = t | b;
+    } else {
+        tpage = t | b;
+    }
+    ft4->tpage = tpage;
+    sprites[0]->gs.attribute = sprites[1]->gs.attribute = sprites[2]->gs.attribute =
+        obj->attribute | 0x08000000;
+    sprites[0]->words.rgb = obj->rgb.word;
+    sprites[1]->words.rgb = obj->rgb.word;
+    sprites[2]->words.rgb = obj->rgb.word;
+#ifdef VERSION_EUROPE
+    sprites[0]->words.wh = 0x100008;
+    sprites[0]->words.clut = obj->field_40.word;
+    sprites[0]->gs.tpage = sprites[2]->gs.tpage = 0xA;
+#else
+    sprites[0]->words.wh = 0x100010;
+    sprites[1]->words.wh = 0x100010;
+    sprites[2]->words.wh = 0x80008;
+    sprites[0]->words.clut = obj->field_40.word;
+    sprites[0]->gs.tpage = obj->texture_page;
+    sprites[1]->gs.tpage = sprites[2]->gs.tpage = 0xB;
+#endif
+    p = gText_aChannels[obj->resource_root_index].entry_begin;
+
+    while (1) {
+        f = p->entry_flags;
+        if (!(f & 0x80)) {
+            return;
+        }
+#ifdef VERSION_EUROPE
+        if (!(f & 0x43)) {
+            spr = sprites[0];
+            spr->gs.cx = 0x280;
+            spr->gs.cy = p->palette_index + 0xC0;
+            spr->gs.u = (p->glyph_index & 0x1F) * 8;
+            spr->gs.v = (u32)(p->glyph_index & 0xE0) >> 1;
+        } else if (f & 0x40) {
+            spr = sprites[1];
+            spr->words.wh = 0x100010;
+            spr->gs.tpage = 0xB;
+            res[0] = p->glyph_index & 0x7F;
+            if (res[0] >= 0x22) {
+                s32 iconU = (u8)res[0];
+                s32 targetU;
+                targetU = 0x50;
+                spr->gs.v = 0x80;
+                spr->gs.cx = 0x280;
+                spr->gs.cy = 0xFC;
+                do {
+                } while (0);
+                iconU *= 0x10;
+                iconU -= 0x210;
+                spr->gs.u = iconU;
+                if ((iconU & 0xFF) == targetU) {
+                    spr->gs.cx = 0x290;
+                }
+            } else {
+                s32 paletteY;
+                spr->gs.u = (((u8)res[0] & 7) * 0x10) - 0x80;
+                spr->gs.v = ((u8)res[0] & 0x38) * 2;
+                if (res[0] >= 0x19) {
+                    res[0] = 0x18;
+                }
+                su = (((u16)res[0] & 0xF) * 0x10) + 0x280;
+                paletteY = ((u8)res[0] >> 4) + 0xF9;
+                spr->gs.cx = su;
+                spr->gs.cy = paletteY;
+                spr->gs.attribute = obj->attribute | 0x08000000;
+                if (p->glyph_index & 0x80) {
+                    spr->gs.tpage = 0x1E;
+                    switch (res[0]) {
+                    case 0x14:
+                        spr->gs.u = 0;
+                        spr->gs.cy = 0xE2;
+                        break;
+                    case 0x15:
+                        spr->gs.u = 0x40;
+                        spr->gs.cy = 0xE3;
+                        break;
+                    case 0x16:
+                        spr->gs.u = 0x60;
+                        spr->gs.cy = 0xE4;
+                        break;
+                    case 0x17:
+                        spr->gs.u = 0x20;
+                        spr->gs.cy = 0xE1;
+                        break;
+                    default:
+                        spr->gs.u = 0;
+                        spr->gs.cy = 0xE1;
+                        break;
+                    }
+                    spr->gs.v = 0x60;
+                    spr->words.wh = 0x100020;
+                    spr->gs.cx = 0x280;
+                    spr->gs.attribute |= 0x01000000;
+                }
+            }
+        } else if (f & 2) {
+            spr = sprites[2];
+            spr->words.wh = 0x10000C;
+            spr->gs.u = (u8)((u32)p->glyph_index % 21) * 12;
+            {
+                u32 glyph;
+                /* Keep the boundary before the load, not around it: the
+                 * palette store must fill the multiply-result latency. */
+                do {
+                } while (0);
+                glyph = p->glyph_index;
+                tt = glyph / 21;
+                spr->gs.cx = 0x280;
+                do {
+                } while (0);
+                spr->gs.v = tt * 16 + 0x50;
+            }
+            spr->gs.cy = p->palette_index + 0xC0;
+        } else {
+            s32 glyph;
+            spr = sprites[2];
+            spr->words.wh = 0x80008;
+            spr->gs.cx = 0x280;
+            spr->gs.cy = p->palette_index + 0xC0;
+            glyph = p->glyph_index;
+            if (glyph < 0xE0) {
+                spr->gs.u = (glyph & 0x1F) * 8;
+                spr->gs.v = ((u32)(p->glyph_index & 0xE0) >> 1) + 0x40;
+            } else {
+                spr->gs.cy = 0xC7;
+                spr->words.uv = 0x40F8;
+                if (glyph == 0xE1) {
+                    spr->words.uv = 0x48F8;
+                }
+            }
+        }
+#else
+        if (f & 0x60) {
+            if (f & 0x20) {
+                res[0] = p->glyph_index;
+                spr = sprites[1];
+                if (res[0] >= 0x22) {
+                    tt = (u8)res[0];
+                    spr->gs.v = 0x80;
+                    spr->gs.cx = 0x200;
+                    spr->gs.cy = 0xFC;
+                    tt *= 0x10;
+                    tt -= 0x210;
+                    spr->gs.u = tt;
+                    if ((tt & 0xFF) == 0x50) {
+                        spr->gs.cx = 0x210;
+                    }
+                } else {
+                    spr->gs.u = (((u8)res[0] & 7) * 0x10) - 0x80;
+                    spr->gs.v = ((u8)res[0] & 0x38) * 2;
+                    if (res[0] >= 0x19) {
+                        res[0] = 0x18;
+                    }
+                    su = (((u16)res[0] & 0xF) * 0x10) + 0x200;
+                    tt = ((u8)res[0] >> 4) + 0xF9;
+                    spr->gs.cx = su;
+                    spr->gs.cy = tt;
+                }
+            } else {
+                spr = sprites[2];
+                spr->gs.cx = (p->palette_index * 0x10) + 0x290;
+                spr->gs.cy = 0xFA;
+                spr->gs.u = ((p->glyph_index & 0xF) * 8) - 0x80;
+                spr->gs.v = (u32)(p->glyph_index & 0xF0) >> 1;
+            }
+        } else {
+            spr = sprites[0];
+            spr->gs.u = (p->glyph_index & 0xF) * 0x10;
+            spr->gs.v = p->glyph_index & 0xF0;
+        }
+#endif
+        spr->gs.x = p->local_x + x;
+        spr->gs.y = p->local_y + y;
+        switch (p->render_mode) {
+        case 1:
+            if ((p->rotation.axis[2] |
+                 (p->rotation.axis[0] | p->rotation.axis[1])) != 0) {
+#ifdef VERSION_EUROPE
+                s8 bottomV;
+                halfWidth = (u16)spr->gs.w >> 1;
+                halfHeight = (u16)spr->gs.h >> 1;
+                SetGeomOffset((s16)spr->gs.x + halfWidth, (s16)spr->gs.y + halfHeight);
+                ft4->u0 = ft4->u2 = spr->gs.u;
+                ft4->u1 = ft4->u3 = spr->gs.u + spr->gs.w - 1;
+                ft4->v0 = ft4->v1 = spr->gs.v;
+                bottomV = spr->gs.v + (u8)spr->gs.h - 1;
+#else
+                SetGeomOffset((s16)spr->gs.x + 8, (s16)spr->gs.y + 8);
+                ft4->u0 = ft4->u2 = spr->gs.u;
+                ft4->u1 = ft4->u3 = spr->gs.u + 0xF;
+                ft4->v0 = ft4->v1 = spr->gs.v;
+                tt = spr->gs.v + 0xF;
+#endif
+                mat->t[0] = 0;
+                mat->t[1] = 0;
+                mat->t[2] = 0x12C;
+#ifdef VERSION_EUROPE
+                ft4->v2 = ft4->v3 = bottomV;
+#else
+                ft4->v2 = ft4->v3 = tt;
+#endif
+                vec->vx = p->rotation.axis[0] * 0x10;
+                vec->vy = p->rotation.axis[1] * 0x10;
+                vec->vz = p->rotation.axis[2] * 0x10;
+                RotMatrixZYX_gte(vec, mat);
+                GsSetLsMatrix(mat);
+#ifdef VERSION_EUROPE
+                vec[2].vx = vec[4].vx = halfWidth;
+                vec[1].vx = vec[3].vx = -(s16)halfWidth;
+                vec[1].vy = vec[2].vy = -(s16)halfHeight;
+                vec[3].vy = vec[4].vy = halfHeight;
+                vec[1].vz = vec[2].vz = vec[3].vz = vec[4].vz = 0;
+#else
+                vec[1].vx = -8;
+                vec[1].vy = -8;
+                vec[1].vz = 0;
+                vec[2].vx = 8;
+                vec[2].vy = -8;
+                vec[2].vz = 0;
+                vec[3].vx = -8;
+                vec[3].vy = 8;
+                vec[3].vz = 0;
+                vec[4].vx = 8;
+                vec[4].vy = 8;
+                vec[4].vz = 0;
+#endif
+                /* The SDK prototype takes each packed screen XY as long *. */
+                if (RotAverageNclip4(&vec[1], &vec[2], &vec[3], &vec[4],
+                                     (PSXLONG *)&ft4->x0, (PSXLONG *)&ft4->x1,
+                                     (PSXLONG *)&ft4->x2, (PSXLONG *)&ft4->x3,
+                                     &res[0], &res[1], &res[2]) > 0) {
+                    GsSortPoly(ft4, ot, pri);
+                }
+                break;
+            }
+            /* fallthrough */
+        case 0:
+            GsSortFastSprite(&spr->gs, ot, pri);
+            break;
+        case 2:
+#ifdef VERSION_EUROPE
+        {
+            u8 uvEnd;
+#endif
+            gt4->r0 = gt4->g0 = gt4->b0 = p->shade.corner_shade[0];
+            gt4->r1 = gt4->g1 = gt4->b1 = p->shade.corner_shade[1];
+            gt4->r2 = gt4->g2 = gt4->b2 = p->shade.corner_shade[2];
+            gt4->r3 = gt4->g3 = gt4->b3 = p->shade.corner_shade[3];
+            gt4->x0 = gt4->x2 = spr->gs.x;
+#ifdef VERSION_EUROPE
+            gt4->x1 = gt4->x3 = spr->gs.x + spr->gs.w + p->shear;
+#else
+            gt4->x1 = gt4->x3 = spr->gs.x + (p->shear + 0x10);
+#endif
+            gt4->y0 = spr->gs.y + ((u8)p->shear >> 2);
+            gt4->y1 = spr->gs.y;
+#ifdef VERSION_EUROPE
+            gt4->y2 = gt4->y3 = spr->gs.y + spr->gs.h;
+#else
+            gt4->y2 = gt4->y3 = spr->gs.y + 0x10;
+#endif
+            gt4->u0 = gt4->u2 = spr->gs.u;
+#ifdef VERSION_EUROPE
+            uvEnd = spr->gs.u + (u8)spr->gs.w;
+            gt4->u1 = gt4->u3 = uvEnd;
+            if (!(uvEnd & 0xFF)) {
+                gt4->u3 = 0xFF;
+                gt4->u1 = 0xFF;
+            }
+            gt4->v0 = gt4->v1 = spr->gs.v;
+            uvEnd = spr->gs.v + (u8)spr->gs.h;
+            gt4->v2 = gt4->v3 = uvEnd;
+            if (!(uvEnd & 0xFF)) {
+                gt4->v3 = 0xFF;
+                gt4->v2 = 0xFF;
+            }
+#else
+            /* Japan reuses the function's scratch su for both UV ends. */
+            su = spr->gs.u + 0x10;
+            gt4->u1 = gt4->u3 = su;
+            if (!(su & 0xFF)) {
+                gt4->u3 = 0xFF;
+                gt4->u1 = 0xFF;
+            }
+            gt4->v0 = gt4->v1 = spr->gs.v;
+            su = spr->gs.v + 0x10;
+            gt4->v2 = gt4->v3 = su;
+            if (!(su & 0xFF)) {
+                gt4->v3 = 0xFF;
+                gt4->v2 = 0xFF;
+            }
+#endif
+            gt4->tpage = spr->gs.tpage | 0x20;
+            gt4->clut = (spr->gs.cy << 6) | (((u16)spr->gs.cx >> 4) & 0x3F);
+            GsSortPoly(gt4, ot, pri);
+            gt4->tpage = spr->gs.tpage | 0x40;
+#ifdef VERSION_EUROPE
+            gt4->clut = 0x3FEA;
+#else
+            gt4->clut = 0x3FE2;
+#endif
+            GsSortPoly(gt4, ot, pri);
+            break;
+#ifdef VERSION_EUROPE
+        }
+        case 3:
+            attribute = spr->gs.attribute & 0x8FFFFFFF;
+            spr->gs.r = spr->gs.g = spr->gs.b = p->fade_value;
+            spr->gs.attribute = attribute | 0x50000000;
+            GsSortFastSprite(&spr->gs, ot, pri);
+            spr->gs.attribute = attribute | 0x60000000;
+            spr->gs.cx = 0x2A0;
+            spr->gs.cy = 0xFF;
+            GsSortFastSprite(&spr->gs, ot, pri);
+            break;
+#endif
+        }
+        p++;
+    }
+}
+#else
+
+void TextBox_DrawEntries(DisplayObject *obj, GsOT *ot)
+{
+    s32 x;
+    s32 y;
+    MATRIX *mat;
+    s32 pri;
+    DuelEffectEntry *e;
+    POLY_FT4 *ft4;
+    SVECTOR *vec;
+    PSXLONG *res;
+    DuelEffectTextSprite *sprites[3];
+    DuelEffectTextSprite *spr;
+    POLY_GT4 *gt4;
+    s32 nudge;
+    s32 t;
+    s32 i;
+    s32 w;
+    s32 su;
+    s32 cyv;
+    s32 c;
+    u8 f;
+    u32 b;
+    s32 v78;
+    s32 tt;
+    s32 hw;
+
+    SetGeomScreen(0x12C);
+    x = obj->xy.s.x;
+    y = obj->xy.s.y;
+    pri = (s16)obj->ot_depth;
+    if (!(obj->flags & DISPLAY_OBJECT_FLAG_SCREEN_SPACE)) {
+        x = x - gGraphics_sViewportX;
+        y = y - gGraphics_sViewportY;
+    }
+    ft4 = &TEXT_BOX_DRAW_SCRATCH->ft4;
+    vec = TEXT_BOX_DRAW_SCRATCH->gte.vectors;
+    mat = &TEXT_BOX_DRAW_SCRATCH->gte.rotation.matrix;
+    res = TEXT_BOX_DRAW_SCRATCH->work;
+    gt4 = &TEXT_BOX_DRAW_SCRATCH->gt4;
+    sprites[0] = &TEXT_BOX_DRAW_SCRATCH->sprites[0].sprite;
+    sprites[1] = &TEXT_BOX_DRAW_SCRATCH->sprites[1].sprite;
+    sprites[2] = &TEXT_BOX_DRAW_SCRATCH->sprites[2].sprite;
+    SetPolyGT4(gt4);
+    SetSemiTrans(&TEXT_BOX_DRAW_SCRATCH->gt4, 1);
+    /* Retail sets the SDK packet's colour with one sw; setRGB0 stores bytes. */
+    *(u32 *)&ft4->r0 = 0x808080;
+    setlen(ft4, 9);
+    setcode(ft4, 0x2C);
+    ft4->clut = (obj->field_40.clut.y << 6) |
+                (((u16)obj->field_40.clut.x >> 4) & 0x3F);
+    t = (obj->attribute >> 0x17) & 0x60;
+    w = obj->attribute & 0x01000000;
+    do {
+        b = obj->texture_page;
+    } while (0);
+    if (w) {
+        b |= 0x80;
+    }
+    ft4->tpage = t | b;
+    sprites[0]->gs.attribute = sprites[1]->gs.attribute = sprites[2]->gs.attribute =
+        obj->attribute | 0x08000000;
+    sprites[0]->words.rgb = obj->rgb.word;
+    sprites[1]->words.rgb = obj->rgb.word;
+    sprites[2]->words.rgb = obj->rgb.word;
+    sprites[0]->words.wh = 0x100010;
+    sprites[1]->words.wh = 0x100010;
+    sprites[2]->words.wh = 0x80008;
+    sprites[0]->words.clut = obj->field_40.word;
+    sprites[0]->gs.tpage = obj->texture_page;
+    sprites[1]->gs.tpage = sprites[2]->gs.tpage = 0xB;
+    e = gText_aChannels[obj->resource_root_index].entry_begin;
+    v78 = 0x78;
+
+    while (1) {
+        f = e->entry_flags;
+        c = e->glyph_code;
+        nudge = 0;
+        if (!(f & 0x80)) {
+            return;
+        }
+        if (f & 0x60) {
+            if (f & 0x20) {
+                sprites[1]->gs.tpage = 0xB;
+                res[0] = e->glyph_index;
+                spr = sprites[1];
+                if (res[0] >= 0x22) {
+                    tt = (u8)res[0];
+                    spr->gs.v = 0x80;
+                    spr->gs.cx = 0x200;
+                    spr->gs.cy = 0xFC;
+                    tt *= 0x10;
+                    tt -= 0x210;
+                    spr->gs.u = tt;
+                    if ((tt & 0xFF) == 0x50) {
+                        spr->gs.cx = 0x210;
+                    }
+                } else {
+                    spr->gs.u = (((u8)res[0] & 7) * 0x10) - 0x80;
+                    spr->gs.v = ((u8)res[0] & 0x38) * 2;
+                    if (res[0] >= 0x19) {
+                        res[0] = 0x18;
+                    }
+                    su = (((u16)res[0] & 0xF) * 0x10) + 0x200;
+                    tt = ((u8)res[0] >> 4) + 0xF9;
+                    spr->gs.cx = su;
+                    spr->gs.cy = tt;
+                    spr->gs.attribute = obj->attribute | 0x08000000;
+                    spr->gs.w = 0x10;
+                    spr->gs.h = 0x10;
+                    if (e->icon_variant >= 0x14 && e->glyph_index < 0x18) {
+                        sprites[1]->gs.tpage = 0x1E;
+                        switch (e->icon_variant) {
+                        case 0x14:
+                            cyv = 0xF2;
+                            spr->gs.u = 0;
+                            break;
+                        case 0x15:
+                            spr->gs.u = 0x40;
+                            cyv = 0xF3;
+                            break;
+                        case 0x16:
+                            spr->gs.u = 0x60;
+                            cyv = 0xF4;
+                            break;
+                        case 0x17:
+                            spr->gs.u = 0x20;
+                            cyv = 0xF1;
+                            break;
+                        default:
+                            cyv = 0xF1;
+                            spr->gs.u = 0;
+                            break;
+                        }
+                        spr->gs.cy = cyv;
+                        spr->gs.v = 0x60;
+                        spr->gs.w = 0x20;
+                        spr->gs.h = 0x10;
+                        spr->gs.cx = 0x100;
+                        spr->gs.attribute |= 0x01000000;
+                    }
+                }
+#ifdef MEMORIES_PC
+                /* A guardian star's icon the disc has not got (11-15) or a
+                   mod redrew, or a monster type past the disc's 24 with an
+                   icon of its own: the entry's code says which (stars.h,
+                   type_icons.h). An entry marks at most one of the two. */
+                {
+                    int tpage;
+                    int u;
+                    int v;
+                    int cx;
+                    int cy;
+
+                    if (Stars_IconCell((u16)c, &tpage, &u, &v, &cx, &cy) ||
+                        TypeIcons_IconCell((u16)c, &tpage, &u, &v, &cx, &cy)) {
+                        spr->gs.tpage = tpage;
+                        spr->gs.u = u;
+                        spr->gs.v = v;
+                        spr->gs.cx = cx;
+                        spr->gs.cy = cy;
+                        spr->gs.w = 0x10;
+                        spr->gs.h = 0x10;
+                        spr->gs.attribute = obj->attribute | 0x08000000;
+                    }
+                }
+#endif
+            } else {
+                spr = sprites[2];
+                spr->gs.cx = (e->palette_index * 0x10) + 0x290;
+                spr->gs.cy = 0xFA;
+                spr->gs.u = ((e->glyph_index & 0xF) * 8) - 0x80;
+                spr->gs.v = (u32)(e->glyph_index & 0xF0) >> 1;
+#ifdef MEMORIES_PC
+                /* An accented letter or ':' in the 8x8 font is the port's
+                   (glyphs.h); the page goes back for the next glyph. */
+                spr->gs.tpage = 0xB;
+                {
+                    int tpage;
+                    int u;
+                    int v;
+
+                    if (Glyphs_TinyCell((u16)c, &tpage, &u, &v)) {
+                        spr->gs.tpage = tpage;
+                        spr->gs.u = u;
+                        spr->gs.v = v;
+                    }
+                }
+#endif
+            }
+            spr->gs.x = e->local_x + x;
+            spr->gs.y = e->local_y + y;
+        } else {
+            spr = sprites[0];
+#ifdef MEMORIES_PC
+            spr->gs.tpage = obj->texture_page;
+            {
+                int tpage;
+                int u;
+                int v;
+
+                if (Glyphs_Cell((u16)c, e->layout_selector == 1, obj->texture_page, &tpage, &u, &v)) {
+                    spr->gs.tpage = tpage;
+                    spr->gs.u = u;
+                    spr->gs.v = v;
+                    goto placed;
+                }
+            }
+#endif
+            switch (c) {
+            case 0x8171:
+            case 0x8173:
+                c = 0x8183;
+                break;
+            case 0x8172:
+            case 0x8174:
+                c = 0x8184;
+                break;
+            }
+            if ((u32)(c - 0x824F) < 0x4C) {
+                if ((u32)(c - 0x8259) < 7 || (u32)(c - 0x827A) < 7) {
+                    if (e->layout_selector == 1) {
+                        spr->gs.u = 0;
+                        spr->gs.v = v78;
+                    } else {
+                        spr->gs.u = 0;
+                        spr->gs.v = 0x30;
+                    }
+                } else {
+                if (e->layout_selector == 1) {
+                    spr->gs.u = (c & 0xF) * 0x10;
+                    spr->gs.v = (((s32)(c - 0x8240) >> 4) * 0x10) + 0x48;
+                } else {
+                    spr->gs.u = (c & 0xF) * 8;
+                    spr->gs.v = ((s32)(c - 0x8240) >> 4) * 0xC;
+                }
+                }
+            } else {
+                {
+                s32 tbl[30] = {
+                    0x8149, 0x8168, 0x8194, 0x8190, 0x8193, 0x8195, 0x8166, 0x8169,
+                    0x816A, 0x8196, 0x817B, 0x8143, 0x817C, 0x8144, 0x815E, 0x8146,
+                    0x8147, 0x8183, 0x8181, 0x8184, 0x8148, 0x8140, 0x83BF, 0x83C0,
+                    0x81C1, 0x81A9, 0x81A8, 0x81BC, 0x81BD, -1,
+                };
+
+                for (i = 0;; i++) {
+                    if (c == tbl[i]) {
+                        if (e->layout_selector == 1) {
+                            if (i < 0xF) {
+                                spr->gs.u = i * 0x10;
+                                spr->gs.v = 0x48;
+                            } else if (i < 0x16) {
+                                su = (i * 0x10) - 0x160;
+                                spr->gs.u = su;
+                                spr->gs.v = 0x58;
+                            } else {
+                                switch (c) {
+                                case 0x83BF:
+                                    spr->gs.u = 0xD0;
+                                    spr->gs.v = 0x98;
+                                    break;
+                                case 0x83C0:
+                                    spr->gs.u = 0xE0;
+                                    spr->gs.v = 0x98;
+                                    break;
+                                case 0x81C1:
+                                    spr->gs.u = 0xF0;
+                                    spr->gs.v = 0x98;
+                                    break;
+                                case 0x81A9:
+                                    spr->gs.u = 0xB0;
+                                    spr->gs.v = v78;
+                                    break;
+                                case 0x81A8:
+                                    spr->gs.u = 0xC0;
+                                    spr->gs.v = v78;
+                                    break;
+                                case 0x81BC:
+                                    nudge = 2;
+                                    spr->gs.u = 0xE0;
+                                    spr->gs.v = v78;
+                                    break;
+                                case 0x81BD:
+                                    nudge = -2;
+                                    spr->gs.u = 0xF0;
+                                    spr->gs.v = v78;
+                                    break;
+                                }
+                            }
+                        } else {
+                            if (i < 0xF) {
+                                spr->gs.u = i * 8;
+                                spr->gs.v = 0;
+                            } else if (i < 0x16) {
+                                spr->gs.u = (i * 8) - 0x30;
+                                spr->gs.v = 0xC;
+                            } else {
+                                switch (c) {
+                                case 0x83BF:
+                                    spr->gs.u = 0x68;
+                                    spr->gs.v = 0x3C;
+                                    break;
+                                case 0x83C0:
+                                    spr->gs.u = 0x70;
+                                    spr->gs.v = 0x3C;
+                                    break;
+                                case 0x81C1:
+                                    spr->gs.u = v78;
+                                    spr->gs.v = 0x3C;
+                                    break;
+                                case 0x81BD:
+                                case 0x81BC:
+                                case 0x81A9:
+                                case 0x81A8:
+                                    spr->gs.u = 0;
+                                    spr->gs.v = 0x30;
+                                    break;
+                                }
+                            }
+                        }
+                        break;
+                    }
+                    if (tbl[i] < 0) {
+                        if (e->layout_selector == 1) {
+                            spr->gs.u = 0;
+                            spr->gs.v = v78;
+                        } else {
+                            spr->gs.u = 0;
+                            spr->gs.v = 0x30;
+                        }
+                        break;
+                    }
+                }
+                }
+            }
+#ifdef MEMORIES_PC
+placed:
+            if (HdText_Enabled()) {
+                spr->gs.tpage |= HD_TEXT_MARK;
+            }
+#endif
+            spr->gs.cx = 0x280;
+            spr->gs.cy = e->palette_index + 0xE8;
+            if (e->layout_selector == 1) {
+                hw = 0x10;
+                spr->gs.w = hw;
+            } else {
+                spr->gs.w = 8;
+                hw = 0xC;
+            }
+            spr->gs.h = hw;
+            if (e->layout_selector == 1) {
+                if (nudge != 0) {
+                    spr->gs.x = e->local_x + x + nudge;
+                    spr->gs.y = e->local_y + y;
+                } else {
+                    spr->gs.x = e->local_x + x;
+                    spr->gs.y = e->local_y + y;
+                }
+            } else if (e->layout_selector == 2) {
+                spr->gs.x = e->local_x + x;
+                spr->gs.y = e->local_y + y - 2;
+            } else {
+                spr->gs.x = e->local_x + x;
+                spr->gs.y = e->local_y + y + 2;
+            }
+        }
+#ifdef MEMORIES_PC
+        /* The card bar's parts a mod's "ui" moves, colors or hides
+           (duel_ui.h); its color goes back after. */
+        if (DuelUi_BarEntry(obj, e, &spr->gs)) {
+            goto next_entry;
+        }
+#endif
+        switch (e->render_mode) {
+        case 0:
+            GsSortFastSprite(&spr->gs, ot, pri);
+            break;
+        case 1:
+            if ((e->rotation.axis[2] |
+                 (e->rotation.axis[0] | e->rotation.axis[1])) != 0) {
+#ifdef MEMORIES_PC
+                /* An added glyph's page and bank, or HD text's mark, with
+                   the object's semi-transparency and depth. */
+                u16 page = ft4->tpage;
+                u16 palette = ft4->clut;
+
+                if ((spr == sprites[0] || spr == sprites[2]) && (spr->gs.tpage & (0x7800 | HD_TEXT_MARK))) {
+                    ft4->tpage = (page & 0x1E0) | (spr->gs.tpage & (0x781F | HD_TEXT_MARK));
+                }
+                /* A star's icon from its bank, with its own palette. */
+                if (spr == sprites[1] && (spr->gs.tpage & 0x7800)) {
+                    ft4->tpage = (page & 0x1E0) | (spr->gs.tpage & 0x781F);
+                    ft4->clut = (spr->gs.cy << 6) | ((spr->gs.cx >> 4) & 0x3F);
+                }
+#endif
+                SetGeomOffset((s16)spr->gs.x + 8, (s16)spr->gs.y + 8);
+                ft4->u0 = ft4->u2 = spr->gs.u;
+                ft4->u1 = ft4->u3 = spr->gs.u + 0xF;
+                ft4->v0 = ft4->v1 = spr->gs.v;
+                tt = spr->gs.v + 0xF;
+                mat->t[0] = 0;
+                mat->t[1] = 0;
+                mat->t[2] = 0x12C;
+                ft4->v2 = ft4->v3 = tt;
+                vec->vx = e->rotation.axis[0] * 0x10;
+                vec->vy = e->rotation.axis[1] * 0x10;
+                vec->vz = e->rotation.axis[2] * 0x10;
+                RotMatrixZYX_gte(vec, mat);
+                GsSetLsMatrix(mat);
+                vec[1].vx = -8;
+                vec[1].vy = -8;
+                vec[1].vz = 0;
+                vec[2].vx = 8;
+                vec[2].vy = -8;
+                vec[2].vz = 0;
+                vec[3].vx = -8;
+                vec[3].vy = 8;
+                vec[3].vz = 0;
+                vec[4].vx = 8;
+                vec[4].vy = 8;
+                vec[4].vz = 0;
+                /* The SDK prototype takes each packed screen XY as long *. */
+                if (RotAverageNclip4(&vec[1], &vec[2], &vec[3], &vec[4],
+                                     (PSXLONG *)&ft4->x0, (PSXLONG *)&ft4->x1,
+                                     (PSXLONG *)&ft4->x2, (PSXLONG *)&ft4->x3,
+                                     &res[0], &res[1], &res[2]) > 0) {
+                    GsSortPoly(ft4, ot, pri);
+                }
+#ifdef MEMORIES_PC
+                ft4->tpage = page;
+                ft4->clut = palette;
+#endif
+            } else {
+                GsSortFastSprite(&spr->gs, ot, pri);
+            }
+            break;
+        case 2:
+            gt4->r0 = gt4->g0 = gt4->b0 = e->shade.corner_shade[0];
+            gt4->r1 = gt4->g1 = gt4->b1 = e->shade.corner_shade[1];
+            gt4->r2 = gt4->g2 = gt4->b2 = e->shade.corner_shade[2];
+            gt4->r3 = gt4->g3 = gt4->b3 = e->shade.corner_shade[3];
+            gt4->x0 = gt4->x2 = spr->gs.x;
+            if (e->layout_selector == 1 || (e->entry_flags & 0x20)) {
+                gt4->x1 = gt4->x3 = spr->gs.x + (e->shear + 0x10);
+                gt4->y0 = spr->gs.y + (e->shear >> 2);
+                gt4->y1 = spr->gs.y;
+                gt4->y2 = gt4->y3 = spr->gs.y + 0x10;
+                gt4->u0 = gt4->u2 = spr->gs.u;
+                su = spr->gs.u + 0x10;
+                gt4->u1 = gt4->u3 = su;
+                if (!(su & 0xFF)) {
+                    gt4->u3 = 0xFF;
+                    gt4->u1 = 0xFF;
+                }
+                gt4->v0 = gt4->v1 = spr->gs.v;
+                su = spr->gs.v + 0x10;
+            } else {
+                gt4->x1 = gt4->x3 = spr->gs.x + (e->shear + 8);
+                gt4->y0 = spr->gs.y + (e->shear >> 2);
+                gt4->y1 = spr->gs.y;
+                gt4->y2 = gt4->y3 = spr->gs.y + 0xC;
+                gt4->u0 = gt4->u2 = spr->gs.u;
+                su = spr->gs.u + 8;
+                gt4->u1 = gt4->u3 = su;
+                if (!(su & 0xFF)) {
+                    gt4->u3 = 0xFF;
+                    gt4->u1 = 0xFF;
+                }
+                gt4->v0 = gt4->v1 = spr->gs.v;
+                su = spr->gs.v + 0xC;
+            }
+            gt4->v2 = gt4->v3 = su;
+            if (!(su & 0xFF)) {
+                gt4->v3 = 0xFF;
+                gt4->v2 = 0xFF;
+            }
+            gt4->tpage = spr->gs.tpage | 0x20;
+            if (e->entry_flags & 0x20) {
+                gt4->clut = (spr->gs.cy << 6) | (((u16)spr->gs.cx >> 4) & 0x3F);
+            } else {
+                gt4->clut = ((e->palette_index + 0xE8) << 6) | 0x28;
+            }
+            GsSortPoly(gt4, ot, pri);
+            gt4->tpage = spr->gs.tpage | 0x40;
+            gt4->clut = 0x3FE2;
+            GsSortPoly(gt4, ot, pri);
+            break;
+        }
+#ifdef MEMORIES_PC
+        spr->words.rgb = obj->rgb.word;
+    next_entry:
+#endif
+        e++;
+    }
+}
+#endif
+
+#include "duel_effect_entry_state.h"
+#if defined(VERSION_JAPAN) || defined(VERSION_EUROPE)
+#endif
+#ifdef VERSION_JAPAN
+#include "../psyq/libapi.h"
+#include "../psyq/libgte.h"
+#include "../psyq/libgpu.h"
+#endif
+
+/* The big-endian key and payload cursors advance by 2 and 0x1E independently.
+   Their North American aliases start at the same address; Japan binds them
+   separately. Neither walk establishes an interleaved record layout.
+   A zero key terminates before the match test; the payload stays opaque. */
+
+#ifndef VERSION_EUROPE
+u8 *Text_FindRecordById(s32 id) {
+    u8 *rec;
+    u8 *key;
+    s32 v;
+
+    rec = gText_aGlyphRecordBitmaps;
+    key = gText_aGlyphRecordKeys;
+
+    for (;;) {
+        v = key[0] << 8;
+        v |= key[1];
+        if (v == 0) {
+            return 0;
+        }
+        if (v == id) {
+            return rec;
+        }
+        key += 2;
+        rec += 0x1E;
+    }
+}
+#endif
+
+#ifdef VERSION_JAPAN
+/* Rasterises one 16x16 glyph into a 4bpp bitmap for the Japanese text
+ * boxes. The glyph comes from the game's own text records when the value
+ * is negative and from the BIOS kanji ROM otherwise; it has fifteen rows of
+ * sixteen bits. Each nibble of a row selects one of sixteen pixel patterns,
+ * masked to the channel's colour, and a copy shifted one pixel is ORed into
+ * the row below as a shadow. */
+void DuelEffect_RasterizeGlyph(DuelEffectChannel *channel, s32 tagged_value, s32 slot, DuelEffectGlyphRow *bitmap)
+{
+    u16 *glyph;
+    DuelEffectGlyphRow *block;
+    u16 *p;
+    DuelEffectGlyphRow *row;
+    u32 w;
+    s32 v;
+    s32 i;
+
+    gDuelEffect_aOccupancyValues[slot] = channel->channel_index + 1;
+    /* The record's bytes and the kanji ROM address (a long) are both read
+       as rows of halfwords. */
+    if (tagged_value < 0) {
+        glyph = (u16 *)Text_FindRecordById(tagged_value & 0xFFFF);
+    } else {
+        glyph = (u16 *)Krom2RawAdd2(tagged_value & 0xFFFF);
+    }
+    /* The scratchpad holds the sixteen nibble patterns at 0 and the
+       glyph's rows at 0x40, both addressed as raster rows. */
+    block = (DuelEffectGlyphRow *)SCRATCH_ADDR(0);
+    w = gText_awGlyphColorMasks[channel->color_index];
+    p = block->pixels;
+    for (i = 0; i < 16; i++) {
+        *p++ = gText_awGlyphNibblePatterns[i] & w;
+    }
+    p = block->pixels;
+    row = (DuelEffectGlyphRow *)SCRATCH_ADDR(0x40);
+    block = (DuelEffectGlyphRow *)SCRATCH_ADDR(0x40);
+    row->words[0] = 0;
+    row->words[1] = 0;
+    for (i = 15; i != 0; i--) {
+        w = *glyph++;
+        v = p[(w >> 4) & 0xF];
+        row[0].pixels[0] |= v;
+        row[1].pixels[0] = v & ~0x1111;
+        row[0].pixels[1] |= row[1].pixels[0] >> 12;
+        v = p[w & 0xF];
+        row[0].pixels[1] |= v;
+        row[1].pixels[1] = v & ~0x1111;
+        row[0].pixels[2] |= row[1].pixels[1] >> 12;
+        v = p[w >> 12];
+        row[0].pixels[2] |= v;
+        row[1].pixels[2] = v & ~0x1111;
+        row[0].pixels[3] |= row[1].pixels[2] >> 12;
+        v = p[(w >> 8) & 0xF];
+        row[0].pixels[3] |= v;
+        row[1].pixels[3] = v & ~0x1111;
+        row++;
+    }
+    row = block;
+    for (i = 16; i != 0; i--) {
+        bitmap->words[0] = row->words[0];
+        bitmap->words[1] = row->words[1];
+        row++;
+        bitmap++;
+    }
+}
+#endif
+
+#ifdef VERSION_EUROPE
+s32 DuelEffect_AppendEntry(DuelEffectChannel *channel, s32 tagged_value)
+{
+    EuropeanDuelEffectEntry *entry;
+    u16 flags;
+    s32 glyph;
+    s32 mode;
+    s32 result;
+
+    flags = 0;
+    entry = channel->entry_write_cursor;
+    entry->owner_channel_tag = channel->channel_index + 1;
+    entry->handler_state = 1;
+    entry->render_mode = 0;
+    entry->local_x = channel->pen_x;
+    entry->local_y = channel->pen_y;
+    entry->glyph_code = tagged_value;
+    flags = channel->status.f.flags;
+    result = 0;
+
+    if (flags & 0x100) {
+        entry->glyph_index = tagged_value;
+        entry->entry_flags = 0xC0;
+    } else {
+        glyph = (tagged_value >> 20) & 0xFF;
+        mode = flags & 3;
+        if (glyph == 0) {
+            if (mode != 3) {
+                return -1;
+            }
+            return 0;
+        }
+
+        entry->glyph_index = glyph;
+        entry->palette_index = channel->color_index;
+        entry->entry_flags = mode | 0x80;
+
+        if (mode == 3) {
+            entry->local_x += 2;
+        }
+        if (mode == 2) {
+            if (glyph == 0x28 || glyph == 0x42 || glyph == 0x45) {
+                entry->local_x -= 2;
+                result = -4;
+            }
+            if (glyph == 0x3F || glyph == 0x43 || glyph == 0x4D) {
+                entry->local_x -= 1;
+                result = -2;
+            }
+        }
+        if (mode == 0) {
+            if (glyph == 7) {
+                entry->local_x -= 3;
+                result = -6;
+            }
+            if (glyph == 0x3F || glyph == 0x42 || glyph == 0x45 ||
+                glyph == 0xE || glyph == 0xC) {
+                entry->local_x -= 1;
+                result = -2;
+            }
+        }
+    }
+
+    if (channel->status.f.flags & 0x1C00) {
+        entry->handler_state = 0;
+    }
+    entry++;
+    entry->entry_flags = 0;
+    channel->entry_write_cursor = entry;
+    return result;
+}
+#else
+void DuelEffect_AppendEntry(DuelEffectChannel *p, s32 a)
+{
+    DuelEffectGlyphEntry *q;
+    TextGlyphUpload *r;
+    u16 f;
+    s32 v;
+    s32 b;
+    s32 c;
+#ifdef MEMORIES_PC
+    /* The guardian star or the card type Text_ExpandSelectedCardInfo said this icon
+       stands for, taken now so it never passes to a later entry (stars.h,
+       type_icons.h). The two are never both marked for the same entry. */
+    u16 star_icon = Stars_TakeIconMark();
+    u16 type_icon = (u16)TypeIcons_TakeIconMark();
+#endif
+
+    q = p->entry_write_cursor;
+#ifdef MEMORIES_PC
+    /* The channel's slice of gDuelEffect_aEntries (entry_range_count entries from
+       entry_range_start: 255, 160, 160 and 45; with a PAL language 280, 220,
+       220 and 80, as on the PAL console) holds the page's entries and the
+       one after the last, whose cleared flags end the list. The console's
+       own text always fits; a translation's page may not, and the entries
+       past the slice are the next channel's, and past the last channel's
+       whatever follows the table. What does not fit is left out. */
+    if (p->entry_range_count != 0 &&
+        q >= &gDuelEffect_aEntries[p->entry_range_start + p->entry_range_count - 1]) {
+        return;
+    }
+    if (q >= &gDuelEffect_aEntries[DUEL_EFFECT_ENTRY_TOTAL - 1]) {
+        return;
+    }
+#endif
+    q->owner_channel_tag = p->channel_index + 1;
+    q->handler_state = 1;
+    q->render_mode = 0;
+    r = gText_GlyphUploadScratch;
+    f = p->status.f.flags;
+    if (f & 0x80) {
+        q->glyph_index = a;
+#ifndef VERSION_JAPAN
+        b = p->staged_icon_variant;
+#endif
+        q->entry_flags = 0xA0;
+#ifndef VERSION_JAPAN
+        q->icon_variant = b;
+#endif
+#ifdef MEMORIES_PC
+        /* Retail leaves an icon's code as the entry had it; TextBox_DrawEntries
+           reads a star's or a type's there, so every icon says whether it
+           is one. */
+        q->glyph_code = star_icon ? star_icon : type_icon;
+#endif
+    } else if (f & 0x100) {
+#ifdef MEMORIES_PC
+        /* The 8x8 font: an added letter and ':' are the port's to draw
+           (glyphs.h), and TextBox_DrawEntries knows them by the Shift-JIS, which
+           the retail entry leaves as it was. */
+        v = Glyphs_TinyIndex(a);
+#else
+        v = (a >> 20) & 0xFF;
+#endif
+        if (v == 0) {
+            return;
+        }
+#ifdef MEMORIES_PC
+        q->glyph_code = (u16)a;
+#endif
+        q->glyph_index = v;
+        q->entry_flags = 0xC0;
+        c = p->color_index;
+        q->handler_state = 0;
+        q->palette_index = c;
+    } else {
+        a &= 0x8000FFFF;
+#ifdef VERSION_JAPAN
+        v = DuelEffect_FindFreeOccupancySlot();
+#endif
+        if (a == 0) {
+            return;
+        }
+#ifdef VERSION_JAPAN
+        if (v < 0) {
+            return;
+        }
+        if (p->status.f.flags & 0x200) {
+            r += p->output_count;
+        }
+        q->glyph_index = v;
+        DuelEffect_RasterizeGlyph(p, a, v, r->rows);
+#else
+        if (f & 0x200) {
+            r += p->output_count;
+        }
+        q->glyph_index = 0;
+        b = p->color_index;
+#endif
+        q->entry_flags = 0x80;
+#ifdef VERSION_JAPAN
+        q->tagged_value = a;
+#else
+        /* One sw over glyph_code and pad_02, as retail stores the tag. */
+        *(s32 *)q = a;
+#endif
+#ifndef VERSION_JAPAN
+        q->palette_index = b;
+#endif
+#ifdef VERSION_JAPAN
+        r->rect.x = 0x280 + ((v & 0xF) << 2);
+        r->rect.y = v & 0xF0;
+#else
+        r->rect.x = 0x280;
+#endif
+        r->rect.w = 4;
+#ifndef VERSION_JAPAN
+        r->rect.y = 0;
+#endif
+        r->rect.h = 0x10;
+#ifdef VERSION_JAPAN
+        if (p->status.f.flags & 0x200) {
+            LoadImage(&r->rect, r->rows[0].words);
+        } else {
+            LoadImage2(&r->rect, r->rows[0].words);
+        }
+#endif
+    }
+    if (p->status.f.flags & 0x1C00) {
+        q->handler_state = 0;
+    }
+    q->local_x = p->pen_x;
+    q->local_y = p->pen_y;
+#ifdef MEMORIES_PC
+    /* Which of the card bar's parts it is, for a mod's "ui" (duel_ui.h). */
+    DuelUi_TagEntry(p, q);
+#endif
+    q++;
+    q->entry_flags = 0;
+    p->entry_write_cursor = q;
+}
+#endif
+
+int TextStream_ReadU16LE(DuelEffectChannel *object)
+{
+    u8 **stream = &object->streams[object->stream_index];
+    u8 *current = *stream;
+    *stream = current + 2;
+    return current[0] | (current[1] << 8);
+}
+
+u32 TextStream_ReadU32LE(DuelEffectChannel *object)
+{
+    u8 *G32 *stream = &object->streams[object->stream_index];
+    u8 *current = *stream;
+
+    *stream = current + 4;
+    return (current[3] << 24) | (current[2] << 16) |
+           (current[1] << 8) | current[0];
+}
+
+#include "duel_effect_entry_state.h"
+#include "display_object.h"
+
+/* Small globals other units own, declared here as common symbols the
+ * way the original read them through $gp. */
+s8 gDialog_bChoice;
+u8 gDialog_bChoiceControl;
+
+/* Lays out the choice widget's six x/y pairs on the display object the
+   channel holds at 0x30. The pairs sit at stride 8 from 0x28; three of them
+   take the channel's rect_x as x and three take rect_x + rect_width, and
+   the y values come from the entry's layout_selector modulo ten, which selects the
+   dialog's row spacing. The record is the canonical DisplayObject:
+   Dialog_UpdateChoice stores one there, through the same 0x30. */
+#ifndef DUEL_EFFECT_LAYOUT_ROW_STEP
+#define DUEL_EFFECT_LAYOUT_ROW_STEP 8
+#endif
+
+void DuelEffect_UpdateObjectLayout(DuelEffectChannel *p) {
+    DisplayObject *q;
+    s32 n;
+    s32 m;
+    u8 k;
+    s32 a;
+    s32 t;
+    s16 t0;
+    s16 t2;
+    s32 b;
+    s32 c;
+    s32 v;
+    s32 v0;
+    s32 v2;
+    s32 w;
+    s32 x;
+    s32 y;
+
+    q = p->prompt_object;
+    n = (u16)p->rect_x;
+    q->field_48.vertex.x = n;
+    q->field_38.vertex.x = n;
+    q->position.vertex.x = n;
+    m = (u16)p->rect_x + (u16)p->rect_width;
+    q->field_50.vertex.x = m;
+    q->field_40.vertex.x = m;
+    q->xy.h.x = m;
+
+#if defined(VERSION_JAPAN) || defined(VERSION_EUROPE)
+    /* The Japanese and European builds have one layout for every entry: no
+       layout_selector % 10 selection, and one y step from the choice row (8 in the
+       Japanese build, 10 in the European one, whose wrapper defines its own)
+       rather than the US spacings below. */
+    v = (u16)p->rect_y + (gDialog_bChoiceControl & DIALOG_CHOICE_CONTROL_LAYOUT_MASK) +
+        ((s32)((u8)gDialog_bChoice << 24) >> 20);
+    q->position.vertex.y = v;
+
+    do {
+        w = v;
+    } while (0);
+    q->xy.h.y = v;
+    v = v + DUEL_EFFECT_LAYOUT_ROW_STEP;
+    w = w + 0x10;
+    q->field_40.vertex.y = v;
+    q->field_38.vertex.y = v;
+    q->field_50.vertex.y = w;
+    q->field_48.vertex.y = w;
+#else
+    k = gDuelEffect_aEntries[
+        gDuelEffect_awEntryRangeBoundaries[p->channel_index]
+    ].layout_selector % 10;
+
+    if (k == 1) {
+        t = gDialog_bChoiceControl & DIALOG_CHOICE_CONTROL_LAYOUT_MASK;
+        a = t / 16 * 0x10;
+        v = (u16)p->rect_y +
+            a + gDialog_bChoice * 0x10;
+        q->position.vertex.y = v;
+
+        do {
+            w = v;
+        } while (0);
+        q->xy.h.y = v;
+        v = v + 0x10;
+        w = w + 0x10;
+        q->field_40.vertex.y = v;
+        q->field_38.vertex.y = v;
+        q->field_50.vertex.y = w;
+        q->field_48.vertex.y = w;
+        return;
+    }
+
+    if (k == 2) {
+        t2 = gDialog_bChoiceControl & DIALOG_CHOICE_CONTROL_LAYOUT_MASK;
+        b = t2 / 16 * 0xC;
+        v2 = (u16)p->rect_y +
+             b + gDialog_bChoice * 0xC;
+        x = v2 - 2;
+        y = v2 + 6;
+    } else if (k == 0) {
+        t0 = gDialog_bChoiceControl & DIALOG_CHOICE_CONTROL_LAYOUT_MASK;
+        c = t0 / 16 * 0xC;
+        v0 = (u16)p->rect_y +
+             c + gDialog_bChoice * 0xC;
+        x = v0 + 2;
+        y = v0 + 0xA;
+    } else {
+        return;
+    }
+
+    q->xy.h.y = x;
+    q->position.vertex.y = x;
+    x = x + 0xC;
+    q->field_40.vertex.y = y;
+    q->field_38.vertex.y = y;
+    q->field_50.vertex.y = x;
+    q->field_48.vertex.y = x;
+#endif
+}
+
+/* Initialized data this unit owns at 0x80090E58: one start per duel-effect channel followed
+   by the common end, then one retail padding halfword. The Japanese build's
+   entry pool holds 300 entries, split 55/100/100/45, and the European
+   build's 800, split 280/220/220/80. */
+u16 gDuelEffect_awEntryRangeBoundaries[] = {
+#ifdef VERSION_JAPAN
+    0,
+    55,
+    155,
+    255,
+    300,
+    0,
+#elif defined(VERSION_EUROPE)
+    0,
+    280,
+    500,
+    720,
+    800,
+    0,
+#else
+    0,
+    255,
+    415,
+    575,
+    DUEL_EFFECT_ENTRY_COUNT,
+    0,
+#endif
+};
+
+#include "display_object.h"
+#include "input.h"
+#include "sound.h"
+
+/* Small globals other units own, declared here as common symbols the
+ * way the original read them through $gp. */
+s8 gDialog_bChoiceCount;
+u8 gDialog_bChoiceEnabled;
+
+void Dialog_HighlightChoice(DuelEffectChannel *record)
+{
+    s32 value;
+    DisplayObject *sub = record->prompt_object;
+
+    if (((gDialog_bChoiceEnabled >> gDialog_bChoice) & 1) == 0) value = 0xC0;
+    else value = 0xC0C0;
+    sub->rgb.word = value;
+    record->prompt_object->field_3C.word = value;
+    record->prompt_object->field_44.word = value;
+    value = value / 4;
+    record->prompt_object->field_2C.word = value;
+    record->prompt_object->field_34.word = value;
+    record->prompt_object->field_4C.word = value;
+    record->prompt_object->field_54.word = value;
+    DuelEffect_UpdateObjectLayout(record);
+}
+
+/* Up, down or R1 on the repeat pad moves the dialog's choice cursor. R1
+   wraps to the top; the directions clamp and report the press as handled
+   without re-playing the cursor sound.
+
+   The Spanish build also drops R1 from the previous-held word before the
+   tests (DIALOG_READ_CHOICE_CLEARS_HELD_R1).
+
+   gInput_awPadRepeat[0] is volatile: the target reads it once per test rather
+   than caching it, and the three reads are what the three branches turn on. */
+s32 Dialog_ReadChoiceInput(DuelEffectChannel *record)
+{
+    if (gInput_awPadRepeat[0] &
+        (PAD_DIRECTION_VERTICAL_MASK | PAD_BUTTON_R1)) {
+#ifdef DIALOG_READ_CHOICE_CLEARS_HELD_R1
+        gInput_dwPreviousHeld &= ~PAD_BUTTON_R1;
+#endif
+        if (gInput_awPadRepeat[0] & PAD_BUTTON_R1) {
+            u8 choice = gDialog_bChoice;
+            s32 count = gDialog_bChoiceCount;
+
+            gDialog_bChoice = choice + 1;
+            if ((s8)(choice + 1) >= count) {
+                gDialog_bChoice = 0;
+            }
+        } else if (gInput_awPadRepeat[0] & PAD_DIRECTION_DOWN) {
+            u8 choice = gDialog_bChoice;
+            s32 count = gDialog_bChoiceCount;
+
+            gDialog_bChoice = choice + 1;
+            if ((s8)(choice + 1) >= count) {
+                gDialog_bChoice = choice;
+                return 1;
+            }
+        } else {
+            u8 choice = gDialog_bChoice;
+
+            gDialog_bChoice = choice - 1;
+            if ((s8)(choice - 1) < 0) {
+                gDialog_bChoice = choice;
+                return 1;
+            }
+        }
+        SD_SEPlayFull(SD_SE_CURSOR);
+        Dialog_HighlightChoice(record);
+        return 1;
+    }
+    return 0;
+}
+
+#include "display_object.h"
+
+#ifndef WIDGET_PULSE_BASE
+#define WIDGET_PULSE_BASE 0x80
+#endif
+
+void Widget_UpdatePulseColour(DisplayObject *object)
+{
+    /* A copy, not the parameter: retail moves the object into a3 at entry
+       and writes the four dimmed words through that copy. */
+    DisplayObject *widget = object;
+    s32 color = 0;
+    s32 level = gMain_dwFrameCounter & 0x7F;
+    if (level >= 0x40)
+        level = 0x7F - level;
+    level = level * 2 + WIDGET_PULSE_BASE;
+    if (widget->rgb.c.r != 0)
+        color = level;
+    if (widget->rgb.c.g != 0)
+        color |= level << 8;
+    if (widget->rgb.c.b != 0)
+        color |= level << 16;
+    widget->field_3C.word = color;
+    widget->field_44.word = color;
+    color = (color & 0xFCFCFC) / 4;
+    widget->field_2C.word = color;
+    widget->field_34.word = color;
+    widget->field_4C.color = color;
+    widget->field_54.word = color;
+}
+
+#include "../psyq/libgte.h"
+#include "../psyq/libgpu.h"
+#include "../psyq/libgs.h"
+#include "display_object.h"
+#include "input.h"
+#include "sound.h"
+
+/* Small global another unit owns, declared here as a common symbol the
+ * way the original read it through $gp. */
+u8 gDialog_bInputState;
+
+/* The confirm buttons. The Japanese release swaps Cross and Circle, so a
+ * regional build names its own. */
+#ifndef DIALOG_UPDATE_CHOICE_CONFIRM_MASK
+#ifdef VERSION_JAPAN
+#define DIALOG_UPDATE_CHOICE_CONFIRM_MASK (PAD_BUTTON_CIRCLE | PAD_BUTTON_SQUARE)
+#else
+#define DIALOG_UPDATE_CHOICE_CONFIRM_MASK PAD_BUTTON_CONFIRM_MASK
+#endif
+#endif
+
+/* Regional value: the channel flag that makes this update return at once,
+   4 in the US build and 8 in the European one (Dialog_UpdateOpenTransition sets and
+   clears the same bit, as DIALOG_TRANSITION_CHANNEL_FLAG). */
+#ifndef DIALOG_UPDATE_CHOICE_SKIP_FLAG
+#define DIALOG_UPDATE_CHOICE_SKIP_FLAG 4
+#endif
+
+void Dialog_UpdateChoice(DuelEffectChannel *p) {
+    DisplayObject *prompt;
+    s32 input_state;
+    s32 input_bits;
+    s32 choice_bit;
+
+    if ((p->playback_state & DUEL_EFFECT_STATE_FLAG_INITIALIZED) == 0) {
+        p->playback_state = p->playback_state | DUEL_EFFECT_STATE_FLAG_INITIALIZED;
+        prompt = DisplayObject_AcquireSlot(DisplayObject_FindFreeSlot(), 4);
+        DisplayObject_InitializeGouraudQuad(prompt, 1);
+        DisplayObject_SelectOrderingTable1(prompt);
+        DisplayObject_SetDepthOffset(prompt,
+                      (s8)(p->render_object->depth_offset + 1));
+        p->prompt_object = prompt;
+        prompt->field_54.word = 0x2000;
+        prompt->field_4C.color = 0x2000;
+        prompt->field_34.word = 0x2000;
+        prompt->field_2C.word = 0x2000;
+        prompt->field_44.word = 0xC000;
+        prompt->field_3C.word = 0xC000;
+        prompt->update = Widget_UpdatePulseColour;
+        prompt->attribute = prompt->attribute | (GsALON | GsAONE);
+        Dialog_HighlightChoice(p);
+    }
+
+    if ((p->status.f.flags & DIALOG_UPDATE_CHOICE_SKIP_FLAG) != 0) {
+        return;
+    }
+
+    input_state = (s8)gDialog_bInputState;
+    input_bits = gDialog_bInputState;
+
+    if (input_state != 0) {
+        if ((input_bits & DIALOG_CHOICE_INPUT_CONFIRMED) != 0) {
+            gDialog_bInputState = input_bits & 0xBF;
+            gDialog_bChoice = input_bits & 7;
+            Dialog_HighlightChoice(p);
+            return;
+        }
+        if ((input_state & DIALOG_CHOICE_INPUT_CANCELLED) == 0) {
+            return;
+        }
+        gDialog_bInputState = 0;
+    } else {
+        if (Dialog_ReadChoiceInput(p) != 0) {
+            return;
+        }
+        if ((gInput_awPadPressed[0] & DIALOG_UPDATE_CHOICE_CONFIRM_MASK) == 0) {
+            return;
+        }
+    }
+
+    choice_bit = 1 << gDialog_bChoice;
+    if ((gDialog_bChoiceEnabled & choice_bit) == 0) {
+        SD_SEPlayFull(SD_SE_BUZZER);
+        return;
+    }
+
+    p->playback_state = 0;
+    SD_SEPlayFull(SD_SE_DECIDE);
+    if ((gDialog_bChoiceControl & DIALOG_CHOICE_CONTROL_RETAIN_HIGHLIGHT) == 0) {
+        DisplayObject_ReleaseIfPresent(p->prompt_object);
+        p->prompt_object = 0;
+        p->playback_state = 3;
+    }
+}
+
+#include "duel_effect_entry_state.h"
+
+/* Starting from the record's entry range, scans its active entries;
+   returns 1 on the first entry with DUEL_EFFECT_ENTRY_FLAG_ACTIVE set and
+   handler_state nonzero, 0
+   if that flag clears, the count runs out, or the range is empty. */
+int DuelEffect_HasActiveEntry(DuelEffectChannel *channel) {
+    int start;
+    int count;
+    DUEL_EFFECT_ENTRY_STORAGE_TYPE *entry;
+
+    start = channel->entry_range_start;
+    count = channel->entry_range_count;
+    entry = &gDuelEffect_aEntries[start];
+    for (; count != 0; count--, entry++) {
+        if ((entry->entry_flags & DUEL_EFFECT_ENTRY_FLAG_ACTIVE) == 0) {
+            return 0;
+        }
+        if (entry->handler_state != 0) {
+            return 1;
+        }
+    }
+    return 0;
+}
+
+/* Starting from the record's entry range, walks its active entries;
+   for each active entry, writes handler_state and render_mode to the entry,
+   stopping at the first entry with that flag clear or when the count runs
+   out. */
+void DuelEffect_SetEntryControlBytes(DuelEffectChannel *channel, u8 handler_state,
+                                     u8 render_mode) {
+    int start;
+    int count;
+    DUEL_EFFECT_ENTRY_STORAGE_TYPE *entry;
+
+    start = channel->entry_range_start;
+    /* Empty statement where a release-stripped debug hook plausibly stood; it
+       keeps the count load after the start load, so count reuses the channel register. */
+    do { } while (0);
+    count = channel->entry_range_count;
+    entry = &gDuelEffect_aEntries[start];
+    for (; count != 0; count--, entry++) {
+        if ((entry->entry_flags & DUEL_EFFECT_ENTRY_FLAG_ACTIVE) == 0) {
+            return;
+        }
+        entry->handler_state = handler_state;
+        entry->render_mode = render_mode;
+    }
+}
+
+void Text_CompletePageAdvance(DuelEffectChannel *object)
+{
+    u8 state = object->playback_state;
+    DUEL_EFFECT_ENTRY_STORAGE_TYPE *entry;
+
+    if ((state & DUEL_EFFECT_STATE_FLAG_INITIALIZED) == 0) {
+        object->playback_state = state | DUEL_EFFECT_STATE_FLAG_INITIALIZED;
+        DuelEffect_SetEntryControlBytes(object, 2, 0);
+        return;
+    }
+
+    entry = &gDuelEffect_aEntries[object->entry_range_start];
+    if (entry->entry_flags & DUEL_EFFECT_ENTRY_FLAG_ACTIVE) {
+        return;
+    }
+
+    object->explicit_newline_count = 0;
+    object->pen_x = 0;
+    object->pen_y = 0;
+    object->playback_state = 0;
+#if !defined(VERSION_JAPAN) && !defined(VERSION_EUROPE)
+    object->staged_icon_variant = 0;
+#endif
+}
+
+#include "../psyq/rand.h"
+#include "file_constants.h"
+#include "file_transfer.h"
+#include "input.h"
+#include "display_effect.h"
+#include "menu_record.h"
+#include "script_scene.h"
+#include "sound.h"
+#include "sound_music.h"
+
+/* Small globals other units own, declared here as common symbols the
+ * way the original read them through $gp. */
+s16 gText_CdSoundPollBudget;
+u8 gText_CdSoundWaitPhase;
+u16 gText_ShakeViewportOrigin[2];
+s16 gText_WaitCounter;
+MenuRecord *gText_DisplayEffectRecord;
+u8 gText_ScriptDispatchGate;
+s8 gText_PageAdvanceHoldCountdown;
+
+void Text_BeginPageClear(DuelEffectChannel *object)
+{
+    u8 flags = object->playback_state;
+
+    if ((flags & DUEL_EFFECT_STATE_FLAG_INITIALIZED) == 0) {
+        object->playback_state = flags | DUEL_EFFECT_STATE_FLAG_INITIALIZED;
+        DuelEffect_SetEntryControlBytes(object, 3, 0);
+        object->playback_state = 0x82;
+    }
+}
+
+DisplayObject *Dialog_OpenChoice(DuelEffectChannel *record)
+{
+    DisplayObject *cursor = DisplayObject_AcquireSlot(
+        DisplayObject_FindFreeSlot(), 2
+    );
+
+    DisplayObject_ConfigureSpriteAtPosition(
+        cursor,
+        record->rect_x + record->rect_width - 0x10,
+        record->rect_y + record->rect_height - 0x10,
+        3,
+        0,
+        0,
+        11,
+        0x20C
+    );
+    cursor->flags |= DISPLAY_OBJECT_FLAG_TEXTURE_CELL_OFFSET |
+                     DISPLAY_OBJECT_FLAG_SCREEN_SPACE;
+    DisplayObject_SelectOrderingTable1(cursor);
+    DisplayObject_SetDepthOffset(cursor, (s8)(record->depth_offset + 1));
+    return cursor;
+}
+
+#ifndef DUEL_EFFECT_CHOICE_CONFIRM_MASK
+#ifdef VERSION_JAPAN
+#define DUEL_EFFECT_CHOICE_CONFIRM_MASK (PAD_BUTTON_CIRCLE | PAD_BUTTON_SQUARE)
+#else
+#define DUEL_EFFECT_CHOICE_CONFIRM_MASK PAD_BUTTON_CONFIRM_MASK
+#endif
+#endif
+
+void Text_WaitForPageAdvance(DuelEffectChannel*o){unsigned char f=o->playback_state;if((f&DUEL_EFFECT_STATE_FLAG_INITIALIZED)==0){o->playback_state=f|DUEL_EFFECT_STATE_FLAG_INITIALIZED;gText_PageAdvanceHoldCountdown=10;o->prompt_object=Dialog_OpenChoice(o);}else{if(gInput_awPadHeld[0]&PAD_BUTTON_SQUARE){gText_PageAdvanceHoldCountdown--;if(gText_PageAdvanceHoldCountdown<0)gText_PageAdvanceHoldCountdown=0;}else gText_PageAdvanceHoldCountdown=10;if(gText_PageAdvanceHoldCountdown!=0&&!(gInput_awPadPressed[0]&DUEL_EFFECT_CHOICE_CONFIRM_MASK))return;SD_SEPlayFull(11);o->playback_state=2;DisplayObject_ReleaseIfPresent(o->prompt_object);o->prompt_object=0;}}
+
+void Text_StageScriptImage(DuelEffectChannel *state)
+{
+    s32 result;
+
+    gScript_ViewportTargetY = 0;
+    gScript_ViewportTargetX = 0;
+    result = TextStream_ReadU16LE(state);
+    gScript_ImageOperand = result;
+
+    if (result & SCRIPT_IMAGE_OPERAND_HAS_VIEWPORT) {
+        u8 **slot =
+            &state->streams[state->stream_index];
+        u8 *script = *slot;
+        s32 value = *script;
+
+        *slot = script + 1;
+        gScript_ViewportTargetY = value;
+        gScript_ViewportTargetX = TextStream_ReadU16LE(state);
+    }
+
+    gText_ScriptDispatchGate = 5;
+    gScript_wCommandWord = 5;
+    state->playback_state = 10;
+}
+
+void Text_StartViewportTween(DuelEffectChannel *object)
+{
+    s32 signed_value;
+    s32 raw_value;
+
+    object->playback_state = 0;
+    gScript_ViewportTargetX = TextStream_ReadU16LE(object);
+    gScript_ViewportTargetY = TextStream_ReadU16LE(object);
+    gScript_SharedOperand = TextStream_ReadU16LE(object);
+
+    signed_value = gScript_ViewportTargetY;
+    raw_value = (u16)gScript_ViewportTargetY;
+    if (signed_value >= 0x1000) {
+        gScript_ViewportTargetY = raw_value - 0x1000;
+        object->playback_state = 10;
+    }
+
+    gText_ScriptDispatchGate = 7;
+    gScript_wCommandWord = 7;
+}
+
+void TextBox_WaitForScriptCompletion(DuelEffectChannel *object)
+{
+    if (gText_ScriptDispatchGate == 0) {
+        object->playback_state = 0;
+    }
+}
+
+void Text_ContinueDisplayEffect(DuelEffectChannel *channel) {
+    u8 v = channel->playback_state;
+    MenuRecord *p;
+
+    if (!(v & DUEL_EFFECT_STATE_FLAG_INITIALIZED)) {
+        channel->playback_state = v | DUEL_EFFECT_STATE_FLAG_INITIALIZED;
+    }
+
+    p = gText_DisplayEffectRecord;
+
+    if (p->display_effect_step != 0) {
+        return;
+    }
+
+    {
+        u8 w = channel->playback_state;
+
+        if ((w & 0x40) || p->effect_id >= 0x41) {
+            channel->playback_state = 0;
+
+            return;
+        }
+
+        channel->playback_state = w | 0x40;
+    }
+
+    {
+        MenuRecord *q = gText_DisplayEffectRecord;
+
+        q->display_effect_step = q->step_arg.next_step;
+    }
+
+    {
+        MenuRecord *r = gText_DisplayEffectRecord;
+
+        r->step_arg.tween_target_x = 0x68;
+
+        if (r->slot_index != 0) {
+            r->step_arg.tween_target_x = 0xD8;
+        }
+    }
+
+    {
+        MenuRecord *s = gText_DisplayEffectRecord;
+
+        s->tween_target_y = 0xB2;
+        s->tween_arg.tween_duration = -0x10;
+    }
+}
+
+/* Same playback_state/bit80 gating as Text_WaitForDisplayEffect, but additionally calls
+   DisplayEffect_ReleaseRecord(gText_DisplayEffectRecord) before clearing playback_state when the display-effect
+   step is zero. */
+
+void Text_WaitForDisplayEffectAndRelease(DuelEffectChannel *object)
+{
+    u8 flags;
+    MenuRecord *record;
+
+    flags = object->playback_state;
+    if (!(flags & DUEL_EFFECT_STATE_FLAG_INITIALIZED)) {
+        object->playback_state = flags | DUEL_EFFECT_STATE_FLAG_INITIALIZED;
+    }
+    record = gText_DisplayEffectRecord;
+    if (record->display_effect_step == 0) {
+        DisplayEffect_ReleaseRecord(record);
+        object->playback_state = 0;
+    }
+}
+
+void Text_WaitForDisplayEffect(DuelEffectChannel *object)
+{
+    u8 flags = object->playback_state;
+
+    if ((flags & DUEL_EFFECT_STATE_FLAG_INITIALIZED) == 0) {
+        object->playback_state = flags | DUEL_EFFECT_STATE_FLAG_INITIALIZED;
+    }
+    if (gText_DisplayEffectRecord->display_effect_step == 0) {
+        object->playback_state = 0;
+    }
+}
+
+void Text_RequestDisplayEffectFadeOut(DuelEffectChannel *object)
+{
+    u8 flags = gText_DisplayEffectRecord->variant_update_flags;
+
+    if ((flags & 3) == 0) {
+        gText_DisplayEffectRecord->variant_update_flags = flags | 0x10;
+        gText_DisplayEffectRecord->display_effect_step = 6;
+        object->playback_state = 8;
+    }
+}
+
+void Text_RequestDisplayEffectCrossfade(DuelEffectChannel *object)
+{
+    u8 flags = gText_DisplayEffectRecord->variant_update_flags;
+
+    if ((flags & 3) == 0) {
+        gText_DisplayEffectRecord->variant_update_flags = flags | 0x10;
+        gText_DisplayEffectRecord->display_effect_step = 4;
+        object->playback_state = 8;
+    }
+}
+
+void DuelEffect_WaitForFileTransfer(DuelEffectChannel *object)
+{
+    if (((gFile_dwTransferState & FILE_TRANSFER_REQUEST_BLOCKED_MASK) |
+         gFile_dwCancelRequestState) == 0) {
+        object->playback_state = 0;
+    }
+}
+
+void Text_WaitForBgmFade(DuelEffectChannel *object)
+{
+    if (SD_IsBgmFadeActive() != 1) {
+        object->playback_state = 0;
+    }
+}
+
+void Text_WaitForDelay(DuelEffectChannel *object)
+{
+    u8 flags = object->playback_state;
+
+    if ((flags & DUEL_EFFECT_STATE_FLAG_INITIALIZED) == 0) {
+        object->playback_state = flags | DUEL_EFFECT_STATE_FLAG_INITIALIZED;
+        gText_WaitCounter = TextStream_ReadU16LE(object);
+    }
+    gText_WaitCounter--;
+    if (gText_WaitCounter == 0) {
+        object->playback_state = 0;
+    }
+}
+
+void Text_WaitWithViewportShake(DuelEffectChannel *object)
+{
+    u8 flags = object->playback_state;
+
+    if ((flags & DUEL_EFFECT_STATE_FLAG_INITIALIZED) == 0) {
+        object->playback_state = flags | DUEL_EFFECT_STATE_FLAG_INITIALIZED;
+        gText_WaitCounter = TextStream_ReadU16LE(object);
+        gText_ShakeViewportOrigin[0] = gGraphics_sViewportX;
+        gText_ShakeViewportOrigin[1] = gGraphics_sViewportY;
+    }
+    if (gGraphics_dwSyncedFrameCount & 1) {
+        /* The u16 truncation keeps retail's offset-then-add order. */
+        gGraphics_sViewportX = (u16)(gText_ShakeViewportOrigin[0] + ((rand() & 7) - 4));
+        gGraphics_sViewportY = (u16)(gText_ShakeViewportOrigin[1] + ((rand() & 3) - 2));
+    }
+    gText_WaitCounter--;
+    if (gText_WaitCounter == 0) {
+        gGraphics_sViewportX = gText_ShakeViewportOrigin[0];
+        gGraphics_sViewportY = gText_ShakeViewportOrigin[1];
+        object->playback_state = 0;
+    }
+}
+
+/* The CD-sound wait polls three shared phases with a byte watchdog.
+   Phase transitions re-arm 0xFF and deliberately fall through. The optional
+   signed phase-two budget counts qualifying polls, not restarted transfers. */
+void Text_WaitForCdSoundTransfer(DuelEffectChannel *object)
+{
+    DuelEffectChannel *p = object;
+
+    if ((p->playback_state & DUEL_EFFECT_STATE_FLAG_INITIALIZED) == 0) {
+        p->playback_state |= DUEL_EFFECT_STATE_FLAG_INITIALIZED;
+        p->delay_countdown = 0xFF;
+        gText_CdSoundWaitPhase = 0;
+        if (gText_CdSoundPollBudget != 0) {
+            p->playback_state |= DUEL_EFFECT_STATE_FLAG_COMPLETE;
+        }
+    }
+
+    p->delay_countdown--;
+
+    if (p->delay_countdown != 0) {
+        switch (gText_CdSoundWaitPhase) {
+        case 0:
+            if ((gFile_dwTransferState & FILE_TRANSFER_FLAG_SECTOR_RANGE) == 0) {
+                return;
+            }
+            p->delay_countdown = 0xFF;
+            gText_CdSoundWaitPhase = 1;
+        case 1:
+            if ((gFile_wTransferStepFlags & 0x4000) == 0) {
+                return;
+            }
+            p->delay_countdown = 0xFF;
+            gText_CdSoundWaitPhase = 2;
+        case 2:
+            if ((gFile_wTransferStepFlags & 0x4000) == 0) {
+                break;
+            }
+            if ((p->playback_state & DUEL_EFFECT_STATE_FLAG_COMPLETE) == 0) {
+                return;
+            }
+            gText_CdSoundPollBudget--;
+            if (gText_CdSoundPollBudget > 0) {
+                return;
+            }
+            break;
+        }
+    }
+
+    p->playback_state = 0;
+    p->delay_countdown = 1;
+}
+
+#include "text_stream_commands.h"
+
+/* Small global another unit owns, declared here as a common symbol the
+ * way the original read it through $gp. */
+void (*gText_ChoiceLayoutCallback)(DuelEffectChannel *object);
+
+s32 TextBox_WrapLineIfNeeded(DuelEffectChannel *object) {
+    if ((s16)object->pen_x >= object->rect_width) {
+        object->pen_x = 0;
+        object->pen_y += object->line_advance_y;
+    }
+    if (object->rect_height <
+        (s16)object->pen_y + object->line_advance_y) {
+        object->pen_y -= object->line_advance_y;
+        return 1;
+    }
+    return 0;
+}
+
+void Text_TryCompleteChoiceLayout(DuelEffectChannel *channel)
+{
+    /* Every access but the flags store is volatile, which keeps retail's
+       access order; the plain store fills the branch delay slot. */
+    volatile DuelEffectChannel *object = channel;
+    u32 flags;
+    u8 control;
+
+    if (object->explicit_newline_count >= gDialog_bChoiceCount) {
+        object->playback_state = 1;
+        flags = object->status.f.flags;
+        object->explicit_newline_count = 0;
+        control = gDialog_bChoiceControl;
+        gText_ChoiceLayoutCallback = 0;
+        flags &= 0xEFFF;
+        control &= DIALOG_CHOICE_CONTROL_LAYOUT_MASK;
+        channel->status.f.flags = flags;
+        if (control != 0)
+            gDialog_bChoiceCount = 2;
+    }
+}
+
+#include "text_constants.h"
+#include "text_stream_commands.h"
+
+/* Small global another unit owns, declared here as a common symbol the
+ * way the original read it through $gp. */
+volatile s32 gText_CommandDisposition;
+
+/* Defined rather than declared: the assembler only resolves a small global
+   gp-relative when the translation unit defines it, and that is what makes the
+   opcode store in TextBox_BuildStep a single %gp_rel instruction whose load-delay slot needs
+   the retail nop. The address comes from c_symbols.ld, which overrides this
+   common symbol, so no storage is allocated here.  volatile is what keeps the
+   read-back after the store, which retail issues at every use. */
+volatile u16 gText_CurrentStreamCode;
+
+void Text_ExtendGlyphCode(DuelEffectChannel *owner)
+{
+    volatile u16 *code = &gText_CurrentStreamCode;
+
+    /* Combine the F0-F5 prefix with the next stream byte and publish the
+     * extended code before signaling completion. */
+    *code = ((*code - TEXT_SINGLE_BYTE_GLYPH_LIMIT) << 8)
+        | *owner->streams[owner->stream_index]++;
+    gText_CommandDisposition = -1;
+}
+
+#include "text_stream_commands.h"
+
+void Text_SetStateFromStream(DuelEffectChannel *object)
+{
+    u8 **stream = &object->streams[object->stream_index];
+    u8 *current = *stream;
+    u8 value = current[0];
+
+    *stream = current + 1;
+    object->playback_state = value;
+    gText_CommandDisposition = 1;
+}
+
+#include "card_constants.h"
+#include "duel_card.h"
+#include "text_constants.h"
+#include "text_string_bank_views.h"
+#include "european_text_bank_views.h"
+#include "util.h"
+
+/* Zero-initialized storage this unit owns at 0x800EAFF8-0x800EB010 in the
+ * US build. */
+u16 gText_DecimalDigitGlyphMap[12];
+
+/* Small globals other units own, declared here as common symbols the
+ * way the original read them through $gp. */
+u16 gText_StagedStringId;
+u8 gText_GuardianGlyphCode;
+s16 gDuel_wSelectedCardID;
+u8 gText_SelectedCardColorIndex;
+
+/* Entries 0 through 12 of the secondary text-command table gText_SecondaryCommandHandlers,
+   the handlers the F8 escape reaches, together with Text_EmitSymbolGlyph, the
+   helper two of them share -- which is not itself a table entry, so this is
+   fourteen definitions rather than thirteen entries. Each entry takes the
+   text channel and reads its operands from the channel's live stream. Entry
+   13, Text_StartCampaignDuel, is next in both the table and the image. */
+
+#ifdef VERSION_JAPAN
+/* The Japanese card-text command: no staged_icon_variant (the Japanese channel record
+   ends at 0x60), a +0x100 rather than +0xD100 id for op bit 6, the stars
+   without the US type and 0x17 tests, an unconditional glyph for the plain
+   case, and the two-bank string lookup of the Japanese Text_LookupString. */
+void Text_ExpandSelectedCardInfo(DuelEffectChannel *object)
+{
+    s32 op;
+    s32 id;
+    s32 n;
+    /* One register for the index, slot and string, as in retail. */
+    TextStreamSlotCursor text;
+    u8 *current;
+
+    text.index = object->stream_index;
+    text.index *= sizeof(object->streams[0]);
+    text.string = (u8 *)object->streams + text.index;
+    current = *text.slot;
+    op = *current++;
+    *text.slot = current;
+    if (op & 0x10) {
+        object->color_index = gText_SelectedCardColorIndex;
+        return;
+    }
+    switch (op & 0x20) {
+    default:
+        id = gDuel_wSelectedCardID + 0x8000;
+        if (0) {
+    case 0:
+            if (op & 0x40) {
+                id = gDuel_wSelectedCardID + 0x100;
+            } else {
+                id = 0;
+                switch (op & 0xF) {
+                case 0:
+                    id = (gDuel_adwCardStats[gDuel_wSelectedCardID - 1] >>
+                          CARD_STAT_TYPE_SHIFT) & CARD_STAT_TYPE_MASK;
+                    break;
+                case 1:
+                    id = (gDuel_adwCardStats[gDuel_wSelectedCardID - 1] >>
+                          CARD_STAT_GUARDIAN_STAR_1_SHIFT) & CARD_STAT_GUARDIAN_STAR_MASK;
+                    id += 0x17;
+                    break;
+                case 2:
+                    id = (gDuel_adwCardStats[gDuel_wSelectedCardID - 1] >>
+                          CARD_STAT_GUARDIAN_STAR_2_SHIFT) & CARD_STAT_GUARDIAN_STAR_MASK;
+                    id += 0x17;
+                    break;
+                }
+                if (!(op & 0x80)) {
+                    break;
+                }
+                id += 0x8300;
+            }
+        }
+        object->stream_index++;
+        n = id;
+        if (id & TEXT_GLOBAL_STRING_ID_BASE) {
+            text.string = (u8 *)(((u32)gText_GlobalStringOffsets & TEXT_BANK_ADDRESS_MASK) |
+                          gText_GlobalStringOffsets[id & (TEXT_GLOBAL_STRING_ID_BASE - 1)]);
+        } else {
+            if (id >= 0x500) {
+                n = id - 0x100;
+            }
+            text.string = (u8 *)(((u32)gText_PrimaryStringOffsets & TEXT_BANK_ADDRESS_MASK) |
+                          gText_PrimaryStringOffsets[n]);
+        }
+        object->streams[object->stream_index] = text.string;
+        return;
+    }
+    object->status.f.flags |= 0x80;
+    DuelEffect_AppendEntry(object, id);
+    object->status.f.flags &= 0xFF7F;
+    object->pen_x += 0x10;
+}
+#elif defined(VERSION_EUROPE)
+/* The European card-text command: the Japanese shape (no staged_icon_variant reset,
+   +0x100 for op bit 6, the stars without the US type and 0x17 tests), a
+   fourth selector (the card type with bit 7 set), the European string banks
+   and the plain glyph flagged 0x100 rather than 0x80. */
+void Text_ExpandSelectedCardInfo(DuelEffectChannel *object)
+{
+    s32 op;
+    s32 id;
+    /* One register for the index, slot and string, as in retail. */
+    TextStreamSlotCursor text;
+    u8 *current;
+
+    text.index = object->stream_index;
+    text.index *= sizeof(object->streams[0]);
+    text.string = (u8 *)object->streams + text.index;
+    current = *text.slot;
+    op = *current++;
+    *text.slot = current;
+    if (op & 0x10) {
+        object->color_index = gText_SelectedCardColorIndex;
+        return;
+    }
+    switch (op & 0x20) {
+    default:
+        id = gDuel_wSelectedCardID + 0x8000;
+        if (0) {
+    case 0:
+            if (op & 0x40) {
+                id = gDuel_wSelectedCardID + 0x100;
+            } else {
+                id = 0;
+                switch (op & 0xF) {
+                case 0:
+                    id = (gDuel_adwCardStats[gDuel_wSelectedCardID - 1] >>
+                          CARD_STAT_TYPE_SHIFT) & CARD_STAT_TYPE_MASK;
+                    break;
+                case 1:
+                    id = (gDuel_adwCardStats[gDuel_wSelectedCardID - 1] >>
+                          CARD_STAT_GUARDIAN_STAR_1_SHIFT) & CARD_STAT_GUARDIAN_STAR_MASK;
+                    id += 0x17;
+                    break;
+                case 2:
+                    id = (gDuel_adwCardStats[gDuel_wSelectedCardID - 1] >>
+                          CARD_STAT_GUARDIAN_STAR_2_SHIFT) & CARD_STAT_GUARDIAN_STAR_MASK;
+                    id += 0x17;
+                    break;
+                case 3:
+                    id = ((gDuel_adwCardStats[gDuel_wSelectedCardID - 1] >>
+                           CARD_STAT_TYPE_SHIFT) & CARD_STAT_TYPE_MASK) | 0x80;
+                    break;
+                }
+                if (!(op & 0x80)) {
+                    break;
+                }
+                id += 0x8300;
+            }
+        }
+        object->stream_index++;
+        if (id <= 0x7FFF) {
+            if (id >= 0x500) {
+                s32 n = id - 0x100;
+
+                text.string = (u8 *)(((u32)gText_AlternateStringAddressAnchor & TEXT_BANK_ADDRESS_MASK) +
+                              gText_PrimaryStringOffsets[n]);
+            } else {
+                text.string = (u8 *)(((u32)gText_PrimaryStringOffsets & TEXT_BANK_ADDRESS_MASK) +
+                              gText_PrimaryStringOffsets[id]);
+            }
+        } else {
+            text.string = (u8 *)(((u32)gText_GlobalStringOffsets & TEXT_BANK_ADDRESS_MASK) +
+                          gText_GlobalStringOffsets[id - 0x8000]);
+        }
+        object->streams[object->stream_index] = text.string;
+        return;
+    }
+    object->status.f.flags |= 0x100;
+    DuelEffect_AppendEntry(object, id);
+    object->status.f.flags &= 0xFEFF;
+    object->pen_x += 0x10;
+}
+#else
+void Text_ExpandSelectedCardInfo(DuelEffectChannel *object)
+{
+    s32 op;
+    s32 id;
+    s32 n;
+    s32 kind;
+    s32 stats;
+    s32 type;
+    /* One register for the index, slot and string, as in retail. */
+    TextStreamSlotCursor text;
+    u8 *current;
+#ifdef MEMORIES_PC
+    s32 star = 0;   /* the guardian star an icon stands for (stars.h) */
+    s32 naming = 0; /* the card's name: its letters are the card bar's "name" (duel_ui.h) */
+    s32 full_type = 0; /* kind 0's real type (cards.h), past the Dragon stats keep for it */
+#endif
+
+    text.index = object->stream_index;
+    object->staged_icon_variant = 0;
+    text.index *= sizeof(object->streams[0]);
+    text.string = (u8 *)object->streams + text.index;
+    current = *text.slot;
+    op = *current++;
+    *text.slot = current;
+    n = 0;
+#ifdef MEMORIES_PC
+    /* A previous inserted card field may have borrowed this box's color. */
+    CardTextColors_Restore(object);
+#endif
+    if (op & 0x10) {
+        object->color_index = gText_SelectedCardColorIndex;
+        return;
+    }
+    switch (op & 0x20) {
+    default:
+#ifdef MEMORIES_PC
+        CardTextColors_Apply(object, CARD_TEXT_COLOR_NAME, 0);
+        naming = 1;
+#endif
+#ifdef MEMORIES_PC
+        /* A card past the disc's has a name of its own, from its mod, or
+           its base's (cards.h); the text bank only has the retail ones. */
+        text.string = (u8 *)Cards_RowNameText(gDuel_wSelectedCardID);   /* a variant's row: its label first */
+        if (text.string != 0) {
+            object->stream_index++;
+            goto store;
+        }
+        if (Cards_NameText(gDuel_wSelectedCardID) != 0) {
+            object->stream_index++;
+            text.string = (u8 *)Cards_NameText(gDuel_wSelectedCardID);
+            goto store;
+        }
+        id = Cards_BaseId(gDuel_wSelectedCardID) + 0x8000;
+#else
+        id = gDuel_wSelectedCardID + 0x8000;
+#endif
+        if (0) {
+    case 0:
+            if (op & 0x40) {
+#ifdef MEMORIES_PC
+                CardTextColors_Apply(object, CARD_TEXT_COLOR_DESCRIPTION, 0);
+#endif
+#ifdef MEMORIES_PC
+                if (Cards_DescriptionText(gDuel_wSelectedCardID) != 0) {
+                    object->stream_index++;
+                    text.string = (u8 *)Cards_DescriptionText(gDuel_wSelectedCardID);
+                    goto store;
+                }
+                id = Cards_BaseId(gDuel_wSelectedCardID) + 0xD100;
+#else
+                id = gDuel_wSelectedCardID + 0xD100;
+#endif
+            } else {
+                kind = op & 0xF;
+                id = 0;
+                switch (kind) {
+                case 0:
+                    id = (gDuel_adwCardStats[gDuel_wSelectedCardID - 1] >>
+                          CARD_STAT_TYPE_SHIFT) & CARD_STAT_TYPE_MASK;
+#ifdef MEMORIES_PC
+                    /* Past the retail word's 24 types (cards.h): the stats word
+                       itself keeps the Dragon compatibility value id just read, so
+                       the name and icon come from the card's real, banked type. */
+                    full_type = Cards_Type(gDuel_wSelectedCardID);
+#endif
+                    break;
+                case 1:
+                    stats = gDuel_adwCardStats[gDuel_wSelectedCardID - 1];
+                    id = (stats >> CARD_STAT_GUARDIAN_STAR_1_SHIFT) &
+                         CARD_STAT_GUARDIAN_STAR_MASK;
+                    type = (stats >> CARD_STAT_TYPE_SHIFT) & CARD_STAT_TYPE_MASK;
+#ifdef MEMORIES_PC
+                    star = id;
+                    /* A monster a mod gave no star (none of the disc's): no icon
+                       and no name, as for a card with no second (stars.h). */
+                    if (id == 0 && type < CARD_TYPE_MAGIC && Stars_NoStarUsed()) {
+                        if (op & 0x80) {
+                            object->stream_index++;
+                            text.string = (u8 *)no_star_name;
+                            goto store;
+                        }
+                        n = 1;
+                    }
+#endif
+                    id += 0x17;
+                    if ((u32)(type - CARD_TYPE_MAGIC) < CARD_NON_MONSTER_TYPE_COUNT) {
+                        object->staged_icon_variant = type;
+                    }
+                    break;
+                case 2:
+                    id = (gDuel_adwCardStats[gDuel_wSelectedCardID - 1] >>
+                          CARD_STAT_GUARDIAN_STAR_2_SHIFT) &
+                         CARD_STAT_GUARDIAN_STAR_MASK;
+#ifdef MEMORIES_PC
+                    /* A card with one star (the same one twice; none of the disc's)
+                       shows it once, as the disc shows a card with no second. */
+                    if (id != 0 && Stars_CardSingle(gDuel_wSelectedCardID)) {
+                        id = 0;
+                    }
+                    star = id;
+                    if (id == 0 && (op & 0x80)) {
+                        /* Nor a name for the star it does not have. */
+                        object->stream_index++;
+                        text.string = (u8 *)no_star_name;
+                        goto store;
+                    }
+#endif
+                    id += 0x17;
+                    if (id == 0x17) {
+                        n = 1;
+                    }
+                    break;
+                }
+                if (!(op & 0x80)) {
+                    break;
+                }
+#ifdef MEMORIES_PC
+                if (kind == 1 || kind == 2)
+                    CardTextColors_Apply(object, CARD_TEXT_COLOR_GUARDIAN_STAR, star);
+                /* A mod's own name for the type, whether past the disc's 24
+                   (cards.h) or a rename of one of those: the retail bank only has
+                   the disc's own spelling. */
+                if (kind == 0 && Cards_TypeNameText(full_type) != 0) {
+                    object->stream_index++;
+                    text.string = (u8 *)Cards_TypeNameText(full_type);
+                    goto store;
+                }
+#endif
+                id += 0x8300;
+            }
+        }
+        object->stream_index++;
+        n = id;
+        if (id > 0xCFFF) {
+            text.string = (u8 *)((u32)gText_PrimaryStringOffsets & TEXT_BANK_ADDRESS_MASK) +
+                   gText_PrimaryStringOffsets[id - 0xD000];
+        } else if (id > 0x7FFF) {
+            text.string = (u8 *)((u32)gText_GlobalStringOffsets & TEXT_BANK_ADDRESS_MASK) +
+                   gText_GlobalStringOffsets[id - 0x8000];
+        } else {
+            if (id >= 0x500) {
+                n = id - 0x100;
+            }
+            text.string = (u8 *)((u32)gText_PrimaryStringAddressAnchor & TEXT_BANK_ADDRESS_MASK) + gText_PrimaryStringOffsets[n];
+        }
+#ifdef MEMORIES_PC
+        text.string = (u8 *)Text_Resolve(id, text.string);   /* a translation's (text.h) */
+    store:
+#endif
+        object->streams[object->stream_index] = text.string;
+#ifdef MEMORIES_PC
+        if (naming) {
+            DuelUi_NameStream(object, 1);
+        }
+#endif
+        return;
+    }
+    object->status.f.flags |= 0x80;
+    if ((u8)n == 0) {
+#ifdef MEMORIES_PC
+        /* Stars 11-15 are past the disc's icons, and a mod may give any
+           star its own: the entry says which star it is (stars.h). */
+        Stars_MarkIcon(star);
+        /* A type past the disc's 24 with an icon of its own: the entry says
+           which (type_icons.h); id itself stays the Dragon compatibility
+           value, same as the stats word, so TextBox_DrawEntries's own math for it
+           stays in range where no mark is taken. */
+        if (kind == 0) TypeIcons_MarkIcon(full_type);
+#endif
+        DuelEffect_AppendEntry(object, id);
+    }
+    object->status.f.flags &= 0xFF7F;
+    object->pen_x += 0x10;
+}
+#endif
+
+/* The channel flag bit Text_EmitSymbolGlyph holds across its call; 0x100 in the
+ * European build, whose wrapper defines it. */
+#ifndef DUEL_EFFECT_SELECTOR_FLAG
+#define DUEL_EFFECT_SELECTOR_FLAG 0x80
+#endif
+
+void Text_EmitSymbolGlyph(DuelEffectChannel *object, s32 value)
+{
+    object->status.f.flags = object->status.f.flags;
+    object->status.f.flags |= DUEL_EFFECT_SELECTOR_FLAG;
+    DuelEffect_AppendEntry(object, value);
+    object->status.f.flags &= 0xFFFF ^ DUEL_EFFECT_SELECTOR_FLAG;
+    object->pen_x += 0x10;
+}
+
+void Text_EmitGuardianStarGlyph(DuelEffectChannel *object)
+{
+#ifdef MEMORIES_PC
+    /* The field bar's active star (DuelField_CreateCardInfoTextBox keeps it + 0x17). A
+       monster a mod gave no star has none to draw: the place stays, as
+       Text_ExpandSelectedCardInfo leaves it for a card with no second star (stars.h). */
+    if (gText_GuardianGlyphCode == 0x17 && Stars_NoStarUsed()) {
+        object->status.f.flags &= 0xFF7F;
+        object->pen_x += 0x10;
+        return;
+    }
+    Stars_MarkIcon(gText_GuardianGlyphCode - 0x17);
+#endif
+    Text_EmitSymbolGlyph(object, gText_GuardianGlyphCode);
+}
+
+void Text_EmitNextSymbolGlyph(DuelEffectChannel *object)
+{
+    u8 **stream =
+        &object->streams[object->stream_index];
+
+    Text_EmitSymbolGlyph(object, *(*stream)++);
+}
+
+void Text_ResetPenXAndAdvanceY(DuelEffectChannel *object)
+{
+    register u8 *G32 *stream;
+    register u8 *current;
+    register u32 value;
+
+    object->pen_x = 0;
+    stream =
+        &object->streams[object->stream_index];
+    current = *stream;
+    value = current[0];
+    current++;
+    *stream = current;
+    object->pen_y += (s8)value;
+}
+
+void Text_AdvancePenX(DuelEffectChannel *object)
+{
+    u8 **stream =
+        &object->streams[object->stream_index];
+    register u8 **slot = stream;
+    register u8 *current = *slot;
+    register u32 value = current[0];
+
+    current++;
+    *slot = current;
+    object->pen_x += value;
+}
+
+void Text_PushFormattedDecimal(DuelEffectChannel *object)
+{
+    u8 buf[8];
+    u8 *out;
+    u8 *digits;
+    s32 value_address;
+    s32 format;
+    s32 operand;
+    s32 k;
+    s32 i;
+    s32 pad_glyph;
+    s32 glyph;
+
+    value_address = TextStream_ReadU32LE(object);
+    operand = *object->streams[object->stream_index]++;
+    format = operand;
+    /* The stream operand is the absolute address of the value. */
+#ifdef MEMORIES_PC
+    {
+        /* A number wider than the field its string gives it keeps all of its
+           digits, up to eight, rather than lose the first: three are how the
+           retail strings print a card number, and the PC port's run to five
+           (card_constants.h); four print ATK, DEF and LP, and six the
+           starchips, which a mod's "limits" may take past 9999 and 999999
+           (pc/cards/tables.h). A number that fits is left as it was. */
+        s32 value = *(s32 *G32)value_address;
+        s32 need = 1;
+        s32 bound = 10;
+
+        while (need < 8 && value >= bound) {
+            need++;
+            bound *= 10;
+        }
+        /* Fields of three digits and more: card numbers, ATK, DEF, LP and
+           starchips. A one- or two-digit field prints what it always did. */
+        if ((format & 0xF) >= 3 && need > (format & 0xF)) {
+            /* The field keeps its width: the digits are drawn closer
+               together (number_width.h), so nothing after it moves and a
+               box sized for the field still holds it. A card number (three
+               digits) is not squeezed, as it never was. */
+            if ((format & 0xF) >= 4) {
+                NumberWidth_Squeeze(object->channel_index, need, format & 0xF, object->glyph_advance_x);
+            }
+            format = (format & 0xF0) | need;
+        }
+        if ((format & 0xF) > 6) {
+            /* Past the six digits Text_EncodeDecimalDigits' table holds:
+               the same digits, lowest first, and blanks for leading zeros. */
+            for (i = 0; i < (format & 0xF); i++) {
+                buf[i] = value % TEXT_DECIMAL_RADIX;
+                value /= TEXT_DECIMAL_RADIX;
+            }
+            for (i = (format & 0xF) - 1; i > 0 && buf[i] == 0; i--) {
+                buf[i] = TEXT_DECIMAL_BLANK_DIGIT;
+            }
+        } else {
+            Text_EncodeDecimalDigits(*(s32 *G32)value_address, format & 0xF, buf);
+        }
+    }
+#else
+    Text_EncodeDecimalDigits(*(s32 *)value_address, format & 0xF, buf);
+#endif
+
+    pad_glyph = 0;
+
+    if ((format & 0x80) != 0) {
+        if ((format & 0x40) != 0) {
+            pad_glyph = *(&gText_DecimalDigitGlyphMap[0]);
+        }
+    } else if (format >= 2) {
+        digits = buf;
+        k = format - 1;
+        while (1) {
+            if (digits[k] < TEXT_DECIMAL_RADIX) {
+                break;
+            }
+            format = k;
+            if (k < 2) {
+                break;
+            }
+            k = format - 1;
+        }
+    }
+    out = object->decimal_buffer;
+
+    i = (format & 0xF) - 1;
+    do {
+        glyph = pad_glyph;
+        if (buf[i] < TEXT_DECIMAL_RADIX) {
+            glyph = *(&gText_DecimalDigitGlyphMap[buf[i]]);
+        }
+        if (glyph >= TEXT_SINGLE_BYTE_GLYPH_LIMIT) {
+            *out = (glyph >> 8) - 0x10;
+            out[1] = glyph;
+            out += 2;
+        } else {
+            *out = glyph;
+            out += 1;
+        }
+        i--;
+    } while (i >= 0);
+
+    *out = TEXT_STRING_TERMINATOR;
+    object->stream_index++;
+    object->streams[object->stream_index] = object->decimal_buffer;
+}
+
+/* Inlining keeps the stream value and channel in independent live ranges. */
+static __inline__ u32 read_operand(DuelEffectChannel *object)
+{
+    u8 **stream =
+        &object->streams[object->stream_index];
+    u8 *cursor = *stream;
+    u32 value = *cursor++;
+
+    *stream = cursor;
+    return value;
+}
+
+void Text_SetFontMode(DuelEffectChannel *object)
+{
+#ifdef VERSION_EUROPE
+    u8 value;
+#else
+    u32 value;
+#endif
+
+#ifdef VERSION_EUROPE
+    object->status.f.flags &= 0xFFFC;
+#else
+    object->status.f.flags &= 0xFEFF;
+#endif
+    value = read_operand(object);
+#ifdef VERSION_JAPAN
+    object->line_advance_y = value << 3;
+    object->glyph_advance_x = value << 3;
+#elif defined(VERSION_EUROPE)
+    /* The European release has four text sizes and keeps the size in the
+       channel's two low flag bits. */
+    switch (value) {
+    case 0:
+        object->glyph_advance_x = 8;
+        object->line_advance_y = 16;
+        break;
+    case 1:
+        object->glyph_advance_x = 8;
+        object->line_advance_y = 8;
+        object->status.f.flags |= 1;
+        break;
+    case 2:
+        object->glyph_advance_x = 12;
+        object->line_advance_y = 16;
+        object->status.f.flags |= 2;
+        break;
+    case 3:
+        object->glyph_advance_x = 16;
+        object->line_advance_y = 16;
+        object->status.f.flags |= 3;
+        break;
+    }
+#else
+    switch (value) {
+    case 1:
+        object->glyph_advance_x = 8;
+        object->line_advance_y = 8;
+        break;
+    case 2:
+        object->glyph_advance_x = 8;
+        object->line_advance_y = 12;
+        break;
+    }
+#endif
+#ifndef VERSION_EUROPE
+    if (value == 1)
+        object->status.f.flags |= 0x100;
+#endif
+}
+
+void Text_SetGlyphCellSize(DuelEffectChannel *object)
+{
+    /* Separate lifetimes preserve allocation across the two stream reads. */
+    {
+        u8 **stream =
+            &object->streams[object->stream_index];
+        u8 *current = *stream;
+        u8 value = *current++;
+
+        *stream = current;
+        object->glyph_advance_x = value;
+    }
+    {
+        u8 **stream =
+            &object->streams[object->stream_index];
+        u8 *current = *stream;
+        u8 value = *current++;
+
+        *stream = current;
+        object->line_advance_y = value;
+    }
+}
+
+void Text_SetPenX(DuelEffectChannel *object)
+{
+    object->pen_x = TextStream_ReadU16LE(object);
+}
+
+#ifdef VERSION_EUROPE
+/* A European-only command, next to Text_SetPenX in the image: the same
+   read into field_3A. */
+void Text_SetPenY(DuelEffectChannel *object)
+{
+    object->pen_y = TextStream_ReadU16LE(object);
+}
+#endif
+
+void Text_SetOutputLimit(DuelEffectChannel *object)
+{
+#ifdef VERSION_EUROPE
+    /* The European build clears the pixel counter and sets the limit
+       (halfwords at 0x60 and 0x62) from one operand byte, times eight. */
+    object->output_count = 0;
+    object->output_limit = read_operand(object) << 3;
+#else
+    object->output_count = 0;
+    object->output_limit = TextStream_ReadU16LE(object);
+#endif
+}
+
+u8 **Text_PushStagedString(DuelEffectChannel *channel) {
+    DuelEffectChannel *stream_channel = channel;
+#ifdef VERSION_JAPAN
+    s32 string_id = (s16)gText_StagedStringId;
+#else
+    s32 string_id = gText_StagedStringId;
+#endif
+    u32 string_address;
+    u8 counter;
+    u8 **slot;
+
+#ifdef VERSION_JAPAN
+    if (string_id & TEXT_GLOBAL_STRING_ID_BASE) {
+        string_address = ((u32)gText_GlobalStringOffsets & TEXT_BANK_ADDRESS_MASK) |
+             gText_GlobalStringOffsets[string_id & (TEXT_GLOBAL_STRING_ID_BASE - 1)];
+    } else {
+        if (string_id >= 0x500) {
+            string_id -= 0x100;
+        }
+        string_address = ((u32)gText_PrimaryStringOffsets & TEXT_BANK_ADDRESS_MASK) | gText_PrimaryStringOffsets[string_id];
+    }
+#elif defined(VERSION_EUROPE)
+    /* The European banks, as in TextBox_BuildStep. */
+    if (string_id <= 0x7FFF) {
+        if (string_id >= 0x500) {
+            s32 n = string_id - 0x100;
+
+            string_address = ((u32)gText_AlternateStringAddressAnchor & TEXT_BANK_ADDRESS_MASK) + gText_PrimaryStringOffsets[n];
+        } else {
+            string_address = ((u32)gText_PrimaryStringOffsets & TEXT_BANK_ADDRESS_MASK) + gText_PrimaryStringOffsets[string_id];
+        }
+    } else {
+        string_address = ((u32)gText_GlobalStringOffsets & TEXT_BANK_ADDRESS_MASK) +
+             gText_GlobalStringOffsets[string_id - 0x8000];
+    }
+#else
+    if (string_id > 0xCFFF) {
+        string_address = ((u32)gText_PrimaryStringOffsets & TEXT_BANK_ADDRESS_MASK) +
+             gText_PrimaryStringOffsets[string_id - 0xD000];
+    } else if (string_id > (TEXT_GLOBAL_STRING_ID_BASE - 1)) {
+        string_address = ((u32)gText_GlobalStringOffsets & TEXT_BANK_ADDRESS_MASK) +
+             gText_GlobalStringOffsets[string_id - TEXT_GLOBAL_STRING_ID_BASE];
+    } else {
+        if (string_id >= 0x500) {
+            string_id -= 0x100;
+        }
+        string_address = ((u32)gText_PrimaryStringAddressAnchor & TEXT_BANK_ADDRESS_MASK) + gText_PrimaryStringOffsets[string_id];
+    }
+#endif
+#ifdef MEMORIES_PC
+    string_address = (u32)Text_Resolve(gText_StagedStringId, (const u8 *)string_address);   /* a translation's (text.h) */
+    /* then an added duelist's own name, which no translation has. */
+    string_address = (u32)Duelists_Text(gText_StagedStringId, (const u8 *)string_address);
+#endif
+
+    counter = (u8)stream_channel->stream_index + 1;
+    stream_channel->stream_index = counter;
+    slot = &stream_channel->streams[(s8)counter];
+    *slot = (u8 *)string_address;
+    return slot;
+}
+
+void Text_SetColorIndex(DuelEffectChannel *object)
+{
+    u8 **slot =
+        &object->streams[object->stream_index];
+    u8 *q = *slot;
+    s32 v = *q;
+    s32 w;
+
+    *slot = q + 1;
+    w = v;
+    if (v & 0x80) {
+        w = gText_abColorSlots[v & 0xF];
+    }
+    object->color_index = w;
+}
+
+void Text_SetFastPrintMode(DuelEffectChannel *object)
+{
+    register DuelEffectChannel *obj;
+    register u8 **stream;
+    register u8 *current;
+    register u32 value;
+
+    obj = object;
+    obj->status.f.flags &= 0xEFFF;
+    stream = &obj->streams[obj->stream_index];
+    current = *stream;
+    value = *current;
+    current++;
+    *stream = current;
+    if (value)
+        obj->status.f.flags |= 0x1000;
+}
+
+#include "duel_scene.h"
+#include "ai_script.h"
+#include "duel_session_controls.h"
+
+#include "main_mode_state.h"
+
+/*
+ * Each byte read owns its slot pointer, advancing cursor and unsigned value.
+ * Those separate lifetimes recover all 352 bytes under uniform G0 without
+ * register bindings. Sharing the three locals instead changes the index
+ * register in all four reads (twelve words).
+ *
+ * The opponent is reloaded unsigned after the opaque word reader, then
+ * explicitly narrowed for the two signed-byte equality tests.
+ */
+void Text_StartCampaignDuel(DuelEffectChannel *o)
+{
+    s32 x;
+    gDuel_bSide0ControllerSelector[0] = -1;
+    {
+        u8 *G32 *p;
+        u8 *q;
+        u32 v;
+        p = &o->streams[o->stream_index];
+        q = *p;
+        v = *q++;
+        *p = q;
+        gDuel_bOpponentID = v;
+    }
+    {
+        u8 *G32 *p;
+        u8 *q;
+        u32 v;
+        p = &o->streams[o->stream_index];
+        q = *p;
+        v = *q++;
+        *p = q;
+        gDuel_awCampaignSceneByOutcome[0] = v;
+    }
+    {
+        u8 *G32 *p;
+        u8 *q;
+        u32 v;
+        p = &o->streams[o->stream_index];
+        q = *p;
+        v = *q++;
+        *p = q;
+        gDuel_awCampaignSceneByOutcome[1] = v;
+    }
+    {
+        u8 *G32 *p;
+        u8 *q;
+        u32 v;
+        p = &o->streams[o->stream_index];
+        q = *p;
+        v = *q++;
+        *p = q;
+        gDuel_bTerrain = v;
+    }
+    gDuel_wBgmId = TextStream_ReadU16LE(o);
+    gDuel_wAnimatedBattleBgmCommand = 0x72A0;
+    x = (u8)gDuel_bOpponentID;
+    if ((u32)(x - 9) < 8) gDuel_wAnimatedBattleBgmCommand = 0x7280;
+    if ((s8)x == 0x11) gDuel_wAnimatedBattleBgmCommand = 0x7290;
+    if ((s8)x == 0x26) gDuel_wAnimatedBattleBgmCommand = 0x72B0;
+    gDuel_bPostDuelMainMode = MAIN_MODE_CAMPAIGN;
+    gDuel_bResumeFromAnimatedBattle = 0;
+    gMain_bActiveModeState = MAIN_MODE_DUEL;
+}
+
+/* Seven contiguous duel-effect command handlers from DuelEffect_PlayBgmCommand
+ * (0x80038690) through Text_OpenCampaignMap. The four sound handlers read their
+ * operands from the channel's selected stream and drive SD_BGMPlay,
+ * SD_SEPlayFull or the BGM fade; then come the two empty table entries and
+ * the handler that reads one byte into gCampaignMap_bEntryLocation and moves the scene mode
+ * to 5. */
+
+#include "sound.h"
+#include "main_mode_state.h"
+#include "sound_bgm_commands.h"
+
+void DuelEffect_PlayBgmCommand(DuelEffectChannel *object)
+{
+    SD_BGMPlay((u16)TextStream_ReadU16LE(object));
+}
+
+void DuelEffect_ProcessBgmCommand(DuelEffectChannel *object)
+{
+    u8 **slot =
+        &object->streams[object->stream_index];
+    u8 *stream = *slot;
+    s32 command = *stream;
+    s32 op;
+
+    *slot = stream + 1;
+    op = command;
+    if (op & 0x3F) {
+        SD_BGMPlay(TextStream_ReadU16LE(object) & 0xFFFF);
+    } else {
+        if (op & 1) {
+            SD_BGMPlay(gSD_dwSavedBgmCommand);
+        }
+        if (op & 2) {
+            gSD_dwSavedBgmCommand = TextStream_ReadU16LE(object) & 0xFFFF;
+        }
+        if (op & 4) {
+            gSD_dwSavedBgmCommand = gSD_dwCurrentBgmCommand;
+        }
+    }
+    if (op & 0x80) {
+        object->playback_state = 0xC;
+        gText_CommandDisposition = 1;
+    }
+}
+
+void DuelEffect_PlaySoundCommand(DuelEffectChannel *object) {
+    u32 value = TextStream_ReadU16LE(object);
+
+    value &= 0xFFFF;
+    if (value & 0x8000) {
+        SD_CdSoundPlay((u16)value);
+        gText_CdSoundPollBudget = TextStream_ReadU16LE(object);
+        object->playback_state = 0x11;
+        gText_CommandDisposition = 1;
+    } else {
+        SD_SEPlayFull((u16)value);
+    }
+}
+
+void DuelEffect_FadeOutBgmCommand(DuelEffectChannel *command)
+{
+    u8 *G32 *slot;
+    u8 *cursor;
+    u32 raw;
+    u32 saved_raw;
+    u32 opcode;
+    u32 high_bit;
+
+    slot = &command->streams[command->stream_index];
+    cursor = *slot;
+    raw = *cursor++;
+    saved_raw = raw;
+    opcode = saved_raw & 0x7F;
+    *slot = cursor;
+
+    if (opcode == 0) {
+        SD_BGMFadeOut();
+    } else {
+        SD_BGMFadeOutWithStep(opcode);
+    }
+
+    high_bit = saved_raw & 0x80;
+    if (high_bit != 0) {
+        command->playback_state = 13;
+        gText_CommandDisposition = 1;
+    }
+}
+
+void Text_NoOpSecondary12(void)
+{
+}
+
+void Text_NoOpSecondary13(void)
+{
+}
+
+void Text_OpenCampaignMap(DuelEffectChannel *object)
+{
+    u8 **stream = &object->streams[object->stream_index];
+    u8 value = *(*stream)++;
+    gMain_bActiveModeState = MAIN_MODE_CAMPAIGN_MAP;
+    gCampaignMap_bEntryLocation = value;
+}
+
+#include "fade.h"
+
+void Text_ApplyFadeCommand(DuelEffectChannel *object)
+{
+    u8 **cursor = &object->streams[object->stream_index];
+    u8 *stream = *cursor;
+    s32 command = *stream;
+    s32 opcode;
+
+    *cursor = stream + 1;
+    opcode = command;
+    if (opcode & 0x40) {
+        gFade_bKeepOverlayDepth = gDisplayObject_awOrderingTableDepthBases[1].low + 9;
+    }
+    if (opcode & 0x20) {
+        gFade_bKeepOverlayDepth = 4;
+    }
+    if (opcode & 0x10) {
+        if (opcode & 1) {
+            Fade_InitOutColor(0xFFFFFF);
+        } else {
+            Fade_InitInColor(0xFFFFFF);
+        }
+        gFade_State.step = 4;
+    } else if (opcode & 1) {
+        Fade_StartOutKeepOverlay();
+    } else {
+        Fade_StartInKeepOverlay();
+    }
+    if (opcode & 0x80) {
+        Fade_Wait();
+    }
+}
+
+#include "card_constants.h"
+#include "campaign_flags.h"
+/* Small globals other units own, declared here as common symbols the
+ * way the original read them through $gp. */
+u8 gText_BranchSelectorB;
+u8 gText_BranchSelectorA;
+
+#ifdef VERSION_EUROPE
+#include "mem_card.h"
+#include "player_name_glyphs.h"
+
+#endif
+
+/* Regional value: the channel flag Text_DisableCompletionWait clears (8 -> 0x10). The
+ * European build (src/game/european/) defines its own. */
+#ifndef DUEL_EFFECT_CLEARED_CHANNEL_FLAG
+#define DUEL_EFFECT_CLEARED_CHANNEL_FLAG 8
+#endif
+
+void Text_DisableCompletionWait(DuelEffectChannel *value)
+{
+    value->status.f.flags &= (u16)~DUEL_EFFECT_CLEARED_CHANNEL_FLAG;
+}
+
+#ifndef DUEL_EFFECT_STREAM_HIGH_MASK
+#define DUEL_EFFECT_STREAM_HIGH_MASK 0xFFFF0000
+#endif
+
+void Text_JumpBySelectorA(DuelEffectChannel *object)
+{
+    s32 value;
+
+    object->streams[object->stream_index] += gText_BranchSelectorA * 2;
+    value = TextStream_ReadU16LE(object);
+#ifdef MEMORIES_PC
+    object->streams[object->stream_index] =
+        Text_Retarget(object->streams[object->stream_index], value & 0xFFFF);
+#else
+    object->streams[object->stream_index] =
+        (u8 *)(((u32)object->streams[object->stream_index] &
+                DUEL_EFFECT_STREAM_HIGH_MASK) |
+               (value & 0xFFFF));
+#endif
+}
+
+void Text_JumpBySelectorB(DuelEffectChannel *object)
+{
+    s32 value;
+
+    object->streams[object->stream_index] += gText_BranchSelectorB * 2;
+    value = TextStream_ReadU16LE(object);
+#ifdef MEMORIES_PC
+    object->streams[object->stream_index] =
+        Text_Retarget(object->streams[object->stream_index], value & 0xFFFF);
+#else
+    object->streams[object->stream_index] =
+        (u8 *)(((u32)object->streams[object->stream_index] &
+                DUEL_EFFECT_STREAM_HIGH_MASK) |
+               (value & 0xFFFF));
+#endif
+}
+
+void Text_UnlockDuelist(DuelEffectChannel *object)
+{
+    s16 duelist_id;
+    u32 value;
+    u8 *G32 *stream;
+    u8 *cursor;
+
+    stream = &object->streams[object->stream_index];
+    cursor = *stream;
+    value = *cursor++;
+    duelist_id = value;
+    *stream = cursor;
+    if (duelist_id > 0) {
+        Library_UpdateCardUsedFlag(
+            duelist_id + CAMPAIGN_FLAG_DUELIST_DEFEATED_BASE);
+        Library_UpdateCardUsedFlag(duelist_id + FREE_DUEL_UNLOCK_FLAG_BASE);
+    }
+}
+
+void Text_CloseChoice(DuelEffectChannel *object)
+{
+    DisplayObject_ReleaseIfPresent(object->prompt_object);
+    object->prompt_object = 0;
+    object->playback_state = 2;
+#if !defined(VERSION_JAPAN) && !defined(VERSION_EUROPE)
+    object->staged_icon_variant = 0;
+#endif
+    gText_CommandDisposition = 1;
+}
+
+#ifdef VERSION_EUROPE
+/* European only: pushes the player name's glyph codes, gText_aCurrentPlayerNameGlyphs, as the
+   next text stream. */
+void Text_PushPlayerNameStream(DuelEffectChannel *object)
+{
+    object->streams[object->stream_index + 1] = gText_aCurrentPlayerNameGlyphs;
+    object->stream_index++;
+}
+#endif
+
+/* The text stream's primary control-byte handlers and the two text-box
+   layout helpers after them, contiguous from Text_DispatchSecondaryCommand
+   (0x80038B4C) through TextBox_RefreshDisplayObjects.
+
+   The nine handlers are the ones TextBox_BuildStep reaches through
+   gText_apfnPrimaryCommands for bytes F6 and F8 through FF: the F8 escape into the
+   secondary table, the cursor set, the choice command, the page wait and
+   campaign-flag command, the stream push, the new line and end of stream,
+   and the display-effect command. See notes/text-control-bytecode.md. The
+   other two primary handlers are Text_ExtendGlyphCode and
+   Text_SetStateFromStream, which precede them in this file.
+
+   The layout helpers are TextBox_UpdateOutline, which TextBox_SetPos calls to lay
+   the box's second object out as an outline around the first, and
+   TextBox_RefreshDisplayObjects, which TextBox_BuildStep calls to create or refresh the
+   box's frame object. */
+
+#include "duel_effect_command_table.h"
+#include "text_stream_commands.h"
+#include "campaign_flags.h"
+#include "display_effect.h"
+
+#include "menu_record.h"
+#include "script_scene.h"
+#include "../psyq/libgte.h"
+#include "../psyq/libgpu.h"
+#include "../psyq/libgs.h"
+#include "display_object.h"
+#include "display_object_layout.h"
+#include "color_constants.h"
+
+/* Zero-initialized storage this unit owns at 0x800EB010-0x800EB0F8 in the
+ * US build. */
+MenuRecord gDisplayEffect_aMenuRecords[3];
+
+/* Small globals other units own, declared here as common symbols the
+ * way the original read them through $gp. */
+void (*gText_ChoiceLayoutCallback)(DuelEffectChannel *object);
+
+#ifndef TEXT_STREAM_CURSOR_HIGH_MASK
+#define TEXT_STREAM_CURSOR_HIGH_MASK 0xFFFF0000
+#endif
+
+void Text_DispatchSecondaryCommand(DuelEffectChannel *object)
+{
+    u8 **pp = &object->streams[object->stream_index];
+    u8 *p = *pp;
+    s32 op = *p;
+
+    *pp = p + 1;
+    gText_SecondaryCommandHandlers[op](object);
+}
+
+#ifdef MEMORIES_PC
+/* The PC port's jumps go through Text_Retarget: a translation's text is
+   not in a retail bank, and jumps by its own targets (text.h). */
+void Text_SetCursorOffset(DuelEffectChannel *o)
+{
+    int v = TextStream_ReadU16LE(o);
+    u8 *G32 *p = &o->streams[o->stream_index];
+
+    *p = Text_Retarget(*p, v & 0xFFFF);
+}
+#else
+  void Text_SetCursorOffset(DuelEffectChannel *o){int v; u8 **p;v=TextStream_ReadU16LE(o);p=&o->streams[o->stream_index];*p=(u8 *)(((u32)*p&TEXT_STREAM_CURSOR_HIGH_MASK)|(v&0xFFFF));}
+#endif
+
+void Text_HandleChoiceCommand(DuelEffectChannel *object)
+{
+    s32 operand;
+    s32 options_operand;
+    s32 input_flag;
+    s32 channel_flags;
+    s32 command;
+    s32 options;
+
+    gText_CommandDisposition = 1;
+    operand = *object->streams[object->stream_index]++;
+    command = operand;
+    options = TEXT_CHOICE_OPTIONS_ENABLED_MASK;
+    if (command & TEXT_CHOICE_COMMAND_HAS_OPTIONS) {
+        options_operand = *object->streams[object->stream_index]++;
+        operand = options_operand;
+        options = operand;
+    }
+    if (command & TEXT_CHOICE_COMMAND_BRANCH) {
+        object->streams[object->stream_index] +=
+            gDialog_bChoice * 2;
+        Text_SetCursorOffset(object);
+    } else {
+        gDialog_bChoiceCount = TEXT_CHOICE_COMMAND_COUNT_MASK;
+        gDialog_bChoiceCount = command & gDialog_bChoiceCount;
+        gDialog_bChoiceControl = command & DIALOG_CHOICE_CONTROL_MASK;
+        gDialog_bChoiceEnabled = options & TEXT_CHOICE_OPTIONS_ENABLED_MASK;
+        input_flag = options & TEXT_CHOICE_OPTIONS_INPUT_FLAG;
+        gDialog_bChoice = 0;
+        gDialog_bInputState = 0;
+        if (input_flag != 0) {
+            gDialog_bInputState = 1;
+        }
+#ifndef VERSION_EUROPE
+        /* The European build no longer clears the channel's occupancy value
+           here, as in TextBox_Destroy. */
+        DuelEffect_ClearOccupancyValue(object->channel_index);
+#endif
+        DuelEffect_ClearMatchingMarker(object->channel_index);
+        channel_flags = object->status.f.flags;
+        object->explicit_newline_count = 0;
+        gText_ChoiceLayoutCallback = Text_TryCompleteChoiceLayout;
+        object->status.f.flags = channel_flags | 0x1000;
+#ifdef MEMORIES_PC
+        TextMenu_Begin(object->channel_index);
+#endif
+    }
+}
+
+void Text_StartPageWait(DuelEffectChannel *value)
+{
+    value->playback_state = 4;
+    gText_CommandDisposition = 1;
+}
+
+void Text_HandleCampaignFlagCommand(DuelEffectChannel *object)
+{
+    s32 flag = TextStream_ReadU16LE(object);
+
+    flag &= CAMPAIGN_FLAG_COMMAND_WORD_MASK;
+    if (flag & CAMPAIGN_FLAG_COMMAND_WRITE) {
+        Library_UpdateCardUsedFlag(flag & CAMPAIGN_FLAG_COMMAND_PAYLOAD_MASK);
+        return;
+    }
+
+    {
+        s32 target = TextStream_ReadU16LE(object);
+
+        target &= 0xFFFF;
+        if (Campaign_TestStoryFlag(flag) != 0) {
+            u8 **cursor = &object->streams[object->stream_index];
+
+#ifdef MEMORIES_PC
+            *cursor = (s32)Text_Retarget((u8 *G32)*cursor, target);
+#else
+            *cursor = (u8 *)(((u32)*cursor & TEXT_STREAM_CURSOR_HIGH_MASK) | target);
+#endif
+        }
+    }
+}
+
+void Text_PushStreamOffset(DuelEffectChannel *object)
+{
+    s32 stream_slot;
+    s32 offset;
+
+    offset = TextStream_ReadU16LE(object);
+    stream_slot = object->stream_index;
+#ifdef MEMORIES_PC
+    object->streams[stream_slot + 1] = Text_Retarget(object->streams[stream_slot], offset & 0xFFFF);
+#else
+    object->streams[stream_slot + 1] =
+        (u8 *)(((u32)object->streams[stream_slot] & TEXT_STREAM_CURSOR_HIGH_MASK) |
+               (offset & 0xFFFF));
+#endif
+    object->stream_index++;
+}
+
+void Text_NewLine(DuelEffectChannel *record)
+{
+#ifdef MEMORIES_PC
+    s32 menu = record->status.f.flags & 0x1000;
+#endif
+    record->explicit_newline_count++;
+    record->pen_x = 0x1000;
+#ifdef VERSION_EUROPE
+    /* The European build moves to state 4 only from the fourth line on. */
+    if (TextBox_WrapLineIfNeeded(record) && record->explicit_newline_count >= 4) {
+#else
+    if (TextBox_WrapLineIfNeeded(record)) {
+#ifdef MEMORIES_PC
+        /* 0x1000: a menu's choices are being laid out, in one go. A row
+           past the box before its last line would wait for a button there
+           that nothing reads, and the game would stop: its lines past the
+           box are cut instead (menu_cut.h). */
+        if (!menu || !TextMenu_CutsLine(record->channel_index, record->explicit_newline_count, gDialog_bChoiceCount))
+#endif
+#endif
+        record->playback_state = 4;
+    }
+    gText_CommandDisposition = 1;
+    if (gText_ChoiceLayoutCallback) {
+        CALL32(void (*)(volatile DuelEffectChannel *), gText_ChoiceLayoutCallback)(record);
+    }
+#ifdef MEMORIES_PC
+    /* The menu is laid out: the player picks from the choices in the box. */
+    if (menu && !(record->status.f.flags & 0x1000)) {
+        gDialog_bChoiceCount = TextMenu_Finish(record->status.f.initial_string_id, record->channel_index,
+                                               (gDialog_bChoiceControl & 0x30) >> 4, gDialog_bChoiceCount);
+        /* What the text goes on with once the player answers (menu_cut.h). */
+        TextMenu_LaidOut(record->channel_index, record->streams[record->stream_index]);
+    }
+#endif
+}
+
+void Text_EndStream(DuelEffectChannel *record)
+{
+    u16 flags;
+
+    record->stream_index--;
+    if (record->stream_index < 0) {
+        flags = record->status.f.flags;
+        gText_CommandDisposition = 1;
+        flags |= 0x2000;
+        record->status.f.flags = flags;
+    }
+}
+
+/* Effect-script command handler: reads a command id and a flag byte from the
+   object's current script stream, finds the display effect record for the id
+   in gDisplayEffect_aMenuRecords (ids below 0x41 live in the first two records, others in
+   the third), and depending on the flags either stops it (bit 7), adjusts a
+   running one (bits 5 and 6) or starts it in the slot given by bit 0, with
+   the object's state byte set to the matching wait state. */
+void Text_HandleDisplayEffectCommand(DuelEffectChannel *o) {
+    MenuRecord *e;
+    s32 id;
+    s32 flags;
+    s32 slot;
+    s32 a;
+    s32 b;
+
+    gText_CommandDisposition = 1;
+    a = *o->streams[o->stream_index]++;
+    b = *o->streams[o->stream_index]++;
+    id = a;
+    flags = b;
+
+    e = gDisplayEffect_aMenuRecords;
+    if (id >= CAMPAIGN_DIALOG_PORTRAIT_FIRST_EFFECT_ID) {
+        e += 2;
+    } else if (e->effect_id != id) {
+        e++;
+        if (e->effect_id != id) {
+            e = 0;
+        }
+    }
+
+    if (flags & 0x80) {
+        if (e == 0) {
+            return;
+        }
+        gText_DisplayEffectRecord = e;
+        if (flags & 2) {
+            DisplayEffect_ReleaseRecord(e);
+            return;
+        }
+        if (flags & 1) {
+            o->playback_state = 0xE;
+            return;
+        }
+        if (e->slot_index != 0) {
+            e->step_arg.tween_target_x = 0x178;
+        } else {
+            e->step_arg.tween_target_x = -0x38;
+        }
+        e->tween_target_y = 0xB2;
+        e->tween_arg.tween_duration = 0x10;
+        o->playback_state = 7;
+        e->display_effect_step = 3;
+        if (id >= CAMPAIGN_DIALOG_PORTRAIT_FIRST_EFFECT_ID) {
+            e->display_effect_step = 5;
+            e->step_arg.closing = 1;
+        }
+        return;
+    }
+    if (flags & 0x60) {
+        if (e == 0) {
+            return;
+        }
+        if (id >= CAMPAIGN_DIALOG_PORTRAIT_FIRST_EFFECT_ID) {
+            return;
+        }
+        gText_DisplayEffectRecord = e;
+        if (flags & 0x40) {
+            e->resource_entry_index = flags & 3;
+            o->playback_state = 9;
+            return;
+        } else if (flags & 0x20) {
+            e->variant_update_flags &= 0xEF;
+            if (flags & 1) {
+                e->variant_update_flags |= 0x10;
+            }
+            return;
+        }
+    }
+
+    slot = flags & 1;
+    if (id >= CAMPAIGN_DIALOG_PORTRAIT_FIRST_EFFECT_ID) {
+        slot = 2;
+    }
+    e = &gDisplayEffect_aMenuRecords[slot];
+    DisplayEffect_ResetRecordState(e);
+    e->effect_id = id;
+    e->slot_index = slot;
+    if (slot != 0) {
+        e->x = 0x178;
+    } else {
+        e->x = -0x38;
+    }
+    o->playback_state = 6;
+    gText_DisplayEffectRecord = e;
+    if (id >= CAMPAIGN_DIALOG_PORTRAIT_FIRST_EFFECT_ID) {
+        e->display_effect_step = 5;
+        e->slot_index = 2;
+        e->x = 0xF0;
+        e->step_arg.closing = 0;
+        e->y = 0x60;
+        return;
+    }
+    e->display_effect_step = 2;
+    e->step_arg.next_step = 3;
+    if (flags & 8) {
+        e->x = 0x400;
+        e->step_arg.next_step = 7;
+    }
+    if (flags & 0x10) {
+        e->resource_entry_index = (flags >> 1) & 3;
+    }
+}
+
+/* Lays the text box's second object out as a six-point outline around the
+ * first, eight pixels outside its top, sides, and bottom. */
+void TextBox_UpdateOutline(struct DuelEffectChannel *record) {
+    DisplayObject *a = record->render_object, *b = record->aux_object;
+    u16 v;
+    b->field_18.center.x = a->field_18.center.x;
+    b->field_18.center.y = a->field_18.center.y;
+    v = a->xy.h.x;
+    b->field_48.vertex.x = v;
+    b->position.vertex.x = v;
+    b->field_38.vertex.x = v - 8;
+    v = a->xy.h.x + a->field_3C.size.w;
+    b->field_50.vertex.x = v;
+    b->xy.h.x = v;
+    b->field_40.vertex.x = v + 8;
+    v = a->xy.h.y - 8;
+    b->xy.h.y = v;
+    b->position.vertex.y = v;
+    v = a->xy.h.y + a->field_48.pivot.y;
+    b->field_40.vertex.y = v;
+    b->field_38.vertex.y = v;
+    v = a->xy.h.y + a->field_3C.size.h + 8;
+    b->field_50.vertex.y = v;
+    b->field_48.vertex.y = v;
+}
+
+/* Regional value: the flags bit under which the box rebuilds its gouraud
+ * quad (0x20 -> 0x40). The European build (src/game/european/) defines its
+ * own. */
+#ifndef TEXT_BOX_LAYOUT_QUAD_FLAG
+#define TEXT_BOX_LAYOUT_QUAD_FLAG 0x20
+#endif
+
+#ifndef TEXT_BOX_GLYPH_CLUT_X
+#define TEXT_BOX_GLYPH_CLUT_X 0x280
+#endif
+
+#ifndef TEXT_BOX_GLYPH_CLUT_Y
+#define TEXT_BOX_GLYPH_CLUT_Y 0xE8
+#endif
+
+void TextBox_RefreshDisplayObjects(DuelEffectChannel *p) {
+    DisplayObject *e;
+    s32 v;
+    s32 b;
+    s32 f;
+
+    e = p->render_object;
+    if (e == 0) {
+        e = DisplayObject_AcquireSlot(DisplayObject_FindFreeSlot(), 6);
+        b = p->channel_index;
+        e->field_40.clut.x = TEXT_BOX_GLYPH_CLUT_X;
+        e->field_40.clut.y = TEXT_BOX_GLYPH_CLUT_Y;
+        e->texture_page = 0xA;
+        f = e->flags;
+        e->field_4C.draw = TextBox_DrawEntries;
+        e->resource_root_index = b;
+        e->flags = f | DISPLAY_OBJECT_FLAG_SCREEN_SPACE;
+        p->render_object = e;
+    }
+
+    DisplayObject_SelectOrderingTable1(e);
+    DisplayObject_SetDepthOffset(e, (s8)p->depth_offset);
+
+    e->xy.h.x = (u16)p->rect_x;
+    e->xy.h.y = (u16)p->rect_y;
+    e->field_3C.size.w = (u16)p->rect_width;
+    e->field_3C.size.h = (u16)p->rect_height;
+    v = p->rect_width / 2;
+    e->field_18.center.x = v;
+    e->field_48.pivot.x = v;
+    v = p->rect_height / 2;
+    e->field_18.center.y = v;
+    e->field_48.pivot.y = v;
+
+    if ((p->status.f.flags & TEXT_BOX_LAYOUT_QUAD_FLAG) != 0) {
+        if (p->aux_object != 0) {
+            DisplayObject_ReleaseIfPresent(p->aux_object);
+        }
+        e = DisplayObject_AcquireSlot(DisplayObject_FindFreeGeneralSlot(), 4);
+        DisplayObject_InitializeGouraudQuad(e, 1);
+        p->aux_object = e;
+        e->attribute = e->attribute | (GsALON | GsATWO);
+        DisplayObject_SelectOrderingTable1(e);
+        DisplayObject_SetDepthOffset(e, (s8)(p->depth_offset - 1));
+        e->field_54.word = 0xA0A0A0;
+        e->field_4C.color = 0xA0A0A0;
+        e->field_34.word = 0xA0A0A0;
+        e->field_2C.word = 0xA0A0A0;
+        e->field_44.word = COLOR_RGB24_NEUTRAL_GREY;
+        e->field_3C.word = COLOR_RGB24_NEUTRAL_GREY;
+        TextBox_UpdateOutline(p);
+    }
+}
+
+#include "input.h"
+#include "duel_effect_entry_state.h"
+#include "text_constants.h"
+#include "text_string_bank_views.h"
+#include "european_text_bank_views.h"
+#include "text_stream_commands.h"
+
+/* Small globals other units own, declared here as common symbols the
+ * way the original read them through $gp. */
+s16 gText_PumpedGlyphIndex;
+
+/* Initialized data this unit owns at 0x80090E64: the text-box state callback table.
+ *
+ * TextBox_BuildStep indexes this table with the low five bits of state byte
+ * 0x51. The image contains exactly eighteen entries; the masked index can
+ * exceed that bound, so the public declaration remains unsized.
+ */
+
+TextBoxStateCallback gTextBox_apfnStateCallbacks[] = {
+    Dialog_UpdateChoice,
+    Dialog_UpdateChoice,
+    Text_CompletePageAdvance,
+    Text_BeginPageClear,
+    Text_WaitForPageAdvance,
+    Text_StageScriptImage,
+    Text_ContinueDisplayEffect,
+    Text_WaitForDisplayEffectAndRelease,
+    Text_WaitForDisplayEffect,
+    Text_RequestDisplayEffectCrossfade,
+    TextBox_WaitForScriptCompletion,
+    Text_StartViewportTween,
+    DuelEffect_WaitForFileTransfer,
+    Text_WaitForBgmFade,
+    Text_RequestDisplayEffectFadeOut,
+    Text_WaitForDelay,
+    Text_WaitWithViewportShake,
+    Text_WaitForCdSoundTransfer,
+};
+
+/* The entry type and the buttons that skip ahead. The Japanese release
+   confirms with Circle rather than Cross, so a regional build supplies its
+   own. */
+#ifndef TEXT_BOX_ENTRY_TYPE
+#define TEXT_BOX_ENTRY_TYPE DuelEffectEntry
+#endif
+#ifndef TEXT_BOX_ADVANCE_MASK
+#ifdef VERSION_JAPAN
+#define TEXT_BOX_ADVANCE_MASK (PAD_BUTTON_CIRCLE | PAD_BUTTON_SQUARE)
+#else
+#define TEXT_BOX_ADVANCE_MASK PAD_BUTTON_CONFIRM_MASK
+#endif
+#endif
+
+/* The flag that keeps the box's previous contents: 2 in the US build, 4 in
+   the European one, whose wrapper defines its own. */
+#ifndef TEXT_BOX_BUILD_KEEP_FLAG
+#define TEXT_BOX_BUILD_KEEP_FLAG 2
+#endif
+/* The flag that keeps the channel's entries: 0x40, 0x80 in the European
+   build. */
+#ifndef TEXT_BOX_BUILD_OWN_ENTRIES_FLAG
+#define TEXT_BOX_BUILD_OWN_ENTRIES_FLAG 0x40
+#endif
+
+void TextBox_BuildStep(DuelEffectChannel *object)
+{
+    u16 flags;
+    s32 id;
+    u8 *text;
+    u8 *G32 *slot;
+    u8 *script;
+    DuelEffectGlyphEntry *entry;
+    s32 op;
+    void (**handlers)(DuelEffectChannel *);
+#ifdef MEMORIES_PC
+    int pal_shift, pal_advance, pal_done;
+#endif
+
+    flags = object->status.f.flags;
+    if ((flags & TEXT_BOX_FLAG_BUILD_ACTIVE) == 0) {
+        flags |= TEXT_BOX_FLAG_BUILD_ACTIVE;
+        object->status.f.flags = flags;
+        if ((flags & TEXT_BOX_BUILD_KEEP_FLAG) == 0) {
+            DisplayEffect_ResetMenuRecords();
+        }
+#ifndef VERSION_EUROPE
+        /* The European build makes neither field store. */
+        if ((object->status.f.flags & 0x100) != 0) {
+            object->line_advance_y = 8;
+            object->glyph_advance_x = 8;
+        }
+#endif
+        id = object->status.f.initial_string_id;
+        gText_ScriptDispatchGate = 0;
+        gText_ChoiceLayoutCallback = 0;
+        object->delay_countdown = 1;
+        object->output_count = 0;
+        object->stream_index = 0;
+#ifdef VERSION_JAPAN
+        /* The Japanese two-bank layout, as in its Text_LookupString. */
+        if (id & TEXT_GLOBAL_STRING_ID_BASE) {
+            text = (u8 *)(((u32)gText_GlobalStringOffsets & TEXT_BANK_ADDRESS_MASK) |
+                gText_GlobalStringOffsets[id & (TEXT_GLOBAL_STRING_ID_BASE - 1)]);
+        } else {
+            if (id >= 0x500) {
+                id -= 0x100;
+            }
+            text = (u8 *)(((u32)gText_PrimaryStringOffsets & TEXT_BANK_ADDRESS_MASK) |
+                gText_PrimaryStringOffsets[id]);
+        }
+#elif defined(VERSION_EUROPE)
+        /* The European banks: global strings from 0x8000, ids below 0x500
+           in the first bank and the rest in the second, all through the
+           tables four bytes into each bank. */
+        if (id <= 0x7FFF) {
+            if (id >= 0x500) {
+                s32 n = id - 0x100;
+
+                text = (u8 *)(((u32)gText_AlternateStringAddressAnchor & TEXT_BANK_ADDRESS_MASK) +
+                    gText_PrimaryStringOffsets[n]);
+            } else {
+                text = (u8 *)(((u32)gText_PrimaryStringOffsets & TEXT_BANK_ADDRESS_MASK) +
+                    gText_PrimaryStringOffsets[id]);
+            }
+        } else {
+            text = (u8 *)(((u32)gText_GlobalStringOffsets & TEXT_BANK_ADDRESS_MASK) +
+                gText_GlobalStringOffsets[id - 0x8000]);
+        }
+#else
+        if (id > 0xCFFF) {
+            text = (u8 *)(((u32)gText_PrimaryStringOffsets & TEXT_BANK_ADDRESS_MASK) +
+                gText_PrimaryStringOffsets[id - 0xD000]);
+        } else if (id > (TEXT_GLOBAL_STRING_ID_BASE - 1)) {
+            text = (u8 *)(((u32)gText_GlobalStringOffsets & TEXT_BANK_ADDRESS_MASK) +
+                gText_GlobalStringOffsets[id - TEXT_GLOBAL_STRING_ID_BASE]);
+        } else {
+            if (id >= 0x500) {
+                id -= 0x100;
+            }
+            text = (u8 *)(((u32)gText_PrimaryStringAddressAnchor & TEXT_BANK_ADDRESS_MASK) +
+                gText_PrimaryStringOffsets[id]);
+        }
+#endif
+#ifdef MEMORIES_PC
+        /* A translation's string, if a mod has one (text.h); then the few
+           strings that spell out how many cards there are. */
+        text = (u8 *)Cards_Text((u16)object->status.f.initial_string_id,
+                                 Text_Resolve((u16)object->status.f.initial_string_id, text));
+        text = (u8 *)Duelists_Text((u16)object->status.f.initial_string_id, text);
+#endif
+        object->streams[0] = text;
+#ifdef MEMORIES_PC
+        DuelUi_NameStream(object, 0);   /* a new text: no name read yet (duel_ui.h) */
+#endif
+        object->explicit_newline_count = 0;
+        object->playback_state = 0;
+        DisplayObject_ReleaseIfPresent(object->prompt_object);
+        DisplayObject_ReleaseIfPresent(object->aux_object);
+        object->prompt_object = 0;
+        object->aux_object = 0;
+        TextBox_RefreshDisplayObjects(object);
+        if ((object->status.f.flags & TEXT_BOX_BUILD_OWN_ENTRIES_FLAG) == 0) {
+            entry = &gDuelEffect_aEntries[object->entry_range_start];
+            object->entry_begin = entry;
+            object->entry_write_cursor = entry;
+#ifndef VERSION_EUROPE
+            /* The European build no longer clears the channel's occupancy
+               value, as in TextBox_Destroy. */
+            DuelEffect_ClearOccupancyValue(object->channel_index);
+#endif
+            DuelEffect_ClearMatchingMarker(object->channel_index);
+        }
+        return;
+    }
+
+    if (gText_ScriptDispatchGate != 0) {
+        gScript_apfnCommandHandlers[(u8)gScript_wCommandWord]();
+        if (gScript_wCommandWord == 0) {
+            gText_ScriptDispatchGate = 0;
+        }
+    }
+    if (object->playback_state != 0) {
+        gTextBox_apfnStateCallbacks[object->playback_state & DUEL_EFFECT_STATE_INDEX_MASK](object);
+        object->status.f.flags = object->status.f.flags & 0xFBFF;
+        return;
+    }
+    if ((object->status.f.flags & 0x1C00) == 0) {
+        if ((gInput_awPadHeld[0] & PAD_BUTTON_SQUARE) ||
+            (gInput_awPadPressed[0] & TEXT_BOX_ADVANCE_MASK)) {
+            DuelEffect_SetEntryControlBytes(object, 0, 0);
+            object->delay_countdown = 1;
+            object->status.f.flags = object->status.f.flags | 0x400;
+        }
+        object->delay_countdown = object->delay_countdown - 1;
+        if (object->delay_countdown != 0) {
+            return;
+        }
+    }
+    handlers = gText_apfnPrimaryCommands;
+    object->delay_countdown = object->glyph_delay;
+    /* Entered through a constant switch: until flow deletes the dead empty
+       loop, that jump comes from outside the opcode loop, so loop.c leaves
+       it alone, and jump2 then deletes the jump. */
+    switch (0) {
+        for (;;) {
+        }
+        for (;;) {
+    case 0:
+            slot = &object->streams[object->stream_index];
+            script = *slot;
+#ifdef MEMORIES_PC
+            /* A menu answered with no jump after it for the answer (a translation
+               that lost it): the text ends here, as the jump's null target ends
+               it, rather than running on into the next string's menu forever
+               (menu_cut.h). */
+            if (TextMenu_Unanswered(object->status.f.initial_string_id, object->channel_index, script)) {
+                gText_CommandDisposition = 0;
+                Text_EndStream(object);
+                if (gText_CommandDisposition == 1) {
+                    return;
+                }
+                continue;
+            }
+#endif
+            gText_CurrentStreamCode = script[0];
+            op = (s16)gText_CurrentStreamCode;
+            *slot = script + 1;
+            if (op >= 0xF0) {
+                gText_CommandDisposition = 0;
+                handlers[(s16)gText_CurrentStreamCode - 0xF0](object);
+                if (gText_CommandDisposition >= 0) {
+                    if (gText_CommandDisposition == 1) {
+                        return;
+                    }
+                    continue;
+                }
+            }
+            break;
+        }
+    }
+#ifdef MEMORIES_PC
+    /* 0x1000: a menu's choices are being laid out. A line too wide for
+       the box is cut where its wrap would stop the game (text.h), and so
+       are the letters of the lines past its box (menu_cut.h). */
+    if ((object->status.f.flags & 0x1000) &&
+        (TextMenu_Cutting(object->channel_index) ||
+         Text_CutsMenuGlyph(object->status.f.initial_string_id, (s16)object->pen_x, object->rect_width, (s16)object->pen_y,
+                            object->line_advance_y, object->rect_height, gDialog_bChoiceCount - object->explicit_newline_count))) {
+        return;
+    }
+#endif
+    if (TextBox_WrapLineIfNeeded(object) != 0) {
+        object->playback_state = 4;
+        return;
+    }
+    gText_PumpedGlyphIndex = gText_CurrentStreamCode;
+#ifdef VERSION_EUROPE
+    /* The European glyph call returns a signed adjustment to the nominal
+       horizontal advance. The box counts pixels (the wrapper makes the
+       counter and its limit halfwords at 0x60 and 0x62) rather than
+       glyphs. */
+    {
+        s32 w;
+        s32 n;
+        s32 limit;
+
+        w = object->glyph_advance_x +
+            DuelEffect_AppendEntry(object, gText_aGlyphLookup[(s16)gText_CurrentStreamCode].packed & 0x8FF0FFFF);
+        limit = (s16)object->output_limit;
+        object->pen_x = object->pen_x + w;
+        n = object->output_count + w;
+        object->output_count = n;
+        if (limit != 0) {
+            w = (s16)n + object->glyph_advance_x;
+            if (limit < w) {
+                object->status.f.flags = object->status.f.flags | TEXT_BOX_FLAG_DONE;
+            }
+        }
+    }
+#else
+#ifdef MEMORIES_PC
+    /* Game > Language's European text is spaced as the PAL font is: a few
+       letters narrower, drawn a little left in their cell (language.h). It
+       was written to wrap at the box's edge with that spacing. */
+    pal_advance = Language_Advance(object->status.f.flags, (s16)gText_CurrentStreamCode, &pal_shift);
+    object->pen_x = object->pen_x + pal_shift;
+    /* Glyphs past the retail font's have words of their own (glyphs.h). */
+    DuelEffect_AppendEntry(object, Glyphs_Word((s16)gText_CurrentStreamCode) & 0x8FF0FFFF);
+    object->pen_x = object->pen_x - pal_shift;
+#else
+    DuelEffect_AppendEntry(object, gText_aGlyphLookup[(s16)gText_CurrentStreamCode].packed & 0x8FF0FFFF);
+#endif
+    object->output_count = object->output_count + 1;
+#ifdef MEMORIES_PC
+    /* F8 07's limit: with the European text, pixels at the PAL's spacing
+       (language.h), as the PAL measures a name; else a count of letters. */
+    pal_done = Language_PastWidth(object->status.f.flags, object->channel_index, object->output_count,
+                                  object->glyph_advance_x + pal_advance, object->glyph_advance_x, object->output_limit);
+    if (object->output_limit != 0 && (pal_done >= 0 ? pal_done : object->output_count >= object->output_limit)) {
+#else
+    if (object->output_limit != 0 &&
+        object->output_count >= object->output_limit) {
+#endif
+        object->status.f.flags = object->status.f.flags | TEXT_BOX_FLAG_DONE;
+    }
+    object->pen_x = object->pen_x + object->glyph_advance_x;
+#endif
+#ifdef MEMORIES_PC
+    object->pen_x = object->pen_x + pal_advance;
+    /* A digit of a number wider than its field steps less, so the field
+       keeps its width (Text_PushFormattedDecimal, number_width.h). */
+    object->pen_x = object->pen_x - NumberWidth_Take(object->channel_index);
+#endif
+}
+
+#include "input.h"
+#include "display_effect.h"
+
+#include "duel_effect_process_entries.h"
+#include "sound.h"
+#include "display_object.h"
+#include "text_constants.h"
+
+/* Zero-initialized storage this unit owns (0x800EB0F8-0x800EB288 in North
+ * America, 0x800EAFD8-0x800EB158 in Japan). */
+DuelEffectChannel gText_aChannels[DUEL_EFFECT_CHANNEL_COUNT];
+
+/* Small global another unit owns, declared here as a common symbol the
+ * way the original read it through $gp. */
+u8 gText_PreviousGlyphKind;
+
+/* Regional value: the choice.flags bit that opens and closes the choice (0x8
+ * -> 0x10). The European build (src/game/european/) defines its own. */
+#ifndef TEXT_BOX_UPDATE_CHANNELS_CHOICE_FLAG
+#define TEXT_BOX_UPDATE_CHANNELS_CHOICE_FLAG 8
+#endif
+
+#ifndef DISPLAY_EFFECT_MENU_CONFIRM_MASK
+#ifdef VERSION_JAPAN
+#define DISPLAY_EFFECT_MENU_CONFIRM_MASK (PAD_BUTTON_CIRCLE | PAD_BUTTON_SQUARE)
+#else
+#define DISPLAY_EFFECT_MENU_CONFIRM_MASK PAD_BUTTON_CONFIRM_MASK
+#endif
+#endif
+
+/* One record pointer walks the four channels beside a down-counter. Under
+ * strength reduction GCC folds the record's prompt_object and flags
+ * accesses into a second induction register parked at offset 0x30, which is
+ * the retail shape. */
+void TextBox_UpdateChannels(void)
+{
+    DuelEffectChannel *p;
+    s32 reset_value;
+    TextGlyphLookupEntry *table;
+    s32 n;
+    s32 cnt;
+    s32 idx;
+    s32 kind;
+    s32 arg;
+    u16 f;
+
+    p = gText_aChannels;
+    n = 4;
+    reset_value = -1;
+    table = gText_aGlyphLookup;
+    do {
+        if (p->status.f.flags & DUEL_EFFECT_CHANNEL_FLAG_ACTIVE) {
+            gText_PumpedGlyphIndex = 0;
+            if ((p->status.f.flags & TEXT_BOX_FLAG_DONE) == 0) {
+                gText_PumpedGlyphIndex = reset_value;
+                cnt = -1;
+                for (;;) {
+                    TextBox_BuildStep(p);
+                    cnt++;
+                    f = p->status.f.flags;
+                    if (f & 0x2000) {
+                        if (f & TEXT_BOX_UPDATE_CHANNELS_CHOICE_FLAG) {
+                            p->prompt_object = Dialog_OpenChoice(p);
+                        }
+                        break;
+                    }
+                    if ((f & 0x1C00) == 0) {
+                        if (cnt >= gGraphics_bExtraFrameStep) {
+                            break;
+                        }
+                    } else {
+                        gText_PumpedGlyphIndex = reset_value;
+                    }
+                }
+            } else {
+                if (p->status.f.flags & TEXT_BOX_UPDATE_CHANNELS_CHOICE_FLAG) {
+                    if (gInput_awPadPressed[0] &
+                        DISPLAY_EFFECT_MENU_CONFIRM_MASK) {
+                        p->status.f.flags &= 0xFFFF ^ TEXT_BOX_UPDATE_CHANNELS_CHOICE_FLAG;
+                        DisplayObject_ReleaseIfPresent(p->prompt_object);
+                        p->prompt_object = 0;
+                        SD_SEPlayFull(0xB);
+                    }
+                }
+            }
+            arg = -1;
+            idx = gText_PumpedGlyphIndex;
+            if (idx >= 0) {
+#ifdef MEMORIES_PC
+                /* An added glyph talks like its retail letter (glyphs.h). */
+                kind = table[Glyphs_Base(idx)].hi & 7;
+#else
+                kind = table[idx].halves.upper & 7;
+#endif
+                if (kind == 4) {
+                    arg = gText_PreviousGlyphKind;
+                } else {
+                    gText_PreviousGlyphKind = kind;
+                    arg = kind;
+                }
+            }
+            DisplayEffect_ProcessMenuRecords(arg);
+            DuelEffect_ProcessEntries(p);
+        }
+        p++;
+        n--;
+    } while (n != 0);
+}
+
+/* These three reach the record through the parameter directly. What used to
+ * stand at each use was a cast of the pointer to its own type, left from when
+ * the parameter was a byte pointer; removing them is byte-identical, and
+ * measured.
+ *
+ * What does change the code is a typed local. Hoisting the record into one
+ * changes the prologue register saves under GCC 2.8.1, which is the
+ * constraint the old note here was about. */
+void TextBox_SetPos(DuelEffectChannel *record, s32 x, s32 y)
+{
+    DisplayObject *object;
+
+    object = record->render_object;
+    record->rect_x = x;
+    record->rect_y = y;
+    if (object != 0) {
+        object->xy.h.x = x;
+        object->xy.h.y = y;
+    }
+    object = record->aux_object;
+    if (object != 0) {
+        if (object->list_key == 4)
+            TextBox_UpdateOutline(record);
+        else {
+            object->xy.h.x = x;
+            object->xy.h.y = y;
+        }
+    }
+    object = record->prompt_object;
+    if (object != 0) {
+        if (object->list_key == 4)
+            DuelEffect_UpdateObjectLayout(record);
+        else {
+            object->xy.h.x = record->rect_width + x - 16;
+            object->xy.h.y = record->rect_height + y - 16;
+        }
+    }
+}
+
+#ifdef MEMORIES_PC
+/* Both build a menu's text in one go, with no frame between steps for the
+   player to press anything. A page that waits for a button (state 4: a
+   {page}, or text taller than the box) would wait here forever. The
+   console's own menus never do; a translation's may, and there the rest of
+   the text is left out, as what is past a box's last line would be. */
+static s32 TextBox_BuildAtOnceStep(DuelEffectChannel *object)
+{
+    TextBox_BuildStep(object);
+    if ((object->playback_state & DUEL_EFFECT_STATE_INDEX_MASK) == 4) {
+        object->playback_state = 0;
+        object->status.f.flags |= TEXT_BOX_FLAG_DONE;
+    }
+    return (object->status.f.flags & TEXT_BOX_FLAG_DONE) != 0;
+}
+#endif
+
+void TextBox_BuildBlocking(DuelEffectChannel *object)
+{
+    object->status.f.flags |= TEXT_BOX_FLAG_BUILD_REQUESTED;
+#ifdef MEMORIES_PC
+    while (!TextBox_BuildAtOnceStep(object)) {
+    }
+#else
+    do {
+        TextBox_BuildStep(object);
+    } while (!(object->status.f.flags & TEXT_BOX_FLAG_DONE));
+#endif
+}
+
+void TextBox_BuildBlockingWithGlyphScratch(DuelEffectChannel *object)
+{
+    object->status.f.flags |= 0xA00;
+#ifdef MEMORIES_PC
+    while (!TextBox_BuildAtOnceStep(object)) {
+    }
+#else
+    do {
+        TextBox_BuildStep(object);
+    } while (!(object->status.f.flags & TEXT_BOX_FLAG_DONE));
+#endif
+}
+
+#include "duel_effect_entry_state.h"
+/* Small globals other units own, declared here as common symbols the
+ * way the original read them through $gp. */
+s32 gDuelEffect_nCompactionRequested;
+
+#ifdef VERSION_EUROPE
+
+#endif
+
+/* The two helpers the display-object fade callbacks below share: the first-frame latch on the
+   channel's byte 0x13, and the release that frees the channel's entry slot
+   and requests an entry-list rebuild. */
+
+/* The European callbacks receive a EuropeanDuelEffectEntry: the latch byte
+   sits at 0x11 and the occupied byte at 0xF. */
+#ifdef VERSION_EUROPE
+s32 DisplayObjectFade_MarkInitialized(EuropeanDuelEffectEntry *object)
+#else
+s32 DisplayObjectFade_MarkInitialized(DuelEffectGlyphEntry *object)
+#endif
+{
+    u8 flags = object->handler_state;
+    if ((flags & DISPLAY_OBJECT_FADE_FLAG_INITIALIZED) == 0) {
+        object->handler_state = flags | DISPLAY_OBJECT_FADE_FLAG_INITIALIZED;
+        return 0;
+    }
+    return 1;
+}
+
+#ifdef VERSION_EUROPE
+void DisplayObjectFade_ReleaseChannel(EuropeanDuelEffectEntry *object)
+#else
+void DisplayObjectFade_ReleaseChannel(DuelEffectGlyphEntry *object)
+#endif
+{
+#ifndef VERSION_EUROPE
+    /* The European build does not clear the occupancy value, as in
+       TextBox_Destroy. */
+    gDuelEffect_aOccupancyValues[object->glyph_index] = 0;
+#endif
+    object->entry_flags = 0;
+    gDuelEffect_nCompactionRequested = 1;
+}
+
+#include "../psyq/rand.h"
+#include "../psyq/libgte.h"
+#include "graphics_frame_controls.h"
+#ifdef VERSION_EUROPE
+#endif
+
+#ifdef VERSION_EUROPE
+void DuelEffect_UpdateGlyphReveal(EuropeanDuelEffectEntry *record)
+{
+    /* The European entry (0x16 bytes, two-byte aligned) clears shade as
+       two halfwords, and the fade runs at half the US steps. */
+    if (DisplayObjectFade_MarkInitialized(record) == 0) {
+        record->render_mode = 2;
+        record->shade.halves[0] = 0;
+        record->shade.halves[1] = 0;
+        record->shear = 16;
+    }
+    record->shear =
+        record->shear - (u8)gGraphics_nBaseFrameStep;
+    if ((record->handler_state &
+         DISPLAY_OBJECT_FADE_FLAG_SECOND_PHASE) == 0) {
+        record->shade.corner_shade[0] =
+            record->shade.corner_shade[0] + gGraphics_nBaseFrameStep * 16;
+        if ((s8)record->shade.corner_shade[0] < 0) {
+            record->shade.corner_shade[0] = 128;
+            record->shear = 8;
+            record->handler_state |=
+                DISPLAY_OBJECT_FADE_FLAG_SECOND_PHASE;
+        }
+        record->shade.corner_shade[2] = record->shade.corner_shade[0];
+    } else {
+        record->shade.corner_shade[1] =
+            record->shade.corner_shade[1] + gGraphics_nBaseFrameStep * 16;
+        if ((s8)record->shade.corner_shade[1] < 0) {
+            record->shear = 0;
+            record->render_mode = 0;
+            record->handler_state = 0;
+        }
+        record->shade.corner_shade[3] = record->shade.corner_shade[1];
+    }
+}
+#else
+void DuelEffect_UpdateGlyphReveal(DuelEffectGlyphEntry *record)
+{
+    if (DisplayObjectFade_MarkInitialized(record) == 0) {
+        record->render_mode = 2;
+        record->shade.word = 0;
+        record->shear = 32;
+    }
+    record->shear = record->shear - gGraphics_nBaseFrameStep * 2;
+    if ((record->handler_state & DISPLAY_OBJECT_FADE_FLAG_SECOND_PHASE) == 0) {
+        record->shade.corner_shade[0] = record->shade.corner_shade[0] + gGraphics_nBaseFrameStep * 16;
+        if ((s8)record->shade.corner_shade[0] < 0) {
+            record->shade.corner_shade[0] = 128;
+            record->shear = 16;
+            record->handler_state |= DISPLAY_OBJECT_FADE_FLAG_SECOND_PHASE;
+        }
+        record->shade.corner_shade[2] = record->shade.corner_shade[0];
+    } else {
+        record->shade.corner_shade[1] = record->shade.corner_shade[1] + gGraphics_nBaseFrameStep * 16;
+        if ((s8)record->shade.corner_shade[1] < 0) {
+            record->shear = 0;
+            record->render_mode = 0;
+            record->handler_state = 0;
+        }
+        record->shade.corner_shade[3] = record->shade.corner_shade[1];
+    }
+}
+#endif
+
+#ifdef VERSION_EUROPE
+void DuelEffect_UpdateGlyphConceal(EuropeanDuelEffectEntry *p)
+{
+    s32 v;
+
+    /* The European entry sets shade as two halfwords, and the fade
+       steps by gGraphics_nBaseFrameStep * 24 where the US build steps by * 16. */
+    if (!DisplayObjectFade_MarkInitialized(p)) {
+        p->render_mode = 2;
+        p->shade.halves[0] = 0x8080;
+        p->shade.halves[1] = 0x8080;
+        p->shear = 0;
+    }
+    if (!(p->handler_state & DISPLAY_OBJECT_FADE_FLAG_SECOND_PHASE)) {
+        v = p->shade.corner_shade[0];
+        v -= gGraphics_nBaseFrameStep * 24;
+        if (v <= 0) {
+            p->handler_state |= DISPLAY_OBJECT_FADE_FLAG_SECOND_PHASE;
+            v = 0;
+        }
+        p->shade.corner_shade[0] = v;
+        p->shade.corner_shade[1] = v;
+    } else {
+        v = p->shade.corner_shade[2];
+        v -= gGraphics_nBaseFrameStep * 24;
+        if (v <= 0) {
+            DisplayObjectFade_ReleaseChannel(p);
+            v = 0;
+        }
+        p->shade.corner_shade[2] = v;
+        p->shade.corner_shade[3] = v;
+    }
+}
+#else
+void DuelEffect_UpdateGlyphConceal(DuelEffectGlyphEntry *p)
+{
+    s32 v;
+
+    if (!DisplayObjectFade_MarkInitialized(p)) {
+        p->render_mode = 2;
+        p->shade.word = 0x80808080;
+        p->shear = 0;
+    }
+    if (!(p->handler_state & DISPLAY_OBJECT_FADE_FLAG_SECOND_PHASE)) {
+        v = p->shade.corner_shade[0] - (gGraphics_nBaseFrameStep << 4);
+        if (v <= 0) {
+            p->handler_state |= DISPLAY_OBJECT_FADE_FLAG_SECOND_PHASE;
+            v = 0;
+        }
+        p->shade.corner_shade[0] = v;
+        p->shade.corner_shade[1] = v;
+    } else {
+        v = p->shade.corner_shade[2] - (gGraphics_nBaseFrameStep << 4);
+        if (v <= 0) {
+            DisplayObjectFade_ReleaseChannel(p);
+            v = 0;
+        }
+        p->shade.corner_shade[2] = v;
+        p->shade.corner_shade[3] = v;
+    }
+}
+#endif
+
+#ifdef VERSION_EUROPE
+void DuelEffect_UpdateDelayedGlyphRotation(EuropeanDuelEffectEntry *record) {
+    if (DisplayObjectFade_MarkInitialized(record) == 0) {
+        s32 a;
+        s32 b;
+
+        record->render_mode = 1;
+        a = record->local_x;
+        b = record->local_y;
+        record->rotation.axis[0] = 0;
+        record->rotation.axis[1] = 0;
+        record->rotation.axis[2] = 0;
+        record->shade.corner_shade[0] = ((s16)a >> 4) + ((s16)b >> 3) + 1;
+    }
+
+    if (!(record->handler_state & DISPLAY_OBJECT_FADE_FLAG_SECOND_PHASE)) {
+        s32 v = record->shade.corner_shade[0] - 1;
+
+        record->shade.corner_shade[0] = v;
+
+        if ((u8)v == 0) {
+            record->handler_state |= DISPLAY_OBJECT_FADE_FLAG_SECOND_PHASE;
+        }
+    } else {
+        s32 v = record->rotation.axis[0] + 4;
+
+        record->rotation.axis[2] = v;
+        record->rotation.axis[1] = v;
+        record->rotation.axis[0] = v;
+
+        if (v >= 0x40) {
+            DisplayObjectFade_ReleaseChannel(record);
+        }
+    }
+}
+#else
+void DuelEffect_UpdateDelayedGlyphRotation(DuelEffectGlyphEntry *record) {
+    if (DisplayObjectFade_MarkInitialized(record) == 0) {
+        s32 a;
+        s32 b;
+
+        record->render_mode = 1;
+        a = record->local_x;
+        b = record->local_y;
+        record->rotation.axis[0] = 0;
+        record->rotation.axis[1] = 0;
+        record->rotation.axis[2] = 0;
+        record->shade.corner_shade[0] = ((s16)a >> 4) + ((s16)b >> 3) + 1;
+    }
+
+    if (!(record->handler_state & DISPLAY_OBJECT_FADE_FLAG_SECOND_PHASE)) {
+        s32 v = record->shade.corner_shade[0] - 1;
+
+        record->shade.corner_shade[0] = v;
+
+        if ((u8)v == 0) {
+            record->handler_state |= DISPLAY_OBJECT_FADE_FLAG_SECOND_PHASE;
+        }
+    } else {
+        s32 v = record->rotation.axis[0] + 4;
+
+        record->rotation.axis[2] = v;
+        record->rotation.axis[1] = v;
+        record->rotation.axis[0] = v;
+
+        if (v >= 0x40) {
+            DisplayObjectFade_ReleaseChannel(record);
+        }
+    }
+}
+#endif
+
+#ifdef VERSION_EUROPE
+void DuelEffect_UpdateGlyphSpiralFade(EuropeanDuelEffectEntry *record, DuelEffectChannel *channel)
+{
+    s32 radius;
+    s32 value;
+    s32 next_angle;
+    u32 flags;
+    u16 *origin_x;
+    u16 *origin_y;
+
+    origin_x = &record->shade.halves[0];
+    origin_y = &record->shade.halves[1];
+
+    if (DisplayObjectFade_MarkInitialized(record) == 0) {
+        record->fade_value = 0;
+        record->render_mode = 3;
+        if ((rand() & 0xFF) >= 0x80) {
+            record->shear |= 0x40;
+        }
+        *origin_x = record->local_x;
+        *origin_y = record->local_y;
+        record->rotation.halves[0] = rand() & 0xFFF;
+        record->rotation.halves[1] = 0x100;
+        if (record->shear & 0x80) {
+            record->fade_value = 0x80;
+            record->rotation.halves[1] = 0;
+        }
+    }
+
+    flags = record->shear;
+    switch (flags & 0x80) {
+    default:
+        radius = record->rotation.halves[1] + 10;
+        if (radius < 0x140) {
+            flags &= 0x7F;
+            break;
+        }
+        DisplayObjectFade_ReleaseChannel(record);
+        return;
+    case 0:
+        radius = record->rotation.halves[1] - 10;
+        if (radius > 0) {
+            break;
+        }
+        record->local_x = *origin_x;
+        record->local_y = *origin_y;
+        record->render_mode = 0;
+        record->handler_state = 0;
+        return;
+    }
+    /* Both arms join at the copy; the wrapper weights value so it keeps
+       the first saved register ahead of record. */
+    do {
+        value = radius;
+    } while (0);
+
+    record->rotation.halves[1] = radius;
+    if (radius >= 0xA1) {
+        value = 0xA0;
+    }
+    record->fade_value = (0xA0 - value) * 0x80 / 0xA0;
+
+    if (flags & 0x40) {
+        flags &= 0x3F;
+        next_angle = record->rotation.halves[0] - flags;
+    } else {
+        next_angle = record->rotation.halves[0] + flags;
+    }
+    value = next_angle & 0xFFF;
+    record->rotation.halves[0] = value;
+    record->local_x =
+        *origin_x + rcos(value) * radius / 0x1000;
+    record->local_y =
+        *origin_y + rsin(value) * radius / 0x1000;
+}
+
+void DuelEffect_StartGlyphSpiralReveal(EuropeanDuelEffectEntry *record, DuelEffectChannel *channel)
+{
+    record->shear = (rand() & 0x1F) + 8;
+    record->shear = (rand() & 0x1F) + 32;
+    record->handler_state = 4;
+    DuelEffect_UpdateGlyphSpiralFade(record, channel);
+}
+
+void DuelEffect_StartGlyphSpiralConceal(EuropeanDuelEffectEntry *record, DuelEffectChannel *channel)
+{
+    record->shear = ((rand() & 0x1F) + 8) | -0x80;
+    record->shear = ((rand() & 0x1F) + 32) | -0x80;
+    record->handler_state = 4;
+    DuelEffect_UpdateGlyphSpiralFade(record, channel);
+}
+
+void DuelEffect_UpdateGlyphLinearFade(EuropeanDuelEffectEntry *record)
+{
+    s32 value;
+
+    if (DisplayObjectFade_MarkInitialized(record) == 0) {
+        record->render_mode = 3;
+        value = record->shear;
+        record->fade_value = 0;
+        if (value != 0) {
+            record->fade_value = 0x80;
+        }
+    }
+
+    value = record->fade_value;
+    if (record->shear != 0) {
+        value -= 5;
+        if (value <= 0) {
+            DisplayObjectFade_ReleaseChannel(record);
+            return;
+        }
+    } else {
+        value += 5;
+        if (value >= 0x80) {
+            record->render_mode = 0;
+            record->handler_state = 0;
+            return;
+        }
+    }
+    record->fade_value = value;
+}
+
+void DuelEffect_UpdateGlyphFadeIn(EuropeanDuelEffectEntry *record)
+{
+    record->shear = 0;
+    DuelEffect_UpdateGlyphLinearFade(record);
+}
+
+void DuelEffect_UpdateGlyphFadeOut(EuropeanDuelEffectEntry *record)
+{
+    record->shear = 0x80;
+    DuelEffect_UpdateGlyphLinearFade(record);
+}
+#endif
+
+#include "duel_effect_entry_state.h"
+#include "main_modes.h"
+#include "duel_effect_process_entries.h"
+
+/* Zero-initialized storage this unit owns at 0x800EB288-0x800EF668 in the
+ * US build; the European builds place the battle models right after
+ * gText_aChannels instead. A regional wrapper selects its own entry record
+ * and count through DUEL_EFFECT_ENTRY_STORAGE_TYPE/COUNT. */
+DUEL_EFFECT_ENTRY_STORAGE_TYPE gDuelEffect_aEntries[DUEL_EFFECT_ENTRY_STORAGE_COUNT];
+AnimatedBattleModelProperties gMain_aAnimatedBattleModels[2];
+
+#ifndef DUEL_EFFECT_PROCESS_ENTRY_TYPE
+#define DUEL_EFFECT_PROCESS_ENTRY_TYPE DuelEffectEntry
+#endif
+
+void DuelEffect_ProcessEntries(DuelEffectChannel *channel)
+{
+    DUEL_EFFECT_PROCESS_ENTRY_TYPE *p;
+    DUEL_EFFECT_PROCESS_ENTRY_TYPE *q;
+    DUEL_EFFECT_PROCESS_ENTRY_TYPE *s;
+    DUEL_EFFECT_PROCESS_ENTRY_TYPE *e;
+
+    p = channel->entry_begin;
+    gDuelEffect_nCompactionRequested = 0;
+
+    while (p->entry_flags & DUEL_EFFECT_ENTRY_FLAG_ACTIVE) {
+        if (p->handler_state != 0) {
+            gDuelEffect_EntryHandlers[p->handler_state & DUEL_EFFECT_ENTRY_HANDLER_INDEX_MASK](
+                p, channel);
+        }
+        p++;
+    }
+
+    if (gDuelEffect_nCompactionRequested != 0) {
+        q = &gDuelEffect_aEntries[channel->entry_range_start];
+        e = channel->entry_write_cursor;
+        s = q;
+        while (s != e) {
+            if (s->entry_flags & DUEL_EFFECT_ENTRY_FLAG_ACTIVE) {
+                *q = *s;
+                q++;
+            }
+            s++;
+        }
+        channel->entry_write_cursor = q;
+        q->entry_flags = 0;
+    }
+}
+
+#include "display_effect.h"
+#include "menu_record.h"
+#ifdef VERSION_JAPAN
+#include "high_memory_addresses.h"
+#include "shared_work_base.h"
+#endif
+
+s8 *DisplayEffect_ResetMenuRecords(void)
+{
+    s32 i;
+    s32 column;
+#ifdef VERSION_JAPAN
+    s32 has_more;
+#else
+    s32 empty;
+    s8 *entry;
+#endif
+
+    for (i = MENU_RECORD_COUNT - 1; i >= 0; i--) {
+        MenuRecord *record = &gDisplayEffect_aMenuRecords[i];
+
+        record->effect_id = -1;
+        record->variant_update_flags = 0;
+        record->requested_variant = 0;
+        record->variant_update_counter = 0;
+        for (column = 2; column >= 0; column--) {
+            record->grid[0][column] = 0;
+            record->grid[1][column] = 0;
+            record->grid[2][column] = 0;
+            record->grid[3][column] = 0;
+        }
+    }
+
+#ifdef VERSION_JAPAN
+    i = 0;
+    do {
+        /* s8 store: through the u8 arena the -1 is materialised as 255. */
+        ((s8 *)gRuntime_pSharedWorkBase)[0x7FFF0 + i] = -1;
+        i++;
+        has_more = i < DISPLAY_EFFECT_VRAM_SLOT_COUNT;
+    } while (has_more);
+    /* The final false loop predicate is the Japanese null return. */
+    return (s8 *)has_more;
+#else
+    empty = -1;
+    i = DISPLAY_EFFECT_VRAM_SLOT_COUNT - 1;
+    entry = gDisplayEffect_CachedResourceIds + i;
+    do {
+        *entry = empty;
+        i--;
+        entry--;
+    } while (i >= 0);
+    return entry;
+#endif
+}

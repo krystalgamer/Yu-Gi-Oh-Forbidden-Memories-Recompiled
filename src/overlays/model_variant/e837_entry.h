@@ -1,0 +1,59 @@
+#ifndef MEMORIES_DECOMP_MODEL_VARIANT653_ENTRY_H
+#define MEMORIES_DECOMP_MODEL_VARIANT653_ENTRY_H
+
+#include "../../types.h"
+#include "model_variant.h"
+#include "../../game/model_slot_getters.h"
+#include "../../game/model_slot_support.h"
+#include "../../game/model_update_view_metrics.h"
+#include "../../game/camera_view.h"
+#include "../../psyq/sdk_internal.h"
+#include "../../game/model_scene_runtime.h"
+#include "../../game/model_texture_upload.h"
+#include "../../game/gpu_packets.h"
+#include "../../game/graphics_packet_submission.h"
+#include "../../psyq/libhmd.h"
+#include "../../psyq/string.h"
+
+/* ModelVariantBurst here: an effect record. */
+
+/* The work area: the command, the slot, the textured quad, the cone
+ * triangle, the line, the shell grid, the cone ring and the sphere grid.
+ * The flags hold the next shell, the drop counter and the cones-released
+ * flag. Then come the record counts, the other slot's position and four
+ * record arrays: the swinging emitters, the shells they drop, the cones and
+ * the line spheres. Shells, cones and spheres are indexed by the sum of the
+ * emitter and child indices. */
+typedef struct {
+    ModelVariantEntryHead head;
+    s32 direction;
+    s32 other_slot;
+    s32 shadow;
+    s16 delay;
+    u16 radius, height;
+    ModelVariantTextureIds textures;
+    u16 unknown_26;
+    POLY_GT4 quad;
+    POLY_G3 tri;
+    GsGLINE line;
+    SVECTOR shell[17][7];
+    SVECTOR ring[17];
+    SVECTOR sphere[9][9];
+    u8 flags[5];
+    u8 emitter_count, shell_count, cone_count;
+    SVECTOR target;
+    ModelVariantBurst emitters[1];
+    ModelVariantBurst shells[32];
+    ModelVariantBurst cones[8];
+    ModelVariantBurst spheres[8];
+} Model653State;
+
+extern MATRIX GsIDMATRIX;
+extern GsIMAGE gModelVariant653_Image;
+/* One 0xC-byte command row: the start delay, the radius, the height, the
+ * shell colour and the line colour. */
+extern ModelVariantTwoColorCommand gModelVariant653_aConfigs[];
+
+s32 ModelVariant653_HandleRequest(Model653State *context, s32 command);
+
+#endif

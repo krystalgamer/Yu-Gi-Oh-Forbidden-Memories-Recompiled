@@ -79,10 +79,22 @@ The call graph closes the family:
 All thirteen share the selected 66-byte location record, live camera,
 location objects, marker, transition accumulators, and map state.
 
-The merged unit keeps two same-symbol views of `D_801695F8`:
-`D_801695F8_objects` stores and releases display-object pointers, while
-`D_801695F8_words` preserves the setter's zero-only word stores. The latter
-does not contradict the pointer view; it never reads an element.
+The Japanese and every PAL `overworld_before_coup`/`overworld_after_coup`
+image keep these thirteen functions together at module offset `0x4`, in NA
+order and under the same profile, so each builds `set_location.c` as the
+same single object as NA, Japan through its
+`../japanese/overworld/set_location.c` wrapper (#39) and every PAL image
+directly with a `VERSION_EUROPE` entry define. These replaced thirteen
+per-directory wrappers and their `VERSION_*_CAMPAIGN_MAP_*` guards. The
+before- and after-coup images of each region share the one Japanese wrapper
+directory, which also holds the alternate pair's two wrappers, or the same PAL
+entry defines, which the alternate pair's two sources also take. Only the
+region macro remains, which still selects the label render mode and Japan's
+fast-camera, cancel and confirm buttons.
+
+`gCampaignMap_apExitObjects` is one bounded pointer array: the location
+setter's zero stores and the exit-sprite spawn/release accesses all use it
+(see `notes/overlays/live-state-data.md` for the two views it replaced).
 
 `CampaignMap_MoveCameraDpad` has no established live dispatch. The active
 `CampaignMap_UpdateLocation` path does not call it, and an aligned-word scan of
@@ -151,11 +163,11 @@ currently enter function interiors, and one enters location-table data:
 | `0x80168A48` | `CampaignMap_StartCameraTween + 0x18C` |
 | `0x80168624` | `CampaignMap_CreateLocationMarker + 0x9C` |
 | `0x80168040` | `CampaignMap_ClearLocationObjects + 0x3C` |
-| `0x8004EB9C` | `func_8004EB00 + 0x9C`, not the current story-flag tester |
-| `0x80065B24` | `func_80065928 + 0x1FC`, not an established sound API |
-| `0x80066574` | `func_80066564 + 0x10` |
+| `0x8004EB9C` | `Model_UpdateAnimatedBattle + 0x9C`, not the current story-flag tester |
+| `0x80065B24` | `Model_DrawTwoSidedSemiFt3Primitives + 0x1FC`, not an established sound API |
+| `0x80066574` | `Model_DrawTwoSidedSemiFt3WindowRecordPrimitives + 0x10` |
 | `0x80021EA4` | `DuelScene_UpdateResultRewards + 0x5B4` |
-| `0x80065BFC` | `func_80065BCC + 0x30` |
+| `0x80065BFC` | `Model_DrawTwoSidedSemiGt3Primitives + 0x30` |
 | `0x800158C8` | `Fade_InitOut + 0x10` |
 
 Those targets are present in the actual encoded JAL instructions, not merely
@@ -203,9 +215,9 @@ both verified images, with SHA-256
 The alternate table at `0x1E54-0x2274` is identical to the active table at
 `0x11A8-0x15C8`, and to both variant copies, with SHA-256
 `0259a2516466fd98262c69a1f4da03d22fec71b9f4e125adea7925fe35220c12`.
-The following bytes at `0x2274-0x22C7` are now a shared C-owned alternate
-controller state record. `D_8016A2C8` and `D_8016A2C9` remain at the aligned
-start of the generated raw tail; both are initially zero in both variants.
+The following bytes at `0x2274-0x22C9` are the alternate controller state,
+zero in both variants: `alternate_location_tick.c` declares it as common
+storage, through `gCampaignMapAlt_LocationPrev` and `D_8016A2C9`.
 Variant differences start at `0x22CA`. Identical local bytes do not prove
 identical usable runtime behavior when raw callees and external state remain
 unresolved.

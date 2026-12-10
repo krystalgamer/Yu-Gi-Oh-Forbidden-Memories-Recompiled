@@ -18,8 +18,6 @@ extern DisplayObject *TRANSLATED_G32 gFreeDuel_apSparklePool[
 ];
 extern DisplayObject *TRANSLATED_G32 gFreeDuel_pCursorWidget;
 
-/* The linker symbol names the live low byte; module_state.c owns its complete
- * four-byte initialized storage so the following raw tail keeps its offset. */
 extern u8 gFreeDuel_bScreenFlags;
 
 #endif

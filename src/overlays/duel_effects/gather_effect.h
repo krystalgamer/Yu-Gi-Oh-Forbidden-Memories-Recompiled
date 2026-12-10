@@ -4,8 +4,8 @@
 #include "../../types.h"
 #include "../../psyq/libgte.h"
 
-/* The single descriptor at D_8015A5F8 that effect id 14 reads. Every field
- * is named for the call argument or store func_801481A8 reads it into; the
+/* The single descriptor at gDuelEffect_GuardianStarBonusConfig that effect id 14 reads. Every field
+ * is named for the call argument or store DuelEffect_RunGuardianStarBonus reads it into; the
  * effect's name follows its particle velocities, which point at the
  * origin. */
 typedef struct {
@@ -20,7 +20,7 @@ typedef struct {
 
 /* The effect's working state in the request buffer. */
 typedef struct {
-    GatherEffectDescriptor *G32 descriptor; /* 0x000 */
+    GatherEffectDescriptor *descriptor; /* 0x000 */
     SVECTOR particles[32];              /* 0x004 */
     SVECTOR velocities[32];             /* 0x104 */
     SVECTOR curves[2][4];               /* 0x204 */
@@ -41,10 +41,16 @@ typedef struct {
     u16 particle_b_count;               /* 0x956 */
     u16 scale;                          /* 0x958 */
     u16 step;                           /* 0x95A */
-    u8 colors[32][4];                   /* 0x95C */
-    u8 color[4];                        /* 0x9DC */
-    u8 colors_b[48][4];                 /* 0x9E0 */
+    CVECTOR colors[32];                 /* 0x95C */
+    CVECTOR color;                      /* 0x9DC */
+    CVECTOR colors_b[48];               /* 0x9E0 */
 } GatherEffectState;
+
+typedef char GatherEffectState_colour_offsets_must_match[
+    OFFSETOF(GatherEffectState, colors) == 0x95C &&
+    OFFSETOF(GatherEffectState, color) == 0x9DC &&
+    OFFSETOF(GatherEffectState, colors_b) == 0x9E0 ? 1 : -1
+];
 
 /* The update's stack frame: the matrix, packet, vectors and quad it hands
  * the helpers, in the order the frame lays them out. */
@@ -56,8 +62,5 @@ typedef struct {
     VECTOR scale;           /* 0x58 */
     SVECTOR quad[4];        /* 0x68 */
 } GatherEffectFrame;
-
-extern GatherEffectDescriptor D_8015A5F8;
-extern VECTOR D_80146024;
 
 #endif

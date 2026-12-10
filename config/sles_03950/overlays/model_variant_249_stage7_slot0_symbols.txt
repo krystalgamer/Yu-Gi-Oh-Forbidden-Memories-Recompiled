@@ -1,0 +1,6 @@
+// Italian MODEL.MRG model 249 (record 249), sector 68904, header 419, loaded at 0x8013B000; built from the French source layout of french_model_variant_249_stage7_slot0.
+ModelVariant402_HandleRequest = 0x8013B004; // type:func size:0x11D8 defined:true
+FrenchModelVariant419_DrawSwarm = 0x8013C1DC; // type:func size:0x594 defined:true
+FrenchModelVariant419_DrawQuads = 0x8013C770; // type:func size:0x4DC defined:true
+gModelVariant402_aImages = 0x8013CC4C; // type:u8 size:0xFC defined:true
+gModelVariant402_aConfigs = 0x8013CD48; // type:u8 size:0x32B8 defined:true

@@ -1,0 +1,11 @@
+address,size,name,status,module,notes
+0x8017B004,0x1174,ModelVariant425_HandleRequest,matching_c,overlay/model_variant_259_stage8_slot1,Complete module byte identity and section-defined C ownership verified.
+0x8017C178,0x3F0,ModelVariant425_DrawSheet,matching_c,overlay/model_variant_259_stage8_slot1,Complete module byte identity and section-defined C ownership verified.
+0x8017C568,0x9AC,ModelVariant425_DrawSpiral,matching_c,overlay/model_variant_259_stage8_slot1,Complete module byte identity and section-defined C ownership verified.
+0x8017CF14,0x9E4,ModelVariant425_DrawRays,matching_c,overlay/model_variant_259_stage8_slot1,Complete module byte identity and section-defined C ownership verified.
+0x8017D8F8,0x3C8,ModelVariant425_DrawWebs,matching_c,overlay/model_variant_259_stage8_slot1,Complete module byte identity and section-defined C ownership verified.
+0x8017DCC0,0x634,ModelVariant425_DrawRibbons,matching_c,overlay/model_variant_259_stage8_slot1,Complete module byte identity and section-defined C ownership verified.
+0x8017E2F4,0x70C,ModelVariant425_DrawBand,matching_c,overlay/model_variant_259_stage8_slot1,Complete module byte identity and section-defined C ownership verified.
+0x8017EA00,0x314,ModelVariant425_DrawSpokeRings,matching_c,overlay/model_variant_259_stage8_slot1,Complete module byte identity and section-defined C ownership verified.
+0x8017ED14,0x380,ModelVariant425_DrawExpandingRings,matching_c,overlay/model_variant_259_stage8_slot1,Complete module byte identity and section-defined C ownership verified.
+0x8017F094,0x368,ModelVariant425_DrawQuad,matching_c,overlay/model_variant_259_stage8_slot1,Complete module byte identity and section-defined C ownership verified.

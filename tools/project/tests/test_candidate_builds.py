@@ -72,6 +72,29 @@ class CandidateFingerprintTests(unittest.TestCase):
         self.assertNotEqual(payload, changed)
 
 
+class CandidateTargetTests(unittest.TestCase):
+    GENERATED = (
+        '.include "macro.inc"\n\n.set noreorder\n\n'
+        '.section .text, "ax"\n\n'
+        "nonmatching func_A, 0x4\n\nglabel func_A\n"
+        "    /* 0 80010000 0800E003 */  jr $ra\nendlabel func_A\n\n"
+        "nonmatching func_B, 0x4\n\nglabel func_B\n"
+        "    /* 4 80010004 00000000 */  nop\nendlabel func_B\n"
+    )
+
+    def test_target_is_cut_from_a_grouped_generated_file(self) -> None:
+        self.assertEqual(
+            candidate_builds.target_text(self.GENERATED, "func_B"),
+            '.include "macro.inc"\n\n.set noreorder\n\n'
+            '.section .text, "ax"\n\n'
+            "nonmatching func_B, 0x4\n\nglabel func_B\n"
+            "    /* 4 80010004 00000000 */  nop\nendlabel func_B\n",
+        )
+
+    def test_absent_function_has_no_target(self) -> None:
+        self.assertIsNone(candidate_builds.target_text(self.GENERATED, "func_C"))
+
+
 class CandidateContractTests(unittest.TestCase):
     def test_missing_bundle_directory_is_valid_when_no_notes_remain(self) -> None:
         with tempfile.TemporaryDirectory(dir=REPOSITORY / "tmp") as directory:
@@ -602,16 +625,16 @@ extern int sdk_call(int value);
     ) -> None:
         with tempfile.TemporaryDirectory(dir=REPOSITORY / "tmp") as directory:
             source = Path(directory) / "candidate.c"
-            text = "void candidate(void) { D_8009B074 = p; }\n"
+            text = "void candidate(void) { gModel_pCurrentEffectKey = p; }\n"
             source.write_text(text, encoding="utf-8")
 
             self.assertEqual(
                 candidate_builds.candidate_contract_symbols(
                     source,
                     text,
-                    ["D_8009B074", "D_8009B078"],
+                    ["gModel_pCurrentEffectKey", "gModel_bEffectKeyCount"],
                 ),
-                ["D_8009B074"],
+                ["gModel_pCurrentEffectKey"],
             )
 
     def test_packet_cursor_configured_used_contract_survives_header_centralization(

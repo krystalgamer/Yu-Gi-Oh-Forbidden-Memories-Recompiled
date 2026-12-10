@@ -1,0 +1,85 @@
+name: german_options
+sha1: 3fc2e24db23ce2581b45514e51f027f0b593f8ae
+
+options:
+  basename: german_options
+  base_path: ../../..
+  target_path: tmp/overlays/german_options/module.bin
+  elf_path: tmp/overlays/german_options/build/german_options.elf
+  platform: psx
+  compiler: PSYQ
+  endianness: little
+  asm_path: tmp/overlays/german_options/asm
+  src_path: src
+  build_path: tmp/overlays/german_options/build
+  asset_path: tmp/overlays/german_options/assets
+  cache_path: tmp/overlays/german_options/cache
+  data_path: data
+  nonmatchings_path: nonmatchings
+  matchings_path: matchings
+  ld_script_path: tmp/overlays/german_options/german_options.ld
+  generated_asm_macros_directory: tmp/overlays/german_options/include
+  lib_path: tmp/overlays/german_options/lib
+  o_path: tmp/overlays/german_options/build
+  undefined_funcs_auto_path: tmp/overlays/german_options/undefined_funcs_auto.txt
+  undefined_syms_auto_path: tmp/overlays/german_options/undefined_syms_auto.txt
+  symbol_addrs_path:
+    - config/sles_03949/overlays/options_symbols.txt
+  find_file_boundaries: false
+  check_consecutive_segment_types: false
+  o_as_suffix: true
+  use_legacy_include_asm: false
+  create_asm_dependencies: true
+  ld_dependencies: true
+  extensions_path: tools/splat_extensions
+  subalign: 1
+  section_order:
+    - ".text"
+    - ".rodata"
+    - ".data"
+    - ".sdata"
+    - ".sbss"
+    - ".bss"
+
+segments:
+  - name: module_header
+    type: code
+    start: 0x0
+    vram: 0x80168000
+    align: 4
+    subsegments:
+      - [0x0, .data, overlays/options/module_header]
+  - name: options_screen
+    type: code
+    start: 0x4
+    vram: 0x80168004
+    # The screen state ends on a byte (+0x11FD).
+    align: 1
+    subsegments:
+      - [0x4, c, overlays/options/options_screen]
+      - [0x1040, .data, overlays/options/options_screen]
+      # Linker fill between objects, not data.
+      - [0x104F, pad]
+      - [0x1050, bss_commons, overlays/german_options/options_screen_commons]
+  - name: unclassified_tail
+    type: code
+    start: 0x11FD
+    vram: 0x801691FD
+    align: 1
+    subsegments:
+      - [0x11FD, bin, overlays/german_options/unclassified_tail]
+  - name: options_suffix
+    type: code
+    start: 0x1D78
+    vram: 0x80169D78
+    align: 4
+    subsegments:
+      - [0x1D78, c, overlays/options/options_suffix]
+  - name: unclassified_suffix
+    type: code
+    start: 0x1F74
+    vram: 0x80169F74
+    align: 4
+    subsegments:
+      - [0x1F74, data, overlays/german_options/unclassified_suffix]
+  - [0x3000]

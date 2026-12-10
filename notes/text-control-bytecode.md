@@ -4,11 +4,20 @@
 
 `TextBox_BuildStep` interprets the byte streams behind text-box records.
 Bytes below `0xF0` are printable glyph codes. Bytes `0xF0..0xFF` dispatch
-through the sixteen function pointers beginning at `D_80090F18`.
+through the sixteen function pointers beginning at `gText_apfnPrimaryCommands`.
 
-`D_80090F18` is the address of entry 27 within the 47-entry secondary command
+In North America, this alias is entry 27 within the 47-entry secondary command
 table `D_80090EAC`. This fixes the mapping without inferring it from text
 alignment: F0 selects entry 27, F1 entry 28, through FF entry 42.
+
+The shared current-code, disposition and choice-layout callback contracts,
+including the different European primary-table offset, are documented in
+[text-command-state.md](text-command-state.md).
+
+The text-selected image/tween states and their separate scene-script
+dispatch table are documented in
+[text-script-bridge.md](text-script-bridge.md), including their distinct
+operand formats and optional completion wait.
 
 The complete secondary table now uses
 `void (*)(DuelEffectChannel *)`, matching the record that
@@ -58,6 +67,14 @@ Opcode `0x10` selects `DuelEffect_PlaySoundCommand`, while opcode `0x15`
 selects the fade command. The different byte counts are therefore expected;
 describing F8 as `F8 xx yy` or as a position/style command is incorrect.
 
+The file, BGM-fade and CD-sound callback predicates and polling phases are
+documented in [text-media-waits.md](text-media-waits.md). The CD poll budget
+is not a count of restarted playback requests.
+
+The F6-selected record continuation, wait/transition callbacks and partial
+release contract are documented in
+[text-display-effect-states.md](text-display-effect-states.md).
+
 ## Campaign-flag command
 
 F9 first reads one `u16 flag_command`.
@@ -82,7 +99,7 @@ the two-word conditional form.
 
 FA has no operand. `Text_StartPageWait` sets state 4 and yields.
 
-State-table entry 4 (`func_800375A4`) performs the actual wait:
+State-table entry 4 (`Text_WaitForPageAdvance`) performs the actual wait:
 
 1. on first entry it sets the state latch, initializes a ten-frame
    Square-held countdown, and creates the shared choice/page cursor with
@@ -100,6 +117,9 @@ after FA.
 This establishes the code path behind the observed blinking “press X” arrow
 and page advance without naming the two shared state callbacks more narrowly
 than their full table roles.
+
+The raw entry-control setter, slot-3 clear handoff and shared signed-byte
+hold countdown are detailed in [text-page-transition.md](text-page-transition.md).
 
 ## Choice setup and selected jump
 
@@ -139,10 +159,8 @@ following 16-bit table; `DE 15` is target `0x15DE` for choice zero.
 
 ## Nested streams and completion
 
-FC reads a little-endian offset and writes the next stream slot as the
-current slot's high half with that offset below it
-(`streams[c + 1] = (streams[c] & 0xFFFF0000) | offset`), so the pushed stream
-is in the same 64 KB bank as the text that pushes it; then it increments the
+FC reads a little-endian offset, combines it with the current stream
+cursor's high half, stores the result in the next slot, and increments the
 signed stream-depth byte. String 1350 contains `FC 5A 12`, which pushes offset
 `0x125A`.
 
@@ -158,14 +176,98 @@ FF decrements stream depth:
 FF is therefore both a nested-stream return and the final terminator. Calling
 it simply “end” is accurate only for the outermost stream.
 
+## Regional choice-command setup and input handoff
+
+The Japanese inventory's old `func_800382A8` label at `0x800382A8`
+(`0x124` bytes) identifies the already-canonical `Text_HandleChoiceCommand`
+definition in the actual Japanese `duel_effect_text.c` wrapper. It is
+not a new function, ABI or native alias. The North American definition is at
+`0x80038BF0`; the European definition is at `0x800389F0` (`0x80038BF0`
+in the other PAL images). Source ownership, grouped order and named
+`gcc_2_8_1_g8_split` profiles remain unchanged. FB is established by the NA
+initialized table; this inventory alignment does not assign a regional opcode.
+
+The command, options byte and published control byte have distinct domains:
+
+- `TEXT_CHOICE_COMMAND_COUNT_MASK` (`7`) publishes the raw three-bit count.
+  It is neither validated nor clamped to the four enabled-mask bits; zero
+  and counts above four retain their original behavior.
+- `TEXT_CHOICE_COMMAND_HAS_OPTIONS` (`0x08`) consumes an options byte
+  **before** testing `TEXT_CHOICE_COMMAND_BRANCH` (`0x80`). This also applies
+  when both bits are set. Without the options byte, the local defaults to
+  `TEXT_CHOICE_OPTIONS_ENABLED_MASK` (`0x0F`).
+- During setup, the options low nibble becomes the enabled mask.
+  `TEXT_CHOICE_OPTIONS_INPUT_FLAG` (`0x80`) sets the shared input byte to
+  exactly `1`; it is not the command's selected-branch bit and is not the
+  later `DIALOG_CHOICE_INPUT_CANCELLED` status, despite sharing its value.
+  No new input producer or external-input protocol is inferred.
+- `DIALOG_CHOICE_CONTROL_MASK` (`0xF0`) publishes the control high nibble.
+  `DIALOG_CHOICE_CONTROL_LAYOUT_MASK` (`0x30`) remains a raw masked value,
+  not a shifted enum or Boolean. `DuelEffect_UpdateObjectLayout` uses it
+  directly in Japan/PAL and with the existing row-specific arithmetic in
+  NA. `Text_TryCompleteChoiceLayout` changes the count to two when those
+  bits are nonzero, only after comparing the rendered line count with the
+  originally published count and clearing the pending callback.
+- `DIALOG_CHOICE_CONTROL_RETAIN_HIGHLIGHT` (`0x40`) leaves the current
+  highlight object stored at channel `+0x30` after an enabled choice is
+  accepted. State is still written to zero. With the bit clear, the object
+  is released, its pointer cleared and state set to three. This bit does
+  not bypass disabled-choice rejection or describe eventual caller cleanup.
+
+Setup still publishes disposition before consuming operands, resets selection,
+input and line state in the original order, installs the same volatile-channel
+layout callback and sets channel bit `0x1000`. That channel bit has other text
+uses; it is not renamed as an exclusively choice-owned flag. NA/Japan clear
+both occupancy value and matching marker; PAL omits only the occupancy clear.
+The branch path still skips the signed selected index times two and calls the
+existing regional cursor-offset helper. No new bounds, input normalization,
+table entries, layout fields or constructor/release behavior are introduced.
+
+## Canonical channel stream-storage names
+
+stream_index names the channel's original s8 stream_58 at +0x58, matching
+the then-existing narrow TextStreamOwner.stream_index. root_stream named its
+original stored u8 pointer text_00 at +0x00 (now streams[0] of the channel's
+u8 *streams[8] stack, which replaced root_stream, the 0x04-0x1F padding and
+TextStreamOwner; see duel-effect-structures.md, "Runtime: the text stream
+stack"): it is the mutable cursor for slot zero, NOT a saved immutable
+root-string base. decimal_buffer names
+the original u8 text_44[0x0D] at +0x44. No pointer array, stack allocation,
+record layout or narrow-view field is added or changed.
+
+BuildStep stores zero to stream_index and the selected bank pointer to
+streams[0] on first build. All ordinary byte/halfword readers, U32LE
+included, select the same pointer word with the signed byte. Cursor updates, secondary dispatch and command
+operand order remain exactly as before.
+
+FC retains the current slot's high half AFTER its two-byte operand read,
+not the previous contents of the next slot. FD retains its own original
+current-slot replacement. FF keeps signed decrement, the below-zero
+completion test, original flags and disposition. Staged-string push keeps
+its special unsigned-byte increment/store followed by the signed slot
+cast and pointer-slot return. No underflow, overflow or slot bound is
+introduced; the eight-slot streams array is a layout bound, not a validated
+depth limit.
+
+Selected-card expansions, formatted decimal and the PAL-only player-name
+push retain their original index/store order, bank expressions and native
+wrappers. The display-effect command, like the byte/U32 readers, now
+takes the channel and its stream_index (the former EffectObject.depth). The new names identify existing storage, not a unified parser
+or new stream-lifetime policy.
+
+The existing campaign-duel fixture changes five identifier words only:
+three stream-zero cursor accesses, one selector access and the existing
+stream-zero docstring label. All numeric expectations, snapshots, mutation
+logic, assertions and scenarios remain unchanged; no fixture is run locally.
+
 ## States that read operands
 
 F7 itself takes one byte, but four of the states it can set read operands
 of their own from the stream when they start
-(`duel_effect_state_callbacks.c`): state 5 (`func_8003767C`) a `u16`, and a
+(`duel_effect_state_callbacks.c`): state 5 (`Text_StageScriptImage`) a `u16`, and a
 byte and another `u16` when that first word has bit `0x8000`; state `0x0B`
-(`func_8003771C`) three `u16`s; states `0x0F` and `0x10` (`func_800379F8`, a
-pause, and `func_80037A58`, a screen shake) one `u16`, their length in
+(`Text_StartViewportTween`) three `u16`s; states `0x0F` and `0x10` (`Text_WaitForDelay`, a
+pause, and `Text_WaitWithViewportShake`, a screen shake) one `u16`, their length in
 frames. Decoding the text needs them: `tools/pc/text_listing.py` writes
 them as part of the `{state ...}` code ([translations](translation.md)).
 

@@ -1,14 +1,15 @@
 # Decompilation Progress
 
 The root [`README.md`](../README.md) contains the current high-level matching
-totals. Its marked progress section is generated from the authoritative
-function inventory rather than maintained by hand.
+totals for all three supported regional executables. Its marked progress
+section is generated from tracked target metadata rather than maintained by
+hand.
 
 There are two reporting families, not just the README table:
 
 | Generator | Outputs | Contents |
 |---|---|---|
-| `make progress` | Marked section of `README.md`; ignored `tmp/reports/progress.json` | Resident and configured-overlay function/byte metrics |
+| `make progress` | Marked section of `README.md`; ignored `tmp/reports/progress.json` | North American inventory/overlay metrics plus Japanese and European exact-C and resident-text metrics |
 | `make global-usage` | `notes/global-usage.csv` | Global names, function identity/status, evidence paths, access widths, and source contexts |
 
 For a scheduled report refresh, synchronize with master and run both generators
@@ -33,6 +34,10 @@ make a direct `make check-progress` or `make check-global-usage` invocation
 non-failing. Read the actual error rather than assuming every failure is
 ordinary snapshot drift; split/inventory disagreements need investigation.
 
+Live progress totals are not unit-test baselines. Do not pin their function,
+overlay or byte counts in regression assertions: independent matching PRs
+legitimately advance those totals and must not require snapshot-test rewrites.
+
 Matching C is measured against the game-owned C-decompilation targets: accepted
 matching C plus unresolved assembly that has not been independently classified
 as handwritten. Evidence-backed handwritten game assembly is reported
@@ -41,6 +46,26 @@ C-decompilation target. This classification describes reconstruction progress,
 not native portability: a PC port would still need portable replacements for
 those platform-specific routines. Identified Psy-Q CRT/SDK functions likewise
 remain outside the game-code totals.
+
+The Japanese target has its own
+[`functions.csv`](../config/slpm_86398/functions.csv) and five overlay
+inventories. Its generated report verifies matching-C ranges against the
+regional manifests, unmatched functions against the generated resident split,
+and ownership against
+[`function_regions.json`](../config/slpm_86398/function_regions.json).
+Japanese denominators come from Japanese boundaries, not North American
+byte totals. The target SHA-256 for each region comes from its tracked image
+map. See [function-inventories.md](function-inventories.md) for the reusable
+version-neutral inventory scaffold and refresh procedure.
+
+The European target has its own
+[`functions.csv`](../config/sles_03947/functions.csv). Its generated report
+verifies matching-C ranges against the European manifest, unmatched functions
+against the generated resident split, and ownership against
+[`function_regions.json`](../config/sles_03947/function_regions.json).
+European denominators likewise come from European function boundaries rather
+than North American byte totals. Runtime-overlay inventories are not yet
+tracked for this region.
 
 ## Unchanged matching counts do not imply fresh reports
 
@@ -54,7 +79,7 @@ input to the report.
 rename, declaration change, or translation-unit grouping can therefore alter
 the CSV while every README count and byte total stays the same. For example,
 replacing `D_8009B220 = 0x8000` with the equal-valued named flag in
-[`duel_magic_effect_dispatch.c`](../src/game/duel_magic_effect_dispatch.c)
+[`duel_scene.c`](../src/game/duel_scene.c)
 changes its recorded context,
 not its matching status. Some naming-only changes leave both reports unchanged;
 classifying a commit as "naming-only" is not itself a freshness check.

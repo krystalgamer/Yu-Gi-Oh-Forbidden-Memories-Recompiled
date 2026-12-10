@@ -17,13 +17,12 @@ relocated image comparison remains necessary.
 
 All game-owned functions in the five configured overlays had matching C by
 #2180. #3859 returned four of them, whose matches depended on pinned registers
-or inline asm, to build-integrated candidates in
-[`src/candidates/`](../../src/candidates/):
+or inline asm, to build-integrated candidates:
 `MainMenu_UpdateFrontendMenu`, `MainMenu_UpdateTradeScreen`,
 `NameEntry_UpdateKeyboard` and `Password_UpdateShopScreen`.
 The frontend and keyboard updaters have since returned to matching C without
-bindings in [`frontend_update.c`](../../src/overlays/main_menu/frontend_update.c)
-and [`name_entry_keyboard_update.c`](../../src/overlays/password/name_entry_keyboard_update.c).
+bindings in [`frontend.c`](../../src/overlays/main_menu/frontend.c)
+and [`name_entry_runtime.c`](../../src/overlays/password/name_entry_runtime.c).
 Historical residuals below are not a current work queue; consult the
 per-module inventories and matching manifests before treating an old
 candidate as unfinished work.
@@ -135,8 +134,8 @@ A constant member offset normally folds into the relocation, so seeing the
 base formed on its own and the offset left on the load is a positive signal:
 
 ```
-lui   $v0, %hi(D_800EB15C)
-addiu $a0, $v0, %lo(D_800EB15C)     # base on its own
+lui   $v0, %hi(gText_aChannels+0x64)
+addiu $a0, $v0, %lo(gText_aChannels+0x64)     # base on its own
 lhu   $v0, 0x34($a0)                # offset left on the load
 ```
 
@@ -146,12 +145,12 @@ the `jal` two instructions later, which says the base is that call's argument:
 
 ```c
 /* builds 205 against 206 -- the offset folds and the base vanishes */
-if ((*(u16 *)(D_800EB15C + 0x34) & 8) == 0) {
-    TextBox_Destroy(D_800EB15C);
+if ((*(u16 *)((u8 *)TEXT_CHANNEL(1) + 0x34) & 8) == 0) {
+    TextBox_Destroy(TEXT_CHANNEL(1));
 }
 
 /* matches */
-panel = D_800EB15C;
+panel = TEXT_CHANNEL(1);
 if ((*(u16 *)(panel + 0x34) & 8) == 0) {
     TextBox_Destroy(panel);
 }
@@ -193,7 +192,7 @@ Read the target both ways:
   a repeated expression into a local displaces an address load out of a branch
   delay slot.
 - If the target **does** materialise one, the local is required.
-  `CampaignMap_SetCameraFromLocation` forms the `D_800F2848` base in its own
+  `CampaignMap_SetCameraFromLocation` forms the `gViewState_Current` base in its own
   register and stores at constant offsets from it; without a local for that
   base, GCC walks the address incrementally instead.
 
@@ -252,13 +251,13 @@ relative to that fold:
 
 ```c
 /* does not match */
-*(u16 *)(*(u8 **)(D_801845C0 + 4)) = *(u16 *)(D_801845C0 + 0);
+*(u16 *)(*(u8 **)(gTwoPlayerDuel_aSetupEntries + 4)) = *(u16 *)(gTwoPlayerDuel_aSetupEntries + 0);
 ```
 
 ```
-lui   $3, %hi(D_801845C0+4)     # offset folded into the relocation
-lw    $4, %lo(D_801845C0+4)($3)
-addiu $2, $3, %lo(D_801845C0+4)
+lui   $3, %hi(gTwoPlayerDuel_aSetupEntries+4)     # offset folded into the relocation
+lw    $4, %lo(gTwoPlayerDuel_aSetupEntries+4)($3)
+addiu $2, $3, %lo(gTwoPlayerDuel_aSetupEntries+4)
 lhu   $3, -4($2)                # and the base is now reached backwards
 ```
 
@@ -266,7 +265,7 @@ A local pins the address so each member stays an ordinary load offset, which
 is what the target does:
 
 ```c
-u8 *state = D_801845C0;
+u8 *state = gTwoPlayerDuel_aSetupEntries;
 *(u16 *)(*(u8 **)(state + 4)) = *(u16 *)state;
 ```
 
@@ -298,12 +297,12 @@ logic and shows up only as size. `CampaignMap_MoveCameraDpad` tests one pad
 word twelve times:
 
 ```
-lhu  v0,%lo(gInput_wPad1Held)(a1)
+lhu  v0,%lo(gInput_awPadHeld[0])(a1)
 nop
 andi v0,v0,0x40
 beqz v0,...
 ...
-lhu  v0,%lo(gInput_wPad1Held)(a1)     <- reloaded, two instructions later
+lhu  v0,%lo(gInput_awPadHeld[0])(a1)     <- reloaded, two instructions later
 nop
 andi v0,v0,0x8000
 ```
@@ -323,7 +322,7 @@ because a volatile load cannot be moved to cover its own delay slot either.
 
 Two practical notes:
 
-- Check the resident sources before deciding. `gInput_wPad1Held` was already
+- Check the resident sources before deciding. `gInput_awPadHeld[0]` was already
   `volatile u16` in four of them, so the overlay was the outlier, not the
   discovery. Grep for the symbol first — a match elsewhere in the repo is
   cheaper evidence than a rebuild.
@@ -759,7 +758,7 @@ stored between the two loads.
 are 32-bit and sit at `+0x1C` and `+0x24`; the target loads them back to back:
 
 ```
-sw   t0,%lo(D_80169610)(v0)
+sw   t0,%lo(gCampaignMap_dwTweenDistance)(v0)
 lw   t0,28(a3)
 lw   a0,36(a3)          <- fills the load delay of the first
 sll  v0,t0,0x10
@@ -769,19 +768,19 @@ Off the `u8 *` base, the second load sinks past the intervening store and the
 delay slot goes to a `lui` instead:
 
 ```c
-/* three slots wrong: the second lw lands after the D_801695CC store */
+/* three slots wrong: the second lw lands after the gCampaignMap_dwTweenRefX store */
 pitch = *(s32 *)(camera + 0x1C);
 dist  = *(s32 *)(camera + 0x24);
 
 /* matches: a second base, typed to the field being read */
-s32 *cameraLong = (s32 *)D_800F2848;
+s32 *cameraLong = (s32 *)gViewState_Current;
 pitch = cameraLong[7];
 dist  = cameraLong[9];
 ```
 
 Both bases are the same symbol, so this costs nothing at runtime and adds no
 instruction — it only tells GCC what is being read. Note the base has to be
-the symbol itself: `(s32 *)(D_800F2848 + 0x10)` with indices `3` and `5`
+the symbol itself: `(s32 *)(gViewState_Current + 0x10)` with indices `3` and `5`
 needs its own `addiu` and comes out a word long.
 
 The tell is a load that appears *later* than its source position, separated
@@ -846,7 +845,7 @@ the symbol in a local **before** the arithmetic that uses it, so the `%hi`
 is emitted ahead of it rather than after:
 
 ```c
-base = D_801D0000;              /* not &D_801D0000[index * 4] in one go */
+base = gSaveData_Workspace;              /* not &gSaveData_Workspace[index * 4] in one go */
 row = &base[index * 4];
 
 pFlag = &D_8009B32E;            /* not a bare store to the global */
@@ -936,7 +935,7 @@ not evidence that the original author used the same union declaration.
 password image without an output patch or an inline assembly statement.
 
 The current binding-free
-[`name_entry_keyboard_update.c`](../../src/overlays/password/name_entry_keyboard_update.c)
+[`name_entry_runtime.c`](../../src/overlays/password/name_entry_runtime.c)
 instead uses a complete automatic aggregate initializer for that same
 coordinate contract. This reproduces the pair allocation without a binding
 or a preliminary zeroing operation. The glyph-code helper's in-place column
@@ -1022,7 +1021,7 @@ uses to the top of the trailing block and the numbering follows.
 
 ```c
 /* target saves s3, s4, then s2, i.e. a0 -> s3, a1 -> s4, a2 -> s2 */
-D_801845D8 = toggle;              /* third parameter dies first  -> s2 */
+gTwoPlayerDuel_pSetupToggle = toggle;              /* third parameter dies first  -> s2 */
 D_801845BC[2] = (*toggle == 0);
 *(u16 **)(state + 4) = first;     /* second to die               -> s3 */
 *(u16 **)(state + 0x10) = second; /* last to die                 -> s4 */
@@ -1070,13 +1069,13 @@ After `global = local;`, passing `local` and passing `global` to the following
 call produce the same code except for **where the `a0` load is emitted**:
 
 ```c
-D_801845B0[0] = object;
+gTwoPlayerDuel_apSetupCursors[0] = object;
 if (object != 0) {
     /* move a0,v0 emitted first, ahead of a1/a2/a3 */
     DisplayObject_ConfigureSpriteAtPosition(object, 0, 0, 3, 4, 0, 0xB, 0x20C);
 
     /* move a0,v0 emitted last, after a1/a2/a3 */
-    DisplayObject_ConfigureSpriteAtPosition(D_801845B0[0], 0, 0, 3, 4, 0, 0xB, 0x20C);
+    DisplayObject_ConfigureSpriteAtPosition(gTwoPlayerDuel_apSetupCursors[0], 0, 0, 3, 4, 0, 0xB, 0x20C);
 }
 ```
 
@@ -1087,7 +1086,7 @@ argument spelling off the target rather than assuming the local.
 
 The two forms can legitimately coexist in `MainMenu_StartValueSetup`: the two
 objects held in scalar globals pass the local and keep `a0` first, while
-the three held in an array pass `D_801845B0[i]` and sink it. That is consistent
+the three held in an array pass `gTwoPlayerDuel_apSetupCursors[i]` and sink it. That is consistent
 with the array elements also being re-read for the field update that follows,
 where a scalar global is read once and an array element twice.
 
@@ -1178,15 +1177,15 @@ positions:
 ```c
 /* generated: GCC forms slot*3, *4 - slot, doubled; reuses the row offset for
    both the element and the count; hoists the base itself */
-while (i < D_80185C9C[slot][0]) {
-    MainMenu_AdjustTradeCardCount(slot, D_80185C9C[slot][i + 1], (u32)amount);
+while (i < gTrade_awOffers[slot][0]) {
+    MainMenu_AdjustTradeCardCount(slot, gTrade_awOffers[slot][i + 1], (u32)amount);
     i++;
 }
 
 /* hand-written: same fifty instructions, order pinned, four positions off */
 offset = slot * 22;
 index  = i * 2;
-value  = *(u16 *)(index + offset + (s32)D_80185C9C);
+value  = *(u16 *)(index + offset + (s32)gTrade_awOffers);
 ```
 
 The generated form also gets the loop-carried partial product for free: the
@@ -1229,17 +1228,17 @@ induction variable per *field* touched:
 
 ```c
 /* two givs for this table, and the same again for the next */
-D_801845EC[i * 2]     = (s32)object;
-D_801845EC[i * 2 + 1] = 0;
+gTrade_aCardSlots[i * 2]     = (s32)object;
+gTrade_aCardSlots[i * 2 + 1] = 0;
 ```
 
 Declaring the element gives one giv per *table*, which is what the target has:
 
 ```c
 typedef struct { u8 *object; s32 unk4; } Slot;
-extern Slot D_801845EC[];
-D_801845EC[i].object = object;
-D_801845EC[i].unk4   = 0;
+extern Slot gTrade_aCardSlots[];
+gTrade_aCardSlots[i].object = object;
+gTrade_aCardSlots[i].unk4   = 0;
 ```
 
 The count matters beyond the instruction total, because each table that becomes
@@ -1261,7 +1260,7 @@ through a six-word copy. Declaring
 
 ```c
 typedef struct { s16 id; u16 count; } Card;
-extern Card  D_801845FC[][722];      /* one giv for the row, not two */
+extern Card  gTrade_aWorkingCards[][722];      /* one giv for the row, not two */
 typedef struct { s32 entries[6]; } Comparators;
 Comparators c = *(Comparators *)&D_80180000[1];   /* the block move */
 ```
@@ -1400,8 +1399,8 @@ puts `s0` on the x coordinate and `s2` on the element address; named locals put
 `s3` on x and `s0` on the element address. Writing
 
 ```c
-func_80183E8C((i % 5) * 28 + 0x10, (i / 5) * 17 + 0xBC, D_80185C9C[0][i + 1]);
-func_80184344((i % 5) * 28 + 0x10, (i / 5) * 17 + 0xBC, D_80185C9C[0][i + 1]);
+func_80183E8C((i % 5) * 28 + 0x10, (i / 5) * 17 + 0xBC, gTrade_awOffers[0][i + 1]);
+func_80184344((i % 5) * 28 + 0x10, (i / 5) * 17 + 0xBC, gTrade_awOffers[0][i + 1]);
 ```
 
 instead of assigning `x` and `y` first matched. Common subexpression

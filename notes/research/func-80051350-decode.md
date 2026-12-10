@@ -1,9 +1,9 @@
-# Decode of `func_80051350`
+# Decode of `Model_SeparateViewFromSlots`
 
 The function is matched in pure C in
-[`src/game/func_80051350.c`](../../src/game/func_80051350.c) under
+[`src/game/model.c`](../../src/game/model.c) under
 `gcc_2_8_1_g8_split`, with its prototype in
-[`func_80051350.h`](../../src/game/func_80051350.h). This note preserves the
+[`model.h`](../../src/game/model.h). This note preserves the
 structural decode that preceded the match; the levers the compiler needed are
 in the source comment.
 
@@ -27,13 +27,13 @@ current artifacts.
 | `Model_UpdateViewMetrics` | once |
 | `D_800F2C40` | `%hi`/`%lo`, so **not** small data |
 | `D_800F56F0` | `%hi`/`%lo` |
-| `D_8009AF98`, `D_8009AF99` | `%gp_rel` bytes |
+| `gModel_bOrbitDirectionTimer`, `gModel_bOrbitDirection` | `%gp_rel` bytes |
 | `D_8009B47A` | `%gp_rel` halfword |
 
 `D_800F2C40` is the `0xE20`-stride record array already declared by the
-matching [`func_8004CB0C`](../../src/game/func_8004CB0C.c) and
-`func_8004D75C` in
-[`model_slot_row_tables.c`](../../src/game/model_slot_row_tables.c). The
+matching [`func_8004CB0C`](../../src/game/model_slot_setup.c) and
+`Model_BuildSlotAnimationTables` in
+[`model_slot_setup.c`](../../src/game/model_slot_setup.c). The
 offsets here confirm the stride and say which records are used: `0xDC8` and
 `0xDCE` are record 0, `0x1BEE` is record 1 because
 `0x1BEE - 0xDCE = 0xE20`. Reuse that declaration rather than inventing a new
@@ -232,7 +232,7 @@ lw   $t2, 0x98(sp)          the third argument
 slti $v0, $t2, 0x3
 beqz $v0, .L80051A14
 lw   $a1, 0x94(sp)
-jal  func_80051350          <- itself
+jal  Model_SeparateViewFromSlots          <- itself
 addu $a2, $t2, $zero
 ```
 
@@ -242,7 +242,7 @@ iteration, and the recursion is additionally gated on the first argument and on
 a separate hit counter kept at `0x58(sp)`. So the shape is
 
 ```c
-s32 func_80051350(s32 mode, s32 min_extent, s32 depth)
+s32 Model_SeparateViewFromSlots(s32 mode, s32 min_extent, s32 depth)
 {
     s32 moved = 0;        /* $s1, and the return value */
     s32 hits = 0;         /* 0x58(sp) */
@@ -255,7 +255,7 @@ s32 func_80051350(s32 mode, s32 min_extent, s32 depth)
         Model_UpdateViewMetrics(0);
     }
     if (hits != 0 && mode != 0 && depth < 3) {
-        func_80051350(mode, min_extent, depth);
+        Model_SeparateViewFromSlots(mode, min_extent, depth);
     }
     return moved;
 }
@@ -280,8 +280,8 @@ largest extent considered.
 **Still undecoded:** the vector block between `0x80051868` and `0x80051930`. It
 multiplies pairs drawn from `D_800F56F0` at `+0x8`, `+0xC` and `+0x14`, squares
 two differences, feeds a third `SquareRoot0`, and divides by its result under
-the same checked-division traps. It also maintains `D_8009AF98` as a countdown
-from `0x1E` and `D_8009AF99` as a sign, which look like a shake or recoil timer
+the same checked-division traps. It also maintains `gModel_bOrbitDirectionTimer` as a countdown
+from `0x1E` and `gModel_bOrbitDirection` as a sign, which look like a shake or recoil timer
 rather than part of the separation.
 
 One packing detail to settle before writing that part: the record's word at

@@ -2,7 +2,7 @@
   "functions": [
     {
       "address": "0x801462B0",
-      "profile": "gcc_2_8_1_g0_split",
+      "profile": "gcc_2_8_1_g0_split_comm",
       "size": "0x508",
       "source": "src/overlays/duel_effects/dispatch.c"
     },
@@ -52,103 +52,103 @@
       "address": "0x80147E08",
       "profile": "gcc_2_8_1_g0_split",
       "size": "0x1D0",
-      "source": "src/overlays/duel_effects/layered_drawing.c"
+      "source": "src/overlays/duel_effects/effect_drawing.c"
     },
     {
       "address": "0x80147FD8",
       "profile": "gcc_2_8_1_g0_split",
       "size": "0x204",
-      "source": "src/overlays/duel_effects/layered_drawing.c"
+      "source": "src/overlays/duel_effects/effect_drawing.c"
     },
     {
       "address": "0x801481DC",
       "profile": "gcc_2_8_1_g0_split",
       "size": "0xD0",
-      "source": "src/overlays/duel_effects/drawing_tail.c"
+      "source": "src/overlays/duel_effects/effect_drawing.c"
     },
     {
       "address": "0x801482AC",
       "profile": "gcc_2_8_1_g0_split",
       "size": "0x108",
-      "source": "src/overlays/duel_effects/drawing_tail.c"
+      "source": "src/overlays/duel_effects/effect_drawing.c"
     },
     {
       "address": "0x801483B4",
       "profile": "gcc_2_8_1_g0_split",
       "size": "0x2DC",
-      "source": "src/overlays/duel_effects/drawing_tail.c"
+      "source": "src/overlays/duel_effects/effect_drawing.c"
     },
     {
       "address": "0x80148690",
       "profile": "gcc_2_8_1_g0_split",
       "size": "0x28C",
-      "source": "src/overlays/duel_effects/gradient_strip.c"
+      "source": "src/overlays/duel_effects/effect_drawing.c"
     },
     {
       "address": "0x8014891C",
       "profile": "gcc_2_8_1_g0_split",
       "size": "0x400",
-      "source": "src/overlays/duel_effects/number_renderer.c"
+      "source": "src/overlays/duel_effects/effect_drawing.c"
     },
     {
       "address": "0x80148D1C",
       "profile": "gcc_2_8_1_g0_split",
       "size": "0x6C",
-      "source": "src/overlays/duel_effects/number_helpers.c"
+      "source": "src/overlays/duel_effects/effect_drawing.c"
     },
     {
       "address": "0x80148D88",
       "profile": "gcc_2_8_1_g0_split",
       "size": "0x100",
-      "source": "src/overlays/duel_effects/number_helpers.c"
+      "source": "src/overlays/duel_effects/effect_drawing.c"
     },
     {
       "address": "0x80148E88",
       "profile": "gcc_2_8_1_g0_split",
       "size": "0x110",
-      "source": "src/overlays/duel_effects/textured_quads.c"
+      "source": "src/overlays/duel_effects/effect_drawing.c"
     },
     {
       "address": "0x80148F98",
       "profile": "gcc_2_8_1_g0_split",
       "size": "0x108",
-      "source": "src/overlays/duel_effects/textured_quads.c"
+      "source": "src/overlays/duel_effects/effect_drawing.c"
     },
     {
       "address": "0x801490A0",
       "profile": "gcc_2_8_1_g0_split",
       "size": "0x14C",
-      "source": "src/overlays/duel_effects/primitive_draw.c"
+      "source": "src/overlays/duel_effects/effect_drawing.c"
     },
     {
       "address": "0x801491EC",
       "profile": "gcc_2_8_1_g0_split",
       "size": "0x10C",
-      "source": "src/overlays/duel_effects/primitive_draw.c"
+      "source": "src/overlays/duel_effects/effect_drawing.c"
     },
     {
       "address": "0x801492F8",
       "profile": "gcc_2_8_1_g0_split",
       "size": "0x2F8",
-      "source": "src/overlays/duel_effects/gradient_lines.c"
+      "source": "src/overlays/duel_effects/effect_drawing.c"
     },
     {
       "address": "0x801495F0",
       "profile": "gcc_2_8_1_g0_split",
       "size": "0xEC",
-      "source": "src/overlays/duel_effects/display_quads.c"
+      "source": "src/overlays/duel_effects/effect_drawing.c"
     },
     {
       "address": "0x801496DC",
       "profile": "gcc_2_8_1_g0_split",
       "size": "0x138",
-      "source": "src/overlays/duel_effects/display_quads.c"
+      "source": "src/overlays/duel_effects/effect_drawing.c"
     },
     {
       "address": "0x80149814",
       "profile": "gcc_2_8_1_g0_split",
       "size": "0x1C8",
-      "source": "src/overlays/duel_effects/display_quads.c"
+      "source": "src/overlays/duel_effects/effect_drawing.c"
     },
     {
       "address": "0x801499DC",
@@ -232,127 +232,127 @@
       "address": "0x8014F9E4",
       "profile": "gcc_2_8_1_g0_split",
       "size": "0x120",
-      "source": "src/overlays/duel_effects/radial_random_vectors.c"
+      "source": "src/overlays/duel_effects/effect_geometry.c"
     },
     {
       "address": "0x8014FB04",
       "profile": "gcc_2_8_1_g0_split",
       "size": "0xE4",
-      "source": "src/overlays/duel_effects/radial_random_vectors.c"
+      "source": "src/overlays/duel_effects/effect_geometry.c"
     },
     {
       "address": "0x8014FBE8",
       "profile": "gcc_2_8_1_g0_split",
       "size": "0x10",
-      "source": "src/overlays/duel_effects/utility_helpers.c"
+      "source": "src/overlays/duel_effects/effect_geometry.c"
     },
     {
       "address": "0x8014FBF8",
       "profile": "gcc_2_8_1_g0_split",
       "size": "0x10",
-      "source": "src/overlays/duel_effects/utility_helpers.c"
+      "source": "src/overlays/duel_effects/effect_geometry.c"
     },
     {
       "address": "0x8014FC08",
       "profile": "gcc_2_8_1_g0_split",
       "size": "0x150",
-      "source": "src/overlays/duel_effects/utility_helpers.c"
+      "source": "src/overlays/duel_effects/effect_geometry.c"
     },
     {
       "address": "0x8014FD58",
       "profile": "gcc_2_8_1_g0_split",
       "size": "0x154",
-      "source": "src/overlays/duel_effects/utility_helpers.c"
+      "source": "src/overlays/duel_effects/effect_geometry.c"
     },
     {
       "address": "0x8014FEAC",
       "profile": "gcc_2_8_1_g0_split",
       "size": "0x84",
-      "source": "src/overlays/duel_effects/utility_helpers.c"
+      "source": "src/overlays/duel_effects/effect_geometry.c"
     },
     {
       "address": "0x8014FF30",
       "profile": "gcc_2_8_1_g0_split",
       "size": "0x90",
-      "source": "src/overlays/duel_effects/utility_helpers.c"
+      "source": "src/overlays/duel_effects/effect_geometry.c"
     },
     {
       "address": "0x8014FFC0",
       "profile": "gcc_2_8_1_g0_split",
       "size": "0xA8",
-      "source": "src/overlays/duel_effects/utility_helpers.c"
+      "source": "src/overlays/duel_effects/effect_geometry.c"
     },
     {
       "address": "0x80150068",
       "profile": "gcc_2_8_1_g0_split",
       "size": "0x94",
-      "source": "src/overlays/duel_effects/rect_vertices.c"
+      "source": "src/overlays/duel_effects/effect_geometry.c"
     },
     {
       "address": "0x801500FC",
       "profile": "gcc_2_8_1_g0_split",
       "size": "0x40",
-      "source": "src/overlays/duel_effects/texture_words.c"
+      "source": "src/overlays/duel_effects/effect_geometry.c"
     },
     {
       "address": "0x8015013C",
       "profile": "gcc_2_8_1_g0_split",
       "size": "0x6C",
-      "source": "src/overlays/duel_effects/texture_words.c"
+      "source": "src/overlays/duel_effects/effect_geometry.c"
     },
     {
       "address": "0x801501A8",
       "profile": "gcc_2_8_1_g0_split",
       "size": "0x38",
-      "source": "src/overlays/duel_effects/texture_words.c"
+      "source": "src/overlays/duel_effects/effect_geometry.c"
     },
     {
       "address": "0x801501E0",
       "profile": "gcc_2_8_1_g0_split",
       "size": "0x14C",
-      "source": "src/overlays/duel_effects/vector_init.c"
+      "source": "src/overlays/duel_effects/effect_geometry.c"
     },
     {
       "address": "0x8015032C",
       "profile": "gcc_2_8_1_g0_split",
       "size": "0x148",
-      "source": "src/overlays/duel_effects/vector_init.c"
+      "source": "src/overlays/duel_effects/effect_geometry.c"
     },
     {
       "address": "0x80150474",
       "profile": "gcc_2_8_1_g0_split",
       "size": "0x104",
-      "source": "src/overlays/duel_effects/vector_init.c"
+      "source": "src/overlays/duel_effects/effect_geometry.c"
     },
     {
       "address": "0x80150578",
       "profile": "gcc_2_8_1_g0_split",
       "size": "0x9C",
-      "source": "src/overlays/duel_effects/vector_init.c"
+      "source": "src/overlays/duel_effects/effect_geometry.c"
     },
     {
       "address": "0x80150614",
       "profile": "gcc_2_8_1_g0_split",
       "size": "0x80",
-      "source": "src/overlays/duel_effects/vector_init.c"
+      "source": "src/overlays/duel_effects/effect_geometry.c"
     },
     {
       "address": "0x80150694",
       "profile": "gcc_2_8_1_g0_split",
       "size": "0x344",
-      "source": "src/overlays/duel_effects/bolt_vertices.c"
+      "source": "src/overlays/duel_effects/effect_geometry.c"
     },
     {
       "address": "0x801509D8",
       "profile": "gcc_2_8_1_g0_split",
       "size": "0xD4",
-      "source": "src/overlays/duel_effects/quad_helpers.c"
+      "source": "src/overlays/duel_effects/effect_geometry.c"
     },
     {
       "address": "0x80150AAC",
       "profile": "gcc_2_8_1_g0_split",
       "size": "0x6C",
-      "source": "src/overlays/duel_effects/quad_helpers.c"
+      "source": "src/overlays/duel_effects/effect_geometry.c"
     },
     {
       "address": "0x80150B18",
@@ -376,43 +376,43 @@
       "address": "0x80151DF0",
       "profile": "gcc_2_8_1_g0_split",
       "size": "0x104",
-      "source": "src/overlays/duel_effects/projected_wrappers.c"
+      "source": "src/overlays/duel_effects/projection_helpers.c"
     },
     {
       "address": "0x80151EF4",
       "profile": "gcc_2_8_1_g0_split",
       "size": "0xD8",
-      "source": "src/overlays/duel_effects/projected_wrappers.c"
+      "source": "src/overlays/duel_effects/projection_helpers.c"
     },
     {
       "address": "0x80151FCC",
       "profile": "gcc_2_8_1_g0_split",
       "size": "0xC8",
-      "source": "src/overlays/duel_effects/matrix_setup.c"
+      "source": "src/overlays/duel_effects/projection_helpers.c"
     },
     {
       "address": "0x80152094",
       "profile": "gcc_2_8_1_g0_split",
       "size": "0x3C",
-      "source": "src/overlays/duel_effects/matrix_helpers.c"
+      "source": "src/overlays/duel_effects/projection_helpers.c"
     },
     {
       "address": "0x801520D0",
       "profile": "gcc_2_8_1_g0_split",
       "size": "0x60",
-      "source": "src/overlays/duel_effects/matrix_helpers.c"
+      "source": "src/overlays/duel_effects/projection_helpers.c"
     },
     {
       "address": "0x80152130",
       "profile": "gcc_2_8_1_g0_split",
       "size": "0xAF0",
-      "source": "src/overlays/duel_effects/effect_16.c"
+      "source": "src/overlays/duel_effects/row_attack_effects.c"
     },
     {
       "address": "0x80152C20",
       "profile": "gcc_2_8_1_g0_split",
       "size": "0xE7C",
-      "source": "src/overlays/duel_effects/effect_23.c"
+      "source": "src/overlays/duel_effects/row_attack_effects.c"
     },
     {
       "address": "0x80153A9C",
@@ -454,13 +454,13 @@
       "address": "0x80154B00",
       "profile": "gcc_2_8_1_g0_split",
       "size": "0x604",
-      "source": "src/overlays/duel_effects/effect_18.c"
+      "source": "src/overlays/duel_effects/contour_burst_effects.c"
     },
     {
       "address": "0x80155104",
       "profile": "gcc_2_8_1_g0_split",
       "size": "0x4A8",
-      "source": "src/overlays/duel_effects/effect_0.c"
+      "source": "src/overlays/duel_effects/contour_burst_effects.c"
     },
     {
       "address": "0x801555AC",
@@ -484,13 +484,13 @@
       "address": "0x80156AB4",
       "profile": "gcc_2_8_1_g0_split",
       "size": "0x9C8",
-      "source": "src/overlays/duel_effects/effect_5.c"
+      "source": "src/overlays/duel_effects/life_point_effects.c"
     },
     {
       "address": "0x8015747C",
       "profile": "gcc_2_8_1_g0_split",
       "size": "0xBCC",
-      "source": "src/overlays/duel_effects/effect_7.c"
+      "source": "src/overlays/duel_effects/life_point_effects.c"
     },
     {
       "address": "0x80158048",

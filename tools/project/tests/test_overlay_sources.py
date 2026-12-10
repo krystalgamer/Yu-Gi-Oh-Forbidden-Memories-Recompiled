@@ -30,6 +30,18 @@ class OverlaySourceTests(unittest.TestCase):
         self.addCleanup(temporary.cleanup)
         self.root = Path(temporary.name) / "workspace"
         self.config = "config/slus_01411/overlays"
+        self.japanese_config = "config/slpm_86398/overlays"
+        self.european_config = "config/sles_03947/overlays"
+        (self.root / self.japanese_config).mkdir(parents=True)
+        (self.root / self.european_config).mkdir(parents=True)
+        self.spanish_config = "config/sles_03951/overlays"
+        (self.root / self.spanish_config).mkdir(parents=True)
+        self.french_config = "config/sles_03948/overlays"
+        (self.root / self.french_config).mkdir(parents=True)
+        self.italian_config = "config/sles_03950/overlays"
+        (self.root / self.italian_config).mkdir(parents=True)
+        self.german_config = "config/sles_03949/overlays"
+        (self.root / self.german_config).mkdir(parents=True)
         self.text = "src/overlays/example/runtime.c"
         self.data = "src/overlays/example/header.c"
         self.write(self.text, "void Example_Run(void) {}\n")
@@ -109,6 +121,41 @@ class OverlaySourceTests(unittest.TestCase):
             "matching_c", [self.entry(self.text), self.entry(self.text, "g8")]
         )
         with self.assertRaisesRegex(OverlaySourceError, "conflicting profiles"):
+            self.collect()
+
+    def test_region_and_entry_defines_are_carried_in_order(self) -> None:
+        self.write_json(
+            "config/slus_01411/matching_c.json",
+            {"schema": 1, "defines": ["REGION_A"], "functions": []},
+        )
+        self.manifest(
+            "matching_c", [{**self.entry(self.text), "defines": ["ENTRY_B=2"]}]
+        )
+        segments = {segment["source"]: segment for segment in self.collect()}
+        self.assertEqual(segments[self.text]["defines"], ["REGION_A", "ENTRY_B=2"])
+        self.assertEqual(segments[self.data]["defines"], ["REGION_A"])
+
+    def test_invalid_or_conflicting_entry_defines_are_rejected(self) -> None:
+        for defines, message in (
+            (["version_europe"], "invalid define"),
+            (["A B"], "invalid define"),
+            ("VERSION_EUROPE", "must be a list"),
+            (["X=1", "X=2"], "duplicate define"),
+        ):
+            with self.subTest(defines=defines):
+                self.manifest(
+                    "matching_c", [{**self.entry(self.text), "defines": defines}]
+                )
+                with self.assertRaisesRegex(OverlaySourceError, message):
+                    self.collect()
+        self.manifest(
+            "matching_c",
+            [
+                {**self.entry(self.text), "defines": ["VERSION_EUROPE"]},
+                self.entry(self.text),
+            ],
+        )
+        with self.assertRaisesRegex(OverlaySourceError, "conflicting define sets"):
             self.collect()
 
     def test_duplicate_data_entry_is_rejected(self) -> None:
@@ -235,6 +282,135 @@ class OverlaySourceTests(unittest.TestCase):
         with self.assertRaisesRegex(overlay_extract.OverlayError, "not wired"):
             overlay_extract.verify_sources_wired(self.root)
 
+    def test_japanese_overlay_source_requires_japanese_manifest_wiring(self) -> None:
+        source = "src/overlays/japanese/example/runtime.c"
+        self.write(source, "void JapaneseExample_Run(void) {}\n")
+        layout = self.write(
+            f"{self.japanese_config}/example.yaml",
+            "segments:\n"
+            "  - name: module\n"
+            "    type: code\n"
+            "    subsegments:\n"
+            "      - [4, c, overlays/japanese/example/runtime]\n",
+        )
+        with self.assertRaisesRegex(overlay_extract.OverlayError, "missing units"):
+            overlay_extract.verify_sources_wired(self.root)
+        manifest = self.write_json(
+            f"{self.japanese_config}/example_matching_c.json",
+            {"schema": 1, "functions": [self.entry(source)]},
+        )
+        with contextlib.redirect_stdout(io.StringIO()):
+            overlay_extract.verify_sources_wired(self.root)
+        manifest.unlink()
+        layout.unlink()
+        with self.assertRaisesRegex(overlay_extract.OverlayError, "not wired"):
+            overlay_extract.verify_sources_wired(self.root)
+
+    def test_european_overlay_source_requires_european_manifest_wiring(self) -> None:
+        source = "src/overlays/european/example/runtime.c"
+        self.write(source, "void EuropeanExample_Run(void) {}\n")
+        layout = self.write(
+            f"{self.european_config}/example.yaml",
+            "segments:\n"
+            "  - name: module\n"
+            "    type: code\n"
+            "    subsegments:\n"
+            "      - [4, c, overlays/european/example/runtime]\n",
+        )
+        with self.assertRaisesRegex(overlay_extract.OverlayError, "missing units"):
+            overlay_extract.verify_sources_wired(self.root)
+        manifest = self.write_json(
+            f"{self.european_config}/example_matching_c.json",
+            {"schema": 1, "functions": [self.entry(source)]},
+        )
+        with contextlib.redirect_stdout(io.StringIO()):
+            overlay_extract.verify_sources_wired(self.root)
+        manifest.unlink()
+        layout.unlink()
+        with self.assertRaisesRegex(overlay_extract.OverlayError, "not wired"):
+            overlay_extract.verify_sources_wired(self.root)
+
+    def test_japanese_region_selects_its_own_overlay_manifest(self) -> None:
+        module = {
+            "name": "japanese_example",
+            "archive": "game/japanese/DATA/SU.MRG",
+            "archive_sha256": "archive-hash",
+            "sector_offset": 98,
+            "sector_count": 16,
+            "load_address": "0x80180000",
+            "output": "tmp/overlays/japanese_example/module.bin",
+            "sha256": "module-hash",
+            "layout": f"{self.japanese_config}/example.yaml",
+        }
+        self.write_json(
+            "config/slpm_86398/overlays.json",
+            {"schema": 1, "sector_size": 2048, "modules": [module]},
+        )
+        self.assertEqual(overlay_extract.load_manifest(self.root, "japan"), (2048, [module]))
+        self.assertEqual(overlay_build.load_modules(self.root, "japan"), [module])
+
+    def test_french_region_selects_its_own_manifest_and_shared_sources(self) -> None:
+        module = {
+            "name": "french_example",
+            "archive": "game/france/DATA/SU.MRG",
+            "archive_sha256": "archive-hash",
+            "sector_offset": 98,
+            "sector_count": 16,
+            "load_address": "0x80180000",
+            "output": "tmp/overlays/french_example/module.bin",
+            "sha256": "module-hash",
+            "layout": f"{self.french_config}/example.yaml",
+        }
+        self.write_json(
+            "config/sles_03948/overlays.json",
+            {"schema": 1, "sector_size": 2048, "modules": [module]},
+        )
+        layout = self.write(module["layout"], self.layout.read_text())
+        for kind in ("matching_c", "data_c"):
+            self.write(
+                f"{self.french_config}/example_{kind}.json",
+                (self.root / f"{self.config}/example_{kind}.json").read_text(),
+            )
+        self.assertEqual(overlay_extract.load_manifest(self.root, "france"), (2048, [module]))
+        self.assertEqual(overlay_build.load_modules(self.root, "france"), [module])
+        self.assertEqual(self.collect(), overlay_sources.c_segments(self.root, layout))
+        with contextlib.redirect_stdout(io.StringIO()):
+            overlay_extract.verify_sources_wired(self.root)
+        (self.root / f"{self.french_config}/example_matching_c.json").unlink()
+        with self.assertRaisesRegex(overlay_extract.OverlayError, "missing units"):
+            overlay_extract.verify_sources_wired(self.root)
+
+    def test_spanish_region_selects_its_own_manifest_and_shared_sources(self) -> None:
+        module = {
+            "name": "spanish_example",
+            "archive": "game/spain/DATA/SU.MRG",
+            "archive_sha256": "archive-hash",
+            "sector_offset": 98,
+            "sector_count": 16,
+            "load_address": "0x80180000",
+            "output": "tmp/overlays/spanish_example/module.bin",
+            "sha256": "module-hash",
+            "layout": f"{self.spanish_config}/example.yaml",
+        }
+        self.write_json(
+            "config/sles_03951/overlays.json",
+            {"schema": 1, "sector_size": 2048, "modules": [module]},
+        )
+        layout = self.write(module["layout"], self.layout.read_text())
+        for kind in ("matching_c", "data_c"):
+            self.write(
+                f"{self.spanish_config}/example_{kind}.json",
+                (self.root / f"{self.config}/example_{kind}.json").read_text(),
+            )
+        self.assertEqual(overlay_extract.load_manifest(self.root, "spain"), (2048, [module]))
+        self.assertEqual(overlay_build.load_modules(self.root, "spain"), [module])
+        self.assertEqual(self.collect(), overlay_sources.c_segments(self.root, layout))
+        with contextlib.redirect_stdout(io.StringIO()):
+            overlay_extract.verify_sources_wired(self.root)
+        (self.root / f"{self.spanish_config}/example_matching_c.json").unlink()
+        with self.assertRaisesRegex(overlay_extract.OverlayError, "missing units"):
+            overlay_extract.verify_sources_wired(self.root)
+
     def test_compiler_receives_data_object_paths_and_profiles(self) -> None:
         module_root = self.root / "tmp/overlays/example"
         with (
@@ -280,14 +456,79 @@ class OverlaySourceTests(unittest.TestCase):
             self.root / "tmp/overlays/example/build/example.elf",
         )
 
+    def test_build_checks_commons_of_comm_profile_units_only(self) -> None:
+        module = self.build_fixture()
+        self.write_json(
+            "config/slus_01411/compiler_profiles.json",
+            {"schema": 1, "profiles": {"g0": {}, "g0_comm": {}}},
+        )
+        self.manifest("matching_c", [self.entry(self.text, "g0_comm")])
+        with (
+            patch.object(overlay_build, "run"),
+            patch.object(overlay_build, "tool", return_value=Path("tool")),
+            patch.object(
+                overlay_build, "compile_sources",
+                return_value=[Path("data.o"), Path("text.o")]
+            ),
+            patch.object(overlay_build, "load_compiler_profiles", return_value={
+                "g0": {"maspsx_flags": ["-G0"]},
+                "g0_comm": {"maspsx_flags": ["-G0", "--use-comm-section"]},
+            }),
+            patch.object(overlay_build, "verify_data_symbols"),
+            patch.object(overlay_build, "verify_common_symbols") as verify_commons,
+            contextlib.redirect_stdout(io.StringIO()),
+        ):
+            overlay_build.build_module(self.root, module)
+        verify_commons.assert_called_once_with(
+            self.root, [Path("text.o")],
+            self.root / "tmp/overlays/example/build/example.elf",
+        )
+
     def test_build_rejects_an_empty_object_set(self) -> None:
         module = self.build_fixture()
         with (
             patch.object(overlay_build, "run"),
             patch.object(overlay_build, "compile_sources", return_value=[]),
         ):
-            with self.assertRaisesRegex(overlay_build.OverlayBuildError, "no C or"):
+            with self.assertRaisesRegex(overlay_build.OverlayBuildError, "no C, generated"):
                 overlay_build.build_module(self.root, module)
+
+    def test_build_jobs_follow_make_job_count(self) -> None:
+        self.assertEqual(overlay_build.job_count(""), 1)
+        self.assertEqual(overlay_build.job_count("s --no-print-directory"), 1)
+        self.assertEqual(overlay_build.job_count("s -j4 --jobserver-auth=fifo:/tmp/x"), 4)
+        self.assertEqual(overlay_build.job_count("-ksj8"), 8)
+        self.assertEqual(overlay_build.job_count("--jobs=6"), 6)
+
+    def test_linked_binary_assets_become_objects(self) -> None:
+        module_root = self.root / "tmp/overlays/example"
+        self.write("tmp/overlays/example/assets/image.bin", "raw")
+        script = self.write(
+            "tmp/overlays/example/example.ld",
+            "tmp/overlays/example/build/tmp/overlays/example/assets/image.o(.data);\n",
+        )
+        with (
+            patch.object(overlay_build, "tool", return_value=Path("objcopy")),
+            patch.object(overlay_build, "run") as run,
+        ):
+            objects = overlay_build.convert_binary_assets(self.root, module_root, script)
+        output = module_root / "build/tmp/overlays/example/assets/image.o"
+        self.assertEqual(objects, [output])
+        command = run.call_args.args[1]
+        self.assertEqual(command[:3], ["objcopy", "-I", "binary"])
+        self.assertEqual(command[-2:], ["tmp/overlays/example/assets/image.bin", str(output)])
+
+    def test_unlinked_binary_assets_are_rejected(self) -> None:
+        module_root = self.root / "tmp/overlays/example"
+        self.write("tmp/overlays/example/assets/image.bin", "raw")
+        script = self.write("tmp/overlays/example/example.ld", "")
+        with (
+            patch.object(overlay_build, "tool", return_value=Path("objcopy")),
+            patch.object(overlay_build, "run") as run,
+        ):
+            with self.assertRaisesRegex(overlay_build.OverlayBuildError, "not linked"):
+                overlay_build.convert_binary_assets(self.root, module_root, script)
+        run.assert_not_called()
 
     def test_build_checks_wiring_before_splat_or_compilation(self) -> None:
         module = self.build_fixture()
@@ -343,6 +584,33 @@ class OverlaySourceTests(unittest.TestCase):
                     self.root / "module.elf",
                 )
 
+    def test_commons_must_resolve_to_section_defined_labels(self) -> None:
+        elf = self.root / "tmp/module.elf"
+        obj = self.root / "tmp/text.o"
+        with patch.object(overlay_build, "object_symbols", side_effect=[
+            {"state": "*COM*", "Example_Run": ".text"}, {"state": ".module"},
+        ]):
+            overlay_build.verify_common_symbols(self.root, [obj], elf)
+        for section in ("*ABS*", "*UND*", None):
+            with self.subTest(section=section):
+                linked = {} if section is None else {"state": section}
+                with patch.object(overlay_build, "object_symbols", side_effect=[
+                    {"state": "*COM*"}, linked,
+                ]):
+                    with self.assertRaisesRegex(
+                        overlay_build.OverlayBuildError, "common state .* not section-defined"
+                    ):
+                        overlay_build.verify_common_symbols(self.root, [obj], elf)
+
+    def test_commons_shared_by_several_units_are_accepted(self) -> None:
+        with patch.object(overlay_build, "object_symbols", side_effect=[
+            {"state": "*COM*"}, {"state": ".module"}, {"state": "*COM*"},
+        ]):
+            overlay_build.verify_common_symbols(
+                self.root, [self.root / "one.o", self.root / "two.o"],
+                self.root / "module.elf",
+            )
+
     def test_no_data_objects_need_no_symbol_inspection(self) -> None:
         with patch.object(overlay_build, "object_symbols") as symbols:
             overlay_build.verify_data_symbols(self.root, [], self.root / "module.elf")
@@ -382,6 +650,240 @@ class OverlaySourceTests(unittest.TestCase):
                 ):
                     with self.assertRaises(overlay_build.OverlayBuildError):
                         overlay_build.object_symbols(self.root, self.root / "data.o")
+
+
+MODEL_LAYOUT = (
+    "options:\n"
+    "  target_path: tmp/model/{stem}.bin\n"
+    "segments:\n"
+    "  - name: module_header\n"
+    "    type: code\n"
+    "    start: 0x0\n"
+    "    vram: {vram}\n"
+    "    align: 4\n"
+    "    subsegments:\n"
+    "      - [0x0, {kind}, overlays/{header}/module_header]\n"
+    "  - name: entry\n"
+    "    type: code\n"
+    "    start: 0x4\n"
+    "    vram: 0x8013B004\n"
+    "    subsegments:\n"
+    "      - [0x4, c, overlays/model_variant/e001_entry]\n"
+)
+COMPACT_MODEL_LAYOUT = (
+    "options:\n"
+    "  target_path: tmp/model/{stem}.bin\n"
+    "segments:\n"
+    "- name: module_header\n"
+    "  type: code\n"
+    "  start: 0\n"
+    "  vram: 2148773888\n"
+    "  align: 4\n"
+    "  subsegments:\n"
+    "  - [0, data, overlays/{stem}/module_header]\n"
+    "- name: entry\n"
+    "  type: code\n"
+    "  start: 4\n"
+    "  subsegments:\n"
+    "  - [4, c, overlays/model_variant/e001_entry]\n"
+)
+
+
+class ModelModuleWordTests(unittest.TestCase):
+    def setUp(self) -> None:
+        if Path.cwd().resolve() != REPOSITORY:
+            raise RuntimeError("run these tests from the repository root")
+        temporary = tempfile.TemporaryDirectory(
+            prefix="model-module-words-test-", dir=REPOSITORY / "tmp"
+        )
+        self.addCleanup(temporary.cleanup)
+        self.root = Path(temporary.name) / "workspace"
+        self.write(
+            "config/slus_01411/compiler_profiles.json",
+            json.dumps({"schema": 1, "profiles": {"g0": {}, "gcc_2_8_1_g0": {}}}),
+        )
+        self.write(overlay_sources.MODEL_MODULE_HEADER, "/* fixture */\n")
+        self.write("src/overlays/model_variant/e001_entry.c", "/* fixture */\n")
+
+    def write(self, relative: str, text: str) -> Path:
+        path = self.root / relative
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(text, encoding="utf-8")
+        return path
+
+    def image(
+        self, stem: str, region: str = "slus_01411", vram: str = "0x8013b000",
+        owned: bool = True,
+    ) -> Path:
+        self.write(
+            f"config/{region}/overlays/{stem}_matching_c.json",
+            json.dumps({"schema": 1, "functions": [
+                {"source": "src/overlays/model_variant/e001_entry.c", "profile": "g0"}
+            ]}),
+        )
+        return self.write(
+            f"config/{region}/overlays/{stem}.yaml",
+            MODEL_LAYOUT.format(
+                stem=stem, vram=vram,
+                kind=".data" if owned else "data",
+                header="model_variant" if owned else stem,
+            ),
+        )
+
+    def words(self, rows: str, region: str = "slus_01411") -> None:
+        # Rewrites within one clock tick can keep the cached size and mtime.
+        overlay_sources._MODEL_WORDS_CACHE.clear()
+        self.write(
+            f"config/{region}/overlays/model_module_words.csv", f"stem,word\n{rows}"
+        )
+
+    def header_unit(self, layout: Path) -> dict[str, object]:
+        (unit,) = [
+            segment for segment in overlay_sources.c_segments(self.root, layout)
+            if segment["kind"] == "data"
+        ]
+        return unit
+
+    def test_table_word_and_header_address_become_defines(self) -> None:
+        layout = self.image("model_variant_1")
+        self.words("model_variant_1,409\n")
+        self.assertEqual(
+            self.header_unit(layout),
+            {
+                "kind": "data",
+                "source": overlay_sources.MODEL_MODULE_HEADER,
+                "profile": "gcc_2_8_1_g0",
+                "object": "src/overlays/model_variant/module_header.o",
+                "defines": ["MODEL_MODULE_WORD=409", "MODEL_MODULE_WORD_LABEL=D_8013B000"],
+            },
+        )
+
+    def test_decimal_layout_address_is_read(self) -> None:
+        self.write(
+            "config/slus_01411/overlays/model_variant_2.yaml",
+            COMPACT_MODEL_LAYOUT.format(stem="model_variant_2").replace(
+                "0, data, overlays/model_variant_2/", "0, .data, overlays/model_variant/"
+            ),
+        )
+        self.image("model_variant_1")
+        layout = self.root / "config/slus_01411/overlays/model_variant_2.yaml"
+        layout.with_name("model_variant_2_matching_c.json").write_text(
+            (layout.with_name("model_variant_1_matching_c.json")).read_text()
+        )
+        self.words("model_variant_1,1\nmodel_variant_2,2\n")
+        self.assertIn(
+            "MODEL_MODULE_WORD_LABEL=D_8013B000", self.header_unit(layout)["defines"]
+        )
+
+    def test_missing_stale_and_explicit_rows_are_rejected(self) -> None:
+        layout = self.image("model_variant_1")
+        with self.assertRaisesRegex(OverlaySourceError, "has no row"):
+            overlay_sources.c_segments(self.root, layout)
+        raw = self.image("model_variant_2", owned=False)
+        self.words("model_variant_1,1\nmodel_variant_2,2\n")
+        with self.assertRaisesRegex(OverlaySourceError, "does not wire"):
+            overlay_sources.c_segments(self.root, raw)
+        self.write(
+            "config/slus_01411/overlays/model_variant_1_data_c.json",
+            json.dumps({"schema": 1, "units": [
+                {"source": overlay_sources.MODEL_MODULE_HEADER, "profile": "g0"}
+            ]}),
+        )
+        with self.assertRaisesRegex(OverlaySourceError, "do not list it"):
+            overlay_sources.c_segments(self.root, layout)
+
+    def test_malformed_tables_are_rejected(self) -> None:
+        layout = self.image("model_variant_1")
+        for rows, message in (
+            ("model_variant_1,1\nmodel_variant_1,2\n", "duplicate stem"),
+            ("model_variant_1,0\n", "invalid row"),
+            ("model_variant_1,0x10\n", "invalid row"),
+            ("model_variant_2,1\nmodel_variant_1,2\n", "sorted"),
+        ):
+            with self.subTest(rows=rows):
+                self.words(rows)
+                with self.assertRaisesRegex(OverlaySourceError, message):
+                    overlay_sources.c_segments(self.root, layout)
+
+    def test_metadata_rejects_stale_rows_and_inconsistent_words(self) -> None:
+        self.image("model_variant_1")
+        self.image("model_variant_2")
+        self.words("model_variant_1,40\nmodel_variant_2,40\n")
+        with contextlib.redirect_stdout(io.StringIO()):
+            overlay_extract.verify_model_module_words(self.root)
+        self.words("model_variant_1,40\nmodel_variant_2,41\n")
+        with self.assertRaisesRegex(overlay_extract.OverlayError, "same sources"):
+            overlay_extract.verify_model_module_words(self.root)
+        self.words("model_variant_1,40\nmodel_variant_3,40\n")
+        with self.assertRaisesRegex(overlay_extract.OverlayError, "no such layout"):
+            overlay_extract.verify_model_module_words(self.root)
+
+    def test_metadata_checks_regional_offsets_against_north_america(self) -> None:
+        self.image("model_variant_1")
+        self.words("model_variant_1,40\n")
+        self.image("model_image_1", region="slpm_86398")
+        self.image("model_image_1", region="sles_03948")
+        for japan, pal, valid in ((39, 57, True), (40, 57, False), (39, 40, False)):
+            with self.subTest(japan=japan, pal=pal):
+                self.words(f"model_image_1,{japan}\n", region="slpm_86398")
+                self.words(f"model_image_1,{pal}\n", region="sles_03948")
+                with contextlib.redirect_stdout(io.StringIO()):
+                    if valid:
+                        overlay_extract.verify_model_module_words(self.root)
+                    else:
+                        with self.assertRaisesRegex(
+                            overlay_extract.OverlayError, "is not North American"
+                        ):
+                            overlay_extract.verify_model_module_words(self.root)
+
+    def test_generator_rewrites_both_layout_styles(self) -> None:
+        import own_model_module_words as own
+
+        hexadecimal = MODEL_LAYOUT.format(
+            stem="model_variant_1", vram="0x8013B000", kind="data",
+            header="model_variant_1",
+        )
+        self.assertEqual(
+            own.own_header(hexadecimal, "hex"),
+            hexadecimal.replace(
+                "[0x0, data, overlays/model_variant_1/",
+                "[0x0, .data, overlays/model_variant/",
+            ),
+        )
+        compact = COMPACT_MODEL_LAYOUT.format(stem="model_variant_2")
+        self.assertEqual(
+            own.own_header(compact, "compact"),
+            compact.replace(
+                "[0, data, overlays/model_variant_2/", "[0, .data, overlays/model_variant/"
+            ),
+        )
+        self.assertIsNone(own.own_header(own.own_header(compact, "again"), "again"))
+        shared = hexadecimal.replace(
+            "      - [0x0, data, overlays/model_variant_1/module_header]\n",
+            "      - [0x0, data, overlays/model_variant_1/module_header]\n"
+            "      - [0x4, data, overlays/model_variant_1/more]\n",
+        )
+        with self.assertRaisesRegex(own.OwnError, "only the header word"):
+            own.own_header(shared, "shared")
+
+    def test_generator_records_words_and_rewrites_layouts(self) -> None:
+        import own_model_module_words as own
+
+        layout = self.image("model_variant_2", owned=False)
+        self.image("model_variant_1")
+        self.words("model_variant_1,40\n")
+        self.write("tmp/model/model_variant_2.bin", "")
+        (self.root / "tmp/model/model_variant_2.bin").write_bytes(
+            (0x1B0).to_bytes(4, "little") + b"rest"
+        )
+        self.assertEqual(own.own_region(self.root, "slus_01411"), (1, 2))
+        self.assertEqual(
+            (self.root / "config/slus_01411/overlays/model_module_words.csv").read_text(),
+            "stem,word\nmodel_variant_1,40\nmodel_variant_2,432\n",
+        )
+        self.assertIn("[0x0, .data, overlays/model_variant/module_header]",
+                      layout.read_text())
+        self.assertEqual(own.own_region(self.root, "slus_01411"), (0, 2))
 
 
 if __name__ == "__main__":

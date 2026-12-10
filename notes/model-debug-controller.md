@@ -16,10 +16,10 @@ loader when the slot is already in progress.
 When the stage becomes ready, the record halfword at +0xA4 is copied to the
 upper half of `D_8009B004` and interpreted as a signed height. A nonnull stage
 coordinate unit receives zero rotation and translation `(0, height, 0)`.
-Its pointer is reloaded between writes; null still reaches `func_8005922C`
+Its pointer is reloaded between writes; null still reaches `Model_UpdateCoordinateUnitMatrix`
 with null. The other model slots use record byte +0xA1 to select orientation.
 
-`ModelDebugDisplayState.display_enabled` is the low byte of `D_8009B008`; it
+`ModelDebugDisplayState.display_enabled` is the low byte of `gModelDebug_Display`; it
 gates the editing display and can be toggled by the two-pad input combination.
 Editing retains modulo-seven stage selection,
 modulo-six digit selection, three-decimal-digit wrapping, signed halfword
@@ -44,11 +44,22 @@ The initialized, four-byte `D_8009B004` definition moves from the middle of
 the handler-state data unit into the controller. `ModelDebugState` records its
 two low scene-state bytes and the upper halfword's signed-height/unsigned-update
 views; no whole-word semantic rename is justified.
+The low bytes are `credits_update_enabled` and `credits_exit_requested`,
+owned by the resident credits handshake described in
+[`credits-runtime-protocol.md`](credits-runtime-protocol.md), not debug
+height flags. Their names do not change the union's word or halfword views.
+
+Every image's source spells the word `D_8009B004`; there is no `#define`
+remap. Each region's `symbols.txt` binds the name at that image's own address:
+`0x8009B004` in North America, `0x8009AF64` in Japan, `0x8009BF8C` in Europe
+and `0x8009C394` in the four language builds. The European executable keeps
+an unrelated libpress word at `0x8009B004`, which its `symbols.txt` names
+`D_8009B004_sles_03947` so the two do not collide.
 The original small-data run is now three contiguous sections:
 
 | Address | Bytes | Owner |
 |---|---:|---|
-| `0x8009AFE4` | `0x20` | `model_handler_state.c` |
+| `0x8009AFE4` | `0x20` | `model_scene_controllers.c` |
 | `0x8009B004` | `4` | `model_debug_controller.c` |
 | `0x8009B008` | `0x50` | `model_handler_diagnostics.c` |
 
@@ -66,9 +77,9 @@ arithmetic allocation. Assigning the excluded-card invariant in the sample
 loop lets old GCC hoist it in the original order. The complete text and the
 four owned data bytes match under `gcc_2_8_1_g8_split`.
 
-The cache declarations live in `model_scene_setup.h`, the canonical loader
-declaration in `model_load_step.h`, and the returning controller in
-`model_debug_controller.h`. The controller includes the loader owner directly;
+The cache declarations live in `model.h` (formerly `model_scene_controllers.h`), the canonical loader
+declaration in `model.h` (formerly `model_load_step.h`), and the returning controller in
+`model.h` (formerly `model_debug_controller.h`). The controller includes the loader owner directly;
 `model.h` does not provide a duplicate declaration or fallback.
 The existing diagnostic owner supplies absolute-address string views while
 the real definitions retain their eight-byte extents (four for the newline).

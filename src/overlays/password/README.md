@@ -11,10 +11,10 @@ Verified boundaries:
 | Executable phase | sectors `8054-8069`, `0x7800` bytes |
 | Runtime image range | `0x80168000-0x8016F800` |
 
-The [name-entry package](../name_entry/README.md) contains a closely related
-`0x7800` phase at sectors `7968-7983`. The two chunks share code but differ in
-their final data sector, so they must not be treated as one interchangeable
-module image.
+The [name-entry package](#name-entry-package-and-shared-image) contains a
+closely related `0x7800` phase at sectors `7968-7983`. The two chunks share
+code but differ in their final data sector, so they must not be treated as one
+interchangeable module image.
 
 Module-scoped symbol evidence is kept in
 [`notes/research/Unchiga_Symbols/modules/password.txt`](../../../notes/research/Unchiga_Symbols/modules/password.txt).
@@ -31,10 +31,63 @@ module byte-for-byte. Keep candidate sources, objects, and diffs under `tmp/`
 until a function passes this overlay-specific exact-match process. Do not add
 this module to the resident `config/slus_01411/matching_c.json`.
 
+## Name-entry package and shared image
+
+Name entry has no source directory of its own: its package enters the
+front-end image whose matching source lives here.
+
+| Item | Range |
+|---|---|
+| WA archive package | sectors `7903-7983` (80 sectors) |
+| WA executable phase | sectors `7968-7983`, `0x7800` bytes |
+| Runtime code range | `0x80168000-0x8016F800` |
+| Known module symbols | `0x801680F4-0x8016D4D2` |
+
+The package is recovered from the resident loader trace. `Main_RunNameEntry`
+(`0x8002D62C`) calls `File_RequestNameEntryPackage`, whose request is
+`File_RequestAsyncTransfer(0, 0, 0x1EDF, 0x50, NameEntry_LoadPackageStage, 0, 0)`. The
+third and fourth arguments are the first WA sector and the sector count, which
+the two already-verified screens confirm: Free Duel uses `(0x1E88, 0x57)` for
+`7816-7903` and the password screen uses `(0x1F2F, 0x56)` for `7983-8069`.
+
+The `0x80168000` phase of this package is **not** a distinct module. Its
+`0x7800` bytes are byte-identical to the password package's phase at sectors
+`8054-8069` except inside the final sector, where the first difference is at
+phase offset `0x7326`. Both images carry module identifier `0x00000015`.
+
+| Phase | Sectors | SHA-256 |
+|---|---|---|
+| Name entry package | `7968-7983` | `b751bfdc256a0941d088f5a47bc0db2638edced777071c5b0b7214b044259521` |
+| Password package | `8054-8069` | `6925509db80d4ff8869f41350f0256524f5ff15cb9b3bf2f6dc7351a7caf3d55` |
+
+The resident callers enter the same image at different points, all inside
+`0x80168000-0x8016F800`:
+
+| Screen | Resident mode | Overlay entry points |
+|---|---|---|
+| Name entry | `Main_RunNameEntry` | `NameEntry_Init`, `NameEntry_PollCompletion` |
+| Password | `Main_RunPasswordMenu` | `Password_InitShopScreen`, `Password_UpdateShopScreen` |
+
+Treat name entry as an entry point into the shared front-end screen image
+rather than as an independent code module. Matching source for that image
+belongs to one module scope, not two, so do not create a second copy of the
+same functions elsewhere.
+
+Name-entry symbol evidence is kept in
+[`notes/research/Unchiga_Symbols/modules/name_entry.txt`](../../../notes/research/Unchiga_Symbols/modules/name_entry.txt).
+These symbols are medium-confidence evidence because several modules reuse
+the same `0x80168xxx` addresses.
+
+The name-entry image is registered as its own build module, `name_entry` (USA)
+and `japanese_name_entry` (Japan), so its retail bytes are checked like every
+other phase. Its `name_entry_matching_c.json` points at the sources in this
+directory; no second copy of the C exists. Do not add this screen to the
+resident `config/slus_01411/matching_c.json` either.
+
 ## Name-entry type contracts
 
 The name-entry interface headers import their records and callback type from
-`src/ygo_types.h`. The drawing and keyboard-tween views of `D_8016D404` are
+`src/ygo_types.h`. The drawing and keyboard-tween views of `gNameEntry_pSelectionFrame` are
 one `SelectionFrame` contract; `NameEntrySelectionFrameView` preserves the
 drawing API's spelling as an alias. The glyph sprite, dialog panel, source
 text node and starter-pool records keep their distinct meanings and layouts.
@@ -44,18 +97,28 @@ observed prefix. No screen function bodies or callback signatures change.
 
 ## Shared module state
 
-[`module_state.c`](module_state.c) owns the zero-initialized
-`0x8016D400-0x8016D590` prefix as one `PasswordModuleState`. Its fields cover
-the name-entry flags, selection frame and caret state followed by the password
-digits, cursor, preview, selected card and shop state. The record is asserted
-to remain exactly `0x190` bytes; data after `0x8016D590` remains raw.
+The zero-initialized state at `0x8016D400-0x8016D4DE` is common storage:
+[`name_entry_runtime.c`](name_entry_runtime.c) declares the name-entry
+flags, selection frame and caret state, and [`shop.c`](shop.c) the password
+digits, cursor, preview, selected card and shop state, as tentative
+definitions (`gcc_2_8_1_g0_split_comm`). The two units' names are
+interleaved, so one `name_entry_runtime_commons` subsegment places them
+from each image's symbol file. Europe holds the same names in another
+order, so they are not fields of one record. Unnamed bytes (four after
+`gNameEntry_bGlyphSequence`, 0x80 after the digit-cursor decorations) need no
+C; data after `0x8016D4DE` remains raw.
 
-[`module_state.h`](module_state.h) centralizes the historical declarations so
-matching C and stored candidates preserve their original relocations.
-`password_linker_symbols.txt` maps each historical interior name to an offset
-from `gPassword_ModuleState`, allowing generated unmatched assembly to keep
-using names such as `D_8016D400` and `D_8016D4D4` without creating duplicate
-storage owners.
+Japan holds the same order 0x2F8 lower (`0x8016D108-0x8016D1E6`); at the
+0x80 bytes it has `gNameEntry_aGlyphVramRects` (`RECT[16]`, read by its
+`NameEntry_SpawnGlyphSprite`, declared under `VERSION_JAPAN`). The four bytes
+before each block are linker fill, a `bin` subsegment. Europe's
+`gNameEntry_apKeySprites` is the digit-cursor decorations' array: commons
+merge only by name, and each PAL image has one 16-byte object there, so
+`module_state.h` defines the key-sprite name as an alias of
+`gPassword_apDigitCursorDecorations` under `VERSION_EUROPE`.
+
+[`module_state.h`](module_state.h) declares the state for the other
+readers.
 
 ## Password-shop lifecycle translation unit
 
@@ -68,12 +131,21 @@ rodata block at module `+0x7C`. #3859 had returned the updater to a
 build-integrated candidate because its match pinned a register; it is pure C
 again (#5).
 
+The Japanese `password`/`name_entry` images (module offset `0x198C`) and every
+PAL `password_a`/`password_b` image (`0x1A44`) keep these ten functions
+together in NA order under the same profile, so each builds `shop.c` as the
+same single object as NA, Japan through its `../japanese/password/shop.c`
+wrapper (#39) and every PAL image directly with a `VERSION_EUROPE` entry
+define. That object also owns the updater's jump table, there the only rodata at
+module `+0x4`. These replaced ten Japanese and four per-directory European
+wrappers and their `VERSION_*_PASSWORD_*` guards.
+
 The first three functions rebuild the entered password, publish the starchip
 balance, and create the modal messages used by the lifecycle. All three
-create fixed text slots through `func_80035BE4`, and the refreshers and
-flagged message path drive them through `func_80039A14`.
+create fixed text slots through `TextBox_Create`, and the refreshers and
+flagged message path drive them through `TextBox_BuildBlocking`.
 
-The merged source keeps two same-symbol views of `D_801D5608`. The starchip
+The merged source keeps two same-symbol views of `gText_StagedValues`. The starchip
 renderer writes its first word through a scalar alias; the purchase dialog
 writes the price and card ID through the existing `Pair` view. Combining the
 files does not make those two uses one type.
@@ -82,7 +154,7 @@ files does not make those two uses one type.
 calls `Password_InitShopScreen` (`0x8016A080`) once, then calls
 `Password_UpdateShopScreen` (`0x8016A37C`) each tick. Neither entry returns
 a completion code. Cancellation writes the saved previous mode to
-`D_8009B26C`; the updater does not itself request a disk save or explicitly
+`gMain_bActiveModeState`; the updater does not itself request a disk save or explicitly
 tear down every object.
 
 The initializer calls all three text helpers, while the updater calls the
@@ -131,7 +203,7 @@ or real-time duration is inferred from the phase byte.
 
 As everywhere in this module, one compiler profile covers the whole overlay,
 so a profile change does not mark this boundary. The two externally reached
-functions are the pair `main_run_password_menu.c` calls: init once and update
+functions are the pair `Main_RunPasswordMenu` (`src/game/main_mode_runners.c`) calls: init once and update
 per tick. Every other function in the table is called or installed by that
 pair.
 
@@ -141,18 +213,17 @@ so the run stops at `0x8016A930` on the call graph rather than at a gap.
 
 One unit removes all source-boundary ambiguity around
 `gPassword_pDigitCursorWidget`: the cursor helpers, initializer and updater
-now share `PasswordCursorView` in one source.
-While checking that, the paragraph in `shop.h` describing the disagreement
-turned out to contradict the header it sits in - the declaration it says is
-absent was added above it at some point and the paragraph was never updated.
-That is corrected here.
+share it in one source as a plain `DisplayObject *`. Its fields are the
+record's own: the decoration kind is `resource_variant`, the spin byte is
+`field_20.b.rotation_z`, the slide target is `field_18.target` (read signed),
+and the slide timer and flag are `field_60` and `update_state`.
 
 ### Preview recreation and shared interfaces
 
 `Password_RecreateCardPreview` (`0x8016A02C`) releases both cached slot-0
 display pointers, recreates the composite preview from that slot's existing
 card/resource state, sets control-object Y to 30 and phase to `0x80`, sets
-flag `0x4`, and publishes `D_8016D4D8`.
+flag `0x4`, and publishes `gPassword_pCardPreview`.
 Its callers' `1` and selected-card arguments do **not** select the preview.
 The shared declaration explicitly retains an ignored `s32` parameter to
 preserve their emitted setup; the body still gets the card through cached
@@ -160,21 +231,20 @@ slot 0. In particular, the initializer's literal `1` does not prove that the
 initial preview is card 1.
 
 [`shop.h`](shop.h) is included by definitions, installers and the resident
-caller. It provides the two entrypoints, the preview contract and a common
-one-argument byte-pointer type for the cursor and decoration callbacks.
-`PasswordCardPreviewView` describes only the control prefix: flags at `+8`,
-phase at `+0x21`, and the raw halfword Y at `+0x32`. It does not describe the
-whole composite allocation or assign a rotation axis. The phase offset is
-`0x21`, not `0x33`; the old `f33` field name used a decimal offset.
+caller. It provides the two entrypoints and the `DisplayObject` cursor and
+decoration callbacks. `gPassword_pCardPreview` is the `DisplayObject` that
+`CardPreview_CreateResourceObjects` returns; the shop touches its flags at
+`+8`, its Y rotation byte `field_20.b.rotation_y` at `+0x21` (the `0x80`
+start is a half turn, stepped by 8 per frame) and its Y at `+0x32`.
 Conditional resident imports live in `c_symbols.ld`; the function definitions
 remain in this overlay, not the resident inventory.
 
 ### Shop state machine
 
 The updater services text **before** testing its gates. It then waits while
-the cursor is moving or `(D_800EB12C & 0x2008) != 0x2000`; the latter reads
+the cursor is moving or `(*(u32 *)&gText_aChannels[0].flags & 0x2008) != 0x2000`; the latter reads
 the slot-0 text flags for completion and pending acknowledgment. The low five
-bits of `D_8016D424` choose the following states. Its `0x8000` and `0x4000`
+bits of `gPassword_wShopState` choose the following states. Its `0x8000` and `0x4000`
 subflags are state-local bookkeeping, not shared campaign-flag modifiers.
 
 | State | Work and transition |
@@ -199,11 +269,11 @@ sound or lower-priority input handling. Next comes repeat/new-press vertical
 input, with Up winning over Down and decimal digits wrapping 0-9. Newly
 pressed Circle then cancels, and newly pressed Cross finally attempts lookup.
 Square alone and Start are not confirmation here. These use three distinct
-volatile streams: held `D_8009B3A4`, repeat `D_8009B394`, and newly pressed
-`D_8009B398`.
+volatile streams: held `gInput_awPadHeld[0]`, repeat `gInput_awPadRepeat[0]`, and newly pressed
+`gInput_awPadPressed[0]`.
 
 State 1 first requests the selected card into cached slot 0. It waits for
-`((D_8009B0F4 & 0x2000030) | D_8009B134) == 0` before recreating the
+`((gFile_dwTransferState & 0x2000030) | gFile_dwCancelRequestState) == 0` before recreating the
 preview. Later eligible updates add 8 to preview phase `+0x21`; wrapping
 from the initialized `0x80` to zero takes sixteen such updates. State 4
 similarly advances from zero until the phase is negative as `s8`. These are
@@ -262,6 +332,15 @@ Both functions use `gcc_2_8_1_g0_split`. One C subsegment at module offset
 unmatched module text begins there. The source also retains
 `NameEntry_Main`'s rodata at module `+0x90`.
 
+The Japanese images already built it as one object through
+`../japanese/password/name_entry_main.c`. Every PAL `password_a`/`password_b`
+image keeps both functions together at module offset `0x2714` under the same
+profile, so it now builds the same single object with a `VERSION_EUROPE`
+entry define (#39), in place of the `starter_deck.c`/`main.c` pair and their
+`VERSION_EUROPE_PASSWORD_*` guards. `func_801680B4` keeps its own
+one-function object (`func_801680B4.c`, also with `VERSION_EUROPE`), as it
+stays outside the name-entry runtime unit.
+
 ## Name-entry lifecycle translation unit
 
 The name-entry pipeline is fourteen functions in executable order from
@@ -271,9 +350,22 @@ The name-entry pipeline is fourteen functions in executable order from
 subsegment at module offset `0x138` and owns the glyph atlas rodata at module
 offset `0x4`. `NameEntry_UpdateKeyboard` was reclassified in #3859 because
 its earlier match depended on register bindings. Its binding-free replacement
-is now [`name_entry_keyboard_update.c`](name_entry_keyboard_update.c), the
-standalone C subsegment at `0x113C`; the last two are
-[`name_entry_dialog.c`](name_entry_dialog.c) at `0x1734`.
+now closes [`name_entry_runtime.c`](name_entry_runtime.c), whose C subsegment
+also covers `0x113C` (formerly the standalone `name_entry_keyboard_update.c`) and the last two
+at `0x1734` (formerly `name_entry_dialog.c`).
+
+The Japanese `password`/`name_entry` images and every PAL `password_a`/
+`password_b` image keep these fourteen functions together at module offset
+`0x9C` (JP `0x8016809C..0x8016998C`, PAL `0x8016809C..0x80169A44`), in NA
+order and under the one profile, so each builds `name_entry_runtime.c` as the
+same single object as NA, Japan through its
+`../japanese/password/name_entry_runtime.c` wrapper (#39) and every PAL image
+directly with entry defines. These replaced thirteen Japanese and eleven
+per-directory European per-function wrappers and their `VERSION_*_PASSWORD_*`
+guards. The Japanese wrapper and the PAL entry defines carry the regional pad
+and dialog-completion masks those per-function wrappers defined: Japan's
+keyboard confirm/cancel masks and Europe's `0x2010` dialog completion mask
+(`NAME_ENTRY_DIALOG_COMPLETION_MASK=0x2010`).
 
 The keyboard's complete `PasswordGlyphCoordinates` initializer keeps both
 coordinate words defined together. Replacing it with separate member stores
@@ -281,16 +373,25 @@ changes old-GCC allocation; explicit zeroing adds unwanted instructions.
 The inline cell-code helper updates its column argument before indexing,
 preserving the selector block's operand order. Neither construct fixes a
 register or inserts assembly. The table declarations live in
-[`name_entry_tables.h`](name_entry_tables.h); their raw module storage is
-unchanged. Existing `DisplayObjectVelocity` views cover the two movement
-helper calls without changing the selection frame's layout.
+[`name_entry_tables.h`](name_entry_tables.h); this unit's `.data` defines
+them and opens the module's data (USA `0x2B38`, Japan `0x2840`, PAL
+`0x2904`). PAL has no `gNameEntry_aRowLinks`, matching its missing reader.
+`name_entry_main.c`'s `.data` follows with the starter-deck pools and pointer
+list of [`name_entry_starter_deck.h`](name_entry_starter_deck.h) (USA
+`0x2BD4-0x53FC`). The bytes between the two objects and after the pointer list
+are linker fill, not data: zero in USA and in the French, German, Italian and
+Spanish images, but `03 72`/`07 2E 34 36` in Japan and `1A`/`04 06 07 02` in
+the English PAL images, so they stay raw `bin` subsegments (`pad` where zero).
+The English PAL layouts use `subalign: 1` because its fill byte sits at the
+odd address `0x8016A98B`. The two movement helpers take the canonical `DisplayObject *`
+without changing the selection frame's layout.
 
 The two external doors are the lifecycle pair: `NameEntry_Init` builds the
 screen once, while `NameEntry_PollCompletion` advances it each frame and
 reports acceptance. Everything between them is connected by stores and calls:
 initialization installs the selection-frame callback, the keyboard and dialog
 handlers create glyph sprites and install their update callbacks, and those
-callbacks share the same glyph lookup and `D_8016D400` state block.
+callbacks share the same glyph lookup and `gNameEntry_bStateFlags` state block.
 
 The run deliberately starts after `func_801680B4`: adjacency and profile
 agree, but no name-entry caller or shared state ownership is proven for that
@@ -302,7 +403,7 @@ generic display-object constructor. It stops before
 `NameEntry_Init` installs
 [`NameEntry_DrawSelectionFrame`](name_entry_runtime.c)
 (`0x801681A0`) at callback offset `+0x4C` of the selection cursor stored in
-`D_8016D404`. The initializer sets its position to `(22, 24)` and its
+`gNameEntry_pSelectionFrame`. The initializer sets its position to `(22, 24)` and its
 dimensions to `16 x 16`; keyboard movement later updates that cursor's
 position and width. This establishes a name-entry selection-frame role,
 not a general password-screen or input handler.
@@ -319,7 +420,7 @@ The lengths exclude each packet's tag word; the records occupy 24 and 20
 bytes respectively. `setLineF3` also supplies the `0x55555555` polyline
 terminator. The corner color and first callout color are green; the second
 callout color is black. These are input packet colors, not a claim about
-opaque final pixels: `func_8005B260` copies the packet and applies draw-mode
+opaque final pixels: `Graphics_SubmitDrawModePacket` copies the packet and applies draw-mode
 and semi-transparency handling.
 
 The caller uses that helper's `u32 *`, `GsOT *`, `s32`, `s32` interface.
@@ -393,8 +494,8 @@ completion entry point, the dialog state machine behind it, the keyboard
 handler that machine drives, and the caret helper both of them use. They
 occupy `0x8016909C..0x80169C30`. The caret helper ends
 `name_entry_runtime.c`, the keyboard handler is a build-integrated candidate since
-#3859, and the dialog machine and the completion entry point are
-`name_entry_dialog.c`.
+#3859, and the dialog machine and the completion entry point close
+`name_entry_runtime.c`.
 
 | Address | Function |
 |---|---|
@@ -429,27 +530,23 @@ contains the caret callback it installs.
 
 The two callers of `NameEntry_PollCompletion` are
 [`name_entry_main.c`](name_entry_main.c) in this overlay and the resident
-`Main_RunNameEntry` (`src/candidates/func_8002D62C.c`); both take it through
+`Main_RunNameEntry` (`src/game/main_mode_runners.c`); both take it through
 [`name_entry_keyboard.h`](name_entry_keyboard.h) or their own extern, and
 neither reaches past it.
 
 ### What one unit forced, and what it did not
 
-**The pad-spelling arms are now the unit's, not a file's.** The keyboard
-handler needs `GINPUT_PAD1_HELD_IS_VOLATILE`,
-`GINPUT_PAD1_REPEAT_IS_VOLATILE` and `GINPUT_PAD1_PRESSED_IS_VOLATILE`,
-because it re-reads the held halfword on five paths and gcc otherwise commons
-them into one register. `NameEntry_UpdateDialog` reads
-`gInput_wPad1Pressed` exactly once and previously took the plain scalar. One
-translation unit gets one arm, and the volatile arm is the one that had to
-win. It is free for the dialog: volatile forces re-reads, and a single read
-is a single read under either spelling. The module still matches
+**The pad masks are volatile.** The keyboard handler re-reads the held
+halfword on five paths, which the volatile `gInput_awPad*` arrays in
+`input.h` give it; non-volatile reads would be commoned into one register.
+`NameEntry_UpdateDialog` reads `gInput_awPadPressed[0]` exactly once, so
+volatility costs it nothing: a single read is a single read either way. The module still matches
 byte-for-byte, which is the proof rather than the argument.
 
 **The two private object views stay two, and that is the finding.** Unlike
 the glyph-effect merge, where two views turned out to describe one object,
 these describe genuinely different ones: `SelectionFrame` is the keyboard
-cursor in `D_8016D404`, while `DialogCaret` is the panel the dialog reaches
+cursor in `gNameEntry_pSelectionFrame`, while the dialog panel (now typed as a plain `DisplayObject`) is the one the dialog reaches
 through the text box's `field_2C` and by tag from `DisplayObject_FindAllocatedByTag(6)`. They
 are not collapsed.
 
@@ -463,12 +560,11 @@ name their fields by role with the hex offset in a comment.
 [`name_entry_frame.h`](name_entry_frame.h) everywhere the two overlap —
 signed x/y at `+0x30/+0x32` and unsigned width at `+0x3C` — and extends it
 with the tween fields at `+0x36/+0x38`, the width bonus at `+0x5E` and the
-timer at `+0x60`. The drawing callback and keyboard now live in the same
-source but retain two named views: `NameEntrySelectionFrameView` is the proven
-drawing prefix, while `SelectionFrame` extends it with the tween fields.
-Keeping both makes each function's evidence explicit without claiming the
-allocation ends at either view. `D_8016D404` remains declared through the
-superset in [`name_entry_state.h`](name_entry_state.h).
+timer at `+0x60`. Those tween fields are the display object's own
+(`field_34.motion`/`field_38.motion`, `resource_uv.b.u`, `field_60`), so
+`gNameEntry_pSelectionFrame` is a `DisplayObject *` and the keyboard reaches it
+through those members; only the drawing callback keeps the
+`NameEntrySelectionFrameView` prefix, for its signed priority read.
 
 ## Glyph-encoding constants and the three meanings of `0xF0`
 
@@ -480,11 +576,11 @@ The password overlay's two text scanners now use the shared names from
 | `Password_RefreshDigitDisplay` glyph test | `glyph >= 0xF0` | `TEXT_SINGLE_BYTE_GLYPH_LIMIT` |
 | `Password_RefreshDigitDisplay` string end | `*out = 0xFF` | `TEXT_STRING_TERMINATOR` |
 | `NameEntry_UpdateDialog` scan skip | `*p >= 0xF0` | `TEXT_SINGLE_BYTE_GLYPH_LIMIT` |
-| `NameEntry_UpdateDialog` saved end byte | `term = 0xFF` | `TEXT_STRING_TERMINATOR` |
+| `NameEntry_UpdateDialog` stored end byte | `*next = 0xFF` | `TEXT_STRING_TERMINATOR` |
 | `NameEntry_UpdateDialog` end test | `c != 0xFF` | `TEXT_STRING_TERMINATOR` |
 
 Both sites implement the same two-byte glyph rule the resident builder
-`func_80038148` already spells out with these names: a code at or above the
+`Text_PushFormattedDecimal` already spells out with these names: a code at or above the
 limit occupies two bytes, so the digit display emits a high and low byte for
 it and the dialog scanner steps an extra byte past it.
 
@@ -495,7 +591,7 @@ occurrences are deliberately left as numbers:
   That field is the fragment's Y position, so this is the 240-pixel screen
   bottom — an offscreen test, not a glyph limit.
 - `NameEntry_Init` calls
-  `func_80035BE4(1, textOffset + 0xF0, 0x16, 0x18, 0x140, 0xF0)`, where the
+  `TextBox_Create(1, textOffset + 0xF0, 0x16, 0x18, 0x140, 0xF0)`, where the
   same literal appears twice with two further meanings: `textOffset + 0xF0`
   is a text-ID base, while the trailing `0x140, 0xF0` are the 320x240 box
   extents.
@@ -541,12 +637,12 @@ signed 8.8 fixed point, and the timer decrements. A still-active timer returns
 early; expiration snaps the rectangle, clears global tween bit `0x4000` and
 continues processing input in that same invocation.
 
-Held directions at `D_8009B3A4[0]` take priority. Horizontal movement wraps
+Held directions at `gInput_awPadHeld[0]` take priority. Horizontal movement wraps
 over 15 columns; ordinary vertical movement wraps over nine rows. The
 right-hand control block instead uses the row-transition table. Newly pressed
-Start at `D_8009B398[0] & 0x800` moves selection through the same navigation
+Start at `gInput_awPadPressed[0] & 0x800` moves selection through the same navigation
 path to the finish control; it does not immediately accept the name.
-Confirmation uses `D_8009B394[0] & 0xC0`, the repeat/new-press stream.
+Confirmation uses `gInput_awPadRepeat[0] & 0xC0`, the repeat/new-press stream.
 Circle in that stream moves the caret left without erasing a backing word.
 
 The signed `9 x 15` table at `0x8016AB38` is navigation metadata, not a
@@ -561,7 +657,7 @@ not newly inferred UI captions.
 ### Name words, caret index and encoded bytes are different
 
 `gSaveData_aPlayerNameSjis` is a twelve-byte field containing six `u16`
-SJIS code words. `D_8016D42C` is the caret/insertion **word index**,
+SJIS code words. `gNameEntry_bCaretPos` is the caret/insertion **word index**,
 with observed movement bounds 0-5. The corresponding quantities are:
 
 | Quantity | Calculation |
@@ -590,7 +686,7 @@ a terminator. These bodies therefore do **not** establish the older
 five-character-plus-terminator claim or an observed UI maximum. Finish request
 bit `0x40` is separate from pending-character bit `0x80`: the outer dialog
 processes completion and trims the encoded display stream, not the SJIS array.
-Likewise, `D_8016D408` is an incrementing per-copy `u8` tag, not a name-byte
+Likewise, `gNameEntry_bGlyphSequence` is an incrementing per-copy `u8` tag, not a name-byte
 count.
 
 ### Effect lifetimes and partial views
@@ -621,9 +717,9 @@ initial callback; there is no fixed lifetime or X clipping.
 [`name_entry_keyboard.h`](name_entry_keyboard.h) supplies one declaration
 per function and a truthful one-argument byte-pointer callback type, included
 by definitions and installers. The glyph nodes this screen walks are the
-resident `DuelEffectEntry` records of `D_800EB288`, so the header consumes
-that type from [`duel_effect.h`](../../game/duel_effect.h) instead of
-describing the node again: `code_00` is the SJIS code and `x_0C`/`y_0E` the
+resident `DuelEffectEntry` records of `gDuelEffect_aEntries`, so the header consumes
+that type from [`duel_effect_states.h`](../../game/duel_effect_states.h) instead of
+describing the node again: `code_00` is the SJIS code and `local_x`/`local_y` the
 signed local position this screen searches. The text-box records the screen
 builds are `DuelEffectChannel`, from the same header. Display-object
 prefixes remain local, and their `+0x44/+0x46` fields retain role-dependent

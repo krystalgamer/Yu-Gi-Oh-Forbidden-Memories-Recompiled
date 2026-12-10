@@ -1,134 +1,174 @@
 #include "../../types.h"
 #include "dispatch.h"
+#include "texture_semantic_views.h"
+#include "render_state_semantic_views.h"
+#include "handler_semantic_views.h"
+#include "texture_state_semantic_views.h"
+#include "contour_burst_semantic_views.h"
+#include "damage_semantic_views.h"
+#include "recovery_semantic_views.h"
+#include "row_strike_semantic_views.h"
+#include "ritual_semantic_views.h"
+#include "stat_penalty_semantic_views.h"
+#include "exodia_semantic_views.h"
+#include "selected_cards_semantic_views.h"
+#include "swords_field_semantic_views.h"
+#include "field_burst_semantic_views.h"
+#include "card_flash_semantic_views.h"
 
-void func_80146258(s32 effect, s32 phase, void *buffer, DuelEffectRequest *context)
+/* The bank's zero-initialized shared state, read across the effect units.
+   The definitions stay common (this unit builds with
+   gcc_2_8_1_g0_split_comm). Every layout places them, in its own order,
+   with a dispatch_commons subsegment. */
+u16 gDuelEffect_wBasePriority;
+SVECTOR gDuelEffect_DrawOffset;
+DuelEffectTextureTable gDuelEffect_TexturePageClutPairs;
+struct DisplayObject *gDuelEffect_CardObjectScratchWords[21];
+GsOT *gDuelEffect_pOrderingTable;
+
+GsIMAGE gDuelEffect_TextureImages[21] = DUEL_EFFECT_TEXTURE_IMAGES;
+
+DuelEffectImageInputs gDuelEffect_TextureModesAndVariants = {
+    .variant = {
+        { 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 3, 1, 1, 1, 1 },
+        {
+            { 9, 56, 128, 24, 28, NULL, DUEL_EFFECT_CLUT(256, 241, 640, 225), 256, 1, NULL },
+            { 9, 0, 192, 24, 28, NULL, DUEL_EFFECT_CLUT(256, 241, 640, 225), 256, 1, NULL },
+            { 9, 56, 192, 24, 28, NULL, DUEL_EFFECT_CLUT(256, 242, 640, 226), 256, 1, NULL },
+            { 9, 56, 192, 24, 28, NULL, DUEL_EFFECT_CLUT(256, 243, 640, 227), 256, 1, NULL },
+            { 9, 56, 192, 24, 28, NULL, DUEL_EFFECT_CLUT(256, 244, 640, 228), 256, 1, NULL },
+        },
+    },
+};
+
+void DuelEffect_DispatchRequest(s32 effect, s32 phase, void *buffer, DuelEffectRequest *context)
 {
     s32 i;
-    u16 flags = context->field_10;
+    u16 flags = context->base_priority;
 
-    setVector(&D_8015B7F8, context->field_00, context->field_02, context->field_04);
-    D_8015B800 = flags;
+    setVector(&gDuelEffect_DrawOffset, context->x, context->y, context->z);
+    gDuelEffect_wBasePriority = flags;
     if (phase >= 0) {
         for (i = 0; i < 21; i++) {
-            func_8014F564(D_8015B748.pairs[i], &D_8015A1E4[i], D_8015A430.modes[i]);
+            DuelEffect_PackTexturePageClut(gDuelEffect_TexturePageClutPairs.pairs[i], &gDuelEffect_TextureImages[i], gDuelEffect_TextureModesAndVariants.modes[i]);
         }
     }
     if (effect == 0) {
-        D_8015B7F4 = (GsOT *G32)context->field_0C;
-        func_80154688(buffer, phase);
+        gDuelEffect_pOrderingTable = context->ordering_table_1;
+        DuelEffect_RunContourBurst(buffer, phase);
     }
     if (effect == 1) {
-        D_8015B7F4 = (GsOT *G32)context->field_0C;
-        func_80157794(buffer, phase);
+        gDuelEffect_pOrderingTable = context->ordering_table_1;
+        DuelEffect_RunFusion(buffer, phase);
     }
     if (effect == 2) {
-        D_8015B7F4 = (GsOT *G32)context->field_0C;
-        func_80153200(buffer, phase, context->field_12);
+        gDuelEffect_pOrderingTable = context->ordering_table_1;
+        DuelEffect_RunAttackSlash(buffer, phase, context->number);
     }
     if (effect == 3) {
-        D_8015B7F4 = (GsOT *G32)context->field_0C;
-        func_80149F90(buffer, phase);
+        gDuelEffect_pOrderingTable = context->ordering_table_1;
+        DuelEffect_RunDestroyFlames(buffer, phase);
     }
     if (effect == 4) {
-        D_8015B7F4 = (GsOT *G32)context->field_0C;
-        func_80159AAC(buffer, phase);
+        gDuelEffect_pOrderingTable = context->ordering_table_1;
+        DuelEffect_RunCardFlashBurst(buffer, phase);
     }
     if (effect == 5) {
-        D_8015B7F4 = (GsOT *G32)context->field_0C;
-        func_80157E10(buffer, phase);
+        gDuelEffect_pOrderingTable = context->ordering_table_1;
+        DuelEffect_RunLifePointRecovery(buffer, phase);
     }
     if (effect == 6) {
-        D_8015B7F4 = (GsOT *G32)context->field_0C;
-        func_80154B30(buffer, phase);
+        gDuelEffect_pOrderingTable = context->ordering_table_1;
+        DuelEffect_RunDirectDamage(buffer, phase);
     }
     if (effect == 7) {
-        D_8015B7F4 = (GsOT *G32)context->field_0C;
-        func_801587D8(buffer, phase);
+        gDuelEffect_pOrderingTable = context->ordering_table_1;
+        DuelEffect_RunReflectedDirectDamage(buffer, phase);
     }
     if (effect == 8) {
-        D_8015B7F4 = (GsOT *G32)context->field_08;
+        gDuelEffect_pOrderingTable = context->ordering_table_2;
         SetGeomOffset(160, 108);
-        func_80147B18(buffer, phase);
+        DuelEffect_RunFieldColumnBurst(buffer, phase);
     }
     if (effect == 9) {
         /* Both stores are present; the callee takes only two arguments. */
-        D_8015B7F4 = (GsOT *G32)context->field_08;
-        D_8015B7F4 = (GsOT *G32)context->field_0C;
-        func_801593A8(buffer, phase);
+        gDuelEffect_pOrderingTable = context->ordering_table_2;
+        gDuelEffect_pOrderingTable = context->ordering_table_1;
+        DuelEffect_RunInvertedLifePointRecovery(buffer, phase);
     }
     if (effect == 10) {
-        D_8015B7F4 = (GsOT *G32)context->field_08;
+        gDuelEffect_pOrderingTable = context->ordering_table_2;
         SetGeomOffset(160, 108);
-        func_8014C8FC(buffer, phase);
+        DuelEffect_RunTerrainChange(buffer, phase);
     }
     if (effect == 11) {
-        D_8015B7F4 = (GsOT *G32)context->field_08;
+        gDuelEffect_pOrderingTable = context->ordering_table_2;
         SetGeomOffset(160, 108);
-        func_80146760(buffer, phase);
+        DuelEffect_RunCardBreakup(buffer, phase);
     }
     if (effect == 12) {
-        D_8015B7F4 = (GsOT *G32)context->field_08;
+        gDuelEffect_pOrderingTable = context->ordering_table_2;
         SetGeomOffset(160, 108);
-        func_80150E00(buffer, phase);
+        DuelEffect_RunStopDefenseBurst(buffer, phase);
     }
     if (effect == 13) {
-        D_8015B7F4 = (GsOT *G32)context->field_08;
+        gDuelEffect_pOrderingTable = context->ordering_table_2;
         SetGeomOffset(160, 108);
-        func_801503F8(buffer, phase, context->field_12);
+        DuelEffect_RunStatPenalty(buffer, phase, context->number);
     }
     if (effect == 14) {
-        D_8015B7F4 = (GsOT *G32)context->field_0C;
-        func_801481A8(buffer, phase);
+        gDuelEffect_pOrderingTable = context->ordering_table_1;
+        DuelEffect_RunGuardianStarBonus(buffer, phase);
     }
     if (effect == 15) {
-        D_8015B7F4 = (GsOT *G32)context->field_08;
+        gDuelEffect_pOrderingTable = context->ordering_table_2;
         SetGeomOffset(160, 108);
-        func_8014FF40(buffer, phase);
+        DuelEffect_RunSelectedCardOverlay(buffer, phase);
     }
     if (effect == 16) {
-        D_8015B7F4 = (GsOT *G32)context->field_08;
+        gDuelEffect_pOrderingTable = context->ordering_table_2;
         SetGeomOffset(160, 108);
-        func_80151558(buffer, phase);
+        DuelEffect_RunRowStrike(buffer, phase);
     }
     if (effect == 17) {
-        D_8015B7F4 = (GsOT *G32)context->field_08;
+        gDuelEffect_pOrderingTable = context->ordering_table_2;
         SetGeomOffset(160, 108);
-        func_80148BA4(buffer, phase);
+        DuelEffect_RunBoardDestruction(buffer, phase);
     }
     if (effect == 18) {
-        D_8015B7F4 = (GsOT *G32)context->field_0C;
-        func_80154084(buffer, phase);
+        gDuelEffect_pOrderingTable = context->ordering_table_1;
+        DuelEffect_RunParticleContourBurst(buffer, phase);
     }
     if (effect == 19) {
-        D_8015B7F4 = (GsOT *G32)context->field_0C;
-        func_80153ADC(buffer, phase);
+        gDuelEffect_pOrderingTable = context->ordering_table_1;
+        DuelEffect_RunExpandingRingBurst(buffer, phase);
     }
     if (effect == 20) {
-        D_8015B7F4 = (GsOT *G32)context->field_08;
+        gDuelEffect_pOrderingTable = context->ordering_table_2;
         SetGeomOffset(160, 108);
         if (phase >= 0) {
-            func_80151558(buffer, 1);
+            DuelEffect_RunRowStrike(buffer, 1);
         } else {
-            func_80151558(buffer, phase);
+            DuelEffect_RunRowStrike(buffer, phase);
         }
     }
     if (effect == 21) {
-        D_8015B7F4 = (GsOT *G32)context->field_08;
+        gDuelEffect_pOrderingTable = context->ordering_table_2;
         SetGeomOffset(160, 108);
-        func_8014E3EC(buffer, phase);
+        DuelEffect_RunSwordsField(buffer, phase);
     }
     if (effect == 22) {
-        D_8015B7F4 = (GsOT *G32)context->field_08;
+        gDuelEffect_pOrderingTable = context->ordering_table_2;
         SetGeomOffset(160, 108);
-        func_8014A8E4(buffer, phase);
+        DuelEffect_RunRitual(buffer, phase);
     }
     if (effect == 23) {
-        D_8015B7F4 = (GsOT *G32)context->field_08;
+        gDuelEffect_pOrderingTable = context->ordering_table_2;
         SetGeomOffset(160, 108);
-        func_80152048(buffer, phase);
+        DuelEffect_RunBackRowSweep(buffer, phase);
     }
     if (effect == 24) {
-        D_8015B7F4 = (GsOT *G32)context->field_0C;
-        func_8014D3E8(buffer, phase);
+        gDuelEffect_pOrderingTable = context->ordering_table_1;
+        DuelEffect_RunExodiaBurst(buffer, phase);
     }
 }

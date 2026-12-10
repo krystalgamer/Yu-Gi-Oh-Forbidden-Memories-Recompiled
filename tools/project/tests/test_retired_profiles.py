@@ -34,9 +34,36 @@ class RetiredProfileTests(unittest.TestCase):
         self.assertTrue(self.profiles)
         for name, profile in self.profiles.items():
             with self.subTest(profile=name):
-                self.assertTrue(name.startswith("gcc_2_8_1_"))
-                self.assertIn("gcc-2.8.1-psx", profile["compiler"])
-                self.assertEqual(profile["aspsx_version"], "2.81")
+                if name.startswith("gcc_2_7_2_cdk_"):
+                    # The MODEL.MRG variant modules were built with the
+                    # cygnus-2.7.2-970404 CDK compiler (decompals/old-gcc
+                    # gcc-2.7.2-cdk), not with the retired gcc-2.7.2-mips
+                    # profiles below.
+                    self.assertIn("gcc-2.7.2-cdk", profile["compiler"])
+                elif name.startswith("gcc_2_7_2_cygnus_"):
+                    # The WA_MRG boot module, Sony's safechk 2.0.0.3, builds
+                    # exactly with cygnus-2.7.2-970404 less two March 1997
+                    # changes, built from source by
+                    # tools/bootstrap/old_gcc_cygnus.py, passed through MASPSX
+                    # untouched and assembled in reorder mode. See
+                    # notes/overlays/safecheck2003.md.
+                    self.assertIn("gcc-2.7.2-cygnus", profile["compiler"])
+                    self.assertEqual(profile["maspsx_flags"], ["--passthrough"])
+                elif name.startswith("gcc_2_8_0_"):
+                    # The USA MODEL60348/168560 entry, an older debug build
+                    # that prints its work size, was built with GCC 2.8.0
+                    # (decompals/old-gcc gcc-2.8.0-psx).
+                    self.assertIn("gcc-2.8.0-psx", profile["compiler"])
+                else:
+                    self.assertTrue(name.startswith("gcc_2_8_1_"))
+                    self.assertIn("gcc-2.8.1-psx", profile["compiler"])
+                if profile.get("asm_massage") is True:
+                    # GCC's output goes through tools/project/asm_massage.py
+                    # and GNU as, not MASPSX (notes/asm-massage.md).
+                    self.assertNotIn("aspsx_version", profile)
+                    self.assertNotIn("maspsx_flags", profile)
+                else:
+                    self.assertEqual(profile["aspsx_version"], "2.81")
 
     def test_recorded_history_may_name_a_retired_profile(self) -> None:
         with (self.config / "external_attempts.csv").open(

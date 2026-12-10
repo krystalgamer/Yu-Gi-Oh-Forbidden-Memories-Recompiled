@@ -1,7 +1,15 @@
 #include "../../types.h"
 #include "alternate_location.h"
 
-AlternateLocation D_80169E54[ALTERNATE_LOCATION_COUNT] = {
+/* Location 9's only exit, pad2 bytes 2-3: the live table's sprite y, which
+   PAL places 16 lines lower. */
+#ifdef VERSION_EUROPE
+#define LOCATION_9_EXIT_Y 0xD0
+#else
+#define LOCATION_9_EXIT_Y 0xC0
+#endif
+
+AlternateLocation gCampaignMapAlt_aLocationTable[ALTERNATE_LOCATION_COUNT] = {
     {
         0x0000, {0xE6, 0x01, 0xF8, 0x07, 0x3C, 0x06, 0xEC, 0x01, 0xDC, 0xFD},
         0, 0, 13, 0,
@@ -96,7 +104,7 @@ AlternateLocation D_80169E54[ALTERNATE_LOCATION_COUNT] = {
         0x0000, {0xD6, 0x01, 0xDE, 0x08, 0x14, 0x04, 0xE6, 0xFF, 0xFE, 0xFD},
         0, 0, 0, 0,
         {
-            {0x0000, {0xA0, 0x00, 0xC0, 0x00}, 0x4000, 2, 0, 16, 0},
+            {0x0000, {0xA0, 0x00, LOCATION_9_EXIT_Y, 0x00}, 0x4000, 2, 0, 16, 0},
             {0x0000, {0x00, 0x00, 0x00, 0x00}, 0x0000, 0, 16, 0, 0},
             {0x0000, {0x00, 0x00, 0x00, 0x00}, 0x0000, 0, 16, 0, 0},
             {0x0000, {0x00, 0x00, 0x00, 0x00}, 0x0000, 0, 16, 0, 0},

@@ -47,7 +47,7 @@ To use the pinned prebuilt GCC 2.8.1 release instead of compiling that probe,
 run the component targets rather than `make tools`:
 
 ```sh
-make python-tools toolchain compiler-281-prebuilt compiler-272
+make python-tools toolchain compiler-281-prebuilt compiler-272 compiler-280-prebuilt
 make check-build-tools
 tools/environments/python/bin/python tools/bootstrap/old_gcc_272.py --check
 ```
@@ -132,9 +132,9 @@ make verify-disc
   `config/slus_01411/functions.csv`.
 - `classify-functions` applies the verified game/CRT/SDK ownership ranges
   without overwriting a future `matching_c` status.
-- `progress` refreshes the generated progress section in the root `README.md`
-  and writes current status and ownership metrics to
-  `tmp/reports/progress.json`.
+- `progress` refreshes the generated dual-region progress section in the root
+  `README.md` and writes North American status/ownership metrics plus Japanese
+  exact-C/resident-text metrics to `tmp/reports/progress.json`.
 - `verify-disc` verifies the original MODE2/2352 BIN/CUE, tracked ISO9660 LBAs,
   and every extracted file against its disc extent.
 
@@ -204,11 +204,11 @@ the module's text, with all five overlay modules still byte-exact.
 
 ### Owning resident initialized data
 
-`src/game/file_names.c` is the worked example for the resident image: the
-loader's seven disc paths and the null-terminated `gFile_apszName` table, 0xA8
-bytes at 0x80090704, come from that file instead of the extracted blob.
-`ai_script_commands.c` and `ai_opponent_data.c` are the other two, an opcode
-table of relocations and a typed record array. Five things make one of these:
+`src/game/file_setup.c` is the worked example for the resident
+image: the loader's seven disc paths and the null-terminated `gFile_apszName`
+table, 0xA8 bytes at 0x80090704, are defined after its includes by the unit
+that reads them, instead of coming from the extracted blob. `ai_script.c`
+(an opcode table of relocations and a typed record array) is another. Five things make one of these:
 
 1. **Split the blob in `config/slus_01411/split.yaml`.** The owning file gets a
    dotted subsegment at its address and the remainder keeps going to a
@@ -216,7 +216,7 @@ table of relocations and a typed record array. Five things make one of these:
 
    ```yaml
    - [0x80ee0, data, initialized_data_800906e0]
-   - [0x80f04, .data, game/file_names]
+   - [0x80f04, .data, game/file_setup]
    - [0x80fac, data, initialized_data_800907ac]
    ```
 
@@ -224,15 +224,18 @@ table of relocations and a typed record array. Five things make one of these:
    one range never renames another and two people can split different parts of
    the segment without colliding.
 
-2. **Only a unit with no text of its own can own `.data`.** A text segment's
-   linker script lists `.rodata`, `.data` and `.bss` for every one of its
-   objects, so those sections are claimed there first and a matched function's
-   file cannot also supply them from another segment; `make split` says so
-   rather than letting the bytes land in the wrong place. It lists no
-   small-data section, which is why `.sdata` and `.sbss` can go back into the
-   matched text unit that owns them, the way `duel_trap_resolution.c` does.
-3. **Name the profile in `config/slus_01411/data_c.json`.** Data units are not
-   in `matching_c.json`, which describes functions; the build gets its compiler
+2. **The text unit that owns the data defines it.** `generate_build_config.py`
+   folds the `initialized_data` segment into the generated text segment, so a
+   matched unit can own `.data` at its place in the image, as it owns `.sdata`
+   and `.sbss`; `build_baseline.py --finalize-linker-script` keeps that
+   explicit placement over the listing Splat also emits at the unit's text.
+   Outside the merged layout a text segment claims `.rodata`, `.data` and
+   `.bss` first, and `make split` refuses a second owner. Owners keep text
+   order, and a `-G8` owner cannot hold an initialized object of eight bytes or
+   less in `.data`, since that compiler puts it in `.sdata`.
+3. **A data-only unit names its profile in `config/slus_01411/data_c.json`.**
+   Where no text unit can own a range yet, a file with no functions does. Data
+   units are not in `matching_c.json`, which describes functions; the build gets its compiler
    profile from this manifest, and `make split` rejects a file that owns a
    dotted section without one, or a manifest entry the template never maps.
    `gcc_2_8_1_g0` is the profile to use while the unit's own small-data
@@ -268,7 +271,7 @@ table of relocations and a typed record array. Five things make one of these:
 
    The fix is to classify the whole GP-relative tail as `sdata` in image order,
    not to isolate one symbol from a range still called `data`.
-   `save_data_mask_state.c` is the worked example at `0x8009AF64`: before the
+   `save_data_payload.c` is the worked example at `0x8009AF64`: before the
    tail was classified, its two words moved from `_gp + 0x5C` to `_gp + 0x174`;
    after the extracted ranges from `_gp` onward became ordered `sdata`, splitting
    the `0x8009AF40` blob around those words preserved both their addresses and
@@ -298,6 +301,22 @@ each object, because that is the one layout mistake the byte-exact comparison
 cannot catch: an object nobody places is not loaded, the blob keeps supplying
 the original bytes, and the build still matches.
 
+**A data-only unit can also own leading read-only data.** The `main` segment
+before the text is copied into the generated split as the template declares
+it. A `.rodata` entry there normally names a text unit, whose read-only data
+the text pipeline compiles and places; a `.rodata` entry naming a file with no
+functions is a data-only unit instead, so `generate_build_config.py` adds it
+to `data_sources.json` and it needs a `data_c.json` profile like any other.
+The leading blobs (`rodata` entries) are not listed there, because the build
+assembles every `initial_data*.s` piece itself. Regional builds read their
+`split.yaml` as YAML (the French template writes the `main` segment in block
+style) and treat a `.rodata` listing like the other dotted sections: a unit
+outside the region's matching manifest is compiled from the region's or the
+North American `data_c.json`. Use one when no text unit can own a range: the
+read-only data of a `-G8` owner holds no object of eight bytes or less, and
+data read only by an overlay has no resident reader to own it.
+`credits_resident_glyphs.c` is the worked example.
+
 #### What is left, and why each piece resists ownership
 
 Every game-owned range in `initialized_data` is owned by a C source. The one
@@ -319,42 +338,27 @@ FntPrint(D_80010074, D_8009AF2C[0], D_8009AF2D);
 
 Separate definitions cannot reproduce that layout because GCC aligns the
 second object to offset 4. The successful owner is one six-byte array,
-`gDebugEffect_abPreviewState`: the old identities become elements 0, 2, and
-3, and the live page byte at `0x8009AF2E` becomes element 4. Because all views
-were private to `debug_effect_screen.c`, no external alias is lost. The object
+`gDebugEffect_PreviewState`: the old identities become elements 0, 2, and
+3, and the live page byte at `0x8009AF2E` becomes element 4. (Since the duel
+units became one object, `duel_scene.c`, whose `.sdata` starts word-aligned,
+separate definitions are exact again: `gDebugEffect_bEditedOperand`,
+`gDebugEffect_abOperands` and `gDebugEffect_bPage`.) Because all views
+were private to `duel_scene.c`, no external alias is lost. The object
 tiles the complete six-byte window and the linked executable remains exact.
 
-`initialized_data_8009af08` is blocked for a different reason: it opens with
-`runtime_gp`, which `symbols.txt` fixes at `0x8009AF08` and which the
-`%gp_rel` arithmetic elsewhere in this file uses as the `_gp` base. A C
-definition of that word would have to reproduce a symbol the addressing model
-is expressed in terms of. It also stores a pointer to
-`gFile_PrimaryTransferDescriptor`, so the range carries a relocation as well as
-plain bytes.
+`initialized_data_8009af08` opens with the watchdog counter at `0x8009AF08`,
+the `_gp` base. `main_services.c` does `cnt = gMain_nServiceResyncCountdown - 1;`,
+stores it back and resets it to `0x3C` when it goes negative, matching the
+`0x0000003C` the range is initialized with. A GP base is never decremented:
+the address carries two independent roles. `_gp` points at `0x8009AF08`
+because that is where the small-data region is centred, and the word stored
+there is a separate variable that happens to live at the base.
 
-The name deserves a note, because it looks wrong and is not. `runtime_gp` is
-also read and written as an ordinary counter: `main_services.c` does
-`cnt = runtime_gp - 1; runtime_gp = cnt;` and resets it to `0x3C` when it goes
-negative, matching the `0x0000003C` the range is initialized with, and the
-function's own comment calls it the watchdog counter. A GP base is never
-decremented, so the two readings genuinely conflict -- but the answer is that
-the address carries two independent roles rather than that either reading is
-mistaken. `_gp` points at `0x8009AF08` because that is where the small-data
-region is centred; the word stored there is a separate variable that happens
-to live at the base.
-
-The naming follows the first role, and that is load bearing outside the game
-sources: `audit_unchiga_candidates.py` looks the symbol up by name to recover
-the base, `global_usage.py` special-cases it beside the `_start`/`_end`
-boundary markers, and the GPREL16 reach test in
-`notes/research/matching-evidence.md` is expressed as ±32 KB around it. So
-`runtime_gp` should not be renamed to describe the counter, and the counter is
-not drift to be cleaned up either.
-
-That sharpens what blocks the range rather than removing the block. A source
-file taking `0x8009AF08` would have to define a watchdog counter under a name
-three tools resolve as the GP base, which is a heavier commitment than the
-twenty-eight bytes suggest.
+The word was once named `runtime_gp` after the first role. No tool resolves
+the GP base from that name: the linker uses `_gp`,
+`audit_unchiga_candidates.py` hardcodes the address, and the GPREL16 reach
+test in `notes/research/matching-evidence.md` is about the address. It is now
+defined and bound only as `gMain_nServiceResyncCountdown`.
 
 #### Who actually owned the extracted bytes
 
@@ -429,7 +433,7 @@ Mapping the original 77 labels in address order now gives five pieces:
 
 | range | state |
 | --- | --- |
-| `0x8009AF6C`-`0x8009AF87` | C-owned mixed-subsystem window |
+| `0x8009AF6C`-`0x8009AF87` | C-owned memory-card and MIDI string literals around the display-object depth table |
 | `0x8009AF88`-`0x8009AFAB` | C-owned model/graphics state |
 | `0x8009AFAC`-`0x8009AFE3` | C-owned model primitive templates |
 | `0x8009AFE4`-`0x8009B057` | C-owned model handler state and diagnostics |
@@ -437,17 +441,17 @@ Mapping the original 77 labels in address order now gives five pieces:
 
 The four owned ranges prove that placement was never the obstacle. All are
 data-only units inserted between `save_data_mask_state` and
-`ai_script_source_line_format`, so their position comes directly from the
+`ai_script`'s source-line format, so their position comes directly from the
 split template. `model_graphics_state` also proves that mixed byte, halfword
 and word fields are viable when each unnamed continuation byte is represented
 explicitly: its `.sdata` is exactly 36 bytes and retains the pointer relocation
-to `D_80091008`.
+to `gModel_abBackgroundRecords`.
 
 `model_handler_state` applies the same measured-layout approach to a more
 varied block: five leading state labels, a private halfword continuation, two
 word pairs, two mutable words, and eleven fixed 4- or 8-byte strings. That
 spelling produces an exact 116-byte section without relocations. The split at
-`D_8009B058` leaves the unrelated 40-byte tail extracted.
+`gMainMenu_PackageStageRect` leaves the unrelated 40-byte tail extracted.
 
 #### Scatter is not what blocks a carve; gaps are
 
@@ -458,11 +462,16 @@ difficulty once the right question was asked.
 
 Its contents really are unrelated: a `"%s\n"` format used only by the
 still-unmatched function at `0x8002E41C`, two separate one-character strings
-read by `MemCardDialog_UpdateSave` (`mem_card_dialog_load_save.c`) and
+read by `MemCardDialog_UpdateSave` (`mem_card_dialog.c`) and
 `mem_card_driver.c`, the display-object
 `ot_index` array, and the `"MTrk"` MIDI track tag compared by
 `sound_sequence_marker_scan.c`. Four subsystems, no shared subject, and no
 name for the unit better than its address.
+
+Those strings have since become literals of the units that use them
+(`mem_card.c`, `mem_card_driver.c` and `sound_sequence_parser.c`), in
+each unit's `.sdata`; only the depth table remains in
+`display_object_system.c`.
 
 None of that matters. What decides whether a range can be carved is whether
 its objects **tile it exactly**, leaving no byte unaccounted for. Here they
@@ -520,7 +529,7 @@ directly, spimdisasm also emitted names at `0x8009AF76` and `0x8009AF7A`.
 Defining those two as separate objects would have produced byte-identical
 output and still been wrong, since they are positions inside an array rather
 than things in their own right. The bytes cannot detect this error, so the
-check has to come from the consumers: `display_object_helpers.h` had already
+check has to come from the consumers: `display_object_system.h` (formerly `display_object_helpers.h`) had already
 worked out the array shape and recorded that the two inner labels were once
 spelled privately.
 
@@ -539,7 +548,7 @@ trusting them.
 
 The remaining coherent handler range is harder only because its layout mixes
 single bytes, packed sub-word state, words and aligned strings. Its identity is
-still clear: the model handler family and `func_800540B4` are its readers, and
+still clear: the model handler family and `Model_DrawSlot` are its readers, and
 the strings and state words are renderer diagnostics/working state. Any next
 conversion should therefore start from byte-layout probes, not from uncertainty
 about placement or ownership.
@@ -557,7 +566,7 @@ units interleave in address order.
 Small data goes back into the **matched translation unit that owns it**, not
 into a data-only unit: at `-G8` a definition of eight bytes or fewer lands in
 `.sdata` by itself, and a text segment claims no small-data section.
-`duel_trap_resolution.c` owns the six trap thresholds and `duel_card_effects.c`
+`duel_scene.c` owns the six trap thresholds and `duel_scene.c`
 the two life-point tables this way.
 
 **The consumer's addressing form says whether it owns the symbol.** At `-G8`
@@ -565,9 +574,9 @@ the assembler resolves a small global `%gp_rel` - one instruction - only in the
 translation unit that *defines* it; everywhere else it is `lui %hi` + `%lo`,
 two. So a file that reaches a small symbol through the two-instruction form did
 not define it in retail, and moving the definition there makes its text four
-bytes shorter. `duel_magic_effect_dispatch.c` reads the `"%d\n"` trace format
+bytes shorter. `duel_scene.c` reads the `"%d\n"` trace format
 at 0x8009AF40 that way, so that symbol belongs to some other unit and the blob
-keeps it; `duel_trap_resolution.c` and `duel_card_effects.c` reach theirs
+keeps it; `duel_scene.c` and `duel_scene.c` reach theirs
 gp-relative, which is why the definitions land there and the build stays
 byte-exact. The failure is loud but indirect: the shortened function shifts
 every jump-table entry after it.
@@ -577,7 +586,7 @@ bytes are padding to spimdisasm and it does not emit them, so a chunk can be
 shorter than the range it covers and everything after it starts too early.
 Before the final carve, `initialized_data_8009af2a` covered six bytes but
 emitted four, so a `pad` subsegment at `0x8b72e` made up the difference.
-`gDebugEffect_abPreviewState[6]` now emits the whole range and removes that
+The preview-state definitions now emit the whole range and removes that
 special case. A missing byte still shows up as a shifted `%gp_rel` reference,
 and the build's size check catches the rest.
 
@@ -601,7 +610,7 @@ Both outcomes occur, and they look identical in C:
   functions taking `u8 *object` whose prologue is `addu $16,$4,$zero` without
   reassigning `$4`. `$a0` still holds the object, so naming the argument is
   byte-exact.
-- `func_80023D08` reads `$a0` and `$a1` and branches on the second. Its
+- `DuelCursor_ProcessGridDirection` reads `$a0` and `$a1` and branches on the second. Its
   one-parameter consumer sets only `$a0`, so `dir` arrives as that function's
   own caller's leftover. There is no expression to write, and the narrow
   declaration has to stay.
@@ -618,8 +627,97 @@ Two traps make this easy to get wrong:
 - **The first operand is not always the destination.** For stores and branches
   it is a source, so `sw $a1, 0x54($sp)` and `bltz $a3, .L…` are READS. Reading
   them as writes makes a four-argument function look like it takes one --
-  `func_8004CB0C` spills `$a1` and `$a2` to the stack in its prologue and
+  `Model_InitSlot` spills `$a1` and `$a2` to the stack in its prologue and
   branches on `$a3`, and reads all four.
+
+### The assembler runs at `-G0`
+
+MASPSX rewrites a unit's own small data to `%gp_rel` itself, and when it runs
+the assembler it passes `-G0`, as ASPSX did. So the assembler only ever saw
+`-G0`: a consumer reaches another unit's small global through `lui %hi` +
+`%lo`, and only the defining unit uses `$gp`. The build assembles every C
+unit at `-G0` for that reason; the compiler and MASPSX keep the profile's
+`-G`, and the two always agree.
+
+There are no exceptions. A retired legacy list once let some units assemble
+at their profile's `-G`, because they read other units' small data through an
+`.extern` that only `as -G8` turned into `$gp`. Every such read is now a
+common declaration, as below, or a read inside the merged unit that owns the
+data. The profiles that gave the compiler, MASPSX and assembler different
+`-G` values are retired too; the `-G4`/`-G0` assembler rows below record how
+those units used to build.
+
+As a consequence, a plain `extern` declaration is always reached absolutely
+(`lui %hi` + `%lo`), whatever its size, and only a common declaration or the
+unit's own storage is reached through `$gp`.
+
+### Common declarations for small globals a unit reads
+
+MASPSX writes `%gp_rel` only for small data the file itself has: `.sdata`,
+`.sbss` and `.comm` symbols. It never does so for an `.extern`, and the original
+ASPSX did not either. So a retail `$gp`-relative read of another unit's small
+global means the original file declared it as a C tentative definition
+(`u8 x;`, emitted as `.comm`), not `extern`.
+
+A unit that reads small globals it does not own therefore repeats each one's
+declaration without `extern` after its includes, as `duel_scene.c`
+already did, and builds with a `*_comm` profile. With `--use-comm-section`,
+MASPSX keeps them as real `.comm` symbols, which the linker merges with the
+owner's storage. Without it, MASPSX would allocate them as local storage that
+`export_common_symbols` then exports, creating a second definition. Units that
+also own small tentative storage cannot take a `*_comm` profile unchanged,
+because their own storage would become common too.
+
+Such a unit still takes a `*_comm` profile, and its own tentative storage
+becomes common like the rest. The storage itself comes from its `split.yaml`
+slot: the bytes those globals occupy become an `sbss_commons` (or
+`bss_commons`) subsegment named `<unit>_commons`, whose generated assembly
+defines a label for each global from `symbols.txt`. Those definitions satisfy every unit's
+common declaration, so the linker places no common storage of its own. Any
+`static` storage the unit keeps follows as its ordinary `.sbss` subsegment.
+`script_op_load_image_scene.c` was the first unit built this way; its
+merged successor `script_scene.c` builds the same way, with its storage in
+`script_scene_commons`. No linker-script addresses are
+involved; every name needs a `symbols.txt` entry at its retail address.
+
+`sbss_commons` and `bss_commons` are the project's Splat segment types in
+`tools/splat_extensions/`, which each layout using them names through
+`extensions_path`. They write the block the way an assembler allocates
+commons: one label and one `.space` per symbol, each running to the next
+label or the end of the block, in `.sbss` or `.bss`, under an `.align` that
+matches the block's start address (up to 16 bytes, MASPSX's largest common
+alignment). The linker therefore warns only where a retail address is less
+aligned than the common's size implies. Splat's built-in `sbss`/`bss` types
+would disassemble the same bytes as data words and silently drop a label in
+a trailing halfword, so they cannot hold a block that ends mid-word. Every
+byte of the block must be zero; the type rejects anything else. The
+assembly keeps the built-in `<name>.sbss.s` / `<name>.bss.s` path, so the
+build and linker-script handling are the same for both.
+
+Overlays work the same way at `-G0`: a unit built with
+`gcc_2_8_1_g0_split_comm` (or `gcc_2_8_1_o0_g0_split_comm` for an `-O0`
+unit) keeps its tentative definitions common, and the
+module layout's `bss_commons` subsegment `<unit>_commons` defines them from the
+image's symbol file. The section order puts that `.bss` after every `.data`,
+so any raw bytes after the state become their own segment; when the state
+ends on a halfword, both segments take `align: 2`, because Splat pads each
+section's end to its segment's `align`, counted from the section's start. `overlay_build.py`
+rejects a common that a linker assignment, rather than a label, satisfies.
+
+### Merging units that were one original file
+
+Some legacy units read small globals that sit in a neighbour's `.sbss` or
+`.sdata`. When the neighbours are contiguous in every section (`.text`,
+`.rodata`, `.sdata`, `.sbss`, `.bss`) and in the same object order in every
+image, they were one original file, and merging them makes those reads local
+`%gp_rel` accesses again. `src/game/model.c` is the first case: seven former
+units, from the data-only `model_graphics_state.c` through
+`model_slot_control.c`, are contiguous in all seven executables, and the
+merged object assembles at `-G0` byte-identically. File-scope initialized
+data lands at its definition point in GCC 2.8 output, so data that sat between
+two former units' `.rodata` (the effect-handler table and trace strings) is
+defined at that point in the merged source. Include each guarded header once:
+the first include selects its header view for the whole file anyway.
 
 ### The declaration spelling is the consumer's lever
 
@@ -648,9 +746,9 @@ carried the pattern, and both would overrun their neighbours if read literally:
   `section(".data")` arm `sound.h` guards instead.
 
 The last row is why the forms are not interchangeable, and it is worth
-measuring rather than assuming. Relaxing `func_80024E58.c`'s `[8]` to an
+measuring rather than assuming. Relaxing `duel_scene.c`'s `[8]` to an
 incomplete `[]` costs four bytes of text, because that file assembles at `-G4`;
-the identical relaxation in `duel_load_terrain_package.c`, which assembles at `-G8`, is
+the identical relaxation in `duel_scene.c`, which assembles at `-G8`, is
 exact. `options_init.c` used to sit on the `-G4` assembler arm with a sized
 array for the same reason. Once it took the `.data` arm, the assembler
 threshold had nothing left to decide in it, and `Options_Init` now builds at
@@ -673,35 +771,33 @@ They are worth reading before touching a declaration, because they cover cases
 the table alone does not predict:
 
 - **Array versus scalar decides who allocates the register.** For
-  `MainMenu_LoadPackageStage` the note records that `D_8009B058`, `D_801DD000` and
-  `D_801AF800` "are arrays so `-msplit-addresses` gives them registers, while
+  `MainMenu_LoadPackageStage` the note records that `gMainMenu_PackageStageRect`, `D_801DD000` and
+  `gDisplay_abResourceBank1` "are arrays so `-msplit-addresses` gives them registers, while
   the scalars carry `section(.data)`" and rebuild their address per access.
 - **Defining rather than declaring is itself a lever.** `func_8002BFCC`'s note
   explains that the assembler only resolves a small global gp-relative when the
   translation unit *defines* it, which is what supplies a missing load-delay
-  `nop`. The same reasoning is recorded for `D_8009B142`/`143`/`144`.
-- **Oversizing is deliberate.** `D_8009B488`, `D_8009B48E` and `D_8009B490`
-  "needed sized array declarations to land in small data as `%gp_rel`", while
-  `D_800F5678` needed the incomplete form so its `lui %hi` would hoist into a
-  branch delay slot.
+  `nop`. The same reasoning is recorded for `gGraphics_bClearBlue`/`gGraphics_bClearGreen`/`gGraphics_bClearRed`.
+- **Oversizing is deliberate.** `gModel_awSlotModelIds`, `gModelDebug_abSlotAfFlags` and `gModelDebug_abSlotGfFlags`
+  "needed sized array declarations to land in small data as `%gp_rel`".
 - **A neighbour's spelling can be the reason.** Declaring `D_8009B260` as an
   eight-byte aggregate is what keeps it non-small "while the four-byte
-  `D_8009B20C` remains gp-relative".
+  `D_8009B20C` remains gp-relative" (that pair is now two scalars).
 
 #### Where a shared declaration belongs
 
 Once a spelling is settled, the remaining question is which header holds it,
 and the answer follows the include graph rather than the name.
 
-`D_8009B318` is a movie playback state byte. `movie_playback_control.h`
+`gMovie_bPlaybackState` is a movie playback state byte. `movie_playback_control.h`
 describes exactly what its bits mean and is the obvious home by name, but
-`main_run_frontend_loop.c` does not include that header at all, while all three
-consumers already include `graphics_frame.h`. Placing the declaration by what
+`main_boot_frontend.c` does not include that header at all, while all three
+consumers already include `main.h` (formerly `graphics_frame.h`). Placing the declaration by what
 the include graph is, rather than by which subsystem the name sounds like,
 costs no new include and cannot strand a consumer.
 
-The same test decides whether a symbol is `unmatched.h` material at all. That
-header says it is for symbols that are still homeless, and the difference
+The same test decided whether a symbol was `unmatched.h` material at all. That
+header, now retired, was for symbols that are still homeless, and the difference
 between *homeless* and *merely undeclared* is whether the consumers share
 anything above `types.h`:
 
@@ -715,7 +811,7 @@ anything above `types.h`:
 
 `make check-unmatched-contracts` enforces both sides of that boundary. For
 functions it cross-references `functions.csv`, the matching-C source manifest,
-and `unmatched.h`: an unmatched function referenced by matching C must have
+and the central header if present: an unmatched function referenced by matching C must have
 one central declaration, and a file-local declaration is rejected unless its
 exact source and spelling appear in
 `unmatched_contract_exceptions.json`. The same check rejects declarations that
@@ -737,18 +833,17 @@ proved load-bearing, it must be recorded with its measurement in the checker's
 exception manifest; a recorded site that no longer calls implicitly is an
 error, so that list cannot go stale.
 
-Build-integrated candidates are the one exception on the function side.
-`unmatched.h` exists because an assembly function has no defining C
-translation unit and so nowhere for a per-unit header to live. A candidate in
-`src/candidates/` does have one, which the build compiles and fingerprints, so
-the header of the unit it came from stays a legitimate home. That is how #3859
-left the functions it moved out of matching C for pinned registers or inline
-asm: each keeps its declaration in its former header. The check therefore
-accepts a referenced candidate that is declared by exactly one resident header
-outside `src/candidates/` and `src/overlays/`, and rejects one that is declared
-both there and in `unmatched.h`. Either place is one declaration site; both
-would be two. Local declarations of a candidate still need an exception like
-any other unmatched function.
+Build-integrated candidates are the one exception on the function side. An
+assembly function has no defining C translation unit, so its declaration
+belongs to a subsystem owner header or, while it is still homeless, to the
+central `unmatched.h` (currently retired, recreated only when needed). A
+resident candidate in `src/candidates/` is compiled and fingerprinted by the
+build, so it may keep its declaration in one resident header instead. The
+check accepts a referenced resident candidate that is declared by exactly one
+resident header outside `src/candidates/` and `src/overlays/`, and rejects one
+that is declared both there and in `unmatched.h`. Either place is one
+declaration site; both would be two. Local declarations of a candidate still
+need an exception like any other unmatched function.
 
 There is no separate note-only candidate store. Every preserved resident or
 overlay candidate has source under `src/candidates/`, retail assembly under
@@ -758,9 +853,11 @@ overlay builds compile those candidates without mapping their objects into the
 image. `make check-metadata` rejects any `func_*.md` or generated candidate
 bundle reintroduced under `notes/candidates/` or
 `notes/overlays/candidates/`, so a candidate cannot bypass build validation.
+See [`src/candidates/README.md`](../src/candidates/README.md) for the layout
+and the metadata fields.
 
 For data, the check cross-references `c_symbols.ld`, every top-level extern in
-matching C, and all resident headers. A symbol centralized in `unmatched.h`
+matching C, and all resident headers. A centrally declared symbol
 cannot remain locally declared, lose its linker assignment, or gain a
 subsystem-header declaration without making the check fail. Distinct guarded
 central views are allowed; exact duplicates are not. A measured local
@@ -777,22 +874,22 @@ thirty-one matching-C sites already including `unmatched.h`.
 
 The next batch demonstrates why the include intersection is evidence only
 after checking behavior. Twelve globals locally declared by
-`func_80022D94.c` also appeared in files including `view_state.h`, but their
+`duel_scene.c` also appeared in files including `view_state_orbit.h` (formerly `view_state.h`), but their
 actual contract is narrower: the matching function publishes four targets,
 four 16.16 starting accumulators, and four per-frame deltas for
 `func_800235C0` to advance. They therefore live with the producer in
-`func_80022D94.h`. The neighbouring frame count `D_8009B204` stays local:
+`duel_scene.h` (formerly `duel_view_tween.h`). The neighbouring frame count `D_8009B204` stays local:
 another writer declares it unsigned, so it is a separate divergent-contract
 question rather than a thirteenth member of the batch.
 
 Three multi-consumer symbols show the three outcomes of the same ownership
 test. `D_8009B2A0` is created by the scene-package initializer and toggled by
-its result-screen consumer, so it lives in `campaign_scene_package.h`.
-`D_800EB184` is the four-object brightness pool and now lives in the narrow
-`display_object_brightness.h`, avoiding a declaration in the cross-module
-`display_object.h`. `D_800E9EC0` has unrelated boot-sound and file-transfer
-interpretations with no narrower owner, so its raw byte-array contract is
-genuinely homeless and lives in `unmatched.h`.
+its result-screen consumer, so it lives in `script_scene.h` (formerly `campaign_scene_package.h`).
+`D_800EB184`, once named a four-object brightness pool, was an alias at
+`gText_aChannels + 0x8C`: the debug dim/restore helpers and the bust-up entry
+read text channel 1's `render_object`, now spelled
+`TEXT_CHANNEL(1)->render_object`. The former `gFile_nMasterXaLba` view is now spelled
+`gFile_anLba[FILE_INDEX_MASTER_XA]` in `file_transfer.h`.
 
 `D_8009B269` and `D_8009B26C` show the same rule at larger scale. The first is
 the next/base frontend mode; mode runners copy it into the second when they
@@ -800,8 +897,7 @@ exit. The second combines the active mode with lifecycle flags 0x20, 0x40 and
 0x80. The current 38 resident/candidate/overlay consumers use plain byte
 scalars, incomplete arrays, and scalars forced into `.data`.
 `main_mode_state.h` is their single declaration owner, with independent
-selectors for each byte; `unmatched.h` forwards to it without repeating the
-declarations. Defaults deliberately preserve the current contract: scalar
+selectors for each byte. Defaults deliberately preserve the current contract: scalar
 NEXT and array ACTIVE. In particular, selecting only NEXT's `.data` view
 must not introduce an ACTIVE scalar into `Main_Init`.
 
@@ -809,7 +905,7 @@ Current consumers select both measured views explicitly. Legacy
 `D_8009B269_*` and `D_8009B26C_*` selectors still work through either header,
 including the historical `.data` precedence. The dedicated header's
 `MAIN_MODE_STATE_ACTIVE_AS_SCALAR` is required for the active scalar view;
-`MAIN_MODE_STATE_ACTIVE_AS_ARRAY` explicitly selects its default.
+the array view is the default.
 
 Eight tentative definitions remain in seven current mode-runner units:
 animated battle, build-deck, game-over, name-entry, options, trade, and
@@ -835,7 +931,8 @@ current candidates to this single owner.
 
 Both directions come up, and only one of them is sound.
 
-Refuting works. `D_8009B0A3` was declared `[9]` by one consumer, and
+Refuting works. Byte 3 of `gGraphics_abOrderingTableLengths` (then a separate
+`gGraphics_bOrderingTable3Length` name) was declared `[9]` by one consumer, and
 `c_symbols.ld` names `D_8009B0A4` one byte later, so nine bytes would run
 through that and past `gGraphics_bActiveBuffer`. The bound was therefore an
 addressing lever rather than a size -- and that is what made it worth
@@ -853,9 +950,9 @@ consecutive `D_` names are often interior elements. `D_8009B23A`'s next name
 is ten bytes on and its consumers read a halfword, so the gap was recorded as
 an upper bound and the bytes above it left unclaimed.
 
-A real size needs a reader. `D_800F2878` takes its length from
+A real size needs a reader. `gDisplayObject_awListKeys` takes its length from
 `DisplayObject_ResetPool`, which advances one pointer into it and one into
-`D_800EFE38` together for `DISPLAY_OBJECT_LIST_COUNT` iterations; the
+`gDisplayObject_awListHeads` together for `DISPLAY_OBJECT_LIST_COUNT` iterations; the
 per-list renderer table takes its seven from the loop that walks it. Those are
 sizes; a neighbour's address is not.
 
@@ -865,7 +962,7 @@ A scan over declaration spellings reports both of these, and neither is work:
 
 - **Arms already in place.** Three guarded branches for one symbol inside one
   header are three spellings by text and one declaration in fact.
-  `D_8009B0C0` in `graphics_frame.h` reads as a three-way conflict to a
+  `gGraphics_bSyncVBlankTarget` in `main.h` (formerly `graphics_frame.h`) reads as a three-way conflict to a
   regular expression.
 - **A semantic type against a raw view.** When some consumers have adopted a
   real type and others still reach the bytes, that is type adoption partly
@@ -874,15 +971,15 @@ A scan over declaration spellings reports both of these, and neither is work:
 
 #### A worked rejection
 
-`D_8009B058` looks like an ideal candidate for giving a global its real type.
+`gMainMenu_PackageStageRect` looks like an ideal candidate for giving a global its real type.
 It has one consumer, `main_menu_load_package_stage.c`; that file declares it `extern u8
-D_8009B058[]` and immediately casts at its only use, `rect = *(RECT
-*)D_8009B058`; and the next name, `D_8009B060`, is exactly eight bytes on,
+gMainMenu_PackageStageRect[]` and immediately casts at its only use, `rect = *(RECT
+*)gMainMenu_PackageStageRect`; and the next name, `gMovie_bRgb24`, is exactly eight bytes on,
 which is `sizeof(RECT)`. Every cheap check agrees.
 
 The attempt record refutes it anyway: the array spelling is what gets the
 symbol a compiler-allocated register under `-msplit-addresses`, so
-`extern RECT D_8009B058` would change how the address is materialised. The
+`extern RECT gMainMenu_PackageStageRect` would change how the address is materialised. The
 same note also explains the local copy — retail copies the eight-byte `RECT`
 by value into a stack slot before calling `LoadImage2`, and omitting the local
 leaves the frame eight bytes short.
@@ -899,7 +996,7 @@ instead of inferred.
 
 ```sh
 OD=tools/toolchains/binutils-2.42/bin/mipsel-none-elf-objdump
-"$OD" -dr tmp/splat/build/src/game/<file>.o | grep D_8009B16C
+"$OD" -dr tmp/splat/build/src/game/<file>.o | grep gDuel_wOutcomeFlags
 ```
 
 `R_MIPS_GPREL16` means the symbol resolved into small data. `R_MIPS_HI16`
@@ -909,78 +1006,58 @@ collapsed: they are opposite levers, and no single spelling can serve them.
 
 This check belongs *before* any attempt to reconcile sizes, because a size
 disagreement on its own does not settle the question. #3108 settled
-`D_8009B20C` by bounding the object from two directions -- the next named
+`D_8009B20C` (since split into two scalars) by bounding the object from two directions -- the next named
 address above it, and the highest index any consumer actually reaches below --
 and then centralizing on the size that was correct rather than the largest one
 observed. That reasoning holds only while every consumer wants the same
 addressing form, and the relocations are what say whether it can hold at all.
 
-`D_8009B16C` is the case where it cannot. The object is eight bytes:
-`D_8009B174` is the next name. Five files declare it three ways, and four of
-them agree.
+`gDuel_wOutcomeFlags` was once read as the case where it cannot. Five files
+declared it three ways:
 
-| Translation unit | Spelling | Bytes | Relocation |
-| --- | --- | --- | --- |
-| `src/game/func_80024200.c` | `extern u16 D_8009B16C` | 2 | `R_MIPS_GPREL16` |
-| `src/game/duel_init_scene.c` | `extern u16 D_8009B16C` | 2 | `R_MIPS_GPREL16` |
-| `debug_effect_screen.c` | `extern u8 D_8009B16C[4]` | 4 | `R_MIPS_GPREL16` |
-| `src/game/main_run_duel.c` | `extern u16 D_8009B16C` in `.data` | 2 | `R_MIPS_HI16` + `R_MIPS_LO16` |
+| Translation unit | Spelling | Relocation |
+| --- | --- | --- |
+| `src/game/duel_scene.c` | `extern u16 gDuel_wOutcomeFlags` | `R_MIPS_GPREL16` |
+| `src/game/duel_scene.c` | `extern u16 gDuel_wOutcomeFlags` | `R_MIPS_GPREL16` |
+| `duel_scene.c` | `extern u8 gDuel_wOutcomeFlags[4]`, byte 2 | `R_MIPS_GPREL16` |
+| `src/game/main_mode_runners.c` (`Main_RunDuel`) | `extern u16 gDuel_wOutcomeFlags` in `.data` | `R_MIPS_HI16` + `R_MIPS_LO16` |
 
-The scalar `.data` spelling lets Main_RunDuel describe the accessed halfword
-truthfully while retaining the required absolute relocation.
-
-Both translation units in the disagreement compile at `-G8`, so the profile is
-not what separates them. Main_RunDuel's explicit `.data` placement supplies
-the absolute addressing without inventing an oversized array extent.
-
-The `[4]` is load bearing from the other direction, and this one was written
-down: `func_800222F4`, which is `debug_effect_screen.c`, records "small-data
-sized arrays for `D_8009B16C` and `D_8009AF2C`" as the discriminator that
-matched it under `gcc_2_8_1_g8_split`.
-
-That leaves no single unqualified declaration to centralize on: the scalar
-users require both small-data and absolute-address forms, while the byte-view
-consumer has a distinct access width. The symbol is a genuine multi-arm case,
-not a cleanup target, and the reads confirm the split is meaningful rather than
-accidental: the `u16` consumers only ever test bits `0x1000` and `0x2000` at
-offset 0, while `debug_effect_screen.c` only ever touches byte 2.
+The byte view was a misreading. The `u16` users only test bits `0x1000` and
+`0x2000` at offset 0, `duel_scene.c` only touches byte 2, and the
+European images place that byte at an unrelated address. It is its own `u8`,
+`gDebugEffect_bPlacementCounter` (formerly `D_8009B16E`), which the US and Japanese layouts happen to put right after the
+flags word. The owner in `duel_scene.c` now defines the two
+separately. Main_RunDuel's `.data` arm is still the open part of this
+symbol.
 
 #### Agreeing relocations still need a source-expression check
 
 The check above rejects a symbol when its objects disagree. An earlier
-experiment with `gAi_wBestDifference` appeared to show the converse was also
-unsafe: changing the G8 use from an array to a scalar moved the two-byte symbol
-into small data. That result was real, but the conclusion drawn from it was too
-broad. The completed loader now shows that one shared array declaration works
-for both translation units when each use spells the element access explicitly:
+experiment with the former `gAi_wBestDifference` name appeared to show the
+converse was also unsafe: changing the G8 use from an array to a scalar moved
+the two-byte symbol into small data. That result was real, but the name was
+only a link-script alias at `gAiScript_State + 0x98`, with `gAi_bBestAttacker`
+and `gAi_bBestTarget` at `+0x9A` and `+0x9B`. Both sources now read the
+`attack_best_stat`, `attack_best_slot` and `attack_best_target` members of the
+0xD4-byte `gAiScript_State` instead:
 
 | Translation unit | Spelling | Profile | Relocation |
 | --- | --- | --- | --- |
-| `src/game/ai_script_combo.c` | shared `extern u16 gAi_wBestDifference[]`; reads `[0]` | `gcc_2_8_1_g0_split` | `R_MIPS_HI16` + `R_MIPS_LO16` |
-| `src/game/ai_script_find_best_attack.c` | shared `extern u16 gAi_wBestDifference[]`; reads `[0]` | `gcc_2_8_1_g8_split_no_strength_reduce` | `R_MIPS_HI16` + `R_MIPS_LO16` |
+| `src/game/ai_script.c` | `gAiScript_State.attack_best_*` | `gcc_2_8_1_g8_split` | `R_MIPS_HI16` + `R_MIPS_LO16` against `gAiScript_State+0x98..0x9B` |
+| `src/game/ai_script.c` (`AiScript_FindBestAttack`) | `gAiScript_State.attack_best_stat` | `gcc_2_8_1_g8_split` | `R_MIPS_HI16` + `R_MIPS_LO16` against `gAiScript_State+0x98` |
 
-The object is still exactly one `u16`: `gAi_bBestAttacker` is the next name at
-`+2`, followed by `gAi_bBestTarget` at `+3`, and neither source indexes above
-`[0]`. The array spelling therefore remains an addressing lever rather than a
-storage-size claim. It keeps the G8 best-attack source out of small data, while
-the G0 loader naturally emits the same absolute relocation pair. In the loader,
-the `[0]` expression also preserves the measured unsigned-halfword load; its
-explicit byte-scaled destination index supplies the separate scheduling lever
-needed for the exact 60-byte function.
-
-The historical scalar experiment is useful because it proves that relocation,
-profile, declaration, and expression must be checked together. It does not
-prove that differing profiles require guarded declarations. Here, the current
-native builds establish the opposite: the flat shared `u16[]` declaration in
-`ai.h` is correct for both profiles, and both current sources retain their exact
-retail text and absolute relocations.
+The structure is larger than the G8 limit, so neither profile can select a
+small-data relocation; the old array spelling was only needed while the alias
+had a size of its own. The loader's measured unsigned loads match the `u8`
+slot members, and its explicit byte-scaled destination index remains the
+scheduling lever for the exact 60-byte function.
 
 #### A header may declare what its own source defines
 
 An earlier draft of this section claimed the opposite: that because
 `graphics_frame.c` *defines* its symbols rather than declaring them -- the
 definition being the lever that makes the assembler resolve a small global
-gp-relative -- `graphics_frame.h` could not declare them without colliding
+gp-relative -- `main.h` (formerly `graphics_frame.h`) could not declare them without colliding
 with the definition or quietly changing how the symbol resolves. That was
 wrong, and the tree now shows it plainly.
 
@@ -989,12 +1066,12 @@ them:
 
 | symbol | defined in the source as | in the header |
 | --- | --- | --- |
-| `D_8009B098` | `u16 D_8009B098;` | yes, guarded two-arm |
+| `gGraphics_wFlags` | `u16 gGraphics_wFlags;` | yes, guarded two-arm |
 | `D_8009B0A8` | `u8 D_8009B0A8;` | yes, guarded two-arm |
-| `D_8009B0AD` | `u8 D_8009B0AD;` | yes, guarded two-arm |
+| `gGraphics_bDither` | `u8 gGraphics_bDither;` | yes, guarded two-arm |
 | `D_8009B0C1` | `u8 D_8009B0C1;` | yes, guarded two-arm |
-| `D_8009B0D0` | `u8 D_8009B0D0;` | yes, guarded two-arm |
-| `D_8009B0A0` | `u8 D_8009B0A0[4];` | **no** |
+| `gGraphics_bClearBackground` | `u8 gGraphics_bClearBackground;` | yes, guarded two-arm |
+| `gGraphics_abOrderingTableLengths` | `u8 gGraphics_abOrderingTableLengths[4];` | **no** |
 
 A plain `extern` in the header does not fight the definition. As the header
 puts it for `D_8009B0C1`, the declaration "sits in front of that definition
@@ -1003,7 +1080,7 @@ Consumers that reach the symbol through `%hi`/`%lo` instead take the `.data`
 arm, which is why each of the five is guarded rather than flat.
 
 The measured part is what makes this more than a tidy-up. `main_services.c`
-reached `D_8009B0A8`, `D_8009B0AD` and `D_8009B0D0` through its own
+reached `D_8009B0A8`, `gGraphics_bDither` and `gGraphics_bClearBackground` through its own
 `extern volatile u8` declarations, under a comment arguing the volatile was
 what held the init block in source order. Dropping the volatile and taking
 the header's declarations builds byte-identical, and the same was true of
@@ -1021,9 +1098,9 @@ symbol. It is whether the consumer's spelling **agrees** with the definition:
 - A spelling that merely differs may still be inert. `volatile` was, four
   times over, but only a build could say so.
 - A spelling that encodes a different **view** of the address cannot be
-  centralized at all, and this is why `D_8009B0A0` is the one exclusion:
-  `graphics_frame.c` defines it `u8 D_8009B0A0[4]` while `main_services.c`
-  declares it a scalar and assigns `D_8009B0A0 = 2`. Array and scalar are two
+  centralized at all, and this is why `gGraphics_abOrderingTableLengths` is the one exclusion:
+  `graphics_frame.c` defines it `u8 gGraphics_abOrderingTableLengths[4]` while `main_services.c`
+  declares it a scalar and assigns `gGraphics_abOrderingTableLengths = 2`. Array and scalar are two
   faithful views of one address, the case the section below describes, so
   neither spelling can absorb the other.
 
@@ -1038,8 +1115,8 @@ the same bytes. For those, the differing declarations are not drift and there
 is no canonical type to adopt: each one is faithful to what its own caller
 puts there.
 
-`D_801D5608` is the clearest example in the tree. Before Tick389, seven
-resident sources declared it a flat `s32 []`, while `duel_result_runtime.c` used
+`gText_StagedValues` is the clearest example in the tree. Before Tick389, seven
+resident sources declared it a flat `s32 []`, while `duel_scene.c` used
 `s32 [16][DUEL_SIDE_COUNT]`. Two overlays, `free_duel/screen_runtime.c` and
 `password/shop.c`, used the shared `Pair` from `ygo_types.h`; the password
 source also needed a plain `s32` same-symbol alias for its starchip renderer.
@@ -1065,9 +1142,9 @@ explicit relocation directives (the function is generated assembly again):
 
 ```
 ".word 0x3C060000\n"
-".reloc .-4, R_MIPS_HI16, D_801D5608\n"
+".reloc .-4, R_MIPS_HI16, gText_StagedValues\n"
 ".word 0xACC20000\n"
-".reloc .-4, R_MIPS_LO16, D_801D5608\n"
+".reloc .-4, R_MIPS_LO16, gText_StagedValues\n"
 ```
 
 Its address form is fixed by that generated assembly, not by any C
@@ -1087,9 +1164,9 @@ opposite ways, and the difference between them is mechanical enough to use as
 a decision procedure.
 
 **Case one: the difference constrains optimization.** `graphics_frame.c`
-defines `D_8009B0AD`, `D_8009B0D0` and `D_8009B0A8` as plain bytes.
+defines `gGraphics_bDither`, `gGraphics_bClearBackground` and `D_8009B0A8` as plain bytes.
 `main_services.c` declared all three `extern volatile u8`, under a comment
-saying the `func_80013154` init block in `src/game/main_services.c`
+saying the `Main_InitHardware` init block in `src/game/main.c`
 is volatile so the emitted order is the source order.
 Those three are the *first three stores* of that run, so the honest
 expectation was a shift. There was none: dropping the `volatile` and taking
@@ -1097,7 +1174,7 @@ the declarations from the owning header builds byte-identical. The comment was
 true of the rest of the run and over-claimed for these three.
 
 **Case two: the difference changes the addressing mode.** `Main_RunTrade` in `main_mode_runners.c`
-defines `u8 D_8009B269;`. `script_control_commands.c` compiles at `-G8` and
+defines `u8 D_8009B269;`. `script_scene.c` compiles at `-G8` and
 declares it `extern u8 D_8009B269[]`, writing `D_8009B269[0]` at two sites.
 Converting that consumer to the scalar spelling does not shift bytes -- it
 *shortens the executable*:
@@ -1138,10 +1215,11 @@ claims, and it is worth writing down because it looks like an obvious
 centralization target and is not one.
 
 Seven sources declare it identically as `extern u8 D_8009B26C[]` and write
-`D_8009B26C[0]`: `frontend_scene_states.c`,
-`duel_effect_basic_commands.c`, `duel_effect_mode_7.c`, `func_8002FA28.c`,
-`func_8002EB48.c`, `script_control_commands.c` and
-`debug_menu_two_player_entry.c`. Seven identical
+`D_8009B26C[0]`: `debug_menu.c`,
+`duel_effect_sound_commands.c` (now `duel_effect_text.c`), `build_deck.c`, `func_8002FA28.c`,
+`script_op_open_campaign_map.c`, `script_runtime.c` (both now in
+`script_scene.c`) and
+`debug_menu.c`. Seven identical
 declarations of one symbol, with no disagreement to resolve, is exactly the
 shape that has passed byte-exact elsewhere. It still cannot be centralized.
 
@@ -1166,11 +1244,11 @@ apart it takes `gDebug_nSceneOrSoundID` `GPREL16` and `D_8009B26C`
 small data; it is this symbol, at this site.
 
 **The profile does not choose the spelling.** All eight array-spelling
-consumers compile at `gcc_2_8_1_g8`. So does `main_debug.c`, which uses the
+consumers compile at `gcc_2_8_1_g8`. So does `Main_RunDebugMenu` (`main_mode_runners.c`), which uses the
 plain scalar, as did the former `main_run_credits.c`, `debug_menu_campaign_entry.c` and
 the former `func_8002A788.c`. Same compiler, same `-G8`, opposite spellings,
 both matching.
-`func_80024DC8.c` is the control: it is `-G0` and uses the scalar, where the
+`duel_scene.c` is the control: it is `-G0` and uses the scalar, where the
 table says no lever is needed because a plain scalar already gets `%hi/%lo`.
 
 The spelling is therefore a property of the individual access site's required
@@ -1181,21 +1259,22 @@ declarations would become eight local `#define`s and one indirection -- churn
 without a reduction.
 
 Two smaller notes for anyone who picks this symbol up. It is **not** an
-unmatched symbol, so it is out of scope for the `unmatched.h` work: three
-units define it -- `main_run_two_player_duel_setup.c`, `main_mode_runners.c` and
-`main_run_animated_battle.c` -- as common symbols under the `*_comm`
-profiles. And nothing anywhere indexes above `[0]`, which is what the next
+unmatched symbol, so it is out of scope for the `unmatched.h` work. Two
+units used to define it as common symbols under the `*_comm` profiles: the
+runner unit that also held the two-player duel setup, and the one holding
+`Main_RunAnimatedBattle`. Both now belong to the one combined
+`main_mode_runners.c`, which keeps each of those repeated tentative definitions
+where the former units had it. And nothing anywhere indexes above `[0]`, which is what the next
 symbol requires: `D_8009B26D` sits one byte above it in `c_symbols.ld` and is
-live in its own right, read and written by `frontend_scene_states.c` and
-[`Script_OpSavePrompt`](../src/game/script_op_save_prompt.c) behind a
-`D_8009B26D_IN_DATA` guard. `D_8009B26C` is a
+live in its own right, read and written by `debug_menu.c` and
+[`Script_OpSavePrompt`](../src/game/script_scene.c). `D_8009B26C` is a
 single byte with a named neighbour immediately above, so its array spelling is
-a lever and could never be a real array -- and `frontend_scene_states.c`
+a lever and could never be a real array -- and `debug_menu.c`
 demonstrates both at once, declaring `D_8009B26C[]` while separately using
 `D_8009B26D`.
 
 Its neighbour `D_8009B269` sits three bytes below `D_8009B26C` and behaves the
-same way: converting `script_control_commands.c` to the scalar spelling
+same way: converting `script_scene.c` to the scalar spelling
 shortens the executable by eight bytes, as the section above records.
 
 ### The overlay data blobs
@@ -1223,27 +1302,30 @@ reason to treat them as two jobs rather than one. And `free_duel` has only
 five labels across six kilobytes, so the vast majority of it is unnamed.
 
 `main_menu` previously held a hazard that is now accounted for:
-`D_80185CC8` and `D_80185CC9` are adjacent bytes inside
-`gMainMenu_TradeState`, while linker aliases preserve the array view and the
-scalar neighbour used by different consumers.
+`gTrade_bSide1Ready` was a second label for `gTrade_abReady[1]`; both
+consumers now spell the array element.
 
 `free_duel` is the smallest by label count, and its named prefix is now
-C-owned. Consumer widths, rather than generated label extents, establish:
+declared in C. Consumer widths, rather than generated label extents, establish:
 
 - `gFreeDuel_abGridAvailable`: 40 bytes at `0x80169030`;
-- `gFreeDuel_pThumbWidget`: one pointer at `0x80169058`, followed by one
-  still-unknown word;
-- `gFreeDuel_apSparklePool`: 16 pointers at `0x80169060`;
+- `gFreeDuel_pThumbWidget`: one pointer at `0x80169058`;
+- `gFreeDuel_apSparklePool`: 16 pointers at `0x80169060`, on an 8-byte
+  boundary like every object of 8 bytes or more, so the word before it is
+  alignment;
 - `gFreeDuel_pCursorWidget`: one pointer at `0x801690A0`;
-- `gFreeDuel_bScreenFlags`: the low byte of four-byte storage at
-  `0x801690A4`.
+- `gFreeDuel_bScreenFlags`: one byte at `0x801690A4`.
 
-Those objects and the accounted unknown/padding bytes fill exactly
-`0x80169030-0x801690A8`, so `module_state.c` can own one exact `0x78`-byte
-`.data` section without adopting any false label extent. The screen-flags
-header exposes a byte view over its four-byte storage because old GCC aligns a
-following byte array to four bytes; spelling the padding as a second object
-would shift the raw tail.
+They are zero-initialized state, so `screen_runtime.c` declares them as
+tentative definitions and builds with `gcc_2_8_1_g0_split_comm`; the
+layout's `screen_runtime_commons` `bss_commons` subsegment places them at
+`0x80169030-0x801690A8`, as the resident `<unit>_commons` subsegments do
+(see "Common declarations for small globals a unit reads"). The PAL images
+hold the same five objects in another order (`gFreeDuel_bScreenFlags` first,
+at `+0x10A0`, then the grid at `+0x10A8`, ending at `+0x111C`), which their own
+symbol files place through the same subsegment; the resident PAL `.sbss`/`.bss`
+blocks differ from North America's in the same way. The bytes after the
+state are a separate `leftover` segment.
 
 The remainder starts at `0x801690A8`, not at the end of the last generated
 label. It is 5,976 bytes and is not homogeneous data: disassembly identifies
@@ -1260,16 +1342,16 @@ blobs have a different and more basic obstacle, and it took two candidates to
 see it.
 
 The password head is now mapped without accepting those misleading sparse
-extents. [`module_state.c`](../src/overlays/password/module_state.c) owns the
-complete `0x8016D400-0x8016D590` prefix as one `0x190`-byte
-`PasswordModuleState`, whose field offsets are supported by the name-entry and
-shop consumers. The remainder, `0x8016D590-0x8016F800`, stays raw.
+extents. `name_entry_runtime.c` and `shop.c` declare the state at
+`0x8016D400-0x8016D4DE` as common variables whose types are supported by
+their consumers, and the layout's `name_entry_runtime_commons` places them.
+The remainder, `0x8016D4DE-0x8016F800`, stays raw.
 
-`shop.c` declares `extern u8 *D_8016D440[]` and walks it to store **four**
+`shop.c` declares `extern u8 *gPassword_apDigitCursorDecorations[]` and walks it to store **four**
 objects -- sixteen bytes -- and the overlay's own function notes describe
 exactly that, four decoration objects one per password digit. But the label
 runs 144 bytes, because that is the distance to the next *named* symbol.
-`D_8016D4DC` is worse: the stored C declares it `u16`, and the label spans
+`gPassword_wCardId` is worse: the stored C declares it `u16`, and the label spans
 180 bytes.
 
 Those gaps are now explicit padding and later fields within the enclosing
@@ -1316,7 +1398,10 @@ The resident `.sdata` work is nearly finished, and every overlay module header
 is now C-owned through its `<overlay>_data_c.json` manifest. The values look
 like module identifiers: `main_menu` is `0x0F`, `free_duel` is `0x13`,
 `overworld` is `0x14`, and `password` is `0x15`. The two overworld variants
-share one source and value. Nothing reads these words, so they keep
+share one source and value. The Japanese and PAL overworld images build the
+same `module_header.c` through their own `_data_c.json` manifests: Japan's
+word is also `0x14`, and the PAL entries add `VERSION_EUROPE`, which selects
+their `0x06`. Nothing reads these words, so they keep
 address-based names rather than claiming module-ID semantics.
 
 `main_menu` originally appeared to be the exception. Its Trade inventory
@@ -1325,15 +1410,15 @@ table. That crossed the four-byte `.data` header boundary into the adjacent
 `.rodata`, making a C definition of the header look impossible.
 
 The generated layout already supplied the missing distinction:
-`D_80180000` is the header word and `D_80180004` is the comparator table.
+`D_80180000` is the header word and `gMainMenu_aCardSortComparators` is the comparator table.
 They now have separate typed owners:
 
 | Range | C owner | Contract |
 |---|---|---|
-| `0x80180000-0x80180004` | `module_header.c` | One `u32` initialized to `0x0F`. |
-| `0x80180004-0x8018001C` | `module_rodata.c` | `MainMenuComparators`, six function pointers in retail order. |
+| `0x80180000-0x80180004` | `module_header.c` | One `u32`: `0x0F` in North America and Japan, `0x33` in the PAL image and its 16 language images (`VERSION_EUROPE`). |
+| `0x80180004-0x8018001C` | `module_rodata.c` | `MainMenuComparators`, six function pointers in retail order (every region and language image; the relocations resolve to each image's own comparator addresses). |
 
-`MainMenu_RefreshTradeInventory` copies `D_80180004` directly instead of
+`MainMenu_RefreshTradeInventory` copies `gMainMenu_aCardSortComparators` directly instead of
 forming an array that spans two sections. The compiled `.rodata` object is
 exactly `0x18` bytes and carries six `R_MIPS_32` relocations, in order, to
 `MainMenu_CompareCardsByName`, `MainMenu_CompareCardsByMaxStat`,
@@ -1346,20 +1431,24 @@ The remaining overlay data work is in the current raw tails:
 
 | overlay | raw blob | bytes |
 |---|---|---:|
-| `main_menu` | `0x5CD4-0x8000` | 9004 |
-| `password` | `0x5590-0x7800` | 8816 |
+| `main_menu` | `0x5CD2-0x8000` | 9006 |
+| `password` | `0x54DE-0x7800` | 8994 |
 | `free_duel` | `0x10A8-0x2800` | 5976 |
-| `overworld_before_coup` | `0x2274-0x3000` | 3468 |
-| `overworld_after_coup` | `0x2274-0x3000` | 3468 |
+| `overworld_before_coup` | `0x22CA-0x3000` | 3382 |
+| `overworld_after_coup` | `0x22CA-0x3000` | 3382 |
 
-The mapped main-menu prefix now covers `0x80184558-0x80185CD4`: three
-consecutive typed objects own frontend state, value-setup state, both
-722-card Trade inventory rows, scroll positions, offers, and interaction
-flags. Historical names remain linker aliases at their original offsets,
-including `D_801845BC[2]`/`D_801845BE`,
-`D_801845FC[1]`/`D_80185144`, and
-`D_80185CC8[1]`/`D_80185CC9`. The two nonzero loaded-image padding bytes at
-`0x8018459E-0x8018459F` are explicit rather than being silently zero-filled.
+The main-menu state `0x80184558-0x80185CD2` is common storage: `frontend.c`,
+`value_setup.c` and `trade_screen.c` (`gcc_2_8_1_g0_split_comm`) each declare
+the names they read as tentative definitions, and the layout places them with
+`frontend_commons`, `value_setup_commons` and `trade_screen_commons` in that
+object order. Former second labels are array elements
+(`gTwoPlayerDuel_abSetupChoices[2]`, `gTwoPlayerDuel_apSetupCursors[2]`,
+`gTrade_aWorkingCards[1]`, `gTrade_abReady[1]`, `gTrade_abCursorRow[1]`).
+`gTrade_abCursorRow` starts at the 2-aligned `0x80185CCA`, which common
+storage allows and a GCC 2.8.1 `.data` byte array does not, so its old
+linker binding is gone. The two nonzero bytes `04 24` at `0x8018459E`
+(English PAL: `05` at the same offset) are linker fill between the frontend
+and value-setup blocks, a `bin` linked in `.bss` order.
 
 The ranges in the table still require consumer-backed boundaries before they
 can be split further. The data-only overlay manifest and build path are no
@@ -1387,6 +1476,114 @@ The build performs these steps:
    addresses.
 6. Emit `tmp/project-build/SLUS_014.11`.
 7. Compare its complete size and SHA-256 with the supplied executable.
+
+### Configured preprocessor defines
+
+A C unit can be compiled with extra `-D` macros that come from configuration
+rather than from a wrapper source. Each region's resident manifest,
+`config/<region>/matching_c.json`, has a top-level `"defines"` list that
+applies to every C unit the region compiles, resident and overlay alike. Any
+entry of a resident or overlay `matching_c.json` or `data_c.json` may carry its
+own `"defines"` list, appended after the region's. Each item is a macro name,
+optionally with a value (`NAME` or `NAME=value`, matching
+`^[A-Z_][A-Z0-9_]*(=[^\s]+)?$`), and a name may appear only once in the
+combined list. `compile_c` passes the list as `-D` flags in that order, right
+after the profile's own `compiler_flags`; an empty list leaves the command
+unchanged. Every function of a grouped translation unit must use the same
+define set, as it must use the same profile. `make check-metadata` validates
+every list.
+
+The four European language builds use their region lists: SLES-03948..03951
+set `BUILD_LANGUAGE_INDEX` to 1..4 there, the French, Spanish, Italian and
+German retail language indices. A macro belongs in a region list only if every
+C unit of that region either already defines it or preprocesses identically
+with it. `BUILD_LANGUAGE_INDEX` is read only by `main.c`, `debug_menu.c`,
+`main_boot_frontend.c` and `mem_card.c`, so it qualifies. The North American,
+SLES-03947 and SLPM-86398 lists are empty.
+
+#### Regional defines are opt-in; the North American source is the base
+
+Every shared source describes the North American (SLUS-01411) code by default.
+`VERSION_JAPAN` and `VERSION_EUROPE` are **opt-in** switches: a unit carries
+one in its own entry `"defines"` only when that region's retail bytes really
+differ from the North American code -- a different body, constant, string,
+padding or data layout. Units another region shipped unchanged are compiled as
+the North American code, without the switch, even though that region's build
+compiles them.
+
+So these two flags deliberately stay in per-entry lists rather than in region
+lists. The entries that carry one are exactly the units with regional
+differences (about 60 per region), which is information, not repetition.
+Do not hoist them into a region list.
+
+The struct layouts that shared headers select with these flags (for example
+`DuelEffectChannel` and `ModelCameraMove` in `src/ygo_types.h` and
+`src/game/model.h`) describe that region's data. They matter only to units that
+read the affected fields, and those units opt in. A unit that matches without
+the flag either does not use the structure or reads only fields whose offsets
+are the same in both layouts.
+
+Regional variants are expressed with per-entry `"defines"` lists on the
+shared source rather than wrapper sources, as the five European builds
+compile `src/game/model_animation_unit.c` with `"defines": ["VERSION_EUROPE"]`.
+
+#### Shared MODEL module words
+
+Each of the roughly 3,600 MODEL.MRG images per region begins with one word, its
+position in the developers' build list (notes/model-effects.md). Rather than a
+`_data_c.json` per image, every image builds that word from the one shared
+`src/overlays/model_variant/module_header.c`:
+
+```c
+u32 MODEL_MODULE_WORD_LABEL = MODEL_MODULE_WORD;
+```
+
+A layout opts in by naming the source in its `module_header` segment, which
+holds only the word: `[0x0, .data, overlays/model_variant/module_header]`.
+`c_segments()` in `tools/project/overlay_sources.py` then adds the data unit
+itself, with profile `gcc_2_8_1_g0` and, after the region's defines,
+`MODEL_MODULE_WORD=<word>` from the layout stem's row in
+`config/<region>/overlays/model_module_words.csv` (`stem,word`, decimal,
+sorted, one row per stem) and `MODEL_MODULE_WORD_LABEL=D_<vram>` from the
+`module_header` segment's `vram`. A wired layout with no row, a row whose layout
+does not wire the source, and a manifest entry that lists the source are all
+errors; `make check-metadata` also rejects rows without a layout and words that
+break the build-list rule (one word per region for the same sources at the
+same address; Japan = North America − 1, PAL = North America + 17).
+
+The table itself is not a module input: the effective defines are already part
+of each module's fingerprint and object key, so editing one row rebuilds only
+that image. `tools/project/own_model_module_words.py <region>` moves a region's
+raw headers over: it reads each word from the extracted image, writes the
+table and rewrites only that subsegment line, and refuses a `module_header`
+segment that holds anything but the word.
+
+### Object-name overrides
+
+Splat names a C unit's object after its `split.yaml` segment, and the segment
+name is the source path below `src/` without `.c`, so by default a source
+builds one object per region. A resident `matching_c.json` entry may carry an
+optional `"object"` key naming the segment it is placed and linked under
+instead, for example `"object": "game/model_texture_load_tim"`. Two units of
+one region can then compile the same source, usually with different defines,
+into distinct objects. The region's `split.yaml` (or, for the North American
+build, the generated split configuration) names the unit by that segment, and
+the object is built at `<build>/src/<object>.o`. Grouped functions share one
+object, so they share one `"object"` value as well as one profile and define
+set.
+
+`make check-metadata` requires that an override match
+`^[a-z0-9_]+(/[a-z0-9_]+)*$`, differ from the name the source already gives,
+name no existing `src/<object>.c` (Splat scans that file for the functions it
+defines), and map to one source within its region. A region that uses an
+override must set `create_c_files: false` in its `split.yaml`, so Splat does
+not write a stub C file for the segment. Overlay manifests and `data_c.json`
+units do not take the key.
+
+Neither the resident nor the regional builds embed `__FILE__`
+(`src/psyq/assert.h` is the only user, and no source includes it), and no
+profile emits debug information, so a unit's source path does not reach the
+linked bytes.
 
 A successful run prints:
 
@@ -1422,6 +1619,17 @@ MAKEFLAGS=-j"$(nproc)" make match-incremental
 MAKEFLAGS=-j"$(nproc)" make match
 ```
 
+The cache lives in `tmp/incremental/` by default. Set
+`MEMORIES_INCREMENTAL_CACHE` to another workspace-relative directory (or pass
+`--cache-dir` to `build_incremental.py`) to keep a private cache, for example
+when several people share one checkout; both the split stamp and the object
+cache follow it. Cached objects are stored under
+`obj/<region>/<define set>/<source>.o` (or `src/<object>.o` for a unit with an
+object-name override) and their signatures include the region, the unit's
+configured defines and any override, so one source compiled with two define
+sets never reuses the other's object. The cache JSON carries a schema number; a
+cache written by an older format is ignored and rebuilt.
+
 Seeding is optional; without it, the first incremental build compiles its
 objects. Seeding trusts the objects from the immediately preceding, unchanged
 matching build. Do not seed after making edits. The first incremental split
@@ -1447,7 +1655,8 @@ regeneration. The scanner prunes `tmp/splat/build` and `tmp/splat/cache`, which
 are not split inputs. Optional generated outputs must remain in the tracked
 split tree; arbitrary Splat extensions and partial-linker layouts are not
 supported by this resident cache. Failed regeneration never publishes a valid
-stamp. The stamp lives at `tmp/incremental/split-cache.json`.
+stamp. The stamp lives at `split-cache.json` in the cache directory
+(`tmp/incremental/split-cache.json` by default).
 
 The object driver memoizes resolved paths, file hashes, and parsed quoted
 includes only for the current invocation. Shared headers and compiler binaries

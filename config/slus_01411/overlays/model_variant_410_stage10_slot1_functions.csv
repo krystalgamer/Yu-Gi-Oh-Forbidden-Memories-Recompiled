@@ -1,0 +1,9 @@
+address,size,name,status,module,notes
+0x8017B004,0xFE0,ModelVariant401_HandleRequest,matching_c,overlay/model_variant_410_stage10_slot1,Complete module byte identity and section-defined C ownership verified.
+0x8017BFE4,0x780,ModelVariant401_DrawBand,matching_c,overlay/model_variant_410_stage10_slot1,Complete module byte identity and section-defined C ownership verified.
+0x8017C764,0x540,FrenchModelVariant418_DrawSheets,matching_c,overlay/model_variant_410_stage10_slot1,Complete module byte identity and section-defined C ownership verified.
+0x8017CCA4,0x56C,ModelVariant416_DrawWebs,matching_c,overlay/model_variant_410_stage10_slot1,Complete module byte identity and section-defined C ownership verified.
+0x8017D210,0x518,FrenchModelVariant433_DrawRays,matching_c,overlay/model_variant_410_stage10_slot1,Complete module byte identity and section-defined C ownership verified.
+0x8017D728,0x314,ModelVariant401_DrawSpokes,matching_c,overlay/model_variant_410_stage10_slot1,Complete module byte identity and section-defined C ownership verified.
+0x8017DA3C,0x380,ModelVariant401_DrawRings,matching_c,overlay/model_variant_410_stage10_slot1,Complete module byte identity and section-defined C ownership verified.
+0x8017DDBC,0x368,ModelVariant401_DrawQuad,matching_c,overlay/model_variant_410_stage10_slot1,Complete module byte identity and section-defined C ownership verified.

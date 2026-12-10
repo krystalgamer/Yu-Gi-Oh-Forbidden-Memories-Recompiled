@@ -1,5 +1,15 @@
 #include "../../types.h"
+#include "color_semantic_views.h"
 #include "effect_6.h"
+#include "geometry_semantic_views.h"
+#include "packet_semantic_views.h"
+#include "number_semantic_views.h"
+#include "texture_semantic_views.h"
+#include "drawing_semantic_views.h"
+#include "layered_semantic_views.h"
+#include "damage_semantic_views.h"
+#include "fallback_semantic_views.h"
+#include "../../game/duel_effect_object_pool.h"
 
 #ifdef VERSION_EUROPE
 #define EFFECT_6_START_HEIGHT 106
@@ -9,7 +19,18 @@
 #define EFFECT_6_TARGET_SPREAD 12
 #endif
 
-void func_80154B30(void *buffer, s32 phase)
+const VECTOR gDuelEffect_DirectDamageInitialScale = { ONE, ONE, ONE, 0 };
+
+DuelEffect6Config gDuelEffect_DirectDamageConfigs[6] = {
+    { { 128, 48, 0 }, { 255, 255, 64 }, 16, 16, 14, -60, 1, { 5, 12, 18 }, 16, 8, 4, -50 },
+    { { 128, 48, 0 }, { 255, 255, 64 }, 6, 32, 14, -60, 2, { 5, 12, 18 }, 16, 12, 4, -100 },
+    { { 128, 48, 0 }, { 255, 255, 64 }, 8, 48, 14, -60, 3, { 5, 12, 18 }, 16, 16, 4, -200 },
+    { { 128, 48, 0 }, { 255, 255, 64 }, 12, 60, 14, -60, 4, { 5, 12, 18 }, 16, 24, 4, -500 },
+    { { 128, 48, 0 }, { 255, 255, 64 }, 16, 64, 14, -60, 4, { 6, 18, 30 }, 16, 32, 4, -1000 },
+    { { 128, 48, 0 }, { 255, 255, 64 }, 16, 64, 14, -60, 4, { 6, 18, 30 }, 16, 32, 4, 0 },
+};
+
+void DuelEffect_RunDirectDamage(void *buffer, s32 phase)
 {
     MATRIX world;
     SVECTOR position;
@@ -26,14 +47,14 @@ void func_80154B30(void *buffer, s32 phase)
 
     memset(&position, 0, sizeof(position));
     memset(&rotation, 0, sizeof(rotation));
-    scale = D_801461F8;
+    scale = gDuelEffect_DirectDamageInitialScale;
     work = buffer;
     if (phase >= 0) {
         if (phase >= 6) {
             work->cross_frame = 1;
         } else {
             work->cross_frame = 0;
-            work->config = &D_8015B30C[phase];
+            work->config = &gDuelEffect_DirectDamageConfigs[phase];
             for (i = 0; i < 16; i++) {
                 x = (rand() - rand()) % 4096;
                 y = (rand() - rand()) % 4096;
@@ -48,25 +69,25 @@ void func_80154B30(void *buffer, s32 phase)
                     (work->config->target_y +
                      ((rand() - rand()) % 4096) * EFFECT_6_TARGET_SPREAD / 4096 -
                      work->trails[i][0].vy) / work->config->duration;
-                func_8014F010((u8 *)&work->colors[i], 1);
-                func_8014F020((u8 *)&work->colors[i],
+                DuelEffect_SetGrayColor(&work->colors[i], 1);
+                DuelEffect_SetRgbColor(&work->colors[i],
                              work->config->color[0], work->config->color[1],
                              work->config->color[2]);
                 work->ages[i] = 0;
                 work->sizes[i] = work->config->size;
                 work->scales[i] = 0;
                 work->states[i] = 0;
-                func_8014F030(work->config->particle_speed, work->particles[i],
+                DuelEffect_InitParticleVectors(work->config->particle_speed, work->particles[i],
                              work->particle_velocities[i], 32);
             }
             setVector(&work->column, 0, -60, 0);
             work->column_step = 12;
             work->column_size = 3;
             for (i = 0; i < 3; i++) {
-                func_8014EA7C(work->config->radii[i], work->rings[i]);
+                DuelEffect_InitCircle32Vertices(work->config->radii[i], work->rings[i]);
             }
-            func_8014F010((u8 *)&work->background_color, 1);
-            func_8014F020((u8 *)&work->column_color,
+            DuelEffect_SetGrayColor(&work->background_color, 1);
+            DuelEffect_SetRgbColor(&work->column_color,
                          work->config->column_color[0],
                          work->config->column_color[1],
                          work->config->column_color[2]);
@@ -79,29 +100,29 @@ void func_80154B30(void *buffer, s32 phase)
         }
     } else if (work->cross_frame != 0) {
         if (work->cross_frame == 1) {
-            func_8014E35C(1);
+            DuelEffect_DrawErrorCross(1);
         } else {
-            func_8014E35C(0);
+            DuelEffect_DrawErrorCross(0);
         }
         work->cross_frame++;
         if (work->cross_frame > 180) {
-            D_8009B261 = 1;
+            gDuelEffect_bRequestFinished = 1;
         }
     } else {
         frame_step = Model_GetFrameStep();
         Model_SetFrameStepOverride(1);
         PushMatrix();
-        func_801531C4(&world);
+        DuelEffect_InitBaseMatrix(&world);
         for (i = 0; i < work->active; i++) {
             if (work->states[i] == 0) {
                 setVector(&scale, 4096, 4096, 4096);
-                func_801513F4(&world, &saved, &position, &rotation, &scale, 0);
+                DuelEffect_SetTransformMatrix(&world, &saved, &position, &rotation, &scale, 0);
                 for (j = 0; j < 4; j++) {
                     color = work->colors[i];
                     color.r /= j + 1;
                     color.g /= j + 1;
                     color.b /= j + 1;
-                    func_80156C40((u8 *)&color, work->sizes[i] / (j + 1),
+                    DuelEffect_DrawFixedTextureQuad(&color, work->sizes[i] / (j + 1),
                                  &work->trails[i][j]);
                     work->trails[i][j].vx += work->velocities[i].vx / (j + 1);
                     work->trails[i][j].vy += work->velocities[i].vy / (j + 1);
@@ -113,14 +134,14 @@ void func_80154B30(void *buffer, s32 phase)
                     work->sizes[i] -= work->config->shrink;
                 }
             } else if (work->states[i] == 1) {
-                D_8009B264->field_1D = 1;
-                if ((u16)func_8014D3AC((u8 *)&work->colors[i]) &&
+                gDuelEffect_pActiveRequest->progress = 1;
+                if ((u16)DuelEffect_HasNonzeroColor(&work->colors[i]) &&
                     work->variant < 5) {
                     setVector(&scale, 4096, 4096, 4096);
-                    func_801513F4(&world, &saved, &work->trails[i][0],
+                    DuelEffect_SetTransformMatrix(&world, &saved, &work->trails[i][0],
                                  &rotation, &scale, 1);
                     for (j = 0; j < work->config->particle_count; j++) {
-                        func_80156C40((u8 *)&work->colors[i],
+                        DuelEffect_DrawFixedTextureQuad(&work->colors[i],
                                      work->config->particle_size,
                                      &work->particles[i][j]);
                         addVector(&work->particles[i][j],
@@ -129,17 +150,17 @@ void func_80154B30(void *buffer, s32 phase)
                     scale.vx = work->scales[i] >> 1;
                     scale.vy = work->scales[i] >> 1;
                     scale.vz = 0;
-                    func_801514BC(&saved, &scale);
-                    func_8015616C((u8 *)&work->colors[i], work->rings[0],
+                    DuelEffect_SetScaledLocalScreenMatrix(&saved, &scale);
+                    DuelEffect_DrawTexturedRingStrip(&work->colors[i], work->rings[0],
                                  work->rings[1], work->rings[2], 0);
-                    func_80155BC0((u8 *)&work->colors[i], work->sizes[i] * 2,
+                    DuelEffect_DrawLayeredTileQuad(&work->colors[i], work->sizes[i] * 2,
                                  0, &position);
                     if (work->scales[i] < 0x6000) {
                         work->scales[i] += 0x1000;
                     }
-                    func_80153F28((u8 *)&work->colors[i], 15);
+                    DuelEffect_DarkenColor(&work->colors[i], 15);
                 } else {
-                    if ((u16)func_8014D378((u8 *)&work->colors[i])) {
+                    if ((u16)DuelEffect_IsColorBlack(&work->colors[i])) {
                         work->states[i] = 2;
                     }
                 }
@@ -154,16 +175,16 @@ void func_80154B30(void *buffer, s32 phase)
         scale.vx = 4096;
         scale.vy = 4096;
         scale.vz = 4096;
-        func_801513F4(&world, &saved, &position, &rotation, &scale, 0);
+        DuelEffect_SetTransformMatrix(&world, &saved, &position, &rotation, &scale, 0);
         if (work->states[work->config->count - 1] != 0 &&
-            (u16)func_8014D3AC((u8 *)&work->column_color) &&
+            (u16)DuelEffect_HasNonzeroColor(&work->column_color) &&
             work->variant < 5) {
-            func_801566D4(work->config->column_value, (u8 *)&work->column_color,
+            DuelEffect_DrawProjectedNumber(work->config->column_value, &work->column_color,
                          &work->column, work->column_mode, work->column_size, 0);
             if (work->column_size >= 15) {
                 if (work->hold >= 32) {
                     work->column_mode = 1;
-                    func_80153F28((u8 *)&work->column_color, 15);
+                    DuelEffect_DarkenColor(&work->column_color, 15);
                 } else {
                     work->hold++;
                 }
@@ -172,16 +193,16 @@ void func_80154B30(void *buffer, s32 phase)
                 work->column_size += 3;
             }
         }
-        if ((u16)func_8014D3AC((u8 *)&work->background_color) &&
+        if ((u16)DuelEffect_HasNonzeroColor(&work->background_color) &&
             work->variant < 5) {
-            func_80155798((u8 *)&work->background_color);
+            DuelEffect_DrawFullscreenGradient(&work->background_color);
             if (work->states[work->config->count - 1] == 0) {
-                func_80153F98((u8 *)&work->background_color,
+                DuelEffect_StepColorToTarget(&work->background_color,
                              work->config->color[0] >> 1,
                              work->config->color[1] >> 1,
                              work->config->color[2] >> 1, 4);
             } else {
-                func_80153F28((u8 *)&work->background_color, 4);
+                DuelEffect_DarkenColor(&work->background_color, 4);
             }
         }
         work->frame += frame_step;
@@ -189,13 +210,13 @@ void func_80154B30(void *buffer, s32 phase)
         PopMatrix();
         if (work->variant >= 5) {
             if (work->states[work->config->count - 1] != 0) {
-                D_8009B261 = 1;
+                gDuelEffect_bRequestFinished = 1;
             }
         } else {
-            if ((u16)func_8014D378((u8 *)&work->colors[work->config->count - 1]) &&
-                (u16)func_8014D378((u8 *)&work->background_color) &&
-                (u16)func_8014D378((u8 *)&work->column_color)) {
-                D_8009B261 = 1;
+            if ((u16)DuelEffect_IsColorBlack(&work->colors[work->config->count - 1]) &&
+                (u16)DuelEffect_IsColorBlack(&work->background_color) &&
+                (u16)DuelEffect_IsColorBlack(&work->column_color)) {
+                gDuelEffect_bRequestFinished = 1;
             }
         }
     }

@@ -1,7 +1,7 @@
 SD_BGMFadeOutWithStep = 0x8003FF58;
 SD_BGMPlay = 0x8003FF08;
 ViewState_ApplyOrbit = 0x8001352C;
-D_800E9DB0 = 0x800E9DB0;
+gMain_apFrameServiceCallbacks = 0x800E9DB0;
 gCampaignSceneIndex = 0x8009B27A;
 TextBox_Create = 0x80035BE4;
 GsSetProjection = 0x800857C0;
@@ -13,10 +13,22 @@ DisplayObject_SetDepthOffset = 0x800428EC;
 DisplayObject_RenderSpotlightMask = 0x80042C08;
 DisplayObject_SavePosition = 0x80043178;
 DisplayObject_InterpolatePositionCosine = 0x8004318C;
-D_8016A274 = gCampaignMap_AlternateState + 0x00;
-D_8016A278 = gCampaignMap_AlternateState + 0x04;
-D_8016A288 = gCampaignMap_AlternateState + 0x14;
-D_8016A29C = gCampaignMap_AlternateState + 0x28;
-D_8016A2B8 = gCampaignMap_AlternateState + 0x44;
-D_8016A2BC = gCampaignMap_AlternateState + 0x48;
-D_8016A2BD = gCampaignMap_AlternateState + 0x49;
+Model_DrawSlot = 0x800540B4;
+Model_LoadSlot = 0x80056250;
+Model_ResetSceneView = 0x800530C4;
+Model_ResetSceneState = 0x800533D8;
+Model_SetFogDrawFlags = 0x80035668;
+gSortedEntry_nSortedCount = 0x8009B308;
+gSortedEntry_pBase = 0x8009B304;
+gModel_dwFogDrawFlags = 0x8009B30C;
+gSortedEntry_pCursor = 0x8009B310;
+gSortedEntry_nCount = 0x8009B314;
+
+TextBox_BuildBlockingWithGlyphScratch = 0x80039A60;
+
+
+gRuntime_pSharedWorkBase = 0x80010000;
+PROVIDE(gFade_State = 0x800E9EC8);
+gMain_bActiveModeState = 0x8009B26C;
+gViewState_Current = 0x800F2848;
+gDisplay_abResourceBank0 = 0x801AF000;

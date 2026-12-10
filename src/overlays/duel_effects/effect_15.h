@@ -4,16 +4,15 @@
 #include "../../types.h"
 #include "../../game/duel_card.h"
 #include "../../game/display_object.h"
-#include "../../game/duel_effect_request.h"
-#include "../../game/func_80058E1C.h"
-#include "../../game/model_state_setters.h"
-#include "../../game/screen_projection.h"
+#include "../../game/duel_effect_object_pool.h"
+#include "../../game/model_slot_getters.h"
+#include "../../game/model_scene_runtime.h"
+#include "../../game/model_slot_support.h"
 #include "../../psyq/string.h"
-#include "utility_helpers.h"
+#include "effect_geometry.h"
 #include "packet_helpers.h"
 #include "textured_quads.h"
 #include "color_helpers.h"
-#include "../../unmatched.h"
 
 typedef struct {
     CVECTOR color;
@@ -21,7 +20,7 @@ typedef struct {
 } DuelEffect15Config;
 
 typedef struct {
-    DuelEffect15Config *G32 config;
+    DuelEffect15Config *config;
     u16 count;
     u16 scale;
     u16 state;
@@ -30,11 +29,5 @@ typedef struct {
     u16 cross_frame;
     CVECTOR color;
 } DuelEffect15Work;
-
-extern VECTOR D_80146168;
-extern DuelEffect15Config D_8015AC08[8];
-extern u32 D_8015B7A0[21];
-
-void func_8014FF40(void *buffer, s32 phase);
 
 #endif

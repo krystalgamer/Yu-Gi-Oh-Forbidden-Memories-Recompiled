@@ -19,8 +19,10 @@ outro side overriding the normal turn side. Pad 2 is temporarily published
 through the pad 1 globals around `DuelScene_Update`, then the original pad 1
 state is restored.
 
-`DuelScene_Update` advances camera motion and the eight-entry effect-request
-pool before it touches the scene callback. A blocking request, card effect, or
+`DuelScene_Update` invokes `Duel_UpdateDisplayTransition` for an active
+display request, then advances the eight-entry effect-request pool before
+it touches the scene callback. The transition's busy return remains ignored;
+its existing request flags control completion. A blocking request, card effect, or
 effect-state handler pauses scene dispatch. The same coordinator creates,
 polls, and destroys the quit-confirmation dialog. Only after those gates are
 idle does it call the selected scene callback and clear the scene-local display
@@ -56,7 +58,7 @@ The table order is:
 | 5 | `DuelScene_UpdateFieldActions` |
 | 6 | `DuelScene_UpdateCardUse` |
 | 7 | `DuelScene_UpdateCardPlacement` |
-| 8 | `func_8001B170` |
+| 8 | `DuelScene_UpdateCardMove` |
 | 9 | `DuelScene_UpdateBattle` |
 | 10 | `DuelScene_UpdateTurnSwitch` |
 | 11 | `DuelScene_UpdateResume` |
@@ -98,7 +100,7 @@ POW/TEC rank, and awards the starchips and selected card drop. Exodia instead
 uses index 14, `DuelScene_UpdateExodiaResult`, for its five-stage piece and
 sparkle presentation before the result handoff.
 
-Index 8 remains `func_8001B170`. Its body is clearly a six-step selected-card
+Index 8 remains `DuelScene_UpdateCardMove`. Its body is clearly a six-step selected-card
 UI/action state, but the available evidence does not distinguish a sufficiently
 specific role from neighboring placement and card-use states. It remains
 address-named rather than turning that uncertainty into a durable API.
@@ -122,7 +124,13 @@ Both functions remain generated assembly, but their scene-table positions,
 input branches, state transitions, and viewer payload writes establish the
 names independently of a C reconstruction.
 
-Matching `src/game/func_80018FEC.c` retains the address-based
-`D_8009B23A` declaration
-as a lexical contract. Its linked target and the rest of the runtime use
-`gDuel_wSceneStateFlags`.
+Matching `DuelScene_UpdateExodiaResult` in `src/game/duel_scene.c`
+uses `gDuel_wSceneStateFlags` like the rest of the runtime; the former
+address-based `D_8009B23A` view of the same halfword has been removed.
+
+## Japanese binding for the card-move step
+
+The Japanese build defines and calls `DuelScene_UpdateCardMove` under that
+name; `config/slpm_86398/symbols.txt` binds it at `0x8001AFEC`, the address
+of the former native label `func_8001AFEC`. Every region uses the same plain
+declaration in `duel_scene.h`, with no assembler label.

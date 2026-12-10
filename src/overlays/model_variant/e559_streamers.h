@@ -1,0 +1,6 @@
+#ifndef MEMORIES_DECOMP_MODEL_VARIANT376_STREAMERS_H
+#define MEMORIES_DECOMP_MODEL_VARIANT376_STREAMERS_H
+
+#include "model_variant.h"
+
+#endif

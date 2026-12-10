@@ -27,7 +27,7 @@ NameEntry_LoadPackageStage, 0, 0)` in `File_RequestNameEntryPackage`, which
 password phase at `8054-8069` apart from the final sector, so name entry and
 the password screen share one image and are separate entry points rather than
 separate modules. See
-[`../../src/overlays/name_entry/README.md`](../../src/overlays/name_entry/README.md).
+[`../../src/overlays/password/README.md`](../../src/overlays/password/README.md#name-entry-package-and-shared-image).
 
 ## Resident load requests
 
@@ -54,7 +54,7 @@ a runtime code module under `src/overlays/<module>/`:
 
 | Attribution | WA package | Confirmed evidence | Source-scope status |
 |---|---|---|---|
-| Library | sectors `7629-7767` | `Main_RunLibraryMenu` calls resident loader `func_8002BFCC`; callback `func_8002BD0C` accounts for all six data phases | No phase is copied directly to a callable module slot; the Library package does not justify a `library/` overlay scope |
+| Library | sectors `7629-7767` | `Main_RunLibraryMenu` calls resident initializer `Library_InitializeScreen`; callback `Library_LoadPackageStage` accounts for all six data phases | No phase is copied directly to a callable module slot; the Library package does not justify a `library/` overlay scope |
 | Campaign scene loader | sectors `7767-7816` | `Campaign_LoadScenePackage` requests the package; matching callback `Campaign_LoadScenePackageStage` accounts for the image, palette, event-script, and dialog-portrait phases | No phase is copied directly to a callable module slot |
 
 These attributions belong in the loader map, but they do not yet justify

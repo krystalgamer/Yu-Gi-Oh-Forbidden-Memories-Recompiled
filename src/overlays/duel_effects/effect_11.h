@@ -2,19 +2,18 @@
 #define MEMORIES_DECOMP_DUEL_EFFECT_11_H
 
 #include "../../types.h"
-#include "../../game/func_80058E1C.h"
-#include "../../game/model_state_setters.h"
-#include "../../game/screen_projection.h"
+#include "../../game/model_slot_getters.h"
+#include "../../game/model_scene_runtime.h"
+#include "../../game/model_slot_support.h"
 #include "../../psyq/string.h"
 #include "../../psyq/rand.h"
-#include "utility_helpers.h"
+#include "effect_geometry.h"
 #include "packet_helpers.h"
 #include "drawing_tail.h"
-#include "layered_drawing.h"
+#include "effect_drawing.h"
 #include "color_helpers.h"
 #include "drawing_helpers.h"
 #include "image_inputs.h"
-#include "../../unmatched.h"
 
 typedef struct {
     u16 fragment_size;
@@ -41,7 +40,7 @@ typedef struct {
 } DuelEffect11Config;
 
 typedef struct {
-    DuelEffect11Config *G32 config;
+    DuelEffect11Config *config;
     SVECTOR positions[4][7];
     SVECTOR velocities[4][7];
     SVECTOR rotations[4][7];
@@ -71,10 +70,5 @@ typedef struct {
     CVECTOR particle_colors[4][7];
     CVECTOR glow;
 } DuelEffect11Work;
-
-extern VECTOR D_80146004;
-extern DuelEffect11Config D_8015A4E4;
-
-void func_80146760(void *buffer, s32 phase);
 
 #endif
