@@ -9,8 +9,8 @@ void FrenchModelVariant400_DrawSheets(Variant400EntryState *context)
     MATRIX matrix;
     MATRIX light;
     GsCOORDINATE2 coordinate;
-    long projection;
-    long flag;
+    PSXLONG projection;
+    PSXLONG flag;
     ModelVariantMovingRibbon *node;
     ModelVariantPointSheet *quad;
     GsOT *ot;
@@ -61,8 +61,8 @@ void FrenchModelVariant400_DrawSheets(Variant400EntryState *context)
         for (k = 0; k < 4; k++) {
             depth = RotTransPers4(
                 &quad->points[k], &quad->points[k + 4], &quad->points[k + 8], &quad->points[k + 12],
-                (long *)&poly->x0, (long *)&poly->x1,
-                (long *)&poly->x2, (long *)&poly->x3,
+                (PSXLONG *)&poly->x0, (PSXLONG *)&poly->x1,
+                (PSXLONG *)&poly->x2, (PSXLONG *)&poly->x3,
                 &projection, &flag);
             poly->r0 = quad->inner.r;
             poly->g0 = quad->inner.g;

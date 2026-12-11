@@ -18,7 +18,7 @@ typedef struct {
 } Model77Config;
 
 typedef struct {
-    Model77Config *config;
+    Model77Config *G32 config;
     SVECTOR position;
     SVECTOR velocities[32];
     u32 texture[1];

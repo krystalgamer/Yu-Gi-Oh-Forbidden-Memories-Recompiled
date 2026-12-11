@@ -46,7 +46,7 @@ typedef struct {
  * textures, the glow level, the flash level, the spark colours, the core
  * colour and the halo colour. */
 typedef struct {
-    Model831Config *config;
+    Model831Config *G32 config;
     SVECTOR sparks[64];
     SVECTOR velocities[64];
     SVECTOR unused[64];

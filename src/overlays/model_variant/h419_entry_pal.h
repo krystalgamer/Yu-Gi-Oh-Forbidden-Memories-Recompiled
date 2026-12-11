@@ -42,9 +42,9 @@ typedef struct {
     s32 elapsed;
     u32 animation_frame;
     s32 step, span, fade;
-    EntryConfig436 *config;
+    EntryConfig436 *G32 config;
     u32 field_15F8;
-    GsCOORDUNIT *parts[3];
+    GsCOORDUNIT *G32 parts[3];
     s16 field_1608, field_160A;
     s32 field_160C, width, field_1614, field_1618, spin;
     s16 field_1620, field_1622;

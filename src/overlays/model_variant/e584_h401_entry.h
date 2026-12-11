@@ -5,7 +5,7 @@
 
 typedef struct {
     SVECTOR point[3][9];
-    long screen[3][9];
+    PSXLONG screen[3][9];
     u8 unknown_144[0x90];
     s32 offset[9];
     CVECTOR ca[9], cb[9];
@@ -31,9 +31,9 @@ typedef struct {
     MATRIX matrix;
     ModelVariantAim aim;
     ModelVariantClock clock;
-    ModelVariantWebConfig *config;
+    ModelVariantWebConfig *G32 config;
     u32 field_1AF8;
-    GsCOORDUNIT *parts[3];
+    GsCOORDUNIT *G32 parts[3];
     s16 field_1B08, field_1B0A, scale, field_1B0E;
     s32 field_1B10, quad_angle;
     ModelVariantEntryTail tail;

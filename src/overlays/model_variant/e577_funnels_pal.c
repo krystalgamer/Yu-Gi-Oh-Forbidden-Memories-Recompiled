@@ -15,8 +15,8 @@ void SpanishModelVariant411_DrawFunnels(EntryState411 *context)
     MATRIX matrix;
     MATRIX light;
     GsCOORDINATE2 coordinate;
-    long interpolation;
-    long flag;
+    PSXLONG interpolation;
+    PSXLONG flag;
     EntryState411 *state = context;
     ModelVariantCurtain *funnel = state->funnels;
     ModelVariantSheet *sheet;
@@ -85,8 +85,8 @@ void SpanishModelVariant411_DrawFunnels(EntryState411 *context)
             for (k = 0; k < 16; k++) {
                 depth = RotTransPers4(&funnel->a[k], &funnel->a[k + 1],
                                      &funnel->b[k], &funnel->b[k + 1],
-                                     (long *)&quad->x0, (long *)&quad->x1,
-                                     (long *)&quad->x2, (long *)&quad->x3,
+                                     (PSXLONG *)&quad->x0, (PSXLONG *)&quad->x1,
+                                     (PSXLONG *)&quad->x2, (PSXLONG *)&quad->x3,
                                      &interpolation, &flag);
                 setRGB0(quad, r, g, b);
                 setRGB1(quad, r, g, b);

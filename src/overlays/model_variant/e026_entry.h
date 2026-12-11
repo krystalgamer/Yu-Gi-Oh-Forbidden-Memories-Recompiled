@@ -18,7 +18,7 @@
  * sprites, the orbiting sprites' frames, the spin angle, three texture words,
  * the completion flag and the elapsed time. */
 typedef struct {
-    ModelVariantWaveConfig *config;
+    ModelVariantWaveConfig *G32 config;
     SVECTOR grid[169];
     CVECTOR colours[169];
     SVECTOR lower[17];

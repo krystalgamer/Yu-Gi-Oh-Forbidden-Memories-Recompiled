@@ -9,8 +9,8 @@ void SpanishModelVariant438_DrawAdvancingBand(SpanishVariant438EntryState *conte
     MATRIX matrix;
     MATRIX light;
     GsCOORDINATE2 coordinate;
-    long interpolation;
-    long flag[1][9];
+    PSXLONG interpolation;
+    PSXLONG flag[1][9];
     SpanishVariant438EntryState *state;
     GsOT *ot;
     s32 angle;

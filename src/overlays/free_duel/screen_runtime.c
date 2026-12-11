@@ -65,9 +65,9 @@ extern void *gFreeDuel_pPortraits;
    unit builds with gcc_2_8_1_g0_split_comm); each layout's
    screen_runtime_commons subsegment places them at the image's addresses. */
 u8 gFreeDuel_abGridAvailable[FREE_DUEL_GRID_STATE_CAPACITY];
-DisplayObject *gFreeDuel_pThumbWidget;
-DisplayObject *gFreeDuel_apSparklePool[FREE_DUEL_SPARKLE_POOL_CAPACITY];
-DisplayObject *gFreeDuel_pCursorWidget;
+DisplayObject *G32 gFreeDuel_pThumbWidget;
+DisplayObject *G32 gFreeDuel_apSparklePool[FREE_DUEL_SPARKLE_POOL_CAPACITY];
+DisplayObject *G32 gFreeDuel_pCursorWidget;
 u8 gFreeDuel_bScreenFlags;
 
 /* The Free Duel opponent-select screen in executable order: cursor layout,
@@ -336,7 +336,7 @@ static inline void FreeDuel_InitRecordsAndPortraits(DuelistPortrait *src)
     s32 col;
     s32 count;
     u16 *rec;
-    DisplayObject *TRANSLATED_G32 *slot;
+    DisplayObject *G32 *slot;
     u8 *cell;
     RECT *clut;
 
@@ -647,7 +647,7 @@ void FreeDuel_UpdateSparkle(void)
 void FreeDuel_UpdateCursorTween(void)
 {
     DisplayObject *widget = gFreeDuel_pCursorWidget;
-    DisplayObject *TRANSLATED_G32 *slot;
+    DisplayObject *G32 *slot;
     DisplayObject *sparkle;
     s32 tx;
     s32 ty;

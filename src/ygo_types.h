@@ -328,7 +328,7 @@ struct DisplayObject;
    halfword's low byte selects the gSceneScript_RecordCallbacks entry and
    SceneScript_UpdateColorPulse latches bit 0x8000 of the whole halfword. */
 typedef struct SceneScriptSlot {
-    struct DisplayObject *object;
+    struct DisplayObject *G32 object;
     union {
         s16 control;
         u8 index;
@@ -341,7 +341,7 @@ typedef struct SceneScriptSlot {
 
 /* Script image slot prefix: the owned object and callback control. */
 typedef struct {
-    struct DisplayObject *pointer;
+    struct DisplayObject *G32 pointer;
     s16 callback_control;
     u8 pad_06[10];
     /* Set to 1 by ScriptImage_CreateObject and ScriptImage_RebuildObjects
@@ -370,10 +370,10 @@ struct DisplayObject;
 /* Eight row slots and a distinct render object share the flag-walk window. */
 typedef union {
     struct {
-        struct DisplayObject *slots[8];
-        struct DisplayObject *render;
+        struct DisplayObject *G32 slots[8];
+        struct DisplayObject *G32 render;
     } by_role;
-    struct DisplayObject *all[9];
+    struct DisplayObject *G32 all[9];
 } LibraryDisplayObjects;
 
 typedef char LibraryDisplayObjects_size_must_be_0x24[
@@ -462,30 +462,30 @@ typedef struct DuelEffectChannel {
        Free Duel saw stream_index range -1..2 and only slots 0..2 hold
        pointers, slots 3..7 staying null; 0x20 onward are the fields below.
        Eight slots is the bound the layout allows, not a measured depth. */
-    u8 *streams[8];
+    u8 *G32 streams[8];
     /* Each build's own entry record: 0x18 bytes in Japan and 0x16 in PAL
        (duel_effect_text.h), the 0x1C DuelEffectEntry in North America. */
 #if defined(VERSION_JAPAN)
-    struct JapaneseDuelEffectEntry *entry_write_cursor;
-    struct JapaneseDuelEffectEntry *entry_begin;
+    struct JapaneseDuelEffectEntry *G32 entry_write_cursor;
+    struct JapaneseDuelEffectEntry *G32 entry_begin;
 #elif defined(VERSION_EUROPE)
-    struct EuropeanDuelEffectEntry *entry_write_cursor;
-    struct EuropeanDuelEffectEntry *entry_begin;
+    struct EuropeanDuelEffectEntry *G32 entry_write_cursor;
+    struct EuropeanDuelEffectEntry *G32 entry_begin;
 #else
-    DuelEffectEntry *entry_write_cursor;
-    DuelEffectEntry *entry_begin;
+    DuelEffectEntry *G32 entry_write_cursor;
+    DuelEffectEntry *G32 entry_begin;
 #endif
     /* Every consumer proves this is a DisplayObject pointer:
        TextBox_RefreshDisplayObjects and Script_OpSavePrompt cast it, card-list text
        reaches ->flags through it, and Dialog_UpdateChoice used to read it
        through a pointer cast. */
-    struct DisplayObject *render_object;
+    struct DisplayObject *G32 render_object;
     /* The second owned display object has the same evidence: producers store
        the object they just built and consumers release it through
        DisplayObject_ReleaseIfPresent. Integer-looking field_2C writes elsewhere belong to the
        unrelated DuelEffectResourceRecord. */
-    struct DisplayObject *aux_object;
-    struct DisplayObject *prompt_object;
+    struct DisplayObject *G32 aux_object;
+    struct DisplayObject *G32 prompt_object;
     /* f.flags holds the channel state bits: TEXT_BOX_FLAG_DONE,
        DUEL_EFFECT_CHANNEL_FLAG_ACTIVE and the per-screen box flags callers OR
        in. Several completion tests read it with initial_string_id as one word
@@ -648,14 +648,14 @@ typedef struct {
     u32 flags;
     u8 pad_08[0x1C];
     /* DisplayObject update callback and its update_state byte at 0x6C. */
-    void (*update)(struct DisplayObject *);
+    void (*G32 update)(struct DisplayObject *);
     u8 pad_28[0x1C];
     s16 scale_x;
     s16 scale_y;
     /* GsSPRITE mx/my (x low, y high): the renderer copies the word into
        SpritePrim.mxmy, so the pulse scales about it. The spawner sets 8/8. */
     u32 pivot;
-    DuelEffectEntry *sourceGlyph;
+    DuelEffectEntry *G32 sourceGlyph;
     u8 pad_50[0xA];
     s16 savedSourceX;
     u8 pad_5C[0x4];
@@ -841,8 +841,8 @@ struct FileTransferDescriptor {
     /* VRAM target of image phases: every writer fills x/y/w/h and then hands
        the descriptor's address to LoadImage2/LoadImage as this RECT. */
     RECT rect;
-    u8 *sector_destination;
-    u8 *alternate_sector_destination;
+    u8 *G32 sector_destination;
+    u8 *G32 alternate_sector_destination;
     /* Not volatile: File_TransferReadyCallback stores it in a branch delay slot, and
        a volatile member keeps that store out of the slot (+0x1C bytes). */
     s32 total_bytes;
@@ -954,7 +954,7 @@ typedef struct FileRequestSlot {
     s32 sector_offset;
     u8 pad_08[4];
     s32 spu_destination;
-    void *ram_destination;
+    void *G32 ram_destination;
     s32 spu_transfer_size;
     s32 ram_transfer_size;
     s16 range_sector_count;

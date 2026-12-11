@@ -13,7 +13,7 @@
  * words the entry sets, and the two strip depths the strip drawer reads. */
 typedef struct {
     SVECTOR points[3][2];
-    long projected[3][2];
+    PSXLONG projected[3][2];
     s16 field_48, field_4A;
     s32 field_4C;
     s32 depth[2];
@@ -29,10 +29,10 @@ typedef struct {
  * screen positions, depths and screen offsets. */
 typedef struct {
     SVECTOR a[2];
-    long sa[2];
+    PSXLONG sa[2];
     s32 angle[2];
     SVECTOR b[2];
-    long sb[2];
+    PSXLONG sb[2];
     s32 width[2];
     s32 otz[2];
     u16 ox[2];
@@ -52,9 +52,9 @@ typedef struct {
     MATRIX matrix;
     ModelVariantAim aim;
     ModelVariantClock clock;
-    ModelVariantAimOriginsConfig *config;
+    ModelVariantAimOriginsConfig *G32 config;
     u32 field_880;
-    GsCOORDUNIT *parts[3];
+    GsCOORDUNIT *G32 parts[3];
     s32 part_index;
     CVECTOR inner, outer;
     s16 field_89C, field_89E, field_8A0, field_8A2;

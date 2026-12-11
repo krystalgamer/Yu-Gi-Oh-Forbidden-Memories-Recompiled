@@ -40,9 +40,9 @@ typedef struct {
     s32 frame;
     u32 animation_frame;
     s32 step, fade;
-    Variant441EntryConfig *config;
+    Variant441EntryConfig *G32 config;
     u8 unknown_26E8[4];
-    GsCOORDUNIT *parts[3];
+    GsCOORDUNIT *G32 parts[3];
     s32 index;
     ModelVariantSpiralParams spiral;
     s32 width, tube_progress, tube_angle;

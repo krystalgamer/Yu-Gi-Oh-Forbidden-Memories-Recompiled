@@ -12,10 +12,10 @@ void FrenchModelVariant423_DrawStreamers(EntryState423 *ctx)
     MATRIX m;
     MATRIX ls;
     GsCOORDINATE2 coord;
-    long p;
-    long flag;
+    PSXLONG p;
+    PSXLONG flag;
 #ifndef MODEL_VARIANT423_STREAMERS_FIXED_TAIL
-    long *previous;
+    PSXLONG *previous;
 #endif
     EntryState423 *work;
     POLY_G4 *poly;

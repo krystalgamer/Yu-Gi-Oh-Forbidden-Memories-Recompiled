@@ -64,7 +64,7 @@ s32 ModelVariant645_HandleRequest(Model645State *context, s32 command)
     ModelVariantViewSnapshot view;
     SVECTOR here, there;
     Model645Corner corners[4];
-    long interpolation, flag;
+    PSXLONG interpolation, flag;
     s32 result, step, inactive;
     s32 i, k, n;
     s32 value, divisor, offset, next_offset;
@@ -72,7 +72,7 @@ s32 ModelVariant645_HandleRequest(Model645State *context, s32 command)
     /* The halo colour; each tube segment edge has its own triple. */
     s32 red, green, blue;
     u32 tex;
-    long depth;
+    PSXLONG depth;
 
     work = context;
     result = 0;
@@ -601,8 +601,8 @@ s32 ModelVariant645_HandleRequest(Model645State *context, s32 command)
                     setRGB3(&work->strip, red1, green1, blue1);
                     depth = RotAverage4(&work->tube[k][0], &work->tube[k + 1][0],
                         &work->tube[k][1], &work->tube[k + 1][1],
-                        (long *)&work->strip.x0, (long *)&work->strip.x1,
-                        (long *)&work->strip.x2, (long *)&work->strip.x3,
+                        (PSXLONG *)&work->strip.x0, (PSXLONG *)&work->strip.x1,
+                        (PSXLONG *)&work->strip.x2, (PSXLONG *)&work->strip.x3,
                         &interpolation, &flag);
                     if (flag >= 0) {
                         GsSortPoly(&work->strip, Graphics_GetDefaultOrderingTable(), (u16)depth);
@@ -655,8 +655,8 @@ s32 ModelVariant645_HandleRequest(Model645State *context, s32 command)
                     setRGB0(&work->sprite, red, green, blue);
                     depth = RotAverage4(&work->band[k][0], &work->band[k + 1][0],
                         &work->band[k][1], &work->band[k + 1][1],
-                        (long *)&work->sprite.x0, (long *)&work->sprite.x1,
-                        (long *)&work->sprite.x2, (long *)&work->sprite.x3,
+                        (PSXLONG *)&work->sprite.x0, (PSXLONG *)&work->sprite.x1,
+                        (PSXLONG *)&work->sprite.x2, (PSXLONG *)&work->sprite.x3,
                         &interpolation, &flag);
                     if (flag >= 0) {
                         GsSortPoly(&work->sprite, Graphics_GetDefaultOrderingTable(), (u16)depth);
@@ -669,7 +669,7 @@ s32 ModelVariant645_HandleRequest(Model645State *context, s32 command)
                     setRGB1(&work->fan, 0, 0, 0);
                     setRGB2(&work->fan, 0, 0, 0);
                     depth = RotAverage3(&here, &work->band[k][0], &work->band[k + 1][0],
-                        (long *)&work->fan.x0, (long *)&work->fan.x1, (long *)&work->fan.x2,
+                        (PSXLONG *)&work->fan.x0, (PSXLONG *)&work->fan.x1, (PSXLONG *)&work->fan.x2,
                         &interpolation, &flag);
                     if (flag >= 0) {
                         Graphics_SubmitDrawModePacket((u32 *)&work->fan, Graphics_GetDefaultOrderingTable(), (u16)depth,
@@ -712,8 +712,8 @@ s32 ModelVariant645_HandleRequest(Model645State *context, s32 command)
                     }
                     PopMatrix();
                     depth = RotAverage4(&corners[0].out, &corners[1].out, &corners[2].out, &corners[3].out,
-                        (long *)&work->strip.x0, (long *)&work->strip.x1,
-                        (long *)&work->strip.x2, (long *)&work->strip.x3,
+                        (PSXLONG *)&work->strip.x0, (PSXLONG *)&work->strip.x1,
+                        (PSXLONG *)&work->strip.x2, (PSXLONG *)&work->strip.x3,
                         &interpolation, &flag);
                     if (flag >= 0) {
                         GsSortPoly(&work->strip, Graphics_GetDefaultOrderingTable(), (u16)depth);

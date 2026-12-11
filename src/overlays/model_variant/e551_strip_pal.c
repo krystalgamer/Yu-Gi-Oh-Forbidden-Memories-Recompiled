@@ -8,7 +8,7 @@ void SpanishModelVariant385_DrawStationStrip(Variant385EntryState *context)
     MATRIX matrix;
     MATRIX light;
     GsCOORDINATE2 coordinate;
-    long interpolation;
+    PSXLONG interpolation;
     Variant385EntryState *state = context;
     Variant385EntryTube *strip;
     POLY_GT4 *polygon;

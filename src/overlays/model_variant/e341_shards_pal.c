@@ -16,8 +16,8 @@ void FrenchModelVariant562_DrawShards(Variant405EntryState *context)
     MATRIX m;
     MATRIX ls;
     GsCOORDINATE2 coord;
-    long flags[3][2];
-    long p;
+    PSXLONG flags[3][2];
+    PSXLONG p;
     GsOT *ot;
     s32 angle;
     Variant405EntryState *work;

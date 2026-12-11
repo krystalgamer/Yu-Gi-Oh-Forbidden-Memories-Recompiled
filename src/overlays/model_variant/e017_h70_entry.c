@@ -104,7 +104,7 @@ s32 FrenchModelVariant87_HandleRequest(Family87State *context, s32 command)
             scale.vz = scale.vy = scale.vx = size;
         }
         GsSetLsMatrix(&base);
-        RotTrans(&position, (VECTOR *)matrix.t, (long *)&flag);
+        RotTrans(&position, (VECTOR *)matrix.t, (PSXLONG *)&flag);
         RotMatrix(&rotation, &matrix);
         ScaleMatrix(&matrix, &scale);
         GsSetLsMatrix(&matrix);

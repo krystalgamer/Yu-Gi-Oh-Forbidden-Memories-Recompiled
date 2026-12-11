@@ -21,9 +21,9 @@ typedef struct {
     ModelVariantAim aim;
     s32 angles[2];
     u32 frame_count, frame, animation_frame, step, fade;
-    ModelVariantAimOriginsConfig *config;
+    ModelVariantAimOriginsConfig *G32 config;
     u32 field_F30;
-    GsCOORDUNIT *parts[3];
+    GsCOORDUNIT *G32 parts[3];
     s16 substep, field_F42, radius, brightness;
     s32 progress, spin;
     ModelVariantEntryTail tail;

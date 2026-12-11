@@ -321,12 +321,12 @@ s32 SpanishModelVariant441_HandleRequest(Variant441EntryState *context, s32 comm
         }
         GsSetLsMatrix(Model_GetLightSourceMatrix());
         setVector(&position, work->matrix.t[0], work->matrix.t[1], work->matrix.t[2]);
-        RotTransPers(&position, (long *)&projection.projected,
+        RotTransPers(&position, (PSXLONG *)&projection.projected,
                      &projection.interpolation, &projection.flag);
         screen_x = (u16)projection.projected.vx;
         screen_y = projection.projected.vy;
         setVector(&target, work->aim.target.vx, work->aim.target.vy, work->aim.target.vz);
-        RotTransPers(&target, (long *)&projection.target,
+        RotTransPers(&target, (PSXLONG *)&projection.target,
                      &projection.interpolation, &projection.flag);
         dx = (u16)projection.target.vx - screen_x;
         work->index = 0;

@@ -47,7 +47,7 @@ typedef struct {
  * six texture words, the blink toggle, the elapsed time and the
  * completion flag. */
 typedef struct {
-    Model98Config *config;
+    Model98Config *G32 config;
     SVECTOR center;
     SVECTOR blades[12];
     SVECTOR grid[81];

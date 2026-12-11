@@ -33,7 +33,7 @@ typedef struct {
  * arrival flags, the next spark, the ambient level, the burst texture page
  * and palette, the textures, and the fading orb and comet colours. */
 typedef struct {
-    Model843Config *config;
+    Model843Config *G32 config;
     SVECTOR orbs[2][96];
     SVECTOR orb_velocities[2][96];
     SVECTOR orb_targets[2][96];

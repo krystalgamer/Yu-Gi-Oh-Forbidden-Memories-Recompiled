@@ -75,9 +75,9 @@ typedef struct {
     VECTOR offsets[24];
     VECTOR view_delta;
     ModelVariantClock clock;
-    Variant446EntryConfig *config;
+    Variant446EntryConfig *G32 config;
     u32 field_4A68;
-    GsCOORDUNIT *parts[5];
+    GsCOORDUNIT *G32 parts[5];
     s32 ring_angle, ring_scale, ring_wave, trail_delay, field_4A90, ribbon_wave, ribbon_phase;
     s16 field_4A9C, field_4A9E;
     s32 sweep;

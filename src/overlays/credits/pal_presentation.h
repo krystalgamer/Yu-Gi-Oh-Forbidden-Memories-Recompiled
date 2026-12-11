@@ -28,7 +28,7 @@ typedef struct {
 extern CreditsCue gCredits_aCues[32];
 extern u8 gCredits_bFinished;
 extern CreditsChannel gCredits_aChannels[4];
-extern DisplayObject *gCredits_pGridObject;
+extern DisplayObject *G32 gCredits_pGridObject;
 extern u32 gCredits_dwFrameCounter;
 
 void Credits_StartLineGroup(s32 index);

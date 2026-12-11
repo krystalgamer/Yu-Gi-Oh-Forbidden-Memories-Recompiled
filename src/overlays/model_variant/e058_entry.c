@@ -22,7 +22,7 @@ s32 ModelVariant110_HandleRequest(Model110State *context, s32 command)
     SVECTOR vertices[4];
     DVECTOR screen[128];
     u16 depths[128], projection[128], flags[128];
-    long flag, interpolation;
+    PSXLONG flag, interpolation;
     Model110Config *config;
     GsOT *ot;
     SVECTOR *point;
@@ -30,7 +30,7 @@ s32 ModelVariant110_HandleRequest(Model110State *context, s32 command)
     u16 *depth_cursor, *flag_cursor;
     s32 i, t, fan_blue, sprite_blue, spark_blue, time, angle, elevation, radius, value, size, u, v;
     u8 step;
-    long depth;
+    PSXLONG depth;
 
     memset(&rotation, 0, 8);
     memset(&position, 0, 8);
@@ -206,8 +206,8 @@ s32 ModelVariant110_HandleRequest(Model110State *context, s32 command)
         ScaleMatrix(&matrix, &scale);
         GsSetLsMatrix(&matrix);
         depth = RotAverage4(&vertices[0], &vertices[1], &vertices[2], &vertices[3],
-            (long *)&quad.x0, (long *)&quad.x1, (long *)&quad.x2,
-            (long *)&quad.x3, &interpolation, &flag);
+            (PSXLONG *)&quad.x0, (PSXLONG *)&quad.x1, (PSXLONG *)&quad.x2,
+            (PSXLONG *)&quad.x3, &interpolation, &flag);
         if (depth >= 0 && flag >= 0) {
             GsSortPoly(&quad, ot, (u16)depth);
         }
@@ -270,8 +270,8 @@ s32 ModelVariant110_HandleRequest(Model110State *context, s32 command)
             ScaleMatrix(&matrix, &scale);
             GsSetLsMatrix(&matrix);
             depth = RotAverage4(&vertices[0], &vertices[1], &vertices[2], &vertices[3],
-                (long *)&quad.x0, (long *)&quad.x1, (long *)&quad.x2,
-                (long *)&quad.x3, &interpolation, &flag);
+                (PSXLONG *)&quad.x0, (PSXLONG *)&quad.x1, (PSXLONG *)&quad.x2,
+                (PSXLONG *)&quad.x3, &interpolation, &flag);
             if (depth >= 0 && flag >= 0) {
                 GsSortPoly(&quad, ot, (u16)depth);
             }

@@ -13,8 +13,8 @@ void SpanishModelVariant405_DrawPulses(Variant405EntryState *context)
     MATRIX matrix;
     MATRIX light;
     GsCOORDINATE2 coordinate;
-    long interpolation;
-    long flag;
+    PSXLONG interpolation;
+    PSXLONG flag;
     Variant405EntryState *state = context;
     ModelVariantSheetSet *group = state->sheets;
     Variant405EntryRing *primary = state->rings;
@@ -96,8 +96,8 @@ void SpanishModelVariant405_DrawPulses(Variant405EntryState *context)
             setRGB3(quad, outer_r, outer_g, outer_b);
             for (j = 0; j < 4; j++) {
                 depth = RotTransPers4(&group->v0[j], &group->v1[j], &group->v2[j], &group->v3[j],
-                                     (long *)&quad->x0, (long *)&quad->x1,
-                                     (long *)&quad->x2, (long *)&quad->x3,
+                                     (PSXLONG *)&quad->x0, (PSXLONG *)&quad->x1,
+                                     (PSXLONG *)&quad->x2, (PSXLONG *)&quad->x3,
                                      &interpolation, &flag) * 8 / 10;
                 if (depth >= 0 && flag >= 0) {
                     GsSortPoly(quad, ot, (u16)depth);

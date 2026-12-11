@@ -33,7 +33,7 @@ s32 ModelVariant89_HandleRequest(Model89State *context, s32 command)
     scale = gModelVariant89_UnitScale;
     {
         u8 order[15] = {0, 1, 2, 3, 11, 4, 5, 6, 7, 8, 11, 9, 10, 11, 11};
-        long flag, interpolation;
+        PSXLONG flag, interpolation;
         Model89State *work;
         s32 direction;
         Model89Config *config;
@@ -47,7 +47,7 @@ s32 ModelVariant89_HandleRequest(Model89State *context, s32 command)
         s32 shade;
         u8 red, green, blue;
         s32 level;
-        long depth;
+        PSXLONG depth;
 
         work = context;
         direction = Model_GetActiveSlotIndex() * 2 - 1;
@@ -175,8 +175,8 @@ s32 ModelVariant89_HandleRequest(Model89State *context, s32 command)
                         setVector(&vertices[3], p[7].vx, p[7].vy, p[7].vz);
                     }
                     depth = RotAverage4(&vertices[0], &vertices[1], &vertices[2], &vertices[3],
-                        (long *)&quad.x0, (long *)&quad.x1,
-                        (long *)&quad.x2, (long *)&quad.x3, &interpolation, &flag);
+                        (PSXLONG *)&quad.x0, (PSXLONG *)&quad.x1,
+                        (PSXLONG *)&quad.x2, (PSXLONG *)&quad.x3, &interpolation, &flag);
                     if (*cell < 4) {
                         value = 0;
                     } else if (*cell < 8) {
@@ -326,8 +326,8 @@ s32 ModelVariant89_HandleRequest(Model89State *context, s32 command)
                     ScaleMatrix(&matrix, &scale);
                     GsSetLsMatrix(&matrix);
                     depth = RotAverage4(&vertices[0], &vertices[1], &vertices[2], &vertices[3],
-                        (long *)&quad.x0, (long *)&quad.x1,
-                        (long *)&quad.x2, (long *)&quad.x3, &interpolation, &flag);
+                        (PSXLONG *)&quad.x0, (PSXLONG *)&quad.x1,
+                        (PSXLONG *)&quad.x2, (PSXLONG *)&quad.x3, &interpolation, &flag);
                     if (*cell < 4) {
                         value = 0;
                     } else if (*cell < 8) {

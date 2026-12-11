@@ -29,7 +29,7 @@ typedef union {
 } FrenchModel829Status;
 
 typedef struct {
-    FrenchModel829Config *config;
+    FrenchModel829Config *G32 config;
     SVECTOR positions[4], velocities[4], cloud_offsets[4][32];
     u32 elapsed, updates, phase_frames;
     FrenchModel829Status status;

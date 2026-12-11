@@ -188,7 +188,7 @@ extern FileTransferDescriptor gFile_PrimaryTransferDescriptor;
    the FileTransferDescriptor members; only its image-phase buffer select is
    still an address sum (see File_TransferReadyCallback). */
 extern FileTransferDescriptor *gFile_ReadyTransferDescriptor;
-extern u32 *gFile_ReadySourceCursor;
+extern u32 *G32 gFile_ReadySourceCursor;
 
 /* File_HandleReadEvent resets these counters before the ready-system callback,
    File_TransferReadyCallback, increments them. Neither view is volatile or forced .data. */
@@ -215,7 +215,7 @@ extern DiscLocation gFile_TargetLoc;
  * mask. One TU held a u32 view beside an
  * asm("gFile_BeforePrimaryRequestCallback") alias of this type; the pointer
  * is what every use assigns and calls. */
-extern void (*gFile_BeforePrimaryRequestCallback)(void);
+extern void (*G32 gFile_BeforePrimaryRequestCallback)(void);
 /* File_SetPositionTable clears it; nothing reads it. An emulator trace saw no
  * other access from boot through the Library, the campaign map, 2P Duel and a
  * duel (#418). */
@@ -240,12 +240,12 @@ void File_SetPositionTable(void);
  * another unit registers the handler, and the pointer is what every use
  * assigns and calls: one declarer spelled them s32 and only stored 0, another
  * void * and only assigned the two functions. Initial value not read. */
-extern void (*gFile_RangeReadCallback)(void);
-extern void (*gFile_RangePauseCallback)(void);
+extern void (*G32 gFile_RangeReadCallback)(void);
+extern void (*G32 gFile_RangePauseCallback)(void);
 
 /* SD_ConfigureTransferPhase invokes this after its normal secondary payload
  * legs. */
-extern void (*gFile_SecondaryPayloadCompleteCallback)(void);
+extern void (*G32 gFile_SecondaryPayloadCompleteCallback)(void);
 
 /* Disk-error command reissues; reset only by loader initialization. */
 extern s32 gFile_CommandRetryCount;
@@ -323,7 +323,7 @@ extern s32 D_8009B12C;
  * overlay reads and writes its first byte. It is declared as the address it
  * holds; every consumer, including file_transfer_runtime.c's integer uses
  * (cast at the site), builds byte-identically with this one declaration. */
-extern u8 *gFile_TransferBufferBase;
+extern u8 *G32 gFile_TransferBufferBase;
 
 /* The CD path of SU.MRG, the archive the main-menu package is read from. */
 extern const u8 gFile_szSuMrgPath[];

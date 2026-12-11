@@ -76,8 +76,8 @@ typedef char AlternateExit_size_must_be_12[
  *
  * The adjacent controller state is defined in alternate_location_tick.c. */
 extern AlternateLocation gCampaignMapAlt_aLocationTable[ALTERNATE_LOCATION_COUNT];
-extern DisplayObject *gCampaignMapAlt_pLocationMarker;
-extern DisplayObject *gCampaignMapAlt_pSpotlight;
+extern DisplayObject *G32 gCampaignMapAlt_pLocationMarker;
+extern DisplayObject *G32 gCampaignMapAlt_pSpotlight;
 extern u8 gCampaignMapAlt_bTransitionFlags;
 extern s32 gCampaignMapAlt_MoveState;
 extern u8 gCampaignMapAlt_Location;

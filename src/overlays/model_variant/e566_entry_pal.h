@@ -33,9 +33,9 @@ typedef struct {
     u32 frame_count, frame, animation_frame;
     s32 step, duration;
     u32 fade;
-    Variant400EntryConfig *config;
+    Variant400EntryConfig *G32 config;
     u32 field_2060;
-    GsCOORDUNIT *part;
+    GsCOORDUNIT *G32 part;
     s32 width, segment_start, segment_end;
     s16 field_2074, field_2076;
     s32 streamer_length, streamer_rotation_x, streamer_rotation_y, streamer_rotation_z;

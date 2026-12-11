@@ -11,8 +11,8 @@ void SpanishModelVariant478_DrawPetalRings(EntryState478 *context)
     MATRIX matrix;
     MATRIX light;
     GsCOORDINATE2 coordinate;
-    long interpolation;
-    long flag;
+    PSXLONG interpolation;
+    PSXLONG flag;
     EntryState478 *state = context;
     EntryPetals478 *ring = state->petals;
     POLY_FT4 *polygon = &state->swarm_packet;
@@ -67,8 +67,8 @@ void SpanishModelVariant478_DrawPetalRings(EntryState478 *context)
                 SetRotMatrix(&light);
                 depth = RotTransPers4(
                     &ring->v0[j], &ring->v1[j], &ring->v2[j], &ring->v3[j],
-                    (long *)&polygon->x0, (long *)&polygon->x1,
-                    (long *)&polygon->x2, (long *)&polygon->x3,
+                    (PSXLONG *)&polygon->x0, (PSXLONG *)&polygon->x1,
+                    (PSXLONG *)&polygon->x2, (PSXLONG *)&polygon->x3,
                     &interpolation, &flag);
                 polygon->r0 = red;
                 polygon->g0 = green;

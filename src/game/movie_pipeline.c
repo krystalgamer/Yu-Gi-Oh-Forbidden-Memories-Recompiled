@@ -17,7 +17,7 @@
 
 /* Zero-initialized storage this unit owns. Each build's generated
  * movie_pipeline_commons subsegments place it at the retail addresses. */
-MovieWorkArea *gMovie_pWorkArea;
+MovieWorkArea *G32 gMovie_pWorkArea;
 DiscLocation gMovie_StreamLoc;
 u8 D_8009B4A0;
 u8 D_8009B4A1;

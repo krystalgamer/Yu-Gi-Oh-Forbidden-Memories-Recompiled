@@ -18,7 +18,7 @@
    as D_801845F4 (+8); the 8-byte stride reconciled those views, and spelled
    through this type they build the same overlay (measured, one build). */
 typedef struct {
-    DisplayObject *object;
+    DisplayObject *G32 object;
     s32 unk4;
 } MainMenuSlot;
 
@@ -54,9 +54,9 @@ extern MainMenuPair gTrade_aListScroll[];
  * The +8 halfword is DisplayObject.flags and the byte read as the stats
  * mode is DisplayObject.resource_variant (+0x69), the variant
  * DisplayObject_SetResourceVariant stores. */
-extern DisplayObject *gTrade_pBackground;
+extern DisplayObject *G32 gTrade_pBackground;
 /* Resource variant minus four carries the two players' stats-mode bits. */
-extern DisplayObject *gTrade_pStatsModeDisplay;
+extern DisplayObject *G32 gTrade_pStatsModeDisplay;
 
 /* Resident callers must load the main-menu image before using these entries. */
 void MainMenu_InitTradeScreen(void);

@@ -9,8 +9,8 @@ void FrenchModelVariant336_DrawSheets(Variant336EntryState *context)
     MATRIX matrix;
     MATRIX light;
     GsCOORDINATE2 coordinate;
-    long projection;
-    long flag;
+    PSXLONG projection;
+    PSXLONG flag;
     Variant336EntryRecord *node;
     ModelVariantPointSheet *sheet;
     GsOT *ot;
@@ -57,8 +57,8 @@ void FrenchModelVariant336_DrawSheets(Variant336EntryState *context)
             depth = RotTransPers4(
                 &sheet->points[k], &sheet->points[k + 4],
                 &sheet->points[k + 8], &sheet->points[k + 12],
-                (long *)&poly->x0, (long *)&poly->x1,
-                (long *)&poly->x2, (long *)&poly->x3,
+                (PSXLONG *)&poly->x0, (PSXLONG *)&poly->x1,
+                (PSXLONG *)&poly->x2, (PSXLONG *)&poly->x3,
                 &projection, &flag);
             poly->r0 = sheet->inner.r;
             poly->g0 = sheet->inner.g;

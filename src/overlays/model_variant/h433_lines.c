@@ -8,8 +8,8 @@ void SpanishModelVariant450_DrawLines(Variant433EntryState *ctx)
     MATRIX m;
     MATRIX ls;
     GsCOORDINATE2 coord;
-    long interpolation;
-    long flag;
+    PSXLONG interpolation;
+    PSXLONG flag;
     Variant433EntryState *work;
     GsOT *ot;
     Variant433EntryFan *group;
@@ -80,8 +80,8 @@ void SpanishModelVariant450_DrawLines(Variant433EntryState *ctx)
         for (j = 0; j < 8; j++) {
             line->attribute = 0x50000000;
             depth = RotTransPers3(&group->point[0], &group->point[j + 1],
-                                 &group->point[0], (long *)&line->x0,
-                                 (long *)&line->x1, (long *)&line->x0,
+                                 &group->point[0], (PSXLONG *)&line->x0,
+                                 (PSXLONG *)&line->x1, (PSXLONG *)&line->x0,
                                  &interpolation, &flag);
             line->r0 = r;
             line->g0 = g;

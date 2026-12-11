@@ -7,9 +7,9 @@
 
 /* Zero-initialized storage this unit owns. Each build's generated
  * sound_driver_commons subsegment places it at the retail addresses. */
-SDSecondaryState *gSD_pSecondaryState;
-SDValue *g_SDValue;
-FileRequestSlot *gSD_pFileRequest;
+SDSecondaryState *G32 gSD_pSecondaryState;
+SDValue *G32 g_SDValue;
+FileRequestSlot *G32 gSD_pFileRequest;
 
 void SD_FadeInStreamAudio(void)
 {

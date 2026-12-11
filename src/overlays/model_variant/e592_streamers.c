@@ -17,9 +17,9 @@ void FrenchModelVariant426_DrawStreamers(EntryState426 *ctx)
     MATRIX m;
     MATRIX ls;
     GsCOORDINATE2 coord;
-    long p;
-    long depth[4][17];
-    long flag;
+    PSXLONG p;
+    PSXLONG depth[4][17];
+    PSXLONG flag;
     EntryState426 *work;
     POLY_G4 *poly;
     GsOT *ot;

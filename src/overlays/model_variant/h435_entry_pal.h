@@ -9,10 +9,10 @@
 typedef struct {
     u8 unknown00[0x28];
     SVECTOR a[5];
-    long sa[5];
+    PSXLONG sa[5];
     s32 angle[5];
     SVECTOR b[5];
-    long sb[5];
+    PSXLONG sb[5];
     s32 width[5];
     CVECTOR inner[5];
     CVECTOR outer[5];
@@ -59,9 +59,9 @@ typedef struct {
     ModelVariantClock clock;
     s16 streamer_rotation, field_336A, field_336C, field_336E;
     s32 field_3370;
-    Variant452EntryConfig *config;
+    Variant452EntryConfig *G32 config;
     u32 field_3378;
-    GsCOORDUNIT *parts[3];
+    GsCOORDUNIT *G32 parts[3];
     s16 field_3388, field_338A, field_338C, field_338E;
     s32 field_3390, progress, streamer_radius, ray_scale, field_33A0, field_33A4;
     s32 phase, field_33AC;

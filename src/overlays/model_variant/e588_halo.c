@@ -21,8 +21,8 @@ void ModelVariant405_DrawHalo(Variant422EntryState *context)
     u8 r2[5];
     u8 g2[5];
     u8 b2[5];
-    long p;
-    long flag;
+    PSXLONG p;
+    PSXLONG flag;
     Variant422EntryState *work;
     Variant405Halo *halo;
     GsOT *ot;
@@ -136,7 +136,7 @@ void ModelVariant405_DrawHalo(Variant422EntryState *context)
             poly->u3 = j * 16 + 16;
             poly->v3 = 0x60;
             otz = RotTransPers4(&halo->top[i][j], &halo->top[i][j + 1], &halo->bottom[i][j], &halo->bottom[i][j + 1],
-                                (long *)&poly->x0, (long *)&poly->x1, (long *)&poly->x2, (long *)&poly->x3,
+                                (PSXLONG *)&poly->x0, (PSXLONG *)&poly->x1, (PSXLONG *)&poly->x2, (PSXLONG *)&poly->x3,
                                 &p, &flag);
             if (otz >= 0 && flag >= 0) {
                 GsSortPoly(poly, ot, otz);

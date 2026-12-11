@@ -18,7 +18,7 @@ s32 SpanishModelVariant388_HandleRequest(Variant388EntryState *context, s32 comm
     u8 unknown_stack[64];
     SVECTOR position, target;
     VECTOR squared;
-    long projected, interpolation, flag, target_sxy;
+    PSXLONG projected, interpolation, flag, target_sxy;
     Variant388EntryTube *tube = work->tubes;
     ModelVariantSheet *sheet = work->sheets;
     Variant388EntryFeedback *feedback = work->feedback;

@@ -28,8 +28,8 @@ void SpanishModelVariant411_DrawBeams(BEAMS_STATE *context)
     MATRIX matrix;
     MATRIX light;
     GsCOORDINATE2 coordinate;
-    long interpolation;
-    long flag;
+    PSXLONG interpolation;
+    PSXLONG flag;
     BEAMS_STATE *state;
     ModelVariantSheet *sheet;
     Beam411 *beam;

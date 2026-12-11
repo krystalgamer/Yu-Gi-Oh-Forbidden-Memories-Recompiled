@@ -23,7 +23,7 @@ s32 ModelVariant95_HandleRequest(Model95State *context, s32 command)
     VECTOR scale;
     DVECTOR screen[498];
     u16 depths[498], projection[498], flags[498];
-    long flag;
+    PSXLONG flag;
     Model95State *work;
     s32 direction;
     GsOT *ot;

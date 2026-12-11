@@ -8,8 +8,8 @@ void SpanishModelVariant441_DrawRibbon(Variant441EntryState *context)
     MATRIX matrix;
     MATRIX light;
     GsCOORDINATE2 coordinate;
-    long interpolation;
-    long flag;
+    PSXLONG interpolation;
+    PSXLONG flag;
     Variant441EntryState *state = context;
     ModelVariantShortRibbon *ribbon = state->ribbons;
     POLY_GT4 *quad = &state->packets.textured[0];

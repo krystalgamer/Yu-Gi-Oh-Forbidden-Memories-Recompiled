@@ -10,16 +10,16 @@
  * the distinct address cohorts. */
 
 /* Primary control-module bases; the callable entry is four bytes into each. */
-extern u8 *const gModel_pSlot0PrimaryModule;
-extern u8 *const gModel_pSlot1PrimaryModule;
-extern u8 *const gModel_pSlot0VariantModule;
-extern u8 *const gModel_pSlot1VariantModule;
-extern u8 *const gMainMenu_pSuModuleBase;
+extern u8 *G32 const gModel_pSlot0PrimaryModule;
+extern u8 *G32 const gModel_pSlot1PrimaryModule;
+extern u8 *G32 const gModel_pSlot0VariantModule;
+extern u8 *G32 const gModel_pSlot1VariantModule;
+extern u8 *G32 const gMainMenu_pSuModuleBase;
 
 /* Staging base selected by duel package stage 7. The retail word holds
  * 0x80146000, the base of the WA_MRG shared duel-bank overlay slot
  * (notes/memory-map.md). */
-extern u8 *const gFile_pDuelBankBase;
+extern u8 *G32 const gFile_pDuelBankBase;
 
 /* Module data arguments copied into channel +0xDE8/+0xDEC, not entry points.
  * Model_InitSlot reads each as an absolute word under -G8, so like the

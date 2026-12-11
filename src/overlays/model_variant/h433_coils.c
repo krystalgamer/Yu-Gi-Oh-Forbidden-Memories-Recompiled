@@ -14,8 +14,8 @@ void ModelVariant433_DrawCoils(Variant433EntryState *context)
     MATRIX matrix;
     MATRIX light;
     GsCOORDINATE2 coordinate;
-    long interpolation;
-    long flag;
+    PSXLONG interpolation;
+    PSXLONG flag;
     Variant433EntryState *work;
     Variant433EntrySheet *driver;
     POLY_FT4 *quad;

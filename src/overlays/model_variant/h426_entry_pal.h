@@ -30,7 +30,7 @@ typedef struct {
  * colours, the scale, and per-quad depth. */
 typedef struct {
     SVECTOR a[2], b[2], c[2];
-    long sa[2], sb[2], sc[2];
+    PSXLONG sa[2], sb[2], sc[2];
     CVECTOR inner[2], outer[2];
     VECTOR scale;
     s16 field_68, field_6A;
@@ -65,7 +65,7 @@ typedef struct {
     s16 screen_x[3], screen_y[3];
     VECTOR view_delta;
     ModelVariantClock clock;
-    EntryConfig443 *config;
+    EntryConfig443 *G32 config;
     u8 unknown_3638[0x14];
     s16 field_364C, field_364E;
     s32 factor, progress, mesh_angle, spin;

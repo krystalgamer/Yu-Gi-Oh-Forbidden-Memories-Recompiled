@@ -443,11 +443,11 @@ u8 gDuel_bSceneSubStep;
 s16 gDuel_awSavedDefenseModifier[2] = {0, 0};
 #endif
 u16 gDuel_awSavedRecordFlags[2];
-struct DuelEffectRequest *gDuelEffect_pTrackedRequest;
-struct DisplayObject *gDebugEffect_pPreviewCard0;
-struct DisplayObject *gDebugEffect_pPreviewCard1;
-struct DisplayObject *gDuel_pFlipLeftMarker;
-struct DisplayObject *gDuel_pFlipRightMarker;
+struct DuelEffectRequest *G32 gDuelEffect_pTrackedRequest;
+struct DisplayObject *G32 gDebugEffect_pPreviewCard0;
+struct DisplayObject *G32 gDebugEffect_pPreviewCard1;
+struct DisplayObject *G32 gDuel_pFlipLeftMarker;
+struct DisplayObject *G32 gDuel_pFlipRightMarker;
 s16 gDuel_wViewTweenHeadingTarget;
 s16 gDuel_wViewTweenOrbitAngleTarget;
 s32 gDuel_dwViewTweenHeadingStep;
@@ -460,30 +460,30 @@ s16 gDuel_sCardEffectIndex;
 s16 gDuel_wMonsterRemovalCriterion;
 s16 gDuel_wMonsterRemovalZone;
 s8 gDuel_abBattleOutcome[2];
-struct DuelSelectionRecord *gDuel_pActiveSelectionRecord;
+struct DuelSelectionRecord *G32 gDuel_pActiveSelectionRecord;
 u8 gDuel_bSelectedTrapSlot;
 s8 gDuel_bPresentationCursor;
 s32 gDuel_dwFieldDimTarget;
-struct DisplayObject *gDuel_pCardPreviewObject;
+struct DisplayObject *G32 gDuel_pCardPreviewObject;
 s32 gDuel_dwViewTweenDistanceAccumulator;
-struct DuelSideState *gDuel_pActiveSideState;
-struct DisplayObject *gDuel_pActionCard;
+struct DuelSideState *G32 gDuel_pActiveSideState;
+struct DisplayObject *G32 gDuel_pActionCard;
 u16 gDuel_wStepCounter;
 s16 gDuel_wEffectCardID;
 u8 gDuelCursor_PickFlags;
 u8 gDuel_bActiveSide;
 s8 gDuelCursor_TargetColumn;
 s8 gDuelCursor_TargetRow;
-struct SaveDataState *gDuel_apSideSaveData[2];
+struct SaveDataState *G32 gDuel_apSideSaveData[2];
 u16 gDuelResult_wBgmId;
 s8 gDuel_bAiSelectionCursor;
 u16 gDuel_wAiSelectionStepDelay;
-struct DuelResultDisplayState *gDuel_pResultDisplayState;
+struct DuelResultDisplayState *G32 gDuel_pResultDisplayState;
 s8 gDuel_bPendingDrawCount;
 u8 gDuel_bDrawStepCountdown;
 s16 gDuel_wViewTweenDistanceTarget;
-struct DuelEffectRequest *gDuel_apSwordsEffectObjects[2 ];
-struct DisplayObject *gDuel_pActionReadyMarker;
+struct DuelEffectRequest *G32 gDuel_apSwordsEffectObjects[2 ];
+struct DisplayObject *G32 gDuel_pActionReadyMarker;
 s32 gDuel_dwViewTweenDistanceStep;
 s16 gDuel_sGroundReferenceScreenX;
 s16 gDuel_sGroundReferenceScreenY;
@@ -495,21 +495,21 @@ s8 gDuel_bAiCursorTarget;
 u16 gDuel_wActionSubstate;
 s16 gDuel_sEffectWorkCounter;
 u16 gDuel_wTrapPresentationMode;
-struct DisplayObject *gDuel_pTerrainIcon;
+struct DisplayObject *G32 gDuel_pTerrainIcon;
 s8 gDuel_bPlacementNeedsCardMoveSetup;
 u8 gDuel_bFieldActionAutoCommit;
-struct DisplayObject *gDuel_pLifePointsPanel;
+struct DisplayObject *G32 gDuel_pLifePointsPanel;
 u16 gDuel_wCardEffectFlags;
 s32 gDuel_dwViewTweenReferenceZAccumulator;
 u8 gDuel_bAnimatedBattleRequested;
 s16 gDuel_wSelectedTrapCardId;
-u8 *gDuel_pActiveFieldGrid;
+u8 *G32 gDuel_pActiveFieldGrid;
 u8 gDuel_bTwoPlayerCardViewMode;
 u16 gDuel_wTwoPlayerSide0LifePoints;
 u16 gDuel_wTwoPlayerSide1LifePoints;
 s8 gDuel_bOutroWinnerSide;
 u16 gDuel_wSceneStateFlags;
-struct DisplayObject *gDuel_pCardViewerBackground;
+struct DisplayObject *G32 gDuel_pCardViewerBackground;
 
 DisplayObjectWorkSlots gDisplayObject_apWorkSlots;
 DuelSelectionSide gDuel_abSelectionSides[DUEL_SIDE_COUNT];
@@ -614,7 +614,7 @@ void Duel_DrawProjectedFieldCardFrame(DuelCardRecord *card)
 void Duel_RenderFieldCard3D(DuelCardRecord *record, POLY_GT4 *prim, POLY_FT4 *sprite, DuelCardLightColor *color)
 {
     DuelCardRecord *holder = record;
-    GsOT **tab;
+    GsOT *G32 *tab;
     DisplayObject *obj;
     s32 a;
     s32 c;
@@ -625,7 +625,7 @@ void Duel_RenderFieldCard3D(DuelCardRecord *record, POLY_GT4 *prim, POLY_FT4 *sp
     VECTOR *scale;
     SVECTOR *up;
     SVECTOR *rot;
-    long *depth;
+    PSXLONG *depth;
     SVECTOR *q1;
     SVECTOR *q2;
     SVECTOR *q3;
@@ -704,16 +704,16 @@ void Duel_RenderFieldCard3D(DuelCardRecord *record, POLY_GT4 *prim, POLY_FT4 *sp
     /* POLY_GT4 has no SDK vector members: x/y pairs are the long sxy words
        and r/g/b/code the CVECTOR RotColorDpq writes. */
     depth[4] = RotColorDpq(&rot[0], up, &color->c,
-                (long *)&prim->x0, (CVECTOR *)&prim->r0,
+                (PSXLONG *)&prim->x0, (CVECTOR *)&prim->r0,
                 &depth[0]);
     depth[5] = RotColorDpq(&rot[1], up, &color->c,
-                (long *)&prim->x1, (CVECTOR *)&prim->r1,
+                (PSXLONG *)&prim->x1, (CVECTOR *)&prim->r1,
                 &depth[1]);
     depth[6] = RotColorDpq(&rot[2], up, &color->c,
-                (long *)&prim->x2, (CVECTOR *)&prim->r2,
+                (PSXLONG *)&prim->x2, (CVECTOR *)&prim->r2,
                 &depth[2]);
     depth[7] = RotColorDpq(&rot[3], up, &color->c,
-                (long *)&prim->x3, (CVECTOR *)&prim->r3,
+                (PSXLONG *)&prim->x3, (CVECTOR *)&prim->r3,
                 &depth[3]);
 
     if ((depth[0] | depth[1] | depth[2]
@@ -723,8 +723,8 @@ void Duel_RenderFieldCard3D(DuelCardRecord *record, POLY_GT4 *prim, POLY_FT4 *sp
 
     prim->u0 = prim->u2 = obj->texture_uv.b.u;
     prim->v0 = prim->v1 = obj->texture_uv.b.v;
-    if (NormalClip(*(long *)&prim->x0, *(long *)&prim->x1,
-                   *(long *)&prim->x2) <= 0) {
+    if (NormalClip(*(PSXLONG *)&prim->x0, *(PSXLONG *)&prim->x1,
+                   *(PSXLONG *)&prim->x2) <= 0) {
         prim->u2 = 0x38;
         prim->u0 = 0x38;
         prim->v1 = 0x80;
@@ -1777,7 +1777,7 @@ void ViewState_ResetDefaults(void)
        as s->view.vrx, s->view.vry and s->view.vrz the three stores share the
        first base with plain displacements and the function comes out one
        instruction short of retail; the original clearly had a cursor here. */
-    long *words = &s->view.vpx;
+    PSXLONG *words = &s->view.vpx;
 
     s->distance = 0x258;
     s->angle = 0x400;
@@ -3514,7 +3514,7 @@ void DuelScene_UpdateExodiaResult(void)
     u32 sum;
     DuelCardStagingBuffer *cards;
     DuelExodiaCardPose *poses;
-    DisplayObject **objs;
+    DisplayObject *G32 *objs;
     s32 fnv;
     s32 py;
     s32 t;
@@ -4217,8 +4217,8 @@ void DuelScene_UpdateCardPlacement(void)
     s32 x;
 
     if (!(gDuel_wSceneStateFlags & DUEL_SCENE_FLAG_INITIALIZED)) {
-        DisplayObject **slots;
-        DisplayObject **cursor;
+        DisplayObject *G32 *slots;
+        DisplayObject *G32 *cursor;
         DuelHandSlot *hand;
         s16 y;
         x = 260;
@@ -4321,9 +4321,9 @@ void DuelScene_UpdateCardPlacement(void)
         {
             DisplayObject *G32 *slots;
             {
-                DisplayObject **cursor;
+                DisplayObject *G32 *cursor;
                 if (!(gDuel_bSceneSubStep & DUEL_SCENE_SUBSTEP_STARTED)) {
-                    DisplayObject **cursor;
+                    DisplayObject *G32 *cursor;
                     s32 active;
                     gDuel_bSceneSubStep |= DUEL_SCENE_SUBSTEP_STARTED;
                     n = 5;
@@ -4380,7 +4380,7 @@ void DuelScene_UpdateCardPlacement(void)
         }
     case 3:
         {
-            DisplayObject **slots;
+            DisplayObject *G32 *slots;
             if (!(gDuel_bSceneSubStep & DUEL_SCENE_SUBSTEP_STARTED)) {
                 gDuel_bSceneSubStep |= DUEL_SCENE_SUBSTEP_STARTED;
                 gDuel_bPresentationCursor++;
@@ -4559,7 +4559,7 @@ void DuelScene_UpdateCardPlacement(void)
                 }
             case 2:
                 {
-                    DisplayObject **slots;
+                    DisplayObject *G32 *slots;
                     card = &gDuel_aCardRecords[gDisplayObject_apWorkSlots.slots[0]->kind_index.card_record_index];
                     object = gDuel_pCardPreviewObject;
                     if (!(gDuel_wTrapPresentationMode & DUEL_TRAP_PRESENTATION_STARTED)) {
@@ -4718,7 +4718,7 @@ void DuelScene_UpdateCardPlacement(void)
         {
             DisplayObject **slots;
             if (!(gDuel_bSceneSubStep & DUEL_SCENE_SUBSTEP_STARTED)) {
-                DisplayObject **slots;
+                DisplayObject *G32 *slots;
                 slots = gDisplayObject_apWorkSlots.slots;
                 slots[0]->flags &= ~DISPLAY_OBJECT_FLAG_RENDERABLE;
                 gDuel_bSceneSubStep |= 0xC0;
@@ -4742,7 +4742,7 @@ void DuelScene_UpdateCardPlacement(void)
                     }
                 }
                 {
-                    DisplayObject **release_slots = gDisplayObject_apWorkSlots.slots;
+                    DisplayObject *G32 *release_slots = gDisplayObject_apWorkSlots.slots;
                     gDuel_bSceneSubStep |= 0x20;
                     if (release_slots[1]->resource_branch_index < CARD_TYPE_MAGIC) {
                         DisplayObject_ReleaseIfPresent(gDisplayObject_apWorkSlots.slots[0]);
@@ -4752,7 +4752,7 @@ void DuelScene_UpdateCardPlacement(void)
                     }
                 }
                 {
-                    DisplayObject **publish_slots = gDisplayObject_apWorkSlots.slots;
+                    DisplayObject *G32 *publish_slots = gDisplayObject_apWorkSlots.slots;
                     publish_slots[1] = 0;
                     gDisplayObject_apWorkSlots.slots[0]->flags |= DISPLAY_OBJECT_FLAG_RENDERABLE;
                     DisplayObject_StartAlphaTransition(gDisplayObject_apWorkSlots.slots[0], 192, 0, 8);
@@ -4779,9 +4779,9 @@ void DuelScene_UpdateCardPlacement(void)
         }
     case 6:
         {
-            DisplayObject **slots;
+            DisplayObject *G32 *slots;
             if (!(gDuel_bSceneSubStep & DUEL_SCENE_SUBSTEP_STARTED)) {
-                DisplayObject **slots;
+                DisplayObject *G32 *slots;
                 gDuel_bSceneSubStep |= 0xC0;
                 Duel_MarkCreatedCardKnown((u32)((u16)gDuel_wPlacementCardId & CARD_ID_FIELD_MASK));
                 slots = gDisplayObject_apWorkSlots.slots;
@@ -4809,7 +4809,7 @@ void DuelScene_UpdateCardPlacement(void)
                 return;
             }
             if (!(gDuel_bSceneSubStep & 0x20)) {
-                DisplayObject **slots;
+                DisplayObject *G32 *slots;
                 gDisplayObject_apWorkSlots.slots[0]->field_60.phase = 0;
                 gDisplayObject_apWorkSlots.slots[0]->position.spiral.field_28 = 1;
                 gDisplayObject_apWorkSlots.slots[0]->position.spiral.radius = 0x2680;
@@ -4833,7 +4833,7 @@ void DuelScene_UpdateCardPlacement(void)
                 return;
             }
             if (gDuelEffect_pTrackedRequest->progress) {
-                DisplayObject **slots;
+                DisplayObject *G32 *slots;
                 slots = gDisplayObject_apWorkSlots.slots;
                 slots[0]->flags &= ~DISPLAY_OBJECT_FLAG_RENDERABLE;
                 slots[1]->flags &= ~DISPLAY_OBJECT_FLAG_RENDERABLE;
@@ -4857,7 +4857,7 @@ void DuelScene_UpdateCardPlacement(void)
         }
     case 7:
         {
-            DisplayObject **slots;
+            DisplayObject *G32 *slots;
             slots = gDisplayObject_apWorkSlots.slots;
             object = slots[0];
             if (!(gDuel_bSceneSubStep & DUEL_SCENE_SUBSTEP_STARTED)) {
@@ -5440,7 +5440,7 @@ void DuelScene_UpdateHandActions(void)
     DuelHandSlot *hand;
     DuelHandSlot *slot;
     DuelHandSlot *first_slot;
-    DisplayObject **out;
+    DisplayObject *G32 *out;
     DisplayObject *sprite;
     DisplayObject *obj;
     DuelCardRecord *card;
@@ -9760,7 +9760,7 @@ void DuelSelection_LinkDisplayObject(
 void DuelSelection_LinkDisplayObjects(DuelSelectionRecord *parent, s32 clear)
 {
     DuelHandSlot *entry;
-    DisplayObject **child;
+    DisplayObject *G32 *child;
     s32 slot;
 
     entry = parent->hand;
@@ -12378,7 +12378,7 @@ void DuelEffect_ApplyRitual(void)
     case 3: {
         u16 state = gDuel_wTrapPresentationMode;
         DuelEffectResourceRecord *resource = &gCardPreview_Resources[1];
-        DuelDeckCardRecord **data_slot;
+        DuelDeckCardRecord *G32 *data_slot;
         DuelDeckCardRecord *data;
         card = &gDuel_aCardRecords[gDuel_bCardMoveSlot];
         if (!(state & DUEL_TRAP_PRESENTATION_STARTED)) {
@@ -12753,7 +12753,7 @@ s32 Duel_SelectEquipPair(void) {
     DuelCardRecord *targets[DUEL_FIELD_ROW_SIZE + 1];
     DuelCardRecord *equips[DUEL_FIELD_ROW_SIZE + 1];
     DuelCardRecord **target_entry;
-    DuelCardRecord **equip_entry;
+    DuelCardRecord *G32 *equip_entry;
     DuelCardRecord *equip;
     DuelCardRecord *target;
     s32 free_slot;

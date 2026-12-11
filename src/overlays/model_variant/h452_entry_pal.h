@@ -74,9 +74,9 @@ typedef struct {
     DVECTOR screen_delta;
     VECTOR ring_positions[24], ring_directions[24], view_delta;
     ModelVariantClock clock;
-    EntryConfig469 *config;
+    EntryConfig469 *G32 config;
     u32 field_399C;
-    GsCOORDUNIT *parts[3];
+    GsCOORDUNIT *G32 parts[3];
     s32 angle, scale, wave, intensity, ribbon_wave, field_39C0;
     s16 field_39C4, field_39C6;
     s32 ring_offset_angle;

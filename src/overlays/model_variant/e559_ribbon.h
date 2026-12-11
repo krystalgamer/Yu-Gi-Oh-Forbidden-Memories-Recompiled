@@ -9,15 +9,15 @@
  * screen offset. */
 typedef struct {
     SVECTOR a[17];
-    long sa[17];
+    PSXLONG sa[17];
     s32 angle[17];
     SVECTOR b[17];
-    long sb[17];
+    PSXLONG sb[17];
     s32 width[17];
     ModelVariantStripStyle style;
     u8 unknown_240[0x2C8 - 0x240];
     VECTOR velocity;
-    long flag[17];
+    PSXLONG flag[17];
     s32 otz[17];
     s16 ox[17];
     s16 oy[17];

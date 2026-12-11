@@ -45,9 +45,9 @@ typedef struct {
     /* The spiral arms spread by 0x400 - arm_shrink (the s32 form of
      * ModelVariantSpiralParams.shrink); only the entry's reset writes it. */
     s32 arm_shrink;
-    Variant425EntryConfig *config;
+    Variant425EntryConfig *G32 config;
     u32 field_2718;
-    GsCOORDUNIT *parts[3];
+    GsCOORDUNIT *G32 parts[3];
     s16 index, field_272A, band_scale, field_272E;
     s32 displacement, sweep, spiral_shrink, ray_scale, quad_angle, ribbon_angle;
     s32 phase, field_274C;

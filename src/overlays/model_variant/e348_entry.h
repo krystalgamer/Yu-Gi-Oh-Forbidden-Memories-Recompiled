@@ -48,7 +48,7 @@ typedef struct {
  * The init writes its spark table over the timers (see the source), and
  * the sparks are never drawn. */
 typedef struct {
-    Model799Config *config;
+    Model799Config *G32 config;
     SVECTOR pos[6];
     SVECTOR step[6];
     SVECTOR angle[6];

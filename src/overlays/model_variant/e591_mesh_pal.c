@@ -9,8 +9,8 @@ void SpanishModelVariant425_DrawMesh(EntryState425 *context)
     MATRIX light;
     GsCOORDINATE2 coordinate;
     u8 red[9], green[9], blue[9];
-    long interpolation;
-    long flag;
+    PSXLONG interpolation;
+    PSXLONG flag;
     EntryState425 *state = context;
     ModelVariantMesh *mesh = &state->mesh;
     POLY_GT4 *polygon;
@@ -73,8 +73,8 @@ void SpanishModelVariant425_DrawMesh(EntryState425 *context)
         for (j = 0; j < 16; j++) {
             depth = RotTransPers4(&mesh->rows[i][j], &mesh->rows[i][j + 1],
                                  &mesh->rows[i + 1][j], &mesh->rows[i + 1][j + 1],
-                                 (long *)&polygon->x0, (long *)&polygon->x1,
-                                 (long *)&polygon->x2, (long *)&polygon->x3,
+                                 (PSXLONG *)&polygon->x0, (PSXLONG *)&polygon->x1,
+                                 (PSXLONG *)&polygon->x2, (PSXLONG *)&polygon->x3,
                                  &interpolation, &flag);
             if (depth >= 0 && flag >= 0) {
                 GsSortPoly(polygon, ot, depth);

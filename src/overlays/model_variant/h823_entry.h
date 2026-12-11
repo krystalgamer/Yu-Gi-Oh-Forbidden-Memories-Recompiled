@@ -46,7 +46,7 @@ typedef struct {
  * phase, impact flags, flash blink, frames, ambient level, textures, head
  * alpha, beam colours and the flash colour. */
 typedef struct {
-    Model823Config *config;
+    Model823Config *G32 config;
     SVECTOR pos[36];
     SVECTOR origin[36];
     SVECTOR swing[36];

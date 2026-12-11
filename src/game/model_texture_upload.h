@@ -12,10 +12,10 @@ typedef struct {
     u32 pmode;
     s32 pixel_origin;
     u32 pixel_size;
-    u32 *pixel;
+    u32 *G32 pixel;
     s32 clut_origin;
     u32 clut_size;
-    u32 *clut;
+    u32 *G32 clut;
 } ModelTextureTimWords;
 
 /* The same through a copy of the image header (func_80059A50.c). */

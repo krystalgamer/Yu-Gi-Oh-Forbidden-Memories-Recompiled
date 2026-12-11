@@ -18,9 +18,9 @@ void ModelVariant443_DrawRibbons(Variant460EntryState *ctx)
     MATRIX m;
     MATRIX ls;
     GsCOORDINATE2 coord;
-    long flags[8][17];
-    long p;
-    long flag;
+    PSXLONG flags[8][17];
+    PSXLONG p;
+    PSXLONG flag;
     Variant460EntryState *work;
     GsOT *ot;
     s16 i;

@@ -49,15 +49,15 @@ typedef struct DuelEffectRequest {
     s16 y;          /* 0x02 */
     s16 z;          /* 0x04 */
     u8 pad_06[2];   /* 0x06 */
-    GsOT *ordering_table_2;   /* 0x08 */
-    GsOT *ordering_table_1;   /* 0x0C */
+    GsOT *G32 ordering_table_2;   /* 0x08 */
+    GsOT *G32 ordering_table_1;   /* 0x0C */
     s16 base_priority;   /* 0x10 */
     /* The signed number the effect draws. The dispatcher hands it only to
      * DuelEffect_RunAttackSlash (id 2: the battle damage) and
      * DuelEffect_RunStatPenalty (id 0xD: the negative stat change), and both
      * store it as their work record's number. */
     s16 number;     /* 0x12 */
-    u8 *buffer;     /* 0x14 */
+    u8 *G32 buffer;     /* 0x14 */
     s16 id;         /* 0x18 */
     s16 phase;      /* 0x1A */
     u8 flags;       /* 0x1C */
@@ -103,7 +103,7 @@ typedef char DuelEffectRequest_flags_offset_must_be_0x1C[
  * effect-specific payload and larger partial views remain explicit.
  * Retail reaches the four-byte handle gp-relative at every site: the
  * measured 17 lw and 14 sw keep their width and placement. */
-extern DuelEffectRequest *gDuelEffect_pTrackedRequest;
+extern DuelEffectRequest *G32 gDuelEffect_pTrackedRequest;
 
 /* Request flags are a complete lifecycle contract. DuelEffect_AllocateRequest
  * raises ACTIVE when it allocates an entry and DuelEffect_FindFreeRequest uses
@@ -158,14 +158,14 @@ extern DuelEffectRequest gDuelEffect_aRequests[DUEL_EFFECT_REQUEST_COUNT];
 void DuelEffect_ResetRequestPool(void);
 
 extern u8 gDuelEffect_bRequestFinished;
-extern DuelEffectRequest *gDuelEffect_pActiveRequest;
+extern DuelEffectRequest *G32 gDuelEffect_pActiveRequest;
 
 /* Optional ritual-match output: the three matched tribute display objects,
  * followed by the list's zero terminator. Duel_CheckRitual writes it into
  * gDisplayObject_apWorkSlots at slot 2, so the terminator lands on +0x14,
  * the word after the five slots that their consumers also clear. */
 typedef struct DuelRitualResult {
-    struct DisplayObject *tribute_objects[DUEL_RITUAL_TRIBUTE_COUNT];
+    struct DisplayObject *G32 tribute_objects[DUEL_RITUAL_TRIBUTE_COUNT];
     s32 terminator;
 } DuelRitualResult;
 

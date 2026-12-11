@@ -31,9 +31,9 @@ typedef struct {
     MATRIX matrix;
     ModelVariantAim aim;
     ModelVariantClock clock;
-    Variant337EntryConfig *config;
+    Variant337EntryConfig *G32 config;
     u32 field_D38;
-    GsCOORDUNIT *part;
+    GsCOORDUNIT *G32 part;
     /* ribbon_length is the ribbon's drawn segment count; ribbon_wave and
      * ribbon_phase sway it; the ring helper turns the rings by spin. */
     s16 ribbon_length, field_D42, field_D44, width;

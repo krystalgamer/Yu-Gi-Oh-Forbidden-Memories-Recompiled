@@ -10,8 +10,8 @@ void FrenchModelVariant447_DrawSwarm(Variant430EntryState *context)
     MATRIX matrix;
     MATRIX light;
     GsCOORDINATE2 coordinate;
-    long interpolation;
-    long flag;
+    PSXLONG interpolation;
+    PSXLONG flag;
     Variant430EntryState *state = context;
     ModelVariantQuadSwarm *group = &state->swarm;
     POLY_FT4 *polygon = &state->sprite;
@@ -79,8 +79,8 @@ void FrenchModelVariant447_DrawSwarm(Variant430EntryState *context)
             ScaleMatrix(&light, &scale);
             SetRotMatrix(&light);
             depth = RotTransPers4(&group->a[j], &group->b[j], &group->c[j], &group->d[j],
-                                 (long *)&polygon->x0, (long *)&polygon->x1,
-                                 (long *)&polygon->x2, (long *)&polygon->x3,
+                                 (PSXLONG *)&polygon->x0, (PSXLONG *)&polygon->x1,
+                                 (PSXLONG *)&polygon->x2, (PSXLONG *)&polygon->x3,
                                  &interpolation, &flag);
             polygon->r0 = red;
             polygon->g0 = green;

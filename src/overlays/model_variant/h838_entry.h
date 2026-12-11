@@ -39,7 +39,7 @@ typedef union {
  * lengths, the particle counts, the ambient level, the ring texture, the
  * textures and the colours. */
 typedef struct {
-    Model838Config *config;
+    Model838Config *G32 config;
     SVECTOR rim[32];
     SVECTOR trails[32][4];
     SVECTOR trail_rotations[32];

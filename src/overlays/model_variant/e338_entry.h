@@ -52,7 +52,7 @@ typedef struct {
     s16 rotation_x, rotation_y;
     s32 rotation_z;
     VECTOR offset;
-    long flag[17];
+    PSXLONG flag[17];
     s32 depth[17];
     s16 ox[17];
     s16 oy[17];
@@ -82,9 +82,9 @@ typedef struct {
     s32 last_frame;
     s32 step;
     s32 fade;
-    Model372Config *config;
+    Model372Config *G32 config;
     u8 unknown_2CA0[4];
-    GsCOORDUNIT *parts[8];
+    GsCOORDUNIT *G32 parts[8];
     SVECTOR spin;
     s32 angle_a;
     s32 angle_b;

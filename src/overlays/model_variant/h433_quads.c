@@ -8,8 +8,8 @@ void SpanishModelVariant450_DrawQuadGroups(Variant433EntryState *ctx)
     MATRIX matrix;
     MATRIX ls;
     GsCOORDINATE2 coord;
-    long interpolation;
-    long flag;
+    PSXLONG interpolation;
+    PSXLONG flag;
     Variant433EntryState *work;
     Variant433EntrySheet *group;
     Variant450Primary *primary;
@@ -68,9 +68,9 @@ void SpanishModelVariant450_DrawQuadGroups(Variant433EntryState *ctx)
         SetRotMatrix(&ls);
         for (j = 0, point = group->v0; j < 4; j++, point++) {
             depth = RotTransPers4(point, &group->v1[j], &group->v2[j],
-                                 &group->v3[j], (long *)&quad->x0,
-                                 (long *)&quad->x1, (long *)&quad->x2,
-                                 (long *)&quad->x3, &interpolation, &flag);
+                                 &group->v3[j], (PSXLONG *)&quad->x0,
+                                 (PSXLONG *)&quad->x1, (PSXLONG *)&quad->x2,
+                                 (PSXLONG *)&quad->x3, &interpolation, &flag);
             if (group->fading == 0) {
                 setRGB0(quad, group->inner.r, group->inner.g, group->inner.b);
                 setRGB1(quad, group->inner.r, group->inner.g, group->inner.b);

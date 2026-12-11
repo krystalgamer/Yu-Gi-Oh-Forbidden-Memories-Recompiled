@@ -154,8 +154,8 @@ typedef char ModelHandlerRunEntry_prefix_size_must_be_8[
  * the descriptor (type) count, zero for an empty group; then the descriptor
  * run. */
 typedef struct ModelPrimitiveGroup {
-    struct ModelPrimitiveGroup *next;
-    void **header;
+    struct ModelPrimitiveGroup *G32 next;
+    void *G32 *G32 header;
     s32 run_count;
     ModelHandlerRunEntry runs[1];
 } ModelPrimitiveGroup;

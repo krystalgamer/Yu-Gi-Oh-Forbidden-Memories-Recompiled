@@ -43,7 +43,7 @@ typedef struct {
     u8 unknown_348[0x88];
     s32 heading[3];
     u8 unknown_3DC[4];
-    long flags[17];
+    PSXLONG flags[17];
     ModelVariantStripOffsets offsets;
 } Variant474EntryRibbon;
 
@@ -73,9 +73,9 @@ typedef struct {
     s16 screen_x, screen_y;
     VECTOR view_delta;
     ModelVariantClock clock;
-    Variant474EntryConfig *config;
+    Variant474EntryConfig *G32 config;
     u8 unknown_1BA8[4];
-    GsCOORDUNIT *part;
+    GsCOORDUNIT *G32 part;
     s16 field_1BB0, field_1BB2;
     /* The mesh helper scales the mesh by mesh_size and its colours by
      * mesh_intensity / 1024; the sheet helper moves the second sheet

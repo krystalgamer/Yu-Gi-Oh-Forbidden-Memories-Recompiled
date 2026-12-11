@@ -8,8 +8,8 @@ void SpanishModelVariant459_DrawLines(SpanishVariant459EntryState *context)
     MATRIX matrix;
     MATRIX light;
     GsCOORDINATE2 coordinate;
-    long interpolation;
-    long flag;
+    PSXLONG interpolation;
+    PSXLONG flag;
     SpanishVariant459EntryState *state = context;
     ModelVariantWebNarrow *group = state->webs;
     GsGLINE *line = &state->line;
@@ -97,8 +97,8 @@ void SpanishModelVariant459_DrawLines(SpanishVariant459EntryState *context)
                 line->attribute = 0x50000000;
                 depth = RotTransPers4(&group->near[j][k], &group->far[j][k],
                                      &group->near[j][k], &group->far[j][k],
-                                     (long *)&line->x0, (long *)&line->x1,
-                                     (long *)&line->x0, (long *)&line->x1,
+                                     (PSXLONG *)&line->x0, (PSXLONG *)&line->x1,
+                                     (PSXLONG *)&line->x0, (PSXLONG *)&line->x1,
                                      &interpolation, &flag);
                 if (state->phase < 2) {
                     line->r0 = 0;

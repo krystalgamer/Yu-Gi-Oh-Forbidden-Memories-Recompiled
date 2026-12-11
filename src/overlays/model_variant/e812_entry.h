@@ -44,7 +44,7 @@ typedef struct {
     u16 elapsed;         /* 0x0E */
     u16 duration;        /* 0x10 */
     s16 pad12;
-    GsCOORDUNIT *coord; /* 0x14 */
+    GsCOORDUNIT *G32 coord; /* 0x14 */
     SVECTOR rot;         /* 0x18 */
     VECTOR scale;        /* 0x20 */
     VECTOR pos;          /* 0x30 */

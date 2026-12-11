@@ -14,8 +14,8 @@ void ModelVariant428_DrawSpiral(Variant428EntryState *context)
     MATRIX m;
     MATRIX ls;
     GsCOORDINATE2 coord;
-    long p;
-    long flag;
+    PSXLONG p;
+    PSXLONG flag;
     Variant428EntryState *work;
     GsOT *ot;
     s16 i;
@@ -31,7 +31,7 @@ void ModelVariant428_DrawSpiral(Variant428EntryState *context)
     s32 theta;
     s16 length;
     s16 size;
-    long flags[12][2];
+    PSXLONG flags[12][2];
     s32 dx;
     s32 dy;
 

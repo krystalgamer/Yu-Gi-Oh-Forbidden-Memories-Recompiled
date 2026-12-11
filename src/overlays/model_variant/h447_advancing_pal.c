@@ -8,8 +8,8 @@ void SpanishModelVariant464_DrawAdvancingQuads(FrenchVariant464EntryState *conte
     MATRIX matrix;
     MATRIX light;
     GsCOORDINATE2 coordinate;
-    long flags[5][2];
-    long interpolation;
+    PSXLONG flags[5][2];
+    PSXLONG interpolation;
     GsOT *ot;
     FrenchVariant464EntryState *state = context;
     FrenchVariant464EntryPrimary *group;

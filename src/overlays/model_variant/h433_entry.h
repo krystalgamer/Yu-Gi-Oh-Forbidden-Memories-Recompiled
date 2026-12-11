@@ -116,9 +116,9 @@ typedef struct {
     s16 screen_x, screen_y;
     VECTOR view_delta;
     ModelVariantClock clock;
-    Variant433EntryConfig *config;
+    Variant433EntryConfig *G32 config;
     u8 unknown_42C0[4];
-    GsCOORDUNIT *part;
+    GsCOORDUNIT *G32 part;
     s16 field_42C8, field_42CA, field_42CC, radius;
     s32 field_42D0;
     ModelVariantStreamerParams streamer;

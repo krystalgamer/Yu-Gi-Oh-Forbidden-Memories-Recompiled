@@ -37,9 +37,9 @@ typedef struct {
     ModelVariantAim aim;
     ModelVariantClock clock;
     ModelVariantSpiralParams spiral;
-    Variant404EntryConfig *config;
+    Variant404EntryConfig *G32 config;
     u32 field_193C;
-    GsCOORDUNIT *parts[3];
+    GsCOORDUNIT *G32 parts[3];
     /* The ribbon fan turns only while index + 1 == config->count. */
     s16 index, field_194E, band_scale, field_1952;
     s32 displacement, quad_angle, ribbon_angle, phase, spiral_state;

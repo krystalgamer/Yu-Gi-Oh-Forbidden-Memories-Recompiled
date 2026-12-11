@@ -27,9 +27,9 @@ typedef struct {
     MATRIX matrix;
     ModelVariantAim aim;
     ModelVariantClock clock;
-    ModelVariantMoveConfig *config;
+    ModelVariantMoveConfig *G32 config;
     u32 field_207C;
-    GsCOORDUNIT *parts[2];
+    GsCOORDUNIT *G32 parts[2];
     u32 field_2088;
     s16 field_208C, field_208E;
     u32 field_2090;

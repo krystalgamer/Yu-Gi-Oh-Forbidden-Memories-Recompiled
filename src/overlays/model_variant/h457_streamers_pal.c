@@ -23,10 +23,10 @@ void SpanishModelVariant474_DrawCoiledStreamers(Variant474EntryState *context)
     MATRIX m;
     MATRIX ls;
     GsCOORDINATE2 coord;
-    long p;
-    long flag;
+    PSXLONG p;
+    PSXLONG flag;
 #ifndef MODEL_VARIANT474_STREAMERS_DIRECT_PREVIOUS
-    long *previous;
+    PSXLONG *previous;
 #endif
     Variant474EntryState *work;
     POLY_G4 *poly;

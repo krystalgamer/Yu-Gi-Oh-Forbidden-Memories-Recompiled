@@ -205,7 +205,7 @@ void Model_BuildCameraRelativeCoordinateUnit(
 s32 Model_TransformPartVertex(s32 slot_index, s32 part, s32 vertex, VECTOR *out)
 {
     MATRIX local_to_world;
-    long transform_flags[2];
+    PSXLONG transform_flags[2];
     ModelSlot *slot;
     GsUNIT *part_unit;
     u32 *primitive_words;

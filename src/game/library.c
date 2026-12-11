@@ -779,8 +779,8 @@ void Library_UpdateGridCursor(LibraryState *state)
    b2 changes the code. */
 void Library_DrawFadingCardOutline(DisplayObject *o, GsOT *ot)
 {
-    long depth_cue;
-    long gte_flag;
+    PSXLONG depth_cue;
+    PSXLONG gte_flag;
     LINE_F4 *q;
     struct ProjectionOut *r;
     SVECTOR *b0;
@@ -845,8 +845,8 @@ void Library_DrawFadingCardOutline(DisplayObject *o, GsOT *ot)
     RotAverage4(
         b0, b1, b2, b3,
         /* RotAverage4 takes each packed screen XY as long *. */
-        (long *)&q->x0, (long *)&q->x1,
-        (long *)&q->x3, (long *)&q->x2,
+        (PSXLONG *)&q->x0, (PSXLONG *)&q->x1,
+        (PSXLONG *)&q->x3, (PSXLONG *)&q->x2,
         &depth_cue, &gte_flag
     );
 

@@ -45,7 +45,7 @@ typedef struct {
 } Model769Command;
 
 typedef struct {
-    Model769Command *command;
+    Model769Command *G32 command;
     SVECTOR position;
     SVECTOR velocity;
     SVECTOR particles[128];

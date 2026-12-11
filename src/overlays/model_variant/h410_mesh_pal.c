@@ -9,8 +9,8 @@ void SpanishModelVariant427_DrawMeshes(EntryState427 *context)
     MATRIX light;
     GsCOORDINATE2 coordinate;
     u8 red[9], green[9], blue[9];
-    long interpolation;
-    long flag;
+    PSXLONG interpolation;
+    PSXLONG flag;
     EntryState427 *state = context;
     EntryRibbon427 *companion = state->ribbons;
     Mesh427 *mesh = state->meshes;
@@ -72,8 +72,8 @@ void SpanishModelVariant427_DrawMeshes(EntryState427 *context)
             for (column = 0; column < 16; column++) {
                 depth = RotTransPers4(&mesh->rows[row][column], &mesh->rows[row][column + 1],
                                      &mesh->rows[row + 1][column], &mesh->rows[row + 1][column + 1],
-                                     (long *)&polygon->x0, (long *)&polygon->x1,
-                                     (long *)&polygon->x2, (long *)&polygon->x3,
+                                     (PSXLONG *)&polygon->x0, (PSXLONG *)&polygon->x1,
+                                     (PSXLONG *)&polygon->x2, (PSXLONG *)&polygon->x3,
                                      &interpolation, &flag);
                 if (companion->progress >= 1024 && depth >= 0 && flag >= 0) {
                     Graphics_SubmitDrawModePacket((u32 *)polygon, ot, (u16)depth, 1);

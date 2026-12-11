@@ -27,7 +27,7 @@ typedef union {
 } FrenchModel121Palette;
 
 typedef struct {
-    FrenchModel121Config *config;
+    FrenchModel121Config *G32 config;
     SVECTOR positions[64];
     SVECTOR destinations[64];
     SVECTOR ring[26];

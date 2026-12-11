@@ -13,8 +13,8 @@ void ModelVariant404_DrawBands(Variant404EntryState *context)
     MATRIX m;
     MATRIX ls;
     GsCOORDINATE2 coord;
-    long p;
-    long flag[1][9];
+    PSXLONG p;
+    PSXLONG flag[1][9];
     Variant404EntryState *work;
     GsOT *ot;
     s32 angle;

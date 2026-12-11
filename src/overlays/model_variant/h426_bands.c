@@ -9,8 +9,8 @@ void FrenchModelVariant443_DrawBands(EntryState443 *context)
     MATRIX matrix;
     MATRIX light;
     GsCOORDINATE2 coordinate;
-    long interpolation;
-    long flag[3][2];
+    PSXLONG interpolation;
+    PSXLONG flag[3][2];
     EntryState443 *state;
     GsOT *ot;
     POLY_GT4 *quad;

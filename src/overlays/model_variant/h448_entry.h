@@ -42,9 +42,9 @@ typedef struct {
     VECTOR position;
     ModelVariantAim aim;
     ModelVariantClock clock;
-    Variant448EntryConfig *config;
+    Variant448EntryConfig *G32 config;
     u32 field_1B14;
-    GsCOORDUNIT *parts[3];
+    GsCOORDUNIT *G32 parts[3];
     ModelVariantSpiralParams spiral_params;
     s16 field_1B2C, field_1B2E, scale, field_1B32;
     s32 field_1B34, quad_angle, phase;

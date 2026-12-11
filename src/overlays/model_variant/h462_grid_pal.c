@@ -11,8 +11,8 @@ void FrenchModelVariant379_DrawGrid(Variant479EntryState *context)
     u8 red[9];
     u8 green[9];
     u8 blue[9];
-    long interpolation;
-    long flag;
+    PSXLONG interpolation;
+    PSXLONG flag;
     Variant479EntryState *state = context;
     ModelVariantGridSheet *sheet = state->grids;
     Variant479Rib *rib = state->ribs;
@@ -65,8 +65,8 @@ void FrenchModelVariant379_DrawGrid(Variant479EntryState *context)
             for (k = 0; k < 16; k++) {
                 depth = RotTransPers4(&sheet->points[j][k], &sheet->points[j][k + 1],
                                       &sheet->points[j + 1][k], &sheet->points[j + 1][k + 1],
-                                      (long *)&quad->x0, (long *)&quad->x1,
-                                      (long *)&quad->x2, (long *)&quad->x3,
+                                      (PSXLONG *)&quad->x0, (PSXLONG *)&quad->x1,
+                                      (PSXLONG *)&quad->x2, (PSXLONG *)&quad->x3,
                                       &interpolation, &flag);
                 if (rib->size >= 1024 && depth >= 0 && flag >= 0) {
                     Graphics_SubmitDrawModePacket((u32 *)quad, ot, (u16)depth, 1);

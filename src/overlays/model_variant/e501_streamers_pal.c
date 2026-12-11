@@ -18,8 +18,8 @@ void FrenchModelVariant335_DrawStreamers(Model335EntryState *ctx)
     MATRIX m;
     MATRIX ls;
     GsCOORDINATE2 coord;
-    long p;
-    long flag;
+    PSXLONG p;
+    PSXLONG flag;
     Model335EntryState *work;
     POLY_FT4 *poly;
     GsOT *ot;
@@ -116,8 +116,8 @@ void FrenchModelVariant335_DrawStreamers(Model335EntryState *ctx)
         for (k = 0; k < 17; k++) {
             if (k == 16) {
                 streamer->otz[k] = RotTransPers4(&streamer->a[15], &streamer->a[k], &streamer->a[15], &streamer->a[k],
-                                               (long *)STREAMERS335_PREVIOUS, &streamer->sa[k],
-                                               (long *)STREAMERS335_PREVIOUS, &streamer->sa[k], &p, &streamer->flag[k]);
+                                               (PSXLONG *)STREAMERS335_PREVIOUS, &streamer->sa[k],
+                                               (PSXLONG *)STREAMERS335_PREVIOUS, &streamer->sa[k], &p, &streamer->flag[k]);
                 RotTransPers(&streamer->b[k], &streamer->sb[k], &p, &flag);
                 dx = (s16)streamer->sa[k] - STREAMERS335_PREVIOUS->vx;
                 dy = (streamer->sa[k] >> 16) - STREAMERS335_PREVIOUS->vy;

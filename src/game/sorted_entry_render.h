@@ -69,12 +69,12 @@ typedef char FogPolyGT4_size_must_match_POLY_GT4[
  * receives one primitive per drawn face, steps past that primitive, and ends
  * in gGraphics_pPacketWorkCursor. */
 typedef union FogPacketCursor {
-    PACKET *bytes;
-    u32 *words;
-    POLY_GT3 *gt3;
-    POLY_GT4 *gt4;
-    LINE_G4 *lg4;
-    LINE_G2 *lg2;
+    PACKET *G32 bytes;
+    u32 *G32 words;
+    POLY_GT3 *G32 gt3;
+    POLY_GT4 *G32 gt4;
+    LINE_G4 *G32 lg4;
+    LINE_G2 *G32 lg2;
 } FogPacketCursor;
 
 u32 *Model_DrawFogTexturedTriangles(GsARGUNIT_NORMAL *arg);
@@ -138,7 +138,7 @@ typedef char SortedEntry_sorted_position_must_be_at_6[
  * a = *(u8 *)&gModel_dwFogBaseColor, and writes the word back (src/game/duel_scene.c). */
 extern u32 gModel_dwFogBaseColor;
 
-extern SortedEntry *gSortedEntry_pBase;
+extern SortedEntry *G32 gSortedEntry_pBase;
 /* The entry count, saved by SortedEntry_SortAndRelink across the sort and
  * compared against gSortedEntry_nCount by the walk in Duel_DrawFieldCards. */
 extern u32 gSortedEntry_nSortedCount;

@@ -37,9 +37,9 @@ typedef struct {
     MATRIX matrix;
     ModelVariantAim aim;
     ModelVariantClock clock;
-    EntryConfig478 *config;
+    EntryConfig478 *G32 config;
     s32 field_2A00;
-    GsCOORDUNIT *parts[3];
+    GsCOORDUNIT *G32 parts[3];
     s16 field_2A10, field_2A12, field_2A14, field_2A16;
     s32 field_2A18, wave, field_2A20, phase;
     SVECTOR camera_offset;

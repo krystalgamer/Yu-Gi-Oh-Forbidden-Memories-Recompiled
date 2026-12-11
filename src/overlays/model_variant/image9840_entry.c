@@ -42,11 +42,11 @@ s32 FrenchModelVariant648_HandleRequest(Image9840State *context, s32 command)
     ModelVariantViewSnapshotBytes view;
     SVECTOR zero, midpoint0, midpoint1;
     VECTOR position;
-    long interpolation, flag;
+    PSXLONG interpolation, flag;
     s32 result, step, inactive;
     s32 i, k;
     u32 texture;
-    long depth;
+    PSXLONG depth;
 
     work = context;
     result = 0;
@@ -250,8 +250,8 @@ s32 FrenchModelVariant648_HandleRequest(Image9840State *context, s32 command)
                 setRGB2(&work->triangle, work->primary[i].head.color[0],
                     work->primary[i].head.color[1], work->primary[i].head.color[2]);
                 depth = RotAverage3(&work->square[k], &work->inner[k], &zero,
-                    (long *)&work->triangle.x0, (long *)&work->triangle.x1,
-                    (long *)&work->triangle.x2, &interpolation, &flag);
+                    (PSXLONG *)&work->triangle.x0, (PSXLONG *)&work->triangle.x1,
+                    (PSXLONG *)&work->triangle.x2, &interpolation, &flag);
                 if (flag >= 0) {
                     Graphics_SubmitDrawModePacket((u32 *)&work->triangle,
                         Graphics_GetDefaultOrderingTable(), (u16)depth, work->primary[i].head.mode);
@@ -262,8 +262,8 @@ s32 FrenchModelVariant648_HandleRequest(Image9840State *context, s32 command)
                 setRGB2(&work->triangle, work->primary[i].head.color[0],
                     work->primary[i].head.color[1], work->primary[i].head.color[2]);
                 depth = RotAverage3(&work->square[k], &work->inner[k + 1], &zero,
-                    (long *)&work->triangle.x0, (long *)&work->triangle.x1,
-                    (long *)&work->triangle.x2, &interpolation, &flag);
+                    (PSXLONG *)&work->triangle.x0, (PSXLONG *)&work->triangle.x1,
+                    (PSXLONG *)&work->triangle.x2, &interpolation, &flag);
                 if (flag >= 0) {
                     Graphics_SubmitDrawModePacket((u32 *)&work->triangle,
                         Graphics_GetDefaultOrderingTable(), (u16)depth, work->primary[i].head.mode);
@@ -344,9 +344,9 @@ s32 FrenchModelVariant648_HandleRequest(Image9840State *context, s32 command)
                 setRGB3(&work->quad, work->secondary[i].head.color[0],
                     work->secondary[i].head.color[1], work->secondary[i].head.color[2]);
                 depth = RotAverage4(&work->first_ring[k], &work->first_ring[k + 1],
-                    &midpoint0, &midpoint1, (long *)&work->quad.x0,
-                    (long *)&work->quad.x1, (long *)&work->quad.x2,
-                    (long *)&work->quad.x3, &interpolation, &flag);
+                    &midpoint0, &midpoint1, (PSXLONG *)&work->quad.x0,
+                    (PSXLONG *)&work->quad.x1, (PSXLONG *)&work->quad.x2,
+                    (PSXLONG *)&work->quad.x3, &interpolation, &flag);
                 if (flag >= 0) {
                     GsSortPoly(&work->quad, Graphics_GetDefaultOrderingTable(), (u16)depth);
                 }
@@ -366,8 +366,8 @@ s32 FrenchModelVariant648_HandleRequest(Image9840State *context, s32 command)
                     work->secondary[i].head.color[1], work->secondary[i].head.color[2]);
                 depth = RotAverage4(&midpoint0, &midpoint1,
                     &work->second_ring[k], &work->second_ring[k + 1],
-                    (long *)&work->quad.x0, (long *)&work->quad.x1,
-                    (long *)&work->quad.x2, (long *)&work->quad.x3,
+                    (PSXLONG *)&work->quad.x0, (PSXLONG *)&work->quad.x1,
+                    (PSXLONG *)&work->quad.x2, (PSXLONG *)&work->quad.x3,
                     &interpolation, &flag);
                 if (flag >= 0) {
                     GsSortPoly(&work->quad, Graphics_GetDefaultOrderingTable(), (u16)depth);
@@ -420,8 +420,8 @@ s32 FrenchModelVariant648_HandleRequest(Image9840State *context, s32 command)
                 setRGB2(&work->triangle, work->bursts[i].head.color[0],
                     work->bursts[i].head.color[1], work->bursts[i].head.color[2]);
                 depth = RotAverage3(&work->burst_ring[k], &work->burst_ring[k + 1], &zero,
-                    (long *)&work->triangle.x0, (long *)&work->triangle.x1,
-                    (long *)&work->triangle.x2, &interpolation, &flag);
+                    (PSXLONG *)&work->triangle.x0, (PSXLONG *)&work->triangle.x1,
+                    (PSXLONG *)&work->triangle.x2, &interpolation, &flag);
                 if (flag >= 0) {
                     Graphics_SubmitDrawModePacket((u32 *)&work->triangle,
                         Graphics_GetDefaultOrderingTable(), (u16)depth, work->bursts[i].head.mode);

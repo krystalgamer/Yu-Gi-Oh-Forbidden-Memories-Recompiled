@@ -25,10 +25,10 @@ void SpanishModelVariant456_DrawCoiledStreamers(Variant456EntryState *context)
     MATRIX m;
     MATRIX ls;
     GsCOORDINATE2 coord;
-    long p;
-    long flag;
+    PSXLONG p;
+    PSXLONG flag;
 #ifndef MODEL_VARIANT456_STREAMERS_DIRECT_PREVIOUS
-    long *previous;
+    PSXLONG *previous;
 #endif
     Variant456EntryState *work;
     Variant456EntrySheet *pulse;

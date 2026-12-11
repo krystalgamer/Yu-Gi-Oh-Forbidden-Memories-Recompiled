@@ -354,12 +354,12 @@ s32 ModelVariant411_HandleRequest(Variant411UsEntryState *context, s32 command)
         }
         GsSetLsMatrix(Model_GetLightSourceMatrix());
         setVector(&position, work->matrix.t[0], work->matrix.t[1], work->matrix.t[2]);
-        RotTransPers(&position, (long *)&projection.projected,
+        RotTransPers(&position, (PSXLONG *)&projection.projected,
                      &projection.interpolation, &projection.flag);
         screen_x = (u16)projection.projected.vx;
         screen_y = projection.projected.vy;
         setVector(&target, work->target.vx, work->target.vy, work->target.vz);
-        RotTransPers(&target, (long *)&projection.target,
+        RotTransPers(&target, (PSXLONG *)&projection.target,
                      &projection.interpolation, &projection.flag);
         work->screen_delta.vx = (u16)projection.target.vx - screen_x;
         dy = projection.target.vy - screen_y;

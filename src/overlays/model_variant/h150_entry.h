@@ -27,7 +27,7 @@ typedef struct {
 } Model167Config;
 
 typedef struct {
-    Model167Config *config;
+    Model167Config *G32 config;
     SVECTOR points[64];
     s16 offsets[GRAPHICS_DEFAULT_HEIGHT], increments[GRAPHICS_DEFAULT_HEIGHT];
     s16 phase, scroll;

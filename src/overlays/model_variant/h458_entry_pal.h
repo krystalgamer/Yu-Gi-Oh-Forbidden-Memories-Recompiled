@@ -31,10 +31,10 @@ typedef struct {
 
 typedef struct {
     SVECTOR a[13];
-    long sa[13];
+    PSXLONG sa[13];
     s32 angle[13];
     SVECTOR b[13];
-    long sb[13];
+    PSXLONG sb[13];
     s32 width[13];
     CVECTOR inner, outer;
     VECTOR scale;
@@ -42,7 +42,7 @@ typedef struct {
     u8 unknown_1D0[0x68];
     VECTOR velocity;
     s32 otz[13];
-    long flag[13];
+    PSXLONG flag[13];
     s16 ox[13], oy[13];
 } Variant475EntryRibbon;
 
@@ -71,9 +71,9 @@ typedef struct {
     DVECTOR screen_delta;
     VECTOR view_delta;
     ModelVariantClock clock;
-    Variant475EntryConfig *config;
+    Variant475EntryConfig *G32 config;
     u32 unknown_2FD0;
-    GsCOORDUNIT *parts[8];
+    GsCOORDUNIT *G32 parts[8];
     s16 field_2FF4, strand_start, strand_end, field_2FFA;
     s32 quad_count, orbit, orbit_progress, streamer_length;
     s32 streamer_rotation_x, streamer_rotation_y, streamer_rotation_z, ribbon_wave, ribbon_phase;

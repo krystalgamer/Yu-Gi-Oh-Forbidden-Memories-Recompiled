@@ -13,8 +13,8 @@ void FrenchModelVariant427_DrawStreamers(EntryState427 *context)
     MATRIX m;
     MATRIX ls;
     GsCOORDINATE2 coord;
-    long p;
-    long flag;
+    PSXLONG p;
+    PSXLONG flag;
     EntryState427 *work;
     POLY_G4 *poly;
     GsOT *ot;

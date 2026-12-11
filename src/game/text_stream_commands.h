@@ -47,7 +47,7 @@ void Text_SetCursorOffset(DuelEffectChannel *object);
  * TextBox_BuildStep clears it when a new box starts, and Text_NewLine is the
  * only caller. Nothing else writes it, so the parameter type is not a guess:
  * it is Text_TryCompleteChoiceLayout's own. */
-extern void (*gText_ChoiceLayoutCallback)(DuelEffectChannel *object);
+extern void (*G32 gText_ChoiceLayoutCallback)(DuelEffectChannel *object);
 /* Sixteen handlers for stream bytes 0xF0-0xFF, defined directly after the
  * secondary-command table in duel_effect_command_table.c. TextBox_BuildStep
  * passes each the channel it is building. */

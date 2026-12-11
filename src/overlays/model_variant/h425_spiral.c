@@ -18,9 +18,9 @@ void ModelVariant425_DrawSpiral(Variant425EntryState *context)
     MATRIX m;
     MATRIX ls;
     GsCOORDINATE2 coord;
-    long status[16][2];
-    long p;
-    long flag;
+    PSXLONG status[16][2];
+    PSXLONG p;
+    PSXLONG flag;
     Variant425EntryState *work;
     ModelVariantSheet *timing;
     GsOT *ot;

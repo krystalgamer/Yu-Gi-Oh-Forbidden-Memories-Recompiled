@@ -382,7 +382,7 @@ void DisplayObject_RenderSpriteList(void) {
     DisplayObjectFT4Packet *packet;
     ClipState *clip;
     DisplayObject *object;
-    GsOT **table;
+    GsOT *G32 *table;
     DisplayObjectCallback callback;
     s32 i;
     GsOT *ot;
@@ -736,7 +736,7 @@ void DisplayObject_RenderGouraudQuadList(void) {
     DisplayObjectG4Packet *packet;
     DisplayObjectPacketOrigin *projection;
     DisplayObject *object;
-    GsOT **table;
+    GsOT *G32 *table;
     DisplayObjectCallback callback;
     s32 eight;
     s32 hi;
@@ -844,7 +844,7 @@ void DisplayObject_RenderTexturedGouraudQuadList(void) {
     DisplayObjectGT4Packet *packet;
     DisplayObjectPacketOrigin *projection;
     DisplayObject *object;
-    GsOT **table;
+    GsOT *G32 *table;
     DisplayObjectCallback callback;
     s32 twelve;
     s32 hi;
@@ -1663,7 +1663,7 @@ s32 DisplayObject_ProjectRotationFacing(
 #else
                 if (cb < 0) {
 #endif
-                    obj->back_face_handler.callback(obj, facing_area);
+                    CALL32(void (*)(struct DisplayObject *, u32), obj->back_face_handler.callback)(obj, facing_area);
                 }
                 if (facing_area >= 0) {
                     return facing_area;
@@ -1719,7 +1719,7 @@ void DisplayObject_SubmitPacket(SpritePrim *sprite, void *packet, GsOT *ot, s32 
                                 DisplayObjectPacketOrigin *origin)
 {
     SVECTOR *v;
-    long *otz;
+    PSXLONG *otz;
     s32 pri = (s16)mode;
 
     /* SpritePrim is GsSPRITE's layout with word views of its pairs. */
@@ -1747,7 +1747,7 @@ void DisplayObject_SubmitPacket(SpritePrim *sprite, void *packet, GsOT *ot, s32 
         DisplayObjectG4Packet *g4 = packet;
 
         if ((u32)sprite & 0x04000000) {
-            otz = (long *)SCRATCH_ADDR(0x2E0);
+            otz = (PSXLONG *)SCRATCH_ADDR(0x2E0);
             v = (SVECTOR *)SCRATCH_ADDR(0x300);
             v[0].vx = g4->prim.x0 - origin->x;
             v[0].vy = g4->prim.y0 - origin->y;
@@ -1780,7 +1780,7 @@ void DisplayObject_SubmitPacket(SpritePrim *sprite, void *packet, GsOT *ot, s32 
         DisplayObjectGT4Packet *gt4 = packet;
 
         if ((u32)sprite & 0x04000000) {
-            otz = (long *)SCRATCH_ADDR(0x2E0);
+            otz = (PSXLONG *)SCRATCH_ADDR(0x2E0);
             v = (SVECTOR *)SCRATCH_ADDR(0x300);
             v[0].vx = gt4->prim.x0 - origin->x;
             v[0].vy = gt4->prim.y0 - origin->y;
@@ -1819,7 +1819,7 @@ void DisplayObject_SubmitPacket(SpritePrim *sprite, void *packet, GsOT *ot, s32 
         POLY_FT4 *ft4 = packet;
         DisplayObjectFT4Packet *projected;
 
-        otz = (long *)SCRATCH_ADDR(0x2E0);
+        otz = (PSXLONG *)SCRATCH_ADDR(0x2E0);
         v = (SVECTOR *)SCRATCH_ADDR(0x300);
         attribute = sprite->attribute;
 

@@ -249,12 +249,12 @@ s32 ModelVariant380_HandleRequest(Variant380EntryState *context, s32 command)
                       work->targets[i].vz - work->matrices[i].t[2]);
             GsSetLsMatrix(Model_GetLightSourceMatrix());
             setVector(&position, work->matrices[i].t[0], work->matrices[i].t[1], work->matrices[i].t[2]);
-            RotTransPers(&position, (long *)&projection.projected,
+            RotTransPers(&position, (PSXLONG *)&projection.projected,
                          &projection.interpolation, &projection.flag);
             screen_x = projection.projected.vx;
             screen_y = projection.projected.vy;
             setVector(&target, work->targets[i].vx, work->targets[i].vy, work->targets[i].vz);
-            RotTransPers(&target, (long *)&projection.target,
+            RotTransPers(&target, (PSXLONG *)&projection.target,
                          &projection.interpolation, &projection.flag);
             dy = projection.target.vy - screen_y;
             work->screen_dx[i] = projection.target.vx - screen_x;

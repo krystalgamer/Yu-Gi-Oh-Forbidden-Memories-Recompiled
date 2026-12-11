@@ -27,8 +27,8 @@ void ModelVariant398_DrawRings(VARIANT398_RINGS_WORK *context)
     MATRIX m;
     MATRIX ls;
     GsCOORDINATE2 coord;
-    long p;
-    long flag;
+    PSXLONG p;
+    PSXLONG flag;
     VARIANT398_RINGS_WORK *work = context;
     ModelVariantScreenRing *ring;
     POLY_GT4 *poly;
@@ -108,8 +108,8 @@ void ModelVariant398_DrawRings(VARIANT398_RINGS_WORK *context)
             GsSetLsMatrix(&ls);
             for (j = 0; j < 16; j++) {
                 RotTransPers4(&ring->a[j], &ring->a[j + 1], &ring->c[j], &ring->c[j + 1],
-                              (long *)&poly->x0, (long *)&poly->x1,
-                              (long *)&poly->x2, (long *)&poly->x3, &p, &flag);
+                              (PSXLONG *)&poly->x0, (PSXLONG *)&poly->x1,
+                              (PSXLONG *)&poly->x2, (PSXLONG *)&poly->x3, &p, &flag);
                 if (poly->x0 < 160) {
                     if (buff == 0) {
                         tpage = GetTPage(2, 1, 320, 0);
@@ -132,8 +132,8 @@ void ModelVariant398_DrawRings(VARIANT398_RINGS_WORK *context)
                            poly->x2 - 128, poly->y2, poly->x3 - 128, poly->y3);
                 }
                 depth = RotTransPers4(&ring->a[j], &ring->a[j + 1], &ring->b[j], &ring->b[j + 1],
-                                      (long *)&poly->x0, (long *)&poly->x1,
-                                      (long *)&poly->x2, (long *)&poly->x3, &p, &flag);
+                                      (PSXLONG *)&poly->x0, (PSXLONG *)&poly->x1,
+                                      (PSXLONG *)&poly->x2, (PSXLONG *)&poly->x3, &p, &flag);
                 SetSemiTrans(poly, 0);
                 SetShadeTex(poly, 0);
                 if (work->frame_count % 8 == 0) {

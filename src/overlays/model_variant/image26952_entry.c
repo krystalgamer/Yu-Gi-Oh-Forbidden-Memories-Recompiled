@@ -10,7 +10,7 @@ s32 FrenchModelVariant818_HandleRequest(ModelVariantFlightState *context, s32 co
     ModelVariantVectorOrDimensions position;
     VECTOR scale;
     SVECTOR vertices[4];
-    long flag, interpolation;
+    PSXLONG flag, interpolation;
     ModelVariantFlightState *state;
     s32 active, sign, step;
     GsOT *ot;
@@ -100,7 +100,7 @@ s32 FrenchModelVariant818_HandleRequest(ModelVariantFlightState *context, s32 co
     light = *Model_GetLightSourceMatrix();
     for (i = 0; i < state->shown; i++) {
         MATRIX *render_matrix = &matrix;
-        long *render_flag = &flag;
+        PSXLONG *render_flag = &flag;
         POLY_FT4 *head_packet = &quad;
 
         if (state->level[i]) {
@@ -119,8 +119,8 @@ s32 FrenchModelVariant818_HandleRequest(ModelVariantFlightState *context, s32 co
             ScaleMatrix(render_matrix, &scale);
             GsSetLsMatrix(render_matrix);
             depth = RotAverage4(&vertices[0], &vertices[1], &vertices[2], &vertices[3],
-                (long *)&quad.x0, (long *)&quad.x1,
-                (long *)&quad.x2, (long *)&quad.x3, &interpolation, render_flag);
+                (PSXLONG *)&quad.x0, (PSXLONG *)&quad.x1,
+                (PSXLONG *)&quad.x2, (PSXLONG *)&quad.x3, &interpolation, render_flag);
             setUV4(&quad, 0, 32, 63, 32, 0, 63, 63, 63);
             if (state->arrived[i] == 0) {
                 setSemiTrans(&quad, 0);
@@ -150,8 +150,8 @@ s32 FrenchModelVariant818_HandleRequest(ModelVariantFlightState *context, s32 co
                     ScaleMatrix(render_matrix, &scale);
                     GsSetLsMatrix(render_matrix);
                     depth = RotAverage4(&vertices[0], &vertices[1], &vertices[2], &vertices[3],
-                        (long *)&burst.x0, (long *)&burst.x1,
-                        (long *)&burst.x2, (long *)&burst.x3, &interpolation, render_flag);
+                        (PSXLONG *)&burst.x0, (PSXLONG *)&burst.x1,
+                        (PSXLONG *)&burst.x2, (PSXLONG *)&burst.x3, &interpolation, render_flag);
                     setUV4(&burst,
                         state->spark_frame[i][j] * 32, 0,
                         state->spark_frame[i][j] * 32 + 31, 0,
@@ -207,8 +207,8 @@ s32 FrenchModelVariant818_HandleRequest(ModelVariantFlightState *context, s32 co
                             state->trail[i][j - 1].vy + (u16)(state->config->height / 3) / (n + 1),
                             state->trail[i][j - 1].vz);
                         depth = RotAverage4(&vertices[0], &vertices[1], &vertices[2], &vertices[3],
-                            (long *)&trail.x0, (long *)&trail.x1,
-                            (long *)&trail.x2, (long *)&trail.x3, &interpolation, &flag);
+                            (PSXLONG *)&trail.x0, (PSXLONG *)&trail.x1,
+                            (PSXLONG *)&trail.x2, (PSXLONG *)&trail.x3, &interpolation, &flag);
                         if (depth >= 0) {
                             Graphics_SubmitDrawModePacket((u32 *)&trail, ot, (u16)depth, 1);
                         }

@@ -23,7 +23,7 @@
  * the arrival flags, the phase, the ambient level, the six textures and the
  * per-bolt bolt, glow and ray colours. The work area is 0x1126 bytes. */
 typedef struct {
-    ModelVariantTwinBoltConfig *config;
+    ModelVariantTwinBoltConfig *G32 config;
     SVECTOR pos[2];
     SVECTOR step[2];
     SVECTOR angle[2];

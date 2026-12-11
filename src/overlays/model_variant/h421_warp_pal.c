@@ -21,8 +21,8 @@ void SpanishModelVariant438_DrawWarpRings(WARP_STATE *context)
     MATRIX matrix;
     MATRIX light;
     GsCOORDINATE2 coordinate;
-    long interpolation;
-    long flag;
+    PSXLONG interpolation;
+    PSXLONG flag;
     WARP_STATE *state = context;
     s32 depth = 0;
     ModelVariantTripleCurtain *ring = state->curtains;
@@ -70,8 +70,8 @@ void SpanishModelVariant438_DrawWarpRings(WARP_STATE *context)
                 g1 = WARP_COLOR(ring, ring->color_b.g);
                 b1 = WARP_COLOR(ring, ring->color_b.b);
                 RotTransPers4(&ring->a[j], &ring->a[j + 1], &ring->c[j], &ring->c[j + 1],
-                              (long *)&poly->x0, (long *)&poly->x1, (long *)&poly->x2,
-                              (long *)&poly->x3, &interpolation, &flag);
+                              (PSXLONG *)&poly->x0, (PSXLONG *)&poly->x1, (PSXLONG *)&poly->x2,
+                              (PSXLONG *)&poly->x3, &interpolation, &flag);
                 if (poly->x0 < 160) {
                     if (buffer == 0) {
                         tpage = GetTPage(2, 1, 320, 0);
@@ -106,8 +106,8 @@ void SpanishModelVariant438_DrawWarpRings(WARP_STATE *context)
                     poly->tpage = tpage;
                 }
                 depth = RotTransPers4(&ring->a[j], &ring->a[j + 1], &ring->b[j], &ring->b[j + 1],
-                                      (long *)&poly->x0, (long *)&poly->x1, (long *)&poly->x2,
-                                      (long *)&poly->x3, &interpolation, &flag);
+                                      (PSXLONG *)&poly->x0, (PSXLONG *)&poly->x1, (PSXLONG *)&poly->x2,
+                                      (PSXLONG *)&poly->x3, &interpolation, &flag);
                 SetSemiTrans(poly, 1);
                 SetShadeTex(poly, 0);
                 setRGB0(poly, r0, g0, b0);

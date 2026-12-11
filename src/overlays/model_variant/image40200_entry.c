@@ -10,14 +10,14 @@ s32 FrenchModelVariant175_HandleRequest(ModelVariantTravelBurstState *context, s
     SVECTOR rotation, position;
     VECTOR scale;
     SVECTOR corners[6];
-    long flag, p;
+    PSXLONG flag, p;
     ModelVariantTravelBurstConfig *config;
     GsOT *ot;
     SVECTOR *point, *target;
     s32 step, i, value, angle, secondary, age;
     u16 red, green, blue;
     s16 third;
-    long depth;
+    PSXLONG depth;
 
     memset(&rotation, 0, 8);
     memset(&position, 0, 8);
@@ -96,8 +96,8 @@ s32 FrenchModelVariant175_HandleRequest(ModelVariantTravelBurstState *context, s
             ScaleMatrix(&matrix, &scale);
             GsSetLsMatrix(&matrix);
             depth = RotAverage4(&corners[0], &corners[1], &corners[2], &corners[3],
-                (long *)&quad.x0, (long *)&quad.x1, (long *)&quad.x2,
-                (long *)&quad.x3, &p, &flag);
+                (PSXLONG *)&quad.x0, (PSXLONG *)&quad.x1, (PSXLONG *)&quad.x2,
+                (PSXLONG *)&quad.x3, &p, &flag);
             setUV4(&quad, i % 3 * 32, (i % 9) / 3 * 32,
                 i % 3 * 32 + 31, (i % 9) / 3 * 32,
                 i % 3 * 32, (i % 9) / 3 * 32 + 31,
@@ -125,8 +125,8 @@ s32 FrenchModelVariant175_HandleRequest(ModelVariantTravelBurstState *context, s
             ScaleMatrix(&matrix, &scale);
             GsSetLsMatrix(&matrix);
             depth = RotAverage4(&corners[0], &corners[1], &corners[2], &corners[3],
-                (long *)&quad.x0, (long *)&quad.x1, (long *)&quad.x2,
-                (long *)&quad.x3, &p, &flag);
+                (PSXLONG *)&quad.x0, (PSXLONG *)&quad.x1, (PSXLONG *)&quad.x2,
+                (PSXLONG *)&quad.x3, &p, &flag);
             setUV4(&quad, i % 3 * 32, (i % 9) / 3 * 32,
                 i % 3 * 32 + 31, (i % 9) / 3 * 32,
                 i % 3 * 32, (i % 9) / 3 * 32 + 31,
@@ -177,8 +177,8 @@ s32 FrenchModelVariant175_HandleRequest(ModelVariantTravelBurstState *context, s
             ScaleMatrix(&matrix, &scale);
             GsSetLsMatrix(&matrix);
             depth = RotAverage4(&corners[0], &corners[1], &corners[2], &corners[3],
-                (long *)&quad.x0, (long *)&quad.x1, (long *)&quad.x2,
-                (long *)&quad.x3, &p, &flag);
+                (PSXLONG *)&quad.x0, (PSXLONG *)&quad.x1, (PSXLONG *)&quad.x2,
+                (PSXLONG *)&quad.x3, &p, &flag);
             if (depth >= 0 && flag >= 0) {
                 GsSortPoly(&quad, ot, (u16)depth);
             }

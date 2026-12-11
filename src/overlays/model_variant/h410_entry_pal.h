@@ -36,7 +36,7 @@ typedef struct {
     s32 progress;
     u8 unknown_244[0x88];
     VECTOR position;
-    long flags[17];
+    PSXLONG flags[17];
     ModelVariantStripOffsets offsets;
 } EntryRibbon427;
 
@@ -59,9 +59,9 @@ typedef struct {
     DVECTOR screen_delta;
     VECTOR view_delta;
     ModelVariantClock clock;
-    EntryConfig427 *config;
+    EntryConfig427 *G32 config;
     u32 field_3754;
-    GsCOORDUNIT *parts[3];
+    GsCOORDUNIT *G32 parts[3];
     s16 field_3764, field_3766;
     s32 width, field_376C, size, field_3774, field_3778, field_377C;
     s32 intensity, field_3784, field_3788, progress;

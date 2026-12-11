@@ -222,12 +222,12 @@ s32 FrenchModelVariant460_HandleRequest(Variant460EntryState *context, s32 comma
                       work->targets[ring_point].vz - work->matrices[ring_point].t[2]);
         }
         setVector(&position, work->matrix.t[0], work->matrix.t[1], work->matrix.t[2]);
-        RotTransPers(&position, (long *)&projection.projected,
+        RotTransPers(&position, (PSXLONG *)&projection.projected,
                      &projection.interpolation, &projection.flag);
         screen_x = projection.projected.vx;
         screen_y = projection.projected.vy;
         setVector(&target, work->target.vx, work->target.vy, work->target.vz);
-        RotTransPers(&target, (long *)&projection.target,
+        RotTransPers(&target, (PSXLONG *)&projection.target,
                      &projection.interpolation, &projection.flag);
         work->screen_delta.vx = projection.target.vx - screen_x;
         dy = projection.target.vy - screen_y;

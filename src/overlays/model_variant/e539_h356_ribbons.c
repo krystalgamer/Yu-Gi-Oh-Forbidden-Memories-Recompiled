@@ -9,8 +9,8 @@ void FrenchModelVariant373_DrawRibbons(EntryState373 *context)
     MATRIX matrix;
     MATRIX light;
     GsCOORDINATE2 coordinate;
-    long interpolation;
-    long flag;
+    PSXLONG interpolation;
+    PSXLONG flag;
     EntryState373 *work;
     ModelVariantQuadSheet *colors;
     GsOT *ot;

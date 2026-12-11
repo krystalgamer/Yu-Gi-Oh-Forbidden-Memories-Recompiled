@@ -82,15 +82,15 @@ static const char gModelVariant681_szWorkSizeFormat[24] = "E_DATA size = %x byte
     setSemiTrans(&work->sprite, 1);                                            \
     setUV4(&work->sprite, u0, v0, u1, v1, u2, v2, u3, v3);                     \
     setRGB0(&work->sprite, (element).head.color[0], (element).head.color[1], (element).head.color[2]); \
-    depth = RotAverage4(a, b, c, d, (long *)&work->sprite.x0, (long *)&work->sprite.x1, \
-        (long *)&work->sprite.x2, (long *)&work->sprite.x3, &interpolation, &flag); \
+    depth = RotAverage4(a, b, c, d, (PSXLONG *)&work->sprite.x0, (PSXLONG *)&work->sprite.x1, \
+        (PSXLONG *)&work->sprite.x2, (PSXLONG *)&work->sprite.x3, &interpolation, &flag); \
     if (flag >= 0) {                                                           \
         GsSortPoly(&work->sprite, Graphics_GetDefaultOrderingTable(), (u16)depth);                \
     }
 
 #define SORT_STRIP(a, b, c, d)                                                 \
-    depth = RotAverage4(a, b, c, d, (long *)&work->strip.x0, (long *)&work->strip.x1, \
-        (long *)&work->strip.x2, (long *)&work->strip.x3, &interpolation, &flag); \
+    depth = RotAverage4(a, b, c, d, (PSXLONG *)&work->strip.x0, (PSXLONG *)&work->strip.x1, \
+        (PSXLONG *)&work->strip.x2, (PSXLONG *)&work->strip.x3, &interpolation, &flag); \
     if (flag >= 0) {                                                           \
         GsSortPoly(&work->strip, Graphics_GetDefaultOrderingTable(), (u16)depth);                 \
     }
@@ -115,12 +115,12 @@ s32 ModelVariant681_HandleRequest(Model681State *context, s32 command)
     VECTOR vec;
     /* Only two bytes are used; the size keeps the original frame layout. */
     u8 uv[8];
-    long interpolation, flag;
+    PSXLONG interpolation, flag;
     /* j sits between result and step to keep the spill-slot order. */
     s32 result, j, step, inactive;
     s32 i, k, value, amount, scale;
     u32 tex;
-    long depth;
+    PSXLONG depth;
 
     work = context;
     result = 0;
@@ -613,8 +613,8 @@ s32 ModelVariant681_HandleRequest(Model681State *context, s32 command)
                         setRGB0(&work->sprite, work->domes[i].head.color[0], work->domes[i].head.color[1],
                             work->domes[i].head.color[2]);
                         depth = RotAverage4(&work->dome[k][j], &work->dome[k + 1][j], &work->dome[k][j + 1],
-                            &work->dome[k + 1][j + 1], (long *)&work->sprite.x0, (long *)&work->sprite.x1,
-                            (long *)&work->sprite.x2, (long *)&work->sprite.x3, &interpolation, &flag);
+                            &work->dome[k + 1][j + 1], (PSXLONG *)&work->sprite.x0, (PSXLONG *)&work->sprite.x1,
+                            (PSXLONG *)&work->sprite.x2, (PSXLONG *)&work->sprite.x3, &interpolation, &flag);
                         if (flag >= 0) {
                             GsSortPoly(&work->sprite, Graphics_GetDefaultOrderingTable(), (u16)depth);
                         }

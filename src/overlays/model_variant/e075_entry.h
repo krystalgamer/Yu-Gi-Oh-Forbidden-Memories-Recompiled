@@ -24,7 +24,7 @@ typedef struct {
 } FrenchModel144Config;
 
 typedef struct {
-    FrenchModel144Config *config;
+    FrenchModel144Config *G32 config;
     u8 unknown_004[24];
     SVECTOR points[64];
     s32 texture[1], elapsed;

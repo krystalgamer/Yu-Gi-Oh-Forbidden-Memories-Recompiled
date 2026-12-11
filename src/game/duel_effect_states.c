@@ -40,12 +40,12 @@ u8 gDuel_bEffectHandlerFlags;
 u8 gDuel_bActiveEffectState;
 u8 gDuel_bCardViewerYOffset;
 u8 gDuel_bEffectState;
-DisplayObject *gDuel_pCardViewerCard;
-DuelEffectChannel *gDuel_pCardViewerTextBox;
+DisplayObject *G32 gDuel_pCardViewerCard;
+DuelEffectChannel *G32 gDuel_pCardViewerTextBox;
 
 /* duel_scene.c owns this one; it is declared here as a common symbol the
  * way the original read it through $gp. */
-DisplayObject *gDuel_pCardViewerBackground;
+DisplayObject *G32 gDuel_pCardViewerBackground;
 
 #ifdef VERSION_EUROPE
 #include "text_staging.h"

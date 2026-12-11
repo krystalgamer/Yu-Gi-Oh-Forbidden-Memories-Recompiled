@@ -26,7 +26,7 @@ typedef struct {
     u8 unk3;
     s16 x;
     s16 y;
-    u8 *text;
+    u8 *G32 text;
 } SafechkMessage;
 
 typedef struct {

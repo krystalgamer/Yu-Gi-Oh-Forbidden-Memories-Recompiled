@@ -32,7 +32,7 @@ typedef struct {
  * which the setup fills in a single walk), the trail head, two textures and
  * the elapsed time. */
 typedef struct {
-    Model96Config *config;
+    Model96Config *G32 config;
     SVECTOR trail[6];
     union {
         struct {

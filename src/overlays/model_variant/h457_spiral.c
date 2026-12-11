@@ -14,8 +14,8 @@ void SpanishModelVariant474_DrawSpiral(Variant474EntryState *context)
     MATRIX m;
     MATRIX ls;
     GsCOORDINATE2 coord;
-    long p;
-    long flag;
+    PSXLONG p;
+    PSXLONG flag;
     Variant474EntryState *work;
     ModelVariantSheet *timing;
     GsOT *ot;

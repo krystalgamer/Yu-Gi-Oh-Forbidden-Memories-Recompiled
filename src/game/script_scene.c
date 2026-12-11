@@ -14,19 +14,19 @@
 /* Zero-initialized storage this unit owns. Each build's generated
  * script_scene_commons subsegment places it at the retail addresses. */
 u16 gScript_ImageOperand;
-struct MenuRecord *gScript_pMenuRecord;
+struct MenuRecord *G32 gScript_pMenuRecord;
 s16 gScript_WaitCounter;
 u8 gCampaignSceneIndex;
 u16 gScript_wCommandWord;
-struct DisplayObject *gScript_TransitionObject;
+struct DisplayObject *G32 gScript_TransitionObject;
 s32 gScript_ViewportAccumulatorX;
 s32 gScript_ViewportAccumulatorY;
 u16 gScript_DialogCommandLatch;
-u8 *gScript_StreamCursor;
+u8 *G32 gScript_StreamCursor;
 s32 gScript_ViewportDeltaX;
 s32 gScript_ViewportDeltaY;
 u16 gScript_SharedOperand;
-struct DisplayObject *gCampaign_PrimaryDisplayObject;
+struct DisplayObject *G32 gCampaign_PrimaryDisplayObject;
 u16 gScript_EventState;
 u16 gScript_SavePromptSceneOperand;
 u16 gScript_ViewportTargetX;

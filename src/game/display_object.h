@@ -93,7 +93,7 @@ typedef struct DisplayObject {
        Initialize*GouraudQuad helpers clear it. */
     union {
         u32 word;
-        void (*callback)(struct DisplayObject *, u32);
+        void (*G32 callback)(struct DisplayObject *, u32);
     } back_face_handler;           /* 0x10 */
     /* Cached ordering-table depth. SubmitPacket reads the signed low half
        of its mode word; the upper half selects a handler. The effect-request
@@ -709,8 +709,8 @@ typedef struct DisplayObject {
     union {
         s32 word;
         u32 color;
-        DisplayObjectDrawCallback draw;
-        struct SpriteSheet *frame_data;
+        DisplayObjectDrawCallback G32 draw;
+        struct SpriteSheet *G32 frame_data;
     } field_4C;                    /* 0x4C */
     /* The last unnamed word of the tail, and read as incompatibly as 0x4C
        just above it, so the offset is again the name.
@@ -741,10 +741,10 @@ typedef struct DisplayObject {
         s32 word;
         /* A timed sprite stream's script cursor; the stream handlers in
            display_object_system.c set it and ReadNextCommand reads through it. */
-        u8 *current;
+        u8 *G32 current;
         /* The panel Duel_DrawLifePointsAndDeckCounts draws its digits beside;
            Duel_InitScene links the life-points panel here. */
-        struct DisplayObject *linked;
+        struct DisplayObject *G32 linked;
         /* A Gouraud quad's second-submission second vertex:
            DisplayObject_RenderGouraudQuadList copies the word into xy1 of
            the quad it submits when has_secondary_quad is set (field_48 is
@@ -762,8 +762,8 @@ typedef struct DisplayObject {
        write and the quad renderers copy; uv: the textured quad's fourth
        u/v halfword. */
     union {
-        u8 *resource;
-        struct DisplayObject *link;
+        u8 *G32 resource;
+        struct DisplayObject *G32 link;
         s32 word;
         u16 uv;
     } field_54;                    /* 0x54 */

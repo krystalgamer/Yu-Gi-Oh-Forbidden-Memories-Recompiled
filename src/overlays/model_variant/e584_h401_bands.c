@@ -19,7 +19,7 @@ void ModelVariant401_DrawBand(Variant401EntryState *context)
     MATRIX m;
     MATRIX ls;
     GsCOORDINATE2 coord;
-    long flags[1][9];
+    PSXLONG flags[1][9];
     GsOT *ot;
     Variant401EntryBand *rec;
     s16 j3, j4;
@@ -28,7 +28,7 @@ void ModelVariant401_DrawBand(Variant401EntryState *context)
     s16 j, q5, q6;
     u16 i;
     s32 yaw;
-    long p;
+    PSXLONG p;
     u16 i2;
     s32 a;
     s32 radius;

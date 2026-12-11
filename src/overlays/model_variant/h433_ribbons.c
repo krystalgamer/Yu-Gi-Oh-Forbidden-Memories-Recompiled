@@ -15,9 +15,9 @@ void ModelVariant433_DrawRibbons(Variant433EntryState *context)
     MATRIX matrix;
     MATRIX light;
     GsCOORDINATE2 coordinate;
-    long flags[6][9];
-    long interpolation;
-    long flag;
+    PSXLONG flags[6][9];
+    PSXLONG interpolation;
+    PSXLONG flag;
     s32 off;
     Variant433EntryState *work;
     GsOT *ot;

@@ -222,7 +222,7 @@ static inline s32 Keyframe_ApplyDeadzone(s16 *axis, s32 amount)
 
 void Model_UpdateEffectKeyframes(void)
 {
-    long *output_channels[2];
+    PSXLONG *output_channels[2];
     GsRVIEW2 *view;
     SVECTOR slot_position;
     s16 spline_result[4];

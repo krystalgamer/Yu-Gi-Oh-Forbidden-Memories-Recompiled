@@ -52,7 +52,7 @@ typedef struct {
  * spark and streak counts, the trail heads, bolt count and arrival flags,
  * phase, ambient level, the textures and the per-bolt colours. */
 typedef struct {
-    Model825Config *config;
+    Model825Config *G32 config;
     SVECTOR pos[10];
     SVECTOR step[10];
     SVECTOR angle[10];

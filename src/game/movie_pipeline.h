@@ -167,7 +167,7 @@ typedef char MovieWorkArea_window_offset_must_be_0x40000[
             MOVIE_RECT_WINDOW_OFFSET ? 1 : -1
 ];
 
-extern MovieWorkArea *gMovie_pWorkArea;
+extern MovieWorkArea *G32 gMovie_pWorkArea;
 extern DiscLocation gMovie_StreamLoc;
 
 /* One consumer, func_8005C374 in movie_pipeline.c, which writes its three

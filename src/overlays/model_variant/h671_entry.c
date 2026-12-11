@@ -21,12 +21,12 @@ s32 ModelVariant671_HandleRequest(Model671State *context, s32 command)
     GsCOORDUNIT unit;
     ModelVariantViewSnapshot view;
     SVECTOR pts[3];
-    long interpolation, flag;
+    PSXLONG interpolation, flag;
     s32 result, step, inactive;
     s32 i, j, k;
     s32 value, sign;
     u32 tex;
-    long depth;
+    PSXLONG depth;
 
     work = context;
     result = 0;
@@ -185,8 +185,8 @@ s32 ModelVariant671_HandleRequest(Model671State *context, s32 command)
                 work->blooms[i].head.u + 63, work->blooms[i].head.v + 63);
             setRGB0(&work->quad, work->blooms[i].head.color[0], work->blooms[i].head.color[1], work->blooms[i].head.color[2]);
             depth = RotAverage4(&work->flare[0], &work->flare[1], &work->flare[2], &work->flare[3],
-                (long *)&work->quad.x0, (long *)&work->quad.x1,
-                (long *)&work->quad.x2, (long *)&work->quad.x3,
+                (PSXLONG *)&work->quad.x0, (PSXLONG *)&work->quad.x1,
+                (PSXLONG *)&work->quad.x2, (PSXLONG *)&work->quad.x3,
                 &interpolation, &flag);
             if (flag >= 0) {
                 GsSortPoly(&work->quad, Graphics_GetDefaultOrderingTable(), (u16)depth);
@@ -215,7 +215,7 @@ s32 ModelVariant671_HandleRequest(Model671State *context, s32 command)
                     setRGB0(&work->fan, work->blooms[i].head.color[0], work->blooms[i].head.color[1], work->blooms[i].head.color[2]);
                     setRGB1(&work->fan, work->blooms[i].head.color[0], work->blooms[i].head.color[1], work->blooms[i].head.color[2]);
                     depth = RotAverage3(&work->grid[0][k][j], &work->grid[1][k][j], &work->grid[2][k][j],
-                        (long *)&work->fan.x0, (long *)&work->fan.x1, (long *)&work->fan.x2,
+                        (PSXLONG *)&work->fan.x0, (PSXLONG *)&work->fan.x1, (PSXLONG *)&work->fan.x2,
                         &interpolation, &flag);
                     if (flag >= 0) {
                         GsSortPoly(&work->fan, Graphics_GetDefaultOrderingTable(), (u16)depth);
@@ -265,8 +265,8 @@ s32 ModelVariant671_HandleRequest(Model671State *context, s32 command)
                 setRGB0(&work->strip, 0, 0, 0);
                 setRGB1(&work->strip, 0, 0, 0);
                 depth = RotAverage4(&work->rim[0][j], &work->rim[0][j + 1], &work->rim[1][j], &work->rim[1][j + 1],
-                    (long *)&work->strip.x0, (long *)&work->strip.x1,
-                    (long *)&work->strip.x2, (long *)&work->strip.x3,
+                    (PSXLONG *)&work->strip.x0, (PSXLONG *)&work->strip.x1,
+                    (PSXLONG *)&work->strip.x2, (PSXLONG *)&work->strip.x3,
                     &interpolation, &flag);
                 if (flag >= 0) {
                     GsSortPoly(&work->strip, Graphics_GetDefaultOrderingTable(), (u16)depth);
@@ -294,8 +294,8 @@ s32 ModelVariant671_HandleRequest(Model671State *context, s32 command)
                 work->rings[i].head.u + 159, work->rings[i].head.v + 127);
             setRGB0(&work->quad, work->rings[i].head.color[0], work->rings[i].head.color[1], work->rings[i].head.color[2]);
             depth = RotAverage4(&work->ring[0], &work->ring[1], &work->ring[2], &work->ring[3],
-                (long *)&work->quad.x0, (long *)&work->quad.x1,
-                (long *)&work->quad.x2, (long *)&work->quad.x3,
+                (PSXLONG *)&work->quad.x0, (PSXLONG *)&work->quad.x1,
+                (PSXLONG *)&work->quad.x2, (PSXLONG *)&work->quad.x3,
                 &interpolation, &flag);
             if (flag >= 0) {
                 GsSortPoly(&work->quad, Graphics_GetDefaultOrderingTable(), (u16)depth);

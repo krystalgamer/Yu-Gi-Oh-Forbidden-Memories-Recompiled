@@ -18,9 +18,9 @@ typedef struct {
 
 typedef struct {
     LibraryMotionState motion;
-    struct DisplayObject *selector_sprite;
-    struct DisplayObject *card_view;
-    struct DisplayObject *loading_icon;
+    struct DisplayObject *G32 selector_sprite;
+    struct DisplayObject *G32 card_view;
+    struct DisplayObject *G32 loading_icon;
     LibraryCardRecord cards[CARD_ID_END];
 } LibraryState;
 
@@ -60,7 +60,7 @@ void Library_CreateGridSectionSprites(void);
  * as a single packed SXY word (RotAverage3's sxy outputs, gte_stsxy); the
  * GPU and Library_DrawWireframeGlobe read the halves as x and y. */
 typedef union {
-    long sxy;
+    PSXLONG sxy;
     struct {
         s16 x;
         s16 y;
@@ -102,7 +102,7 @@ typedef struct {
     u8 pad_20[0x38 - 0x20];
     SVECTOR points[4];
     u8 pad_58[0x60 - 0x58];
-    long control[4];
+    PSXLONG control[4];
     u8 pad_70[0x200 - 0x70];
     SVECTOR center;
 } LibraryGlobeScratch;
@@ -144,8 +144,8 @@ typedef char LibraryOutlineScratch_origin_offset_must_be_0xF8[
 /* Three-point coordinate spans; the other components come from the caller.
  * Negative projection flags cause one retry before unconditional submission. */
 void Library_DrawGlobeXSpan(GlobeLinePacket *packet, GsOT *ot, SVECTOR *points,
-                  long *control, s32 origin, s32 span);
+                  PSXLONG *control, s32 origin, s32 span);
 void Library_DrawGlobeZSpan(GlobeLinePacket *packet, GsOT *ot, SVECTOR *points,
-                  long *control, s32 origin, s32 span);
+                  PSXLONG *control, s32 origin, s32 span);
 
 #endif

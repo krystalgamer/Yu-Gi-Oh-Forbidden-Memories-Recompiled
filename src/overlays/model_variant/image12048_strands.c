@@ -8,9 +8,9 @@ void FrenchModelVariant403_DrawStrands(Model386State *context)
     MATRIX matrix;
     MATRIX light;
     GsCOORDINATE2 coordinate;
-    long flags[5][7];
-    long interpolation;
-    long flag;
+    PSXLONG flags[5][7];
+    PSXLONG interpolation;
+    PSXLONG flag;
     Model386State *state = context;
     Model386Strand *strand;
     POLY_FT4 *poly;

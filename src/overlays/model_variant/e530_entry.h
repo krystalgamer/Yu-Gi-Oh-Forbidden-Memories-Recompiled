@@ -41,9 +41,9 @@ typedef struct {
     ModelVariantAim aim;
     ModelVariantClock clock;
     ModelVariantSpiralParams spiral;
-    Variant418EntryConfig *config;
+    Variant418EntryConfig *G32 config;
     u32 field_1B78;
-    GsCOORDUNIT *parts[3];
+    GsCOORDUNIT *G32 parts[3];
     s16 index, field_1B8A, band_scale, field_1B8E;
     s32 displacement, quad_angle, ribbon_angle;
     s32 phase, field_1BA0;

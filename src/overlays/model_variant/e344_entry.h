@@ -24,7 +24,7 @@
  * trail heads; the bolt count, the arrival flags, the phase, the ambient
  * level, the textures and the per-bolt bolt, glow and ray colours. */
 typedef struct {
-    ModelVariantBoltFanConfig *config;
+    ModelVariantBoltFanConfig *G32 config;
     SVECTOR pos[8];
     SVECTOR step[8];
     SVECTOR angle[8];

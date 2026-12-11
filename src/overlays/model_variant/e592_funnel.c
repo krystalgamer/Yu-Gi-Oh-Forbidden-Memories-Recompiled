@@ -13,8 +13,8 @@ void SpanishModelVariant426_DrawFunnel(EntryState426 *context)
     MATRIX matrix;
     MATRIX light;
     GsCOORDINATE2 coordinate;
-    long interpolation;
-    long flag;
+    PSXLONG interpolation;
+    PSXLONG flag;
     EntryState426 *state = context;
     ModelVariantSheet *sheet;
     ModelVariantCurtain *funnel;
@@ -98,8 +98,8 @@ void SpanishModelVariant426_DrawFunnel(EntryState426 *context)
             for (k = 0; k < 16; k++) {
                 depth = RotTransPers4(&funnel->a[k], &funnel->a[k + 1],
                                      &funnel->b[k], &funnel->b[k + 1],
-                                     (long *)&quad->x0, (long *)&quad->x1,
-                                     (long *)&quad->x2, (long *)&quad->x3,
+                                     (PSXLONG *)&quad->x0, (PSXLONG *)&quad->x1,
+                                     (PSXLONG *)&quad->x2, (PSXLONG *)&quad->x3,
                                      &interpolation, &flag);
                 if (depth >= 0 && flag >= 0) {
                     GsSortPoly(quad, ot, (u16)depth);

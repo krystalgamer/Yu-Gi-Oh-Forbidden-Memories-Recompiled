@@ -24,9 +24,9 @@ typedef struct {
     s32 angles[2];
     u32 frame_count, frame, animation_frame;
     s32 step, fade;
-    ModelVariantWebConfig *config;
+    ModelVariantWebConfig *G32 config;
     u32 field_1A04;
-    GsCOORDUNIT *parts[3];
+    GsCOORDUNIT *G32 parts[3];
     s16 field_1A14, field_1A16, band_scale, field_1A1A;
     s32 displacement, field_1A20;
     CVECTOR outer, inner;

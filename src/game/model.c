@@ -307,7 +307,7 @@ void Model_DrawBackground(void)
     SVECTOR vertices[8];
     ModelBackgroundSprite sprite;
     ModelBackgroundBand polygons[3];
-    long projection[4];
+    PSXLONG projection[4];
     ModelSlot *background_slot = &gModel_aSlots[2];
     u8 texture_v_base;
     s32 ring_height;
@@ -798,7 +798,7 @@ void Model_UpdateAnimatedBattle(void)
                 Model_QueueCameraOrbitFromPreset(0, 0, 0, -0xC);
                 Model_QueueEffectEndpointPair(0, 0, 0x4000);
                 gModel_bActiveSlotIndex = 0;
-                effect_handlers[0](gModel_aSlots[0].variant_module_data_address, 0);
+                CALL32(s32 (*)(s32, s32), effect_handlers[0])(gModel_aSlots[0].variant_module_data_address, 0);
                 gModel_aSlots[0].effect_poll_state = 0;
                 gModel_bPresentationPhase++;
             }
@@ -807,7 +807,7 @@ void Model_UpdateAnimatedBattle(void)
     case 6:
         if (gModel_aSlots[0].effect_poll_state == 0) {
             gModel_bActiveSlotIndex = 0;
-            if (effect_handlers[0](gModel_aSlots[0].variant_module_data_address, -1) != 2) {
+            if (CALL32(s32 (*)(s32, s32), effect_handlers[0])(gModel_aSlots[0].variant_module_data_address, -1) != 2) {
                 break;
             }
             gModel_aSlots[0].effect_poll_state++;
@@ -915,7 +915,7 @@ void Model_UpdateAnimatedBattle(void)
             if (yaw_delta >= 0 ? yaw_step_limit >= yaw_delta : yaw_step_limit >= target_yaw - gModel_wViewYaw) {
                 Model_StartBattleSlotAction(0);
                 gModel_bActiveSlotIndex = 1;
-                effect_handlers[defender_handler_index](gModel_aSlots[1].variant_module_data_address, 0x18E);
+                CALL32(s32 (*)(s32, s32), effect_handlers[defender_handler_index])(gModel_aSlots[1].variant_module_data_address, 0x18E);
                 gModel_aSlots[1].effect_poll_state = 0xFF;
                 gModel_bPresentationPhase++;
             }
@@ -943,7 +943,7 @@ void Model_UpdateAnimatedBattle(void)
         }
         if (gModel_aSlots[1].effect_poll_state == 0) {
             gModel_bActiveSlotIndex = 1;
-            effect_handlers[defender_handler_index](gModel_aSlots[1].variant_module_data_address, -1);
+            CALL32(s32 (*)(s32, s32), effect_handlers[defender_handler_index])(gModel_aSlots[1].variant_module_data_address, -1);
         }
         if (gModel_aSlots[0].animation_control_state == 2) {
             if (gModel_aSlots[0].active_animation_command_row == 0) {
@@ -974,7 +974,7 @@ void Model_UpdateAnimatedBattle(void)
         }
         if (gModel_aSlots[1].effect_poll_state == 0) {
             gModel_bActiveSlotIndex = 1;
-            effect_handlers[defender_handler_index](gModel_aSlots[1].variant_module_data_address, -1);
+            CALL32(s32 (*)(s32, s32), effect_handlers[defender_handler_index])(gModel_aSlots[1].variant_module_data_address, -1);
         }
         if (Model_IsCameraMoveComplete(1) != 0 && Model_IsEffectKeyQueueEmpty() != 0
             && gModel_aSlots[0].animation_control_state == 2 && gModel_aSlots[0].active_animation_command_row == 0
@@ -1098,7 +1098,7 @@ void Model_UpdateAnimatedBattle(void)
         if (selected_slot->stone_texture_state == 0 && Model_IsCameraMoveComplete(1) != 0) {
             Model_SetSlotTintTarget(selected_slot_index, 5, 0x80, 0x80, 0x80);
             gModel_bActiveSlotIndex = selected_slot_index;
-            effect_handlers[3](selected_slot->variant_module_data_address, 0);
+            CALL32(s32 (*)(s32, s32), effect_handlers[3])(selected_slot->variant_module_data_address, 0);
             selected_slot->effect_poll_state = 0;
             gModel_bPresentationPhase++;
         }
@@ -1112,7 +1112,7 @@ void Model_UpdateAnimatedBattle(void)
 
         if (selected_slot->effect_poll_state == 0) {
             gModel_bActiveSlotIndex = selected_slot_index;
-            if (effect_handlers[3](selected_slot->variant_module_data_address, -1) != 2) {
+            if (CALL32(s32 (*)(s32, s32), effect_handlers[3])(selected_slot->variant_module_data_address, -1) != 2) {
                 break;
             }
             selected_slot->effect_poll_state++;
@@ -1150,7 +1150,7 @@ void Model_UpdateAnimatedBattle(void)
                 if (gModel_aSlots[0].metadata.prefix.values.attack_compare_value == gModel_aSlots[1].metadata.prefix.values.attack_compare_value
                     && gModel_aSlots[1].defense_position == 0) {
                     gModel_bActiveSlotIndex = 1;
-                    effect_handlers[3](gModel_aSlots[1].variant_module_data_address, 0);
+                    CALL32(s32 (*)(s32, s32), effect_handlers[3])(gModel_aSlots[1].variant_module_data_address, 0);
                     gModel_aSlots[1].effect_poll_state = 0;
                     gModel_bPresentationPhase = 0x19;
                     gModel_bPresentationTimer = 0;
@@ -1195,7 +1195,7 @@ void Model_UpdateAnimatedBattle(void)
         if (gModel_aSlots[0].metadata.prefix.values.attack_compare_value == gModel_aSlots[1].metadata.prefix.values.attack_compare_value
             && gModel_aSlots[1].defense_position == 0 && gModel_aSlots[1].effect_poll_state == 0) {
             gModel_bActiveSlotIndex = 1;
-            if (effect_handlers[3](gModel_aSlots[1].variant_module_data_address, -1) != 2) {
+            if (CALL32(s32 (*)(s32, s32), effect_handlers[3])(gModel_aSlots[1].variant_module_data_address, -1) != 2) {
                 break;
             }
             gModel_aSlots[1].effect_poll_state++;
@@ -1219,7 +1219,7 @@ void Model_UpdateAnimatedBattle(void)
     case 31:
         if (gModel_aSlots[1].effect_poll_state == 0) {
             gModel_bActiveSlotIndex = 1;
-            if (effect_handlers[defender_handler_index](gModel_aSlots[1].variant_module_data_address, -2) == 2) {
+            if (CALL32(s32 (*)(s32, s32), effect_handlers[defender_handler_index])(gModel_aSlots[1].variant_module_data_address, -2) == 2) {
                 gModel_aSlots[1].effect_poll_state++;
             }
         } else if (Model_IsCameraMoveComplete(1) != 0) {
@@ -3333,8 +3333,8 @@ static
 void Model_DrawSlot(s32 index)
 {
     MATRIX hidden_matrix;
-    long sxy_z;
-    long projection_flags;
+    PSXLONG sxy_z;
+    PSXLONG projection_flags;
     GsOT *ordering_table;
     ModelSlot *slot;
     ModelSlotMetadataPrefix *metadata_prefix;
@@ -3787,9 +3787,9 @@ void Model_DrawSlot(s32 index)
                     }
                     /* fall through */
                 case 0:
-                    shadow_depth = RotAverage3(&shadow_center, &next_shadow_edge, &previous_shadow_edge, (long *)&shadow_triangle.x0, (long *)&shadow_triangle.x1, (long *)&shadow_triangle.x2,
+                    shadow_depth = RotAverage3(&shadow_center, &next_shadow_edge, &previous_shadow_edge, (PSXLONG *)&shadow_triangle.x0, (PSXLONG *)&shadow_triangle.x1, (PSXLONG *)&shadow_triangle.x2,
                         &sxy_z, &projection_flags);
-                    sxy_z = NormalClip(*(long *)&shadow_triangle.x0, *(long *)&shadow_triangle.x1, *(long *)&shadow_triangle.x2);
+                    sxy_z = NormalClip(*(PSXLONG *)&shadow_triangle.x0, *(PSXLONG *)&shadow_triangle.x1, *(PSXLONG *)&shadow_triangle.x2);
                     if (shadow_depth >= 0 && projection_flags >= 0) {
                         Graphics_SubmitDrawModePacket(&shadow_triangle, ordering_table, 0xFFF, 2);
                     }
@@ -4418,7 +4418,7 @@ void Model_ResetSlot(s32 slot_index)
 void Model_LoadSlot(s32 slot_index, u8 *hmd, s32 hmd_size, s32 render_flags) {
     ModelSlot *span_slot;
     ModelSlot *rearm_slot;
-    ModelSlotPart **part_sequence;
+    ModelSlotPart *G32 *part_sequence;
     ModelSlot *draw_slot;
     ModelSlot *tint_slot;
     s32 span_part_index;
@@ -4730,7 +4730,7 @@ void Model_AdvanceSlotLoad(s32 index)
     }
     case 5: {
         ModelSlot *phase_slot = &gModel_aSlots[index];
-        ModelSlotPart **part_sequence = phase_slot->animation_sequences;
+        ModelSlotPart *G32 *part_sequence = phase_slot->animation_sequences;
         s32 part_index;
         for (part_index = 0; part_index < phase_slot->animation_sequence_count; part_index++) {
             (*part_sequence)->ii = 0xFFFF;
@@ -5373,7 +5373,7 @@ void Model_LoadSpecialBattlePackageStage(FileTransferDescriptor *transfer, s32 s
  * word count the slot's callee-saved register. */
 void Model_ControlSlotAnimation(s32 index, s32 anim, s32 flag) {
     ModelSlot *slot;
-    ModelSlotPart **part_sequences;
+    ModelSlotPart *G32 *part_sequences;
     u8 *snapshot_cursor;
     u8 *parameter_base;
     ModelAnimationCommand *command;
@@ -5545,12 +5545,12 @@ void Model_GetSlotDimensionsWithMinimums(s32 idx, ModelEffectAdjustment *out) {
 void Model_UpdateViewMetrics(GsRVIEW2 *m) {
     GsRVIEW2 *cached_view;
     GsRVIEW2 *selected_view;
-    long *vpx;
-    long *vpy;
-    long *vpz;
-    long *vrx;
-    long *vry;
-    long *vrz;
+    PSXLONG *vpx;
+    PSXLONG *vpy;
+    PSXLONG *vpz;
+    PSXLONG *vrx;
+    PSXLONG *vry;
+    PSXLONG *vrz;
 
     cached_view = &gModel_RView;
     if (m == 0) {
@@ -5615,7 +5615,7 @@ void Model_BuildViewRelativeCoordinateUnit(s32 index, s32 entry_index, SVECTOR *
     SVECTOR view_rotation_copy;
     SVECTOR view_rotation;
     MATRIX view_work_matrix;
-    long transform_flags[2];
+    PSXLONG transform_flags[2];
     ModelSlot *slot;
 
     slot = &gModel_aSlots[index];
@@ -5785,8 +5785,8 @@ void Model_ApplyTextureTint(s32 side_index, s32 tint_control, s32 saturation_sca
 
 void Model_StepViewOrbit(s32 direction_scale, s32 yaw_delta, s32 pitch_delta, s32 distance_delta, s32 unused)
 {
-    long *pivot_position;
-    long *orbit_position;
+    PSXLONG *pivot_position;
+    PSXLONG *orbit_position;
     s32 cosine;
     s32 sine;
     s32 distance;

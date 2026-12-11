@@ -59,7 +59,7 @@ typedef struct {
  * phase, trail heads and lengths, spark counts and the projectile and fan
  * colours. */
 typedef struct {
-    Model784Config *config;
+    Model784Config *G32 config;
     SVECTOR pos[5];
     SVECTOR trail[5][16];
     SVECTOR step[5];

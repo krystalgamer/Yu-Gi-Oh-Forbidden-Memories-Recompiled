@@ -13,8 +13,8 @@ void ModelVariant425_DrawBand(Variant425EntryState *context)
     MATRIX m;
     MATRIX ls;
     GsCOORDINATE2 coord;
-    long p;
-    long flag;
+    PSXLONG p;
+    PSXLONG flag;
     Variant425EntryState *work;
     GsOT *ot;
     s32 angle;

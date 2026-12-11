@@ -32,7 +32,7 @@ typedef struct {
 /* The work area: the command row and, per stream, the two trail edges, the
  * column rotations, the sparks, the colours, scales and trail length. */
 typedef struct {
-    Model770Config *config;
+    Model770Config *G32 config;
     SVECTOR trail_first[64][2];
     SVECTOR trail_second[64][2];
     SVECTOR rotations[64][2];

@@ -9,9 +9,9 @@ void ModelVariant433_DrawBands(Variant433EntryState *context)
     MATRIX matrix;
     MATRIX light;
     GsCOORDINATE2 coordinate;
-    long flags[3][9];
-    long interpolation;
-    long flag;
+    PSXLONG flags[3][9];
+    PSXLONG interpolation;
+    PSXLONG flag;
     GsOT *ot;
     Variant433EntryBand *band;
     POLY_FT4 *quad;

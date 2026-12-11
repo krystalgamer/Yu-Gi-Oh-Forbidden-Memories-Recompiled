@@ -31,8 +31,8 @@ void DuelEffect_RunExodiaBurst(void *buffer, s32 phase)
     s32 x;
     s32 y;
     s32 z;
-    long p;
-    long flag;
+    PSXLONG p;
+    PSXLONG flag;
 
     memset(&position, 0, sizeof(position));
     memset(&rotation, 0, sizeof(rotation));

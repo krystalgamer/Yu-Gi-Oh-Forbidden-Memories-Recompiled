@@ -179,8 +179,8 @@ s32 tent_Model_RebaseTexturedPrimitives(
    its type count, and the category byte at the top of the first type word
    (2 and 3 select the payloads the slot imports). */
 typedef struct ModelHmdPrimitiveBlock {
-    struct ModelHmdPrimitiveBlock *next;
-    void **header;
+    struct ModelHmdPrimitiveBlock *G32 next;
+    void *G32 *G32 header;
     s32 type_count;
     u8 type_low[3];
     u8 category;
@@ -198,9 +198,9 @@ typedef char ModelHmdPrimitiveBlock_category_must_be_0xF[
 typedef struct {
     u32 id;
     u32 flags;
-    void *primitive_headers;
+    void *G32 primitive_headers;
     u32 block_count;
-    ModelHmdPrimitiveBlock *blocks[1];
+    ModelHmdPrimitiveBlock *G32 blocks[1];
 } ModelHmdHeader;
 
 /* Clears animation keys/durations and imports the mapped owner-block payloads. */

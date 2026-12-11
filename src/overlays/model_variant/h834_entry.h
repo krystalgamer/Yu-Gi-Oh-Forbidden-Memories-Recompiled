@@ -35,7 +35,7 @@ typedef struct {
  * ambient level, the ring texture, the textures, the beam colours, the orb
  * colours and the burst colour. */
 typedef struct {
-    Model834Config *config;
+    Model834Config *G32 config;
     SVECTOR position;
     SVECTOR rise;
     SVECTOR flight;

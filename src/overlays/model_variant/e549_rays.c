@@ -9,9 +9,9 @@ void FrenchModelVariant383_DrawRays(Variant366State *context)
     MATRIX matrix;
     MATRIX light;
     GsCOORDINATE2 coordinate;
-    long interpolation;
-    long flag[16][2];
-    long edge_flag;
+    PSXLONG interpolation;
+    PSXLONG flag[16][2];
+    PSXLONG edge_flag;
     GsOT *ot;
     ModelVariantShadedRay *ray;
     POLY_GT4 *quad;

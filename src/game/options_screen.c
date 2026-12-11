@@ -9,9 +9,9 @@
  * address order ahead of the headers that declare it (#2602). */
 u8 gOptions_bState;
 s8 gOptions_bOutputType;
-DisplayObject *gOptions_pOutputCursor;
+DisplayObject *G32 gOptions_pOutputCursor;
 s8 gOptions_bSelection;
-DisplayObject *gOptions_pSelectionCursor;
+DisplayObject *G32 gOptions_pSelectionCursor;
 static u32 D_8009B38C;
 
 #include "display_object_system.h"

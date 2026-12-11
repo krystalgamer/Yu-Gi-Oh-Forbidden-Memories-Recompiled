@@ -8,8 +8,8 @@ void FrenchModelVariant452_DrawLines(Variant452EntryState *ctx)
     MATRIX matrix;
     MATRIX local;
     GsCOORDINATE2 coord;
-    long p;
-    long flag;
+    PSXLONG p;
+    PSXLONG flag;
     Variant452EntryState *work = ctx;
     ModelVariantWeb *grid = work->webs;
     GsGLINE *line = &work->line;
@@ -64,8 +64,8 @@ void FrenchModelVariant452_DrawLines(Variant452EntryState *ctx)
                 depth = RotTransPers4(
                     &grid->near[i][j], &grid->far[i][j],
                     &grid->near[i][j], &grid->far[i][j],
-                    (long *)&line->x0, (long *)&line->x1,
-                    (long *)&line->x0, (long *)&line->x1,
+                    (PSXLONG *)&line->x0, (PSXLONG *)&line->x1,
+                    (PSXLONG *)&line->x0, (PSXLONG *)&line->x1,
                     &p, &flag);
                 line->r0 = r;
                 line->g0 = g;

@@ -20,9 +20,9 @@ void ModelVariant425_DrawRays(Variant452EntryState *ctx)
     MATRIX m;
     MATRIX ls;
     GsCOORDINATE2 coord;
-    long status[16][3];
-    long p;
-    long flag;
+    PSXLONG status[16][3];
+    PSXLONG p;
+    PSXLONG flag;
     Variant452EntryState *work;
     ModelVariantSheet *timing;
     GsOT *ot;

@@ -13,8 +13,8 @@ void ModelVariant321_DrawStrand(Variant338EntryState *context)
     MATRIX m;
     MATRIX ls;
     GsCOORDINATE2 coord;
-    long p;
-    long flag;
+    PSXLONG p;
+    PSXLONG flag;
     Variant338EntryState *work;
     GsLINE *line;
     ModelVariantStrandWide *strand;
@@ -64,8 +64,8 @@ void ModelVariant321_DrawStrand(Variant338EntryState *context)
             for (j = work->strand_start; j < work->strand_end; j++) {
                 line->attribute = 0x50000000;
                 otz = RotTransPers4(&strand->point[j], &strand->point[j + 1], &strand->point[j],
-                                    &strand->point[j + 1], (long *)&line->x0, (long *)&line->x1,
-                                    (long *)&line->x0, (long *)&line->x1, &p, &flag);
+                                    &strand->point[j + 1], (PSXLONG *)&line->x0, (PSXLONG *)&line->x1,
+                                    (PSXLONG *)&line->x0, (PSXLONG *)&line->x1, &p, &flag);
                 line->g = 0x40;
                 line->r = 0;
                 line->b = 0x80;

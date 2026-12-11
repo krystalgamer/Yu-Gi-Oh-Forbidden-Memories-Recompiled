@@ -12,8 +12,8 @@ void ModelVariant324_DrawWebs(Variant341EntryState *context)
     MATRIX m;
     MATRIX ls;
     GsCOORDINATE2 coord;
-    long p;
-    long flag;
+    PSXLONG p;
+    PSXLONG flag;
     Variant341EntryState *work;
     GsOT *ot;
     GsGLINE *line;
@@ -84,8 +84,8 @@ void ModelVariant324_DrawWebs(Variant341EntryState *context)
             for (k = 0; k < 6; k++) {
                 line->attribute = 0x50000000;
                 otz = RotTransPers4(&web->near[j][k], &web->far[j][k], &web->near[j][k], &web->far[j][k],
-                                    (long *)&line->x0, (long *)&line->x1, (long *)&line->x0,
-                                    (long *)&line->x1, &p, &flag);
+                                    (PSXLONG *)&line->x0, (PSXLONG *)&line->x1, (PSXLONG *)&line->x0,
+                                    (PSXLONG *)&line->x1, &p, &flag);
                 if (work->tail.phase < 2) {
                     line->r0 = 0;
                     line->g0 = 0;

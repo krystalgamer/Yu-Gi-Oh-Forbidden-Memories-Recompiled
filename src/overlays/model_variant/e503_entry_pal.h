@@ -30,9 +30,9 @@ typedef struct {
     DVECTOR screen_delta;
     VECTOR view_delta;
     ModelVariantClock clock;
-    Variant460EntryConfig *config;
+    Variant460EntryConfig *G32 config;
     u32 field_2E80;
-    GsCOORDUNIT *parts[8];
+    GsCOORDUNIT *G32 parts[8];
     s16 field_2EA4, strand_start, strand_end, width;
     s32 streamer_length, streamer_rotation_x, streamer_rotation_y, streamer_rotation_z;
     s32 ribbon_wave, ribbon_phase;

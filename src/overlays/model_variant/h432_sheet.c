@@ -11,8 +11,8 @@ void FrenchModelVariant449_DrawSheet(Variant432EntryState *context)
     GsCOORDINATE2 coordinate;
     /* Retail leaves 16 unaccessed bytes before the projection outputs. */
     u8 unknown_stack[16];
-    long interpolation;
-    long flag;
+    PSXLONG interpolation;
+    PSXLONG flag;
     GsOT *ot;
     ModelVariantQuadSheet *sheet;
     POLY_GT4 *quad;
@@ -53,8 +53,8 @@ void FrenchModelVariant449_DrawSheet(Variant432EntryState *context)
         for (j = 0, point = sheet->points[0]; j < 4; j++, point++) {
             depth = RotTransPers4(point, &sheet->points[1][j],
                                  &sheet->points[2][j], &sheet->points[3][j],
-                                 (long *)&quad->x0, (long *)&quad->x1,
-                                 (long *)&quad->x2, (long *)&quad->x3,
+                                 (PSXLONG *)&quad->x0, (PSXLONG *)&quad->x1,
+                                 (PSXLONG *)&quad->x2, (PSXLONG *)&quad->x3,
                                  &interpolation, &flag);
             quad->r0 = sheet->color[1].r;
             quad->g0 = sheet->color[1].g;

@@ -295,7 +295,7 @@ s32 ModelVariant464_HandleRequest(Variant464EntryState *context, s32 command)
             work->aim.target.vy - work->matrix.t[1], work->aim.target.vz - work->matrix.t[2]);
         GsSetLsMatrix(Model_GetLightSourceMatrix());
         setVector(&position, work->matrix.t[0], work->matrix.t[1], work->matrix.t[2]);
-        RotTransPers(&position, (long *)&projection.projected,
+        RotTransPers(&position, (PSXLONG *)&projection.projected,
             &projection.interpolation, &projection.flag);
         screen_x = (u16)projection.projected.vx;
         screen_y = projection.projected.vy;

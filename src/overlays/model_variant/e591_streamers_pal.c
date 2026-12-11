@@ -13,10 +13,10 @@ void SpanishModelVariant425_DrawStreamers(EntryState425 *context)
     MATRIX m;
     MATRIX ls;
     GsCOORDINATE2 coord;
-    long p;
-    long flag;
+    PSXLONG p;
+    PSXLONG flag;
 #ifndef MODEL_VARIANT425_STREAMERS_FIXED_TAIL
-    long *previous;
+    PSXLONG *previous;
 #endif
     EntryState425 *work;
     POLY_G4 *poly;

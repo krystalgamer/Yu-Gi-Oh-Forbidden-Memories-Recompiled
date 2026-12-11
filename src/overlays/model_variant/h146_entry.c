@@ -26,14 +26,14 @@ s32 FrenchModelVariant163_HandleRequest(FrenchModel163State *context, s32 comman
     VECTOR scale;
     DVECTOR projected[66];
     u16 depths[66], interpolation[66], flags[66];
-    long flag, parameter;
+    PSXLONG flag, parameter;
     s32 direction;
     GsOT *ot;
     FrenchModel163Config *config;
     SVECTOR *point;
-    SVECTOR **vertices;
+    SVECTOR *G32 *vertices;
     s32 i, j, time, value, step;
-    long depth;
+    PSXLONG depth;
 
     memset(&rotation, 0, 8);
     memset(&position, 0, 8);
@@ -153,8 +153,8 @@ s32 FrenchModelVariant163_HandleRequest(FrenchModel163State *context, s32 comman
             vertices = work->quads;
             for (j = 0; j < 4; vertices += 4, j++) {
                 depth = RotAverage4(vertices[0], vertices[1], vertices[2], vertices[3],
-                    (long *)&quad.x0, (long *)&quad.x1,
-                    (long *)&quad.x2, (long *)&quad.x3, &parameter, &flag);
+                    (PSXLONG *)&quad.x0, (PSXLONG *)&quad.x1,
+                    (PSXLONG *)&quad.x2, (PSXLONG *)&quad.x3, &parameter, &flag);
                 if (depth >= 0 && flag >= 0) {
                     GsSortPoly(&quad, ot, (u16)depth);
                 }
@@ -170,8 +170,8 @@ s32 FrenchModelVariant163_HandleRequest(FrenchModel163State *context, s32 comman
                 vertices = work->quads;
                 for (j = 0; j < 4; vertices += 4, j++) {
                     depth = RotAverage4(vertices[0], vertices[1], vertices[2], vertices[3],
-                        (long *)&quad.x0, (long *)&quad.x1,
-                        (long *)&quad.x2, (long *)&quad.x3, &parameter, &flag);
+                        (PSXLONG *)&quad.x0, (PSXLONG *)&quad.x1,
+                        (PSXLONG *)&quad.x2, (PSXLONG *)&quad.x3, &parameter, &flag);
                     if (depth >= 0 && flag >= 0) {
                         GsSortPoly(&quad, ot, (u16)depth);
                     }

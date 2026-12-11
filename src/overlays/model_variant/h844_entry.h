@@ -46,7 +46,7 @@ typedef struct {
  * the burst scales, the beam texture page and palette, the textures, the
  * fading trail and burst colours, and the fading beam colour. */
 typedef struct {
-    Model844Config *config;
+    Model844Config *G32 config;
     SVECTOR trail_a[64];
     SVECTOR trail_b[64];
     SVECTOR trail_c[64];

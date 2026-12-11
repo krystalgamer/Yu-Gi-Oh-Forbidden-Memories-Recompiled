@@ -27,11 +27,11 @@ s32 ModelVariant650_HandleRequest(Model650State *context, s32 command)
     ModelVariantViewSnapshot view;
     SVECTOR points[4];
     SVECTOR origin;
-    long interpolation, flag;
+    PSXLONG interpolation, flag;
     s32 result, i, j, k, step, inactive;
     s32 value, duration;
     u32 tex;
-    long depth;
+    PSXLONG depth;
 
     work = context;
     result = 0;
@@ -247,8 +247,8 @@ s32 ModelVariant650_HandleRequest(Model650State *context, s32 command)
                 }
                 PopMatrix();
                 depth = RotAverage4(&points[0], &points[1], &points[2], &points[3],
-                    (long *)&work->sprite.x0, (long *)&work->sprite.x1,
-                    (long *)&work->sprite.x2, (long *)&work->sprite.x3,
+                    (PSXLONG *)&work->sprite.x0, (PSXLONG *)&work->sprite.x1,
+                    (PSXLONG *)&work->sprite.x2, (PSXLONG *)&work->sprite.x3,
                     &interpolation, &flag);
                 if (flag >= 0) {
                     GsSortPoly(&work->sprite, Graphics_GetDefaultOrderingTable(), (u16)depth);
@@ -305,8 +305,8 @@ s32 ModelVariant650_HandleRequest(Model650State *context, s32 command)
                         setRGB0(&work->sprite, work->shells[i].color[0], work->shells[i].color[1], work->shells[i].color[2]);
                         depth = RotAverage4(&work->shell[k][j], &work->shell[k + 1][j],
                             &work->shell[k][j + 1], &work->shell[k + 1][j + 1],
-                            (long *)&work->sprite.x0, (long *)&work->sprite.x1,
-                            (long *)&work->sprite.x2, (long *)&work->sprite.x3,
+                            (PSXLONG *)&work->sprite.x0, (PSXLONG *)&work->sprite.x1,
+                            (PSXLONG *)&work->sprite.x2, (PSXLONG *)&work->sprite.x3,
                             &interpolation, &flag);
                         if (flag >= 0) {
                             GsSortPoly(&work->sprite, Graphics_GetDefaultOrderingTable(), (u16)depth);
@@ -356,7 +356,7 @@ s32 ModelVariant650_HandleRequest(Model650State *context, s32 command)
                     setRGB1(&work->fan, 0, 0, 0);
                     setRGB2(&work->fan, 0, 0, 0);
                     depth = RotAverage3(&origin, &work->circle[j], &work->circle[j + 1],
-                        (long *)&work->fan.x0, (long *)&work->fan.x1, (long *)&work->fan.x2,
+                        (PSXLONG *)&work->fan.x0, (PSXLONG *)&work->fan.x1, (PSXLONG *)&work->fan.x2,
                         &interpolation, &flag);
                     if (flag >= 0) {
                         Graphics_SubmitDrawModePacket((u32 *)&work->fan, Graphics_GetDefaultOrderingTable(), (u16)depth,

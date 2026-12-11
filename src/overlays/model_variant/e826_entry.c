@@ -33,8 +33,8 @@
 
 #define MODEL680US_SORT_QUAD(s)                                                         \
     depth = RotAverage4(&(s)[0], &(s)[1], &(s)[2], &(s)[3],                            \
-        (long *)&work->quad.x0, (long *)&work->quad.x1,                         \
-        (long *)&work->quad.x2, (long *)&work->quad.x3,                         \
+        (PSXLONG *)&work->quad.x0, (PSXLONG *)&work->quad.x1,                         \
+        (PSXLONG *)&work->quad.x2, (PSXLONG *)&work->quad.x3,                         \
         &interpolation, &flag);                                                         \
     if (flag >= 0) {                                                                    \
         GsSortPoly(&work->quad, Graphics_GetDefaultOrderingTable(), (u16)depth);                           \
@@ -48,7 +48,7 @@ s32 ModelVariant680Us_HandleRequest(Model680UsState *context, s32 command)
     GsCOORDUNIT unit;
     ModelVariantViewSnapshot view;
     u8 red[2], green[2], blue[2], row[2];
-    long interpolation, flag;
+    PSXLONG interpolation, flag;
     VECTOR offset;
     s32 result, step, inactive;
     s32 i, j, k;
@@ -56,7 +56,7 @@ s32 ModelVariant680Us_HandleRequest(Model680UsState *context, s32 command)
     s32 turn, tilt;
     u32 tex;
     s16 corner;
-    long depth;
+    PSXLONG depth;
 
     work = context;
     result = 0;
@@ -353,8 +353,8 @@ s32 ModelVariant680Us_HandleRequest(Model680UsState *context, s32 command)
                         value = i % 2;
                         depth = RotAverage4(&work->petals[k][j][value], &work->petals[k + 1][j][value],
                             &work->petals[k][j + 1][value], &work->petals[k + 1][j + 1][value],
-                            (long *)&work->strip.x0, (long *)&work->strip.x1,
-                            (long *)&work->strip.x2, (long *)&work->strip.x3,
+                            (PSXLONG *)&work->strip.x0, (PSXLONG *)&work->strip.x1,
+                            (PSXLONG *)&work->strip.x2, (PSXLONG *)&work->strip.x3,
                             &interpolation, &flag);
                         if (flag >= 0) {
                             GsSortPoly(&work->strip, Graphics_GetDefaultOrderingTable(), (u16)depth);
@@ -374,8 +374,8 @@ s32 ModelVariant680Us_HandleRequest(Model680UsState *context, s32 command)
                     value = i % 2;
                     depth = RotAverage4(&work->rim[0][j][value], &work->rim[0][j + 1][value],
                         &work->rim[1][j][value], &work->rim[1][j + 1][value],
-                        (long *)&work->strip.x0, (long *)&work->strip.x1,
-                        (long *)&work->strip.x2, (long *)&work->strip.x3,
+                        (PSXLONG *)&work->strip.x0, (PSXLONG *)&work->strip.x1,
+                        (PSXLONG *)&work->strip.x2, (PSXLONG *)&work->strip.x3,
                         &interpolation, &flag);
                     if (flag >= 0) {
                         GsSortPoly(&work->strip, Graphics_GetDefaultOrderingTable(), (u16)depth);

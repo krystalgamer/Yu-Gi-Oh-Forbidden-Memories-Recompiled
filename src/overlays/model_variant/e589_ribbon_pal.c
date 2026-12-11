@@ -24,9 +24,9 @@ void FrenchModelVariant423_DrawRibbon(EntryState423 *context)
     MATRIX matrix;
     MATRIX light;
     GsCOORDINATE2 coordinate;
-    long flags[1][17];
-    long interpolation;
-    long flag;
+    PSXLONG flags[1][17];
+    PSXLONG interpolation;
+    PSXLONG flag;
     GsOT *ot;
     s16 i, j;
     EntryState423 *work = context;

@@ -33,8 +33,8 @@ typedef struct DuelEffectResourceRecord {
      * publishes the allocated-second primary at +0 and the secondary at +4,
      * and links the primary from the secondary. Clear/release helpers keep
      * the same nullable pointer values and order. */
-    struct DisplayObject *primary_object;
-    struct DisplayObject *secondary_object;
+    struct DisplayObject *G32 primary_object;
+    struct DisplayObject *G32 secondary_object;
     RECT rects[4];
     u16 src_x;
     u16 src_y;
@@ -210,12 +210,12 @@ extern u8 gDuel_bConfirmFlags;
 /* The two sprites placed beside the card being flipped, 8 pixels left of it
  * and 0x3C right of it, 0x1E down. The confirmation step and the hand step
  * create them; both release them once the choice is made. */
-extern DisplayObject *gDuel_pFlipLeftMarker;
-extern DisplayObject *gDuel_pFlipRightMarker;
+extern DisplayObject *G32 gDuel_pFlipLeftMarker;
+extern DisplayObject *G32 gDuel_pFlipRightMarker;
 /* The field-action card: DuelScene_UpdateFieldActions moves it to (0x86, 0x5A)
  * and Duel_UpdateCardUseConfirmation flips it face up or down. */
-extern DisplayObject *gDuel_pActionCard;
-extern DisplayObject *gDuel_pActionReadyMarker;
+extern DisplayObject *G32 gDuel_pActionCard;
+extern DisplayObject *G32 gDuel_pActionReadyMarker;
 
 struct DisplayObject;
 
@@ -229,8 +229,8 @@ struct DisplayObject;
  * publishes the running count, and cancellation renumbers later selections.
  */
 typedef struct DuelHandSlot {
-    struct DisplayObject *object;
-    struct DisplayObject *order_marker;
+    struct DisplayObject *G32 object;
+    struct DisplayObject *G32 order_marker;
     u8 pad_08;
     u8 selection_order;
     u8 pad_0A[2];
@@ -297,12 +297,12 @@ typedef struct DuelSelectionRecord {
     /* The record's sliding field-card information panel, stored by the
      * field-display transition; its text box and linked display objects
      * are positioned from it. */
-    struct DisplayObject *info_panel;
+    struct DisplayObject *G32 info_panel;
     /* The cursor sprite DuelScene_UpdateHandActions creates for the side and
      * flags through its halfword at +8; DuelScene_UpdateExodiaResult releases
      * it. */
-    struct DisplayObject *cursor_object;
-    DuelHandSlot *hand;
+    struct DisplayObject *G32 cursor_object;
+    DuelHandSlot *G32 hand;
     /* Target y of the record's information panel: the field-display
      * transition stores it as the panel's slide-to y; the cursor paths
      * write regional screen constants. */
@@ -409,7 +409,7 @@ extern DuelSelectionSide gDuel_abSelectionSides[];
  *
  * The global itself is still one four-byte pointer, accessed gp-relative;
  * gDuel_bSelectedTrapSlot follows at +4. No new initial-value or nullability claim is made. */
-extern DuelSelectionRecord *gDuel_pActiveSelectionRecord;
+extern DuelSelectionRecord *G32 gDuel_pActiveSelectionRecord;
 
 /* Resets that table. For both sides it walks the four records, zeroing the
  * first three words and the byte at 0x18, then writing 1 to 0x13, the record
@@ -527,8 +527,8 @@ s32 Ai_SelectFieldPlay(void);
 void DebugEffect_UpdateViewControls(void);
 void DebugEffect_UpdatePreview(void);
 
-extern struct DisplayObject *gDebugEffect_pPreviewCard0;
-extern struct DisplayObject *gDebugEffect_pPreviewCard1;
+extern struct DisplayObject *G32 gDebugEffect_pPreviewCard0;
+extern struct DisplayObject *G32 gDebugEffect_pPreviewCard1;
 extern DuelCardRecord gDebugEffect_aPreviewCardRecords[];
 /* DuelScene_UpdateEffectPreview's FntPrint strings, the format and the two
  * markers below the edited operand, defined as duel_scene.c's leading
@@ -804,7 +804,7 @@ extern DuelSideState *G32 gDuel_pActiveSideState;
  * replay reconstruction publish NONBLOCKING effect 0x15 requests; draw entry
  * writes the current side's removal command before clearing its pointer. */
 extern DuelEffectRequest
-    *gDuel_apSwordsEffectObjects[DUEL_SIDE_COUNT];
+    *G32 gDuel_apSwordsEffectObjects[DUEL_SIDE_COUNT];
 
 /* The flag the field-action step raises for the battle step: set when Square
  * (PAD_BUTTON_SQUARE) is among the buttons that commit the field-action confirm,
@@ -1419,7 +1419,7 @@ typedef struct {
     SVECTOR normal;
     u8 pad_c8[0xE0 - 0xC8];
     SVECTOR points[8];
-    long depth[8];
+    PSXLONG depth[8];
 } DuelFieldCardScratch;
 
 typedef char DuelFieldCardScratch_corners_offset_must_be_0x40[
@@ -1598,8 +1598,8 @@ void Duel_InitScene(void);
    whose variant is gDuel_bTerrain and which DuelEffect_ApplyTerrain re-selects,
    and the panel at (280, 32) that Duel_DrawLifePointsAndDeckCounts positions
    its numbers against. The result outro slides both away. */
-extern DisplayObject *gDuel_pTerrainIcon;
-extern DisplayObject *gDuel_pLifePointsPanel;
+extern DisplayObject *G32 gDuel_pTerrainIcon;
+extern DisplayObject *G32 gDuel_pLifePointsPanel;
 
 /* Save-data windows selected while the duel scene starts, one per duel side.
  * The no-opponent path points them at the two 0x1000-byte halves of
@@ -1608,7 +1608,7 @@ extern DisplayObject *gDuel_pLifePointsPanel;
  * DuelResult indexes the array by side, and retail reloads side 0's pointer
  * after each starchip store: GCC 2.8 reloads a value that a structure-field
  * store may alias only when the read is itself an array reference. */
-extern SaveDataState *gDuel_apSideSaveData[2];
+extern SaveDataState *G32 gDuel_apSideSaveData[2];
 
 /* The staged loader for the duel terrain package. Its two consumers never call
  * it: duel_scene.c and duel_scene.c each pass its
@@ -1659,8 +1659,8 @@ s32 Duel_CalcRankScoreChange(s32 rule, s32 value);
 #define DUEL_RESULT_DISPLAY_CHILD_COUNT 10
 
 typedef struct DuelResultDisplayState {
-    DisplayObject *root;
-    DisplayObject *children[DUEL_RESULT_DISPLAY_CHILD_COUNT];
+    DisplayObject *G32 root;
+    DisplayObject *G32 children[DUEL_RESULT_DISPLAY_CHILD_COUNT];
     /* Duel_CalcRankScore seeds both of these with
        DUEL_RANK_SCORE_INITIAL and then accumulates every
        Duel_CalcRankScoreChange result into them, indexed by side. */
@@ -1718,7 +1718,7 @@ typedef char DuelResultDisplayState_size_must_be_0x40[
  * The sole writer, DuelScene_UpdateResultRewards, points it at
  * gDuel_awRitualData.result_display, the ritual-recipe sector reused once the
  * duel is over (see DuelRitualDataBlock). */
-extern DuelResultDisplayState *gDuel_pResultDisplayState;
+extern DuelResultDisplayState *G32 gDuel_pResultDisplayState;
 
 /* Duel-result and rewards UI controller installed by the scene table. */
 void DuelScene_UpdateResultRewards(void);

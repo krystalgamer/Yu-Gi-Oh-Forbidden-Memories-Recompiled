@@ -28,7 +28,7 @@ typedef struct {
     ModelVariantStripStyle style;
     u8 unknown_240[0x88];
     s32 otz[17];
-    long flag[17];
+    PSXLONG flag[17];
     s16 ox[17];
     s16 oy[17];
 } Model335EntryRecord;
@@ -50,9 +50,9 @@ typedef struct {
     VECTOR origin, end, delta;
     ModelVariantAim aim;
     ModelVariantClock clock;
-    Model335EntryConfig *config;
+    Model335EntryConfig *G32 config;
     u8 unknown_2E64[4];
-    GsCOORDUNIT *part;
+    GsCOORDUNIT *G32 part;
     s32 travel_angle, lift, spin, orbit_diameter;
     s32 rotation[3], extent;
     s16 count, field_2E8E, field_2E90, width, strand_start, strand_end;

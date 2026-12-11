@@ -37,15 +37,15 @@ u8 gNameEntry_bStateFlags;
 s8 gNameEntry_bKeyboardColumn;
 u8 gNameEntry_bKeyboardRow;
 u8 gNameEntry_bGlyphVramSlot;
-struct DisplayObject *gNameEntry_pSelectionFrame;
+struct DisplayObject *G32 gNameEntry_pSelectionFrame;
 u8 gNameEntry_bGlyphSequence;
-u8 *gNameEntry_pNameBuffer;
+u8 *G32 gNameEntry_pNameBuffer;
 u8 D_8016D41C;
 u8 gNameEntry_bSavedRow;
 s8 gNameEntry_bCaretPos;
 s16 gNameEntry_wCursorTargetX;
 s16 gNameEntry_wCursorTargetY;
-struct DisplayObject *gNameEntry_pCaret;
+struct DisplayObject *G32 gNameEntry_pCaret;
 #ifdef VERSION_JAPAN
 RECT gNameEntry_aGlyphVramRects[16];
 #endif

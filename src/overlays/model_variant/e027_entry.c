@@ -22,13 +22,13 @@ s32 FrenchModelVariant96_HandleRequest(FrenchModel96State *context, s32 command)
     u16 outer_depth[65], inner_depth[65], projection[65];
     u16 outer_flags[65], inner_flags[65];
     SVECTOR opponent;
-    long flag;
+    PSXLONG flag;
     FrenchModel96Config *config;
     GsOT *ot;
     SVECTOR *inner, *position;
     s32 *factor;
     s32 direction, i, j, angle, time, brightness;
-    long depth;
+    PSXLONG depth;
 
     scale = gFrenchModelVariant96_UnitScale;
     work = context;

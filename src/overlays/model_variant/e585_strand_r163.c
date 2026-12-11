@@ -16,8 +16,8 @@ void ModelVariant458_DrawStrand(Variant552StrandWork *ctx)
     MATRIX m;
     MATRIX ls;
     GsCOORDINATE2 coord;
-    long p;
-    long flag;
+    PSXLONG p;
+    PSXLONG flag;
     Variant552StrandWork *work;
     GsLINE *line;
     ModelVariantStrandWide *strand;
@@ -67,8 +67,8 @@ void ModelVariant458_DrawStrand(Variant552StrandWork *ctx)
             for (j = work->span_first; j < work->span_last; j++) {
                 line->attribute = 0x50000000;
                 otz = Strand458_RotTransPers4(&strand->point[j], &strand->point[j + 1], &strand->point[j],
-                                    &strand->point[j + 1], (long *)&line->x0, (long *)&line->x1,
-                                    (long *)&line->x0, (long *)&line->x1, &p, &flag);
+                                    &strand->point[j + 1], (PSXLONG *)&line->x0, (PSXLONG *)&line->x1,
+                                    (PSXLONG *)&line->x0, (PSXLONG *)&line->x1, &p, &flag);
                 line->g = 0x40;
                 line->r = 0;
                 line->b = 0x80;

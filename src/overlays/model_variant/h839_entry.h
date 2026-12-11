@@ -33,7 +33,7 @@ typedef struct {
  * the ambient level, the textures, and a texture page and palette that the
  * entry sets but never reads. */
 typedef struct {
-    Model839Config *config;
+    Model839Config *G32 config;
     SVECTOR positions[128];
     SVECTOR velocities[128];
     SVECTOR fragments[128][4];

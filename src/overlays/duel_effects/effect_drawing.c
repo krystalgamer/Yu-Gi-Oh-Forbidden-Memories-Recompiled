@@ -131,8 +131,8 @@ void DuelEffect_DrawTexturedRingStrip(CVECTOR *color, SVECTOR *first, SVECTOR *m
 {
     DisplayObjectGT4Packet polygon;
     DisplayObjectGT4Packet *packet = &polygon;
-    long p;
-    long flag;
+    PSXLONG p;
+    PSXLONG flag;
     s32 depth;
     s32 adjusted;
     s32 i;
@@ -187,8 +187,8 @@ void DuelEffect_DrawGradientRingStrip(CVECTOR *color, SVECTOR *first, SVECTOR *m
 {
     DisplayObjectG4Packet polygon;
     DisplayObjectG4Packet *packet = &polygon;
-    long p;
-    long flag;
+    PSXLONG p;
+    PSXLONG flag;
     s32 depth;
     s32 i;
 
@@ -240,8 +240,8 @@ void DuelEffect_DrawProjectedNumber(s32 value, CVECTOR *color, SVECTOR *offset, 
     DisplayObjectFT4Packet polygon;
     POLY_FT4 copy;
     DisplayObjectFT4Packet *packet = &polygon;
-    long p;
-    long flag;
+    PSXLONG p;
+    PSXLONG flag;
     s32 depth;
     s32 adjusted;
     s32 i;
@@ -379,8 +379,8 @@ void DuelEffect_DrawSharedBaseTriangles(CVECTOR *color, u16 width, SVECTOR *posi
     SVECTOR right;
     DuelEffectG3Packet polygon;
     DuelEffectG3Packet *packet = &polygon;
-    long p;
-    long flag;
+    PSXLONG p;
+    PSXLONG flag;
     s32 i;
     s32 depth;
 
@@ -406,8 +406,8 @@ void DuelEffect_DrawProjectedFlatQuad(CVECTOR *color, SVECTOR *vertices, u16 fla
 {
     DuelEffectF4Packet polygon;
     POLY_F4 *packet = &polygon.prim;
-    long p;
-    long flag;
+    PSXLONG p;
+    PSXLONG flag;
     s32 depth;
 
     setPolyF4(packet);
@@ -431,8 +431,8 @@ u16 DuelEffect_DrawGradientPath(CVECTOR *color, u16 count, SVECTOR *vertices, u1
 {
     DuelEffectGLinePacket line;
     DuelEffectGLinePacket *packet = &line;
-    long p;
-    long flag;
+    PSXLONG p;
+    PSXLONG flag;
     s32 depth;
     s32 divisor;
     s32 i;
@@ -504,8 +504,8 @@ void DuelEffect_DrawGradientConnectionBands(CVECTOR *color, SVECTOR *first, SVEC
     DisplayObjectG4Packet polygon;
     DisplayObjectG4Packet *packet = &polygon;
     SVECTOR vertices[4];
-    long p;
-    long flag;
+    PSXLONG p;
+    PSXLONG flag;
     s32 i;
 
     setPolyG4(&packet->prim);

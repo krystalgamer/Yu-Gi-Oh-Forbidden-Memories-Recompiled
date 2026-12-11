@@ -30,13 +30,13 @@
  * subsegment places it, interleaved with the name-entry state, at that
  * image's addresses. */
 u8 gPassword_abDigits[8];
-struct DisplayObject *gPassword_pDigitCursorWidget;
+struct DisplayObject *G32 gPassword_pDigitCursorWidget;
 u16 gPassword_wShopState;
 s32 gPassword_nDigitIndex;
-struct DuelEffectResourceRecord *gPassword_pCardCache;
+struct DuelEffectResourceRecord *G32 gPassword_pCardCache;
 u32 gPassword_dwPriceRemaining;
-struct DisplayObject *gPassword_apDigitCursorDecorations[4];
-struct DisplayObject *gPassword_pCardPreview;
+struct DisplayObject *G32 gPassword_apDigitCursorDecorations[4];
+struct DisplayObject *G32 gPassword_pCardPreview;
 u16 gPassword_wCardId;
 
 #ifdef VERSION_JAPAN

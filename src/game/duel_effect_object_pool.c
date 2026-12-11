@@ -294,7 +294,7 @@ s32 Duel_RitualSpend(void)
  * addresses. */
 u8 gDuel_bEffectRequestStatus;
 u8 gDuelEffect_bRequestFinished;
-DuelEffectRequest *gDuelEffect_pActiveRequest;
+DuelEffectRequest *G32 gDuelEffect_pActiveRequest;
 DuelEffectRequest gDuelEffect_aRequests[8];
 
 void DuelEffect_ResetRequestPool(void)
@@ -340,7 +340,7 @@ DuelEffectRequest *DuelEffect_AllocateRequest(s32 id)
 
     if (p != 0) {
         u8 *q;
-        GsOT **t;
+        GsOT *G32 *t;
         GsOT *b;
 
         q = gRuntime_pSharedWorkBase;

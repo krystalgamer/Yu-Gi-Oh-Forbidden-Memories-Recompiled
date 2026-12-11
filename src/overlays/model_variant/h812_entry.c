@@ -15,11 +15,11 @@ s32 FrenchModelVariant829_HandleRequest(FrenchModel829State *context, s32 comman
     ModelVariantVectorOrDimensions position;
     VECTOR scale;
     SVECTOR vertices[4];
-    long flag, interpolation;
+    PSXLONG flag, interpolation;
     s32 step;
     GsOT *ot;
     s32 i, j, value;
-    long depth;
+    PSXLONG depth;
 
     memset(&rotation, 0, 8);
     memset(&position.vector, 0, 8);
@@ -142,8 +142,8 @@ s32 FrenchModelVariant829_HandleRequest(FrenchModel829State *context, s32 comman
             ScaleMatrix(&matrix, &scale);
             GsSetLsMatrix(&matrix);
             depth = RotAverage4(&vertices[0], &vertices[1], &vertices[2], &vertices[3],
-                (long *)&quad.x0, (long *)&quad.x1, (long *)&quad.x2,
-                (long *)&quad.x3, &interpolation, &flag);
+                (PSXLONG *)&quad.x0, (PSXLONG *)&quad.x1, (PSXLONG *)&quad.x2,
+                (PSXLONG *)&quad.x3, &interpolation, &flag);
             if (depth >= 0) {
                 Graphics_SubmitDrawModePacket((u32 *)&quad, ot, (u16)depth, 1);
             }
@@ -197,8 +197,8 @@ s32 FrenchModelVariant829_HandleRequest(FrenchModel829State *context, s32 comman
                     ScaleMatrix(&matrix, &scale);
                     GsSetLsMatrix(&matrix);
                     depth = RotAverage4(&vertices[0], &vertices[1], &vertices[2], &vertices[3],
-                        (long *)&quad.x0, (long *)&quad.x1, (long *)&quad.x2,
-                        (long *)&quad.x3, &interpolation, &flag);
+                        (PSXLONG *)&quad.x0, (PSXLONG *)&quad.x1, (PSXLONG *)&quad.x2,
+                        (PSXLONG *)&quad.x3, &interpolation, &flag);
                     value = rand() % 9;
                     setUV4(&quad, value * 32, 64, value * 32 + 31, 64,
                         value * 32, 127, value * 32 + 31, 127);

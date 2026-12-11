@@ -50,7 +50,7 @@ typedef struct {
  * count, the arrival flags, the phase, the ambient level, the fixed ring
  * texture, the seven textures and the per-bolt bolt and glow colours. */
 typedef struct {
-    Model819Config *config;
+    Model819Config *G32 config;
     SVECTOR pos[4];
     SVECTOR step[4];
     SVECTOR angle[4];

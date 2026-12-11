@@ -17,7 +17,7 @@ typedef struct {
 } FrenchModel129Config;
 
 typedef struct {
-    FrenchModel129Config *config;
+    FrenchModel129Config *G32 config;
     SVECTOR positions[64];
     SVECTOR velocities[64];
     s32 texture[2];

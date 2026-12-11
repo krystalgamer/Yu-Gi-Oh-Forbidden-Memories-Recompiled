@@ -68,14 +68,14 @@ struct DisplayObject;
  * rather than deriving the layout again.
  */
 /* Variant 0: the "Yu-Gi-Oh! Forbidden Memories" title logo. */
-extern struct DisplayObject *gMainMenu_pTitleLogo;
+extern struct DisplayObject *G32 gMainMenu_pTitleLogo;
 /* Variant 2: the "(C) 1996 KAZUKI TAKAHASHI" copyright line. */
-extern struct DisplayObject *gMainMenu_pCopyrightNotice;
+extern struct DisplayObject *G32 gMainMenu_pCopyrightNotice;
 /* The blinking singleton gates Start input before the menu wheel. */
-extern struct DisplayObject *gMainMenu_pStartPrompt;
+extern struct DisplayObject *G32 gMainMenu_pStartPrompt;
 extern s8 gMainMenu_nFadeDirection;
 extern u8 gMain_bMenuID;
-extern struct DisplayObject *gMain_apMenuEntries[];
+extern struct DisplayObject *G32 gMain_apMenuEntries[];
 extern u8 gMainMenu_bBackRequested;
 extern u8 gMainMenu_bTransitionMode;
 extern u8 gMainMenu_bShadeLevel;

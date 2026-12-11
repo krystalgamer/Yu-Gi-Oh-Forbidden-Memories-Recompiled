@@ -17,7 +17,7 @@ typedef struct {
 } Model184Config;
 
 typedef struct {
-    Model184Config *config;
+    Model184Config *G32 config;
     SVECTOR positions[80];
     u8 unknown_284[0x80];
     SVECTOR targets[80];

@@ -13,9 +13,9 @@ void FrenchModelVariant436_DrawBands(EntryState436 *context)
     MATRIX m;
     MATRIX ls;
     GsCOORDINATE2 coord;
-    long depth[1][3];
-    long p;
-    long flag;
+    PSXLONG depth[1][3];
+    PSXLONG p;
+    PSXLONG flag;
     EntryState436 *work;
     GsOT *ot;
     s16 i;

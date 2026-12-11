@@ -35,7 +35,7 @@ s32 ModelVariant176_HandleRequest(Model176State *context, s32 command)
     SVECTOR offset;
     DVECTOR screen[128];
     u16 depths[128], projection[128], flags[128];
-    long flag, interpolation;
+    PSXLONG flag, interpolation;
     Model176Config *config;
     GsOT *ot;
     SVECTOR *point, *velocity;
@@ -43,7 +43,7 @@ s32 ModelVariant176_HandleRequest(Model176State *context, s32 command)
     u16 *depth_cursor, *flag_cursor, *inner_depth, *inner_flag;
     s32 i, j, k, time, radius, size, longest;
     DVECTOR *inner;
-    long depth;
+    PSXLONG depth;
 
     memset(&rotation, 0, 8);
     memset(&position, 0, 8);
@@ -244,8 +244,8 @@ s32 ModelVariant176_HandleRequest(Model176State *context, s32 command)
             ScaleMatrix(&matrix, &scale);
             GsSetLsMatrix(&matrix);
             depth = RotAverage4(&vertices[0], &vertices[1], &vertices[2], &vertices[3],
-                (long *)&quad.x0, (long *)&quad.x1, (long *)&quad.x2,
-                (long *)&quad.x3, &interpolation, &flag);
+                (PSXLONG *)&quad.x0, (PSXLONG *)&quad.x1, (PSXLONG *)&quad.x2,
+                (PSXLONG *)&quad.x3, &interpolation, &flag);
             if (depth >= 0 && flag >= 0) {
                 GsSortPoly(&quad, ot, (u16)depth);
             }

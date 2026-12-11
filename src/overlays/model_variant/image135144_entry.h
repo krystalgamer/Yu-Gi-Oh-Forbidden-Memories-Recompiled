@@ -27,7 +27,7 @@ typedef struct {
 } Image135144Config;
 
 typedef struct {
-    Image135144Config *config;
+    Image135144Config *G32 config;
     SVECTOR pos[8];
     SVECTOR step[8];
     SVECTOR angle[8];

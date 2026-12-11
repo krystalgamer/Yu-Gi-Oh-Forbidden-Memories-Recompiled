@@ -22,7 +22,7 @@ typedef struct {
 } FrenchModel132Config;
 
 typedef struct {
-    FrenchModel132Config *config;
+    FrenchModel132Config *G32 config;
     SVECTOR path[128];
     SVECTOR ring[34];
     u16 position[4];

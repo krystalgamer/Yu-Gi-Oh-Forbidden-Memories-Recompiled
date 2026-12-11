@@ -10,8 +10,8 @@ void FrenchModelVariant385_DrawRibbonFan(Variant385EntryState *context)
     MATRIX m;
     MATRIX ls;
     GsCOORDINATE2 coord;
-    long p;
-    long flag;
+    PSXLONG p;
+    PSXLONG flag;
     Variant385EntryState *work;
     Variant385EntrySheet *timing;
     GsOT *ot;

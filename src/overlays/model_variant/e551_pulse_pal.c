@@ -8,8 +8,8 @@ void SpanishModelVariant385_DrawPulsingQuads(Variant385EntryState *context)
     MATRIX matrix;
     MATRIX light;
     GsCOORDINATE2 coordinate;
-    long interpolation;
-    long flag;
+    PSXLONG interpolation;
+    PSXLONG flag;
     Variant385EntryState *state = context;
     Variant385EntrySheet *group = state->sheets;
     POLY_GT4 *quad;
@@ -53,8 +53,8 @@ void SpanishModelVariant385_DrawPulsingQuads(Variant385EntryState *context)
         for (j = 0; j < 4; j++) {
             depth = RotTransPers4(&group->v0[j], &group->v1[j],
                                  &group->v2[j], &group->v3[j],
-                                 (long *)&quad->x0, (long *)&quad->x1,
-                                 (long *)&quad->x2, (long *)&quad->x3,
+                                 (PSXLONG *)&quad->x0, (PSXLONG *)&quad->x1,
+                                 (PSXLONG *)&quad->x2, (PSXLONG *)&quad->x3,
                                  &interpolation, &flag) * 8 / 10;
             setRGB0(quad, 0, 64, 192);
             setRGB1(quad, 0, 64, 192);

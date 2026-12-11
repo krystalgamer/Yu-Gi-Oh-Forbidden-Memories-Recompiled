@@ -9,8 +9,8 @@ void FrenchModelVariant373_DrawSphere(EntryState373 *context)
     MATRIX matrix;
     MATRIX light;
     GsCOORDINATE2 coordinate;
-    long interpolation;
-    long flag;
+    PSXLONG interpolation;
+    PSXLONG flag;
     ModelVariantMesh *sphere;
     GsOT *ot;
     POLY_GT4 *quad;
@@ -69,8 +69,8 @@ void FrenchModelVariant373_DrawSphere(EntryState373 *context)
             depth = RotTransPers4(
                 &sphere->rows[i][j], &sphere->rows[i][j + 1],
                 &sphere->rows[i + 1][j], &sphere->rows[i + 1][j + 1],
-                (long *)&quad->x0, (long *)&quad->x1,
-                (long *)&quad->x2, (long *)&quad->x3,
+                (PSXLONG *)&quad->x0, (PSXLONG *)&quad->x1,
+                (PSXLONG *)&quad->x2, (PSXLONG *)&quad->x3,
                 &interpolation, &flag);
             if (depth >= 0 && flag >= 0) {
                 GsSortPoly(quad, ot, (u16)depth);

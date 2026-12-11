@@ -45,7 +45,7 @@ typedef struct {
  * heads and drawn lengths, the ambient level, the two textures and the
  * per-star star, burst and trail intensities. */
 typedef struct {
-    Model790Config *config;
+    Model790Config *G32 config;
     SVECTOR pos[14];
     SVECTOR velocity[14];
     SVECTOR target[14];

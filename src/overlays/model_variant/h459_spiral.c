@@ -9,8 +9,8 @@ void FrenchModelVariant476_DrawSpiral(Variant459EntryState *context)
     MATRIX m;
     MATRIX ls;
     GsCOORDINATE2 coord;
-    long p;
-    long flag;
+    PSXLONG p;
+    PSXLONG flag;
     Variant459EntryState *work;
     GsOT *ot;
     s16 i;

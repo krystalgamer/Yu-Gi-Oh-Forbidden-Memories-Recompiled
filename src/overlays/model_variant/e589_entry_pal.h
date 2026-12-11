@@ -39,9 +39,9 @@ typedef struct {
     MATRIX matrix;
     ModelVariantAim aim;
     ModelVariantClock clock;
-    EntryConfig423 *config;
+    EntryConfig423 *G32 config;
     u32 field_1DA4;
-    GsCOORDUNIT *part;
+    GsCOORDUNIT *G32 part;
     s16 field_1DAC, field_1DAE;
     s32 width, field_1DB4, size, field_1DBC, field_1DC0, field_1DC4;
     s32 intensity, field_1DCC, field_1DD0, progress;

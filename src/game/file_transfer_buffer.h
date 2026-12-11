@@ -23,8 +23,8 @@
 typedef union {
     u8 bytes[FILE_TRANSFER_BUFFER_SECTORS * FILE_SECTOR_SIZE];
     /* LIBMCRD's MemCardReadFile destination type. */
-    unsigned long words[
-        FILE_TRANSFER_BUFFER_SECTORS * FILE_SECTOR_SIZE / sizeof(unsigned long)
+    unsigned PSXLONG words[
+        FILE_TRANSFER_BUFFER_SECTORS * FILE_SECTOR_SIZE / sizeof(unsigned PSXLONG)
     ];
     SaveDataState save_state;
 } FileTransferBuffer;

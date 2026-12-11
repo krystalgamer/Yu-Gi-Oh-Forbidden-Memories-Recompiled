@@ -50,9 +50,9 @@ typedef struct {
     MATRIX matrix;
     ModelVariantAim aim;
     ModelVariantClock clock;
-    EntryConfig373 *config;
+    EntryConfig373 *G32 config;
     u32 field_241C;
-    GsCOORDUNIT *parts[3];
+    GsCOORDUNIT *G32 parts[3];
     s32 index, sphere_scale, translation, rotation, oscillation, sphere_brightness;
     s32 scale, brightness, fields_244C[5];
     s16 ray_polar_angle, ray_azimuth, field_2464, field_2466, ray_radius, field_246A;

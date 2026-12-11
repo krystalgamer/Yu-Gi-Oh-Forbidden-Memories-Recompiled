@@ -21,8 +21,8 @@
             ScaleMatrix(&matrix, &scale); \
             GsSetLsMatrix(&matrix); \
             depth = RotAverage4(&corners[0], &corners[1], &corners[2], &corners[3], \
-                (long *)&quad.x0, (long *)&quad.x1, \
-                (long *)&quad.x2, (long *)&quad.x3, &interpolation, &flag); \
+                (PSXLONG *)&quad.x0, (PSXLONG *)&quad.x1, \
+                (PSXLONG *)&quad.x2, (PSXLONG *)&quad.x3, &interpolation, &flag); \
             setUV4(&quad, \
                 (u16)(work->ages[i] / 3) * 32, 0, \
                 (u16)(work->ages[i] / 3) * 32 + 31, 0, \
@@ -43,7 +43,7 @@ s32 FrenchModelVariant819_HandleRequest(ModelVariantGlideState *context, s32 com
     SVECTOR rotation, position;
     VECTOR scale;
     SVECTOR corners[4];
-    long flag, interpolation, depth;
+    PSXLONG flag, interpolation, depth;
     GsOT *ot;
     GsCOORDUNIT *coordinate;
     s32 i, value, slot, direction, step;

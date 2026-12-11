@@ -38,7 +38,7 @@ u8 gGraphics_bActiveBuffer;
 u8 gGraphics_bDither;
 s32 D_8009B0B0;
 GraphicsFrameBuffer *G32 gGraphics_pActiveFrameBuffer;
-void (*gMain_pfnExtraFrameService)(void);
+void (*G32 gMain_pfnExtraFrameService)(void);
 s32 D_8009B0BC;
 volatile u8 gGraphics_bSyncVBlankTarget;
 u8 gGraphics_bExtraFrameStep;
@@ -58,8 +58,8 @@ GraphicsFrameBuffer gGraphics_aFrameBuffers[2];
 u8 gGraphics_abPacketBuffers[2 * GRAPHICS_PACKET_BUFFER_SIZE];
 DISPENV gGraphics_DispEnv;
 RECT gGraphics_aImageTransferRects[2];
-GsOT *gGraphics_apOrderingTables[4];
-void (*gMain_apFrameServiceCallbacks[4])(void);
+GsOT *G32 gGraphics_apOrderingTables[4];
+void (*G32 gMain_apFrameServiceCallbacks[4])(void);
 jmp_buf gMain_RecoveryJmpBuf;
 
 #include "duel_scene.h"
@@ -467,7 +467,7 @@ void Graphics_AdjustScreenOffset(void)
 /* Zeroes gMain_apFrameServiceCallbacks[0..3] and gMain_pfnExtraFrameService. */
 void Main_ClearFrameServiceCallbacks(void)
 {
-    void (**slot)(void);
+    void (*G32 *slot)(void);
     int index;
 
     index = 3;

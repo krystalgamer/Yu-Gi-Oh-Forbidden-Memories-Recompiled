@@ -25,7 +25,7 @@ typedef struct {
 } Model76Config;
 
 typedef struct {
-    Model76Config *config;
+    Model76Config *G32 config;
     SVECTOR positions[256];
     SVECTOR velocities[256];
     SVECTOR rotations[256];

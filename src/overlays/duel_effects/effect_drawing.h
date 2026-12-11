@@ -24,11 +24,11 @@ typedef union {
     struct {
         u32 tag;
         u32 rgb0;
-        long xy0;
+        PSXLONG xy0;
         u32 rgb1;
-        long xy1;
+        PSXLONG xy1;
         u32 rgb2;
-        long xy2;
+        PSXLONG xy2;
     } w;
 } DuelEffectG3Packet;
 
@@ -37,10 +37,10 @@ typedef union {
     struct {
         u32 tag;
         u32 rgb0;
-        long xy0;
-        long xy1;
-        long xy2;
-        long xy3;
+        PSXLONG xy0;
+        PSXLONG xy1;
+        PSXLONG xy2;
+        PSXLONG xy3;
     } w;
 } DuelEffectF4Packet;
 
@@ -48,8 +48,8 @@ typedef union {
     GsGLINE prim;
     struct {
         u32 attribute;
-        long xy0;
-        long xy1;
+        PSXLONG xy0;
+        PSXLONG xy1;
     } w;
 } DuelEffectGLinePacket;
 

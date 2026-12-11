@@ -23,9 +23,9 @@ s32 ModelVariant386_HandleRequest(Model386State *context, s32 command)
     u16 flat_clut[4];
     SVECTOR origin, target;
     VECTOR squared;
-    long screen0;
-    long depth, flag;
-    long screen1;
+    PSXLONG screen0;
+    PSXLONG depth, flag;
+    PSXLONG screen1;
     Model386Strand *strand;
     ModelVariantSheet *sheet;
     Chains12048Chain *chain;

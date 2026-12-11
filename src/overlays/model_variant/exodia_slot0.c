@@ -200,12 +200,12 @@ s32 ModelExodia_HandleRequest(ExodiaEntryState *point, s32 command)
 #endif
         GsSetLsMatrix(Model_GetLightSourceMatrix());
         setVector(&position, work->matrix.t[0], work->matrix.t[1], work->matrix.t[2]);
-        RotTransPers(&position, (long *)&projection.projected,
+        RotTransPers(&position, (PSXLONG *)&projection.projected,
                      (&projection.interpolation), (&projection.flag));
         screen_x = projection.projected.vx;
         screen_y = projection.projected.vy;
         setVector(&target, work->target.vx, work->target.vy, work->target.vz);
-        RotTransPers(&target, (long *)&projection.target,
+        RotTransPers(&target, (PSXLONG *)&projection.target,
                      (&projection.interpolation), (&projection.flag));
         dx = projection.target.vx - screen_x;
         dy = projection.target.vy - screen_y;
@@ -287,9 +287,9 @@ void ModelExodia_DrawRing(ExodiaEntryState *context)
         for (j = 0; j < 4; j++) {
             RotTransPers4(&ring->points[j], &ring->points[j + 4],
                           &ring->points[j + 8], &ring->points[j + 12],
-                          (long *)&quad->x0, (long *)&quad->x1,
-                          (long *)&quad->x2, (long *)&quad->x3,
-                          (long *)&interpolation, (long *)&flag);
+                          (PSXLONG *)&quad->x0, (PSXLONG *)&quad->x1,
+                          (PSXLONG *)&quad->x2, (PSXLONG *)&quad->x3,
+                          (PSXLONG *)&interpolation, (PSXLONG *)&flag);
 #ifdef MODEL_EXODIA_USA
             /* The US build stores the projected corners back in place. */
             setXY4(quad, quad->x0, quad->y0, quad->x1, quad->y1,
@@ -402,21 +402,21 @@ void ModelExodia_DrawSpokes(ExodiaEntryState *context)
                 /* The US build indexes the spoke tip pair relative to j. */
                 depth[i][j] = RotTransPers4(&points[i][j - 1], &points[i][j],
                     &points[i][j - 1], &points[i][j],
-                    (long *)&projected[i][j - 1], (long *)&projected[i][j],
-                    (long *)&projected[i][j - 1], (long *)&projected[i][j],
-                    (long *)&interpolation, (long *)&flags[i][j]);
-                RotTransPers(&displaced[i][j], (long *)&displaced_projected[i][j],
-                             (long *)&interpolation, (long *)&flag);
+                    (PSXLONG *)&projected[i][j - 1], (PSXLONG *)&projected[i][j],
+                    (PSXLONG *)&projected[i][j - 1], (PSXLONG *)&projected[i][j],
+                    (PSXLONG *)&interpolation, (PSXLONG *)&flags[i][j]);
+                RotTransPers(&displaced[i][j], (PSXLONG *)&displaced_projected[i][j],
+                             (PSXLONG *)&interpolation, (PSXLONG *)&flag);
                 x_delta = (s16)projected[i][j] - (s16)projected[i][j - 1];
                 y_delta = (projected[i][j] >> 16) - (projected[i][j - 1] >> 16);
 #else
                 depth[i][j] = RotTransPers4(&points[i][0], &points[i][1],
                     &points[i][0], &points[i][1],
-                    (long *)&projected[i][0], (long *)&projected[i][1],
-                    (long *)&projected[i][0], (long *)&projected[i][1],
-                    (long *)&interpolation, (long *)&flags[i][j]);
-                RotTransPers(&displaced[i][j], (long *)&displaced_projected[i][j],
-                             (long *)&interpolation, (long *)&flag);
+                    (PSXLONG *)&projected[i][0], (PSXLONG *)&projected[i][1],
+                    (PSXLONG *)&projected[i][0], (PSXLONG *)&projected[i][1],
+                    (PSXLONG *)&interpolation, (PSXLONG *)&flags[i][j]);
+                RotTransPers(&displaced[i][j], (PSXLONG *)&displaced_projected[i][j],
+                             (PSXLONG *)&interpolation, (PSXLONG *)&flag);
                 x_delta = (s16)projected[i][j] - (s16)projected[i][0];
                 y_delta = (projected[i][j] >> 16) - (projected[i][0] >> 16);
 #endif
@@ -427,11 +427,11 @@ void ModelExodia_DrawSpokes(ExodiaEntryState *context)
             } else {
                 depth[i][j] = RotTransPers4(&points[i][j], &points[i][j + 1],
                     &points[i][j], &points[i][j + 1],
-                    (long *)&projected[i][j], (long *)&projected[i][j + 1],
-                    (long *)&projected[i][j], (long *)&projected[i][j + 1],
-                    (long *)&interpolation, (long *)&flags[i][j]);
-                RotTransPers(&displaced[i][j], (long *)&displaced_projected[i][j],
-                             (long *)&interpolation, (long *)&flag);
+                    (PSXLONG *)&projected[i][j], (PSXLONG *)&projected[i][j + 1],
+                    (PSXLONG *)&projected[i][j], (PSXLONG *)&projected[i][j + 1],
+                    (PSXLONG *)&interpolation, (PSXLONG *)&flags[i][j]);
+                RotTransPers(&displaced[i][j], (PSXLONG *)&displaced_projected[i][j],
+                             (PSXLONG *)&interpolation, (PSXLONG *)&flag);
 #ifdef MODEL_EXODIA_USA
                 /* Empty-loop barrier: it splits CSE here, which leaves the
                  * j loop with more insns, so loop.c hoists &interpolation from

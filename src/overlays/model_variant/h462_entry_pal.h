@@ -41,9 +41,9 @@ typedef struct {
     u8 unknown_4148[4];
     VECTOR view_delta;
     ModelVariantClock clock;
-    Variant479EntryConfig *config;
+    Variant479EntryConfig *G32 config;
     u32 field_417C;
-    GsCOORDUNIT *parts[3];
+    GsCOORDUNIT *G32 parts[3];
     s16 field_418C, field_418E;
     s32 rib_fade, field_4194, size, field_419C, field_41A0;
     s32 field_41A4, field_41A8, field_41AC, field_41B0, field_41B4;

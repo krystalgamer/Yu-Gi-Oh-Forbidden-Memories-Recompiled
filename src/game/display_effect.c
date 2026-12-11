@@ -490,7 +490,7 @@ void DisplayEffect_UpdatePositionTween(MenuRecord *p)
 
 void DisplayEffect_FadeInRecord(MenuRecord *p) {
     DisplayObject *first;
-    DisplayObject **row;
+    DisplayObject *G32 *row;
     DisplayObject **cell;
     s32 depth;
     s32 resource_index;
@@ -545,7 +545,7 @@ void DisplayEffect_FadeInRecord(MenuRecord *p) {
 void DisplayEffect_FadeOutRecord(MenuRecord *p)
 {
     DisplayObject *first;
-    DisplayObject **row;
+    DisplayObject *G32 *row;
     DisplayObject *object;
     s32 depth;
     s32 resource_index;

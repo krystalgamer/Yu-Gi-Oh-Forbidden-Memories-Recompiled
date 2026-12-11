@@ -34,8 +34,8 @@ typedef struct {
     /* The dialog transitions' two display objects (gDialog_apfnTransitionSteps
        is called with this root): the sliding box sprite and the spotlight
        mask drawn around it. */
-    DisplayObject *box_object;
-    DisplayObject *spotlight_object;
+    DisplayObject *G32 box_object;
+    DisplayObject *G32 spotlight_object;
     u8 pad_08[8];
     u8 blocks;
     u8 pad_11;
@@ -291,7 +291,7 @@ extern u8 gMemCard_bRequestStep;
 extern u16 gMemCard_wRequestOffset;
 extern u16 gMemCard_wRequestSize;
 extern char gMemCard_szRequestPath[];
-extern u8 *gMemCard_pRequestBuf;
+extern u8 *G32 gMemCard_pRequestBuf;
 
 /* The retry budget of the current stage. Stored by MemCard_BeginRequest
  * (mem_card_driver.c, `gMemCard_bRetries = 10;`;
@@ -352,12 +352,12 @@ extern u8 *G32 gMemCard_pSecondaryTransferCursor;
 extern u8 gMemCardDialog_BlockCount;
 extern u8 gMemCardDialog_StepIndex;
 extern u8 gMemCardDialog_RetryCounter;
-extern long gMemCardDialog_SyncCommand;
+extern PSXLONG gMemCardDialog_SyncCommand;
 /* Internal operation state and SDK sync words remain plain independent
  * globals; the raw command, result and poll return are different values. */
 extern u8 gMemCardDialog_OperationState;
 extern s32 gMemCardDialog_SyncStatus;
-extern long gMemCardDialog_SyncResult;
+extern PSXLONG gMemCardDialog_SyncResult;
 /* The dialog's directory buffer, filled by MemCardGetDirentry; struct
  * DIRENTRY is the SDK record kernel.h defines (mem_card_driver.h checks its
  * layout). */

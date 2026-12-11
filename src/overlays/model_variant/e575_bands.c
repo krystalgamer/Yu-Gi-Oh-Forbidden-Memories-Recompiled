@@ -8,8 +8,8 @@ void FrenchModelVariant431_DrawBands(Variant431EntryState *context)
     MATRIX m;
     MATRIX ls;
     GsCOORDINATE2 coord;
-    long status[5][5];
-    long p;
+    PSXLONG status[5][5];
+    PSXLONG p;
     Variant431EntryState *work;
     Variant431EntryBand *band;
     POLY_GT4 *poly;

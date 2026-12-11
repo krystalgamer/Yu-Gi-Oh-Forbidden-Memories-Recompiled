@@ -9,8 +9,8 @@ void SpanishModelVariant456_DrawLineGroups(Lines456State *context)
     MATRIX matrix;
     MATRIX light;
     GsCOORDINATE2 coordinate;
-    long interpolation;
-    long flag;
+    PSXLONG interpolation;
+    PSXLONG flag;
     Lines456State *state;
     GsOT *ot;
     Lines456 *group;
@@ -78,8 +78,8 @@ void SpanishModelVariant456_DrawLineGroups(Lines456State *context)
             line->attribute = 0x50000000;
             depth = RotTransPers4(&group->points[0], &group->points[j+1],
                                  &group->points[0], &group->points[j+1],
-                                 (long *)&line->x0, (long *)&line->x1,
-                                 (long *)&line->x0, (long *)&line->x1,
+                                 (PSXLONG *)&line->x0, (PSXLONG *)&line->x1,
+                                 (PSXLONG *)&line->x0, (PSXLONG *)&line->x1,
                                  &interpolation, &flag);
             line->r0 = red;
             line->g0 = green;

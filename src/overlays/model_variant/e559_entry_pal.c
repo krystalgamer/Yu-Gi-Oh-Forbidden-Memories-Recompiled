@@ -224,12 +224,12 @@ s32 FrenchModelVariant393_HandleRequest(Variant393EntryState *context, s32 comma
                   work->target.vy - work->matrix.t[1], work->target.vz - work->matrix.t[2]);
         GsSetLsMatrix(Model_GetLightSourceMatrix());
         setVector(&position, work->matrix.t[0], work->matrix.t[1], work->matrix.t[2]);
-        RotTransPers(&position, (long *)&projection.projected,
+        RotTransPers(&position, (PSXLONG *)&projection.projected,
                      &projection.interpolation, &projection.flag);
         screen_x = (u16)projection.projected.vx;
         screen_y = projection.projected.vy;
         setVector(&target, work->target.vx, work->target.vy, work->target.vz);
-        RotTransPers(&target, (long *)&projection.target,
+        RotTransPers(&target, (PSXLONG *)&projection.target,
                      &projection.interpolation, &projection.flag);
         config = work->config;
         work->part_index = 0;

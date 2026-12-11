@@ -1695,7 +1695,7 @@ void DuelEffect_AppendEntry(DuelEffectChannel *p, s32 a)
 
 int TextStream_ReadU16LE(DuelEffectChannel *object)
 {
-    u8 **stream = &object->streams[object->stream_index];
+    u8 *G32 *stream = &object->streams[object->stream_index];
     u8 *current = *stream;
     *stream = current + 2;
     return current[0] | (current[1] << 8);
@@ -2151,7 +2151,7 @@ s16 gText_CdSoundPollBudget;
 u8 gText_CdSoundWaitPhase;
 u16 gText_ShakeViewportOrigin[2];
 s16 gText_WaitCounter;
-MenuRecord *gText_DisplayEffectRecord;
+MenuRecord *G32 gText_DisplayEffectRecord;
 u8 gText_ScriptDispatchGate;
 s8 gText_PageAdvanceHoldCountdown;
 
@@ -2209,7 +2209,7 @@ void Text_StageScriptImage(DuelEffectChannel *state)
     gScript_ImageOperand = result;
 
     if (result & SCRIPT_IMAGE_OPERAND_HAS_VIEWPORT) {
-        u8 **slot =
+        u8 *G32 *slot =
             &state->streams[state->stream_index];
         u8 *script = *slot;
         s32 value = *script;
@@ -2463,7 +2463,7 @@ void Text_WaitForCdSoundTransfer(DuelEffectChannel *object)
 
 /* Small global another unit owns, declared here as a common symbol the
  * way the original read it through $gp. */
-void (*gText_ChoiceLayoutCallback)(DuelEffectChannel *object);
+void (*G32 gText_ChoiceLayoutCallback)(DuelEffectChannel *object);
 
 s32 TextBox_WrapLineIfNeeded(DuelEffectChannel *object) {
     if ((s16)object->pen_x >= object->rect_width) {
@@ -2530,7 +2530,7 @@ void Text_ExtendGlyphCode(DuelEffectChannel *owner)
 
 void Text_SetStateFromStream(DuelEffectChannel *object)
 {
-    u8 **stream = &object->streams[object->stream_index];
+    u8 *G32 *stream = &object->streams[object->stream_index];
     u8 *current = *stream;
     u8 value = current[0];
 
@@ -2950,7 +2950,7 @@ void Text_EmitGuardianStarGlyph(DuelEffectChannel *object)
 
 void Text_EmitNextSymbolGlyph(DuelEffectChannel *object)
 {
-    u8 **stream =
+    u8 *G32 *stream =
         &object->streams[object->stream_index];
 
     Text_EmitSymbolGlyph(object, *(*stream)++);
@@ -2974,9 +2974,9 @@ void Text_ResetPenXAndAdvanceY(DuelEffectChannel *object)
 
 void Text_AdvancePenX(DuelEffectChannel *object)
 {
-    u8 **stream =
+    u8 *G32 *stream =
         &object->streams[object->stream_index];
-    register u8 **slot = stream;
+    register u8 *G32 *slot = stream;
     register u8 *current = *slot;
     register u32 value = current[0];
 
@@ -3095,7 +3095,7 @@ void Text_PushFormattedDecimal(DuelEffectChannel *object)
 /* Inlining keeps the stream value and channel in independent live ranges. */
 static __inline__ u32 read_operand(DuelEffectChannel *object)
 {
-    u8 **stream =
+    u8 *G32 *stream =
         &object->streams[object->stream_index];
     u8 *cursor = *stream;
     u32 value = *cursor++;
@@ -3167,7 +3167,7 @@ void Text_SetGlyphCellSize(DuelEffectChannel *object)
 {
     /* Separate lifetimes preserve allocation across the two stream reads. */
     {
-        u8 **stream =
+        u8 *G32 *stream =
             &object->streams[object->stream_index];
         u8 *current = *stream;
         u8 value = *current++;
@@ -3176,7 +3176,7 @@ void Text_SetGlyphCellSize(DuelEffectChannel *object)
         object->glyph_advance_x = value;
     }
     {
-        u8 **stream =
+        u8 *G32 *stream =
             &object->streams[object->stream_index];
         u8 *current = *stream;
         u8 value = *current++;
@@ -3222,7 +3222,7 @@ u8 **Text_PushStagedString(DuelEffectChannel *channel) {
 #endif
     u32 string_address;
     u8 counter;
-    u8 **slot;
+    u8 *G32 *slot;
 
 #ifdef VERSION_JAPAN
     if (string_id & TEXT_GLOBAL_STRING_ID_BASE) {
@@ -3277,7 +3277,7 @@ u8 **Text_PushStagedString(DuelEffectChannel *channel) {
 
 void Text_SetColorIndex(DuelEffectChannel *object)
 {
-    u8 **slot =
+    u8 *G32 *slot =
         &object->streams[object->stream_index];
     u8 *q = *slot;
     s32 v = *q;
@@ -3294,7 +3294,7 @@ void Text_SetColorIndex(DuelEffectChannel *object)
 void Text_SetFastPrintMode(DuelEffectChannel *object)
 {
     register DuelEffectChannel *obj;
-    register u8 **stream;
+    register u8 *G32 *stream;
     register u8 *current;
     register u32 value;
 
@@ -3397,7 +3397,7 @@ void DuelEffect_PlayBgmCommand(DuelEffectChannel *object)
 
 void DuelEffect_ProcessBgmCommand(DuelEffectChannel *object)
 {
-    u8 **slot =
+    u8 *G32 *slot =
         &object->streams[object->stream_index];
     u8 *stream = *slot;
     s32 command = *stream;
@@ -3477,7 +3477,7 @@ void Text_NoOpSecondary13(void)
 
 void Text_OpenCampaignMap(DuelEffectChannel *object)
 {
-    u8 **stream = &object->streams[object->stream_index];
+    u8 *G32 *stream = &object->streams[object->stream_index];
     u8 value = *(*stream)++;
     gMain_bActiveModeState = MAIN_MODE_CAMPAIGN_MAP;
     gCampaignMap_bEntryLocation = value;
@@ -3487,7 +3487,7 @@ void Text_OpenCampaignMap(DuelEffectChannel *object)
 
 void Text_ApplyFadeCommand(DuelEffectChannel *object)
 {
-    u8 **cursor = &object->streams[object->stream_index];
+    u8 *G32 *cursor = &object->streams[object->stream_index];
     u8 *stream = *cursor;
     s32 command = *stream;
     s32 opcode;
@@ -3656,7 +3656,7 @@ MenuRecord gDisplayEffect_aMenuRecords[3];
 
 /* Small globals other units own, declared here as common symbols the
  * way the original read them through $gp. */
-void (*gText_ChoiceLayoutCallback)(DuelEffectChannel *object);
+void (*G32 gText_ChoiceLayoutCallback)(DuelEffectChannel *object);
 
 #ifndef TEXT_STREAM_CURSOR_HIGH_MASK
 #define TEXT_STREAM_CURSOR_HIGH_MASK 0xFFFF0000
@@ -3664,7 +3664,7 @@ void (*gText_ChoiceLayoutCallback)(DuelEffectChannel *object);
 
 void Text_DispatchSecondaryCommand(DuelEffectChannel *object)
 {
-    u8 **pp = &object->streams[object->stream_index];
+    u8 *G32 *pp = &object->streams[object->stream_index];
     u8 *p = *pp;
     s32 op = *p;
 
@@ -3683,7 +3683,7 @@ void Text_SetCursorOffset(DuelEffectChannel *o)
     *p = Text_Retarget(*p, v & 0xFFFF);
 }
 #else
-  void Text_SetCursorOffset(DuelEffectChannel *o){int v; u8 **p;v=TextStream_ReadU16LE(o);p=&o->streams[o->stream_index];*p=(u8 *)(((u32)*p&TEXT_STREAM_CURSOR_HIGH_MASK)|(v&0xFFFF));}
+  void Text_SetCursorOffset(DuelEffectChannel *o){int v; u8 *G32 *p;v=TextStream_ReadU16LE(o);p=&o->streams[o->stream_index];*p=(u8 *)(((u32)*p&TEXT_STREAM_CURSOR_HIGH_MASK)|(v&0xFFFF));}
 #endif
 
 void Text_HandleChoiceCommand(DuelEffectChannel *object)
@@ -3756,7 +3756,7 @@ void Text_HandleCampaignFlagCommand(DuelEffectChannel *object)
 
         target &= 0xFFFF;
         if (Campaign_TestStoryFlag(flag) != 0) {
-            u8 **cursor = &object->streams[object->stream_index];
+            u8 *G32 *cursor = &object->streams[object->stream_index];
 
 #ifdef MEMORIES_PC
             *cursor = Text_Retarget((u8 *G32)*cursor, target);

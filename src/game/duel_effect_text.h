@@ -172,8 +172,8 @@ s32 Dialog_ReadChoiceInput(struct DuelEffectChannel *record);
  * registers. */
 typedef union {
     s32 index;
-    u8 **slot;
-    u8 *string;
+    u8 *G32 *G32 slot;
+    u8 *G32 string;
 } TextStreamSlotCursor;
 
 void Text_ExpandSelectedCardInfo(DuelEffectChannel *object);
@@ -802,7 +802,7 @@ typedef struct {
         } rotation;
     } gte;
     u8 pad_98[0xA0 - 0x98];
-    long work[3];
+    PSXLONG work[3];
     u8 pad_ac[0xC0 - 0xAC];
     TextBoxDrawSpriteSlot sprites[3];
 } TextBoxDrawScratch;

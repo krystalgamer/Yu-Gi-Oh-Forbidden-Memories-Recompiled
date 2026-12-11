@@ -17,7 +17,7 @@ typedef struct {
 } Model162Config;
 
 typedef struct {
-    Model162Config *config;
+    Model162Config *G32 config;
     SVECTOR points[256];
     SVECTOR anchor, rotation;
     s32 texture[1];

@@ -19,10 +19,10 @@ void ModelVariant448_DrawFans(Variant448EntryState *context)
     MATRIX m;
     MATRIX ls;
     GsCOORDINATE2 coord;
-    long status[3][2][3];
+    PSXLONG status[3][2][3];
     u8 col[6][16];
-    long p;
-    long flag;
+    PSXLONG p;
+    PSXLONG flag;
     u8 *q;
     u8 *q1;
     Variant448EntryState *work;

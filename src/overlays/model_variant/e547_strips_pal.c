@@ -24,7 +24,7 @@ void FrenchModelVariant388_DrawStrips(Variant388EntryState *context)
     MATRIX m;
     MATRIX ls;
     GsCOORDINATE2 coord;
-    long p;
+    PSXLONG p;
     GsOT *ot;
     Variant388EntryTube *unit;
     POLY_GT4 *poly;

@@ -19,7 +19,7 @@ s32 ModelVariant158_HandleRequest(ModelVariantTravelBurstState *context, s32 com
     SVECTOR rotation, position;
     VECTOR scale;
     SVECTOR vertices[6];
-    long flag, interpolation;
+    PSXLONG flag, interpolation;
     ModelVariantTravelBurstConfig *config;
     GsOT *ot;
     SVECTOR *point, *target;
@@ -27,7 +27,7 @@ s32 ModelVariant158_HandleRequest(ModelVariantTravelBurstState *context, s32 com
     s32 green_half, blue;
     s32 red, green;
     s32 fade_red, fade_green, fade_blue;
-    long depth;
+    PSXLONG depth;
 
     memset(&rotation, 0, 8);
     memset(&position, 0, 8);
@@ -105,8 +105,8 @@ s32 ModelVariant158_HandleRequest(ModelVariantTravelBurstState *context, s32 com
             ScaleMatrix(&matrix, &scale);
             GsSetLsMatrix(&matrix);
             depth = RotAverage4(&vertices[0], &vertices[1], &vertices[2], &vertices[3],
-                (long *)&quad.x0, (long *)&quad.x1,
-                (long *)&quad.x2, (long *)&quad.x3, &interpolation, &flag);
+                (PSXLONG *)&quad.x0, (PSXLONG *)&quad.x1,
+                (PSXLONG *)&quad.x2, (PSXLONG *)&quad.x3, &interpolation, &flag);
             setUV4(&quad, i % 3 * 32, (i % 9) / 3 * 32,
                 i % 3 * 32 + 31, (i % 9) / 3 * 32,
                 i % 3 * 32, (i % 9) / 3 * 32 + 31,
@@ -134,8 +134,8 @@ s32 ModelVariant158_HandleRequest(ModelVariantTravelBurstState *context, s32 com
             ScaleMatrix(&matrix, &scale);
             GsSetLsMatrix(&matrix);
             depth = RotAverage4(&vertices[0], &vertices[1], &vertices[2], &vertices[3],
-                (long *)&quad.x0, (long *)&quad.x1,
-                (long *)&quad.x2, (long *)&quad.x3, &interpolation, &flag);
+                (PSXLONG *)&quad.x0, (PSXLONG *)&quad.x1,
+                (PSXLONG *)&quad.x2, (PSXLONG *)&quad.x3, &interpolation, &flag);
             setUV4(&quad, i % 3 * 32, (i % 9) / 3 * 32,
                 i % 3 * 32 + 31, (i % 9) / 3 * 32,
                 i % 3 * 32, (i % 9) / 3 * 32 + 31,
@@ -184,8 +184,8 @@ s32 ModelVariant158_HandleRequest(ModelVariantTravelBurstState *context, s32 com
             ScaleMatrix(&matrix, &scale);
             GsSetLsMatrix(&matrix);
             depth = RotAverage4(&vertices[0], &vertices[1], &vertices[2], &vertices[3],
-                (long *)&quad.x0, (long *)&quad.x1,
-                (long *)&quad.x2, (long *)&quad.x3, &interpolation, &flag);
+                (PSXLONG *)&quad.x0, (PSXLONG *)&quad.x1,
+                (PSXLONG *)&quad.x2, (PSXLONG *)&quad.x3, &interpolation, &flag);
             if (depth >= 0 && flag >= 0) {
                 GsSortPoly(&quad, ot, (u16)depth);
             }

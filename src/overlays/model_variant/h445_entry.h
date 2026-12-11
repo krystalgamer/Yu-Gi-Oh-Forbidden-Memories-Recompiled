@@ -16,10 +16,10 @@
  * depth and the width's screen offset. */
 typedef struct {
     SVECTOR a[13];
-    long sa[13];
+    PSXLONG sa[13];
     s32 angle[13];
     SVECTOR b[13];
-    long sb[13];
+    PSXLONG sb[13];
     s32 width[13];
     CVECTOR inner, outer;
     VECTOR scale;
@@ -54,9 +54,9 @@ typedef struct {
     s32 frame_count;
     u32 elapsed, animation;
     s32 step, fade;
-    ModelVariantGrowConfig *config;
+    ModelVariantGrowConfig *G32 config;
     u32 field_3550;
-    GsCOORDUNIT *parts[3];
+    GsCOORDUNIT *G32 parts[3];
     s32 angle, scale, wave, intensity, ribbon_wave, ribbon_phase;
     s16 field_3578, field_357A;
     s32 ring_offset_angle;

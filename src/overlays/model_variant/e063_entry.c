@@ -16,13 +16,13 @@ s32 FrenchModelVariant132_HandleRequest(FrenchModel132State *context, s32 comman
     SVECTOR vertices[4];
     DVECTOR projected[34];
     u16 depths[34], interpolation[34], flags[34];
-    long flag, parameter;
+    PSXLONG flag, parameter;
     GsOT *ot;
     FrenchModel132Config *config;
     SVECTOR *point;
     s32 i, j, time, value, step;
     s16 third;
-    long depth;
+    PSXLONG depth;
 
     memset(&rotation, 0, 8);
     memset(&position, 0, 8);
@@ -110,8 +110,8 @@ s32 FrenchModelVariant132_HandleRequest(FrenchModel132State *context, s32 comman
                 ScaleMatrix(&matrix, &scale);
                 GsSetLsMatrix(&matrix);
                 depth = RotAverage4(&vertices[0], &vertices[1], &vertices[2], &vertices[3],
-                    (long *)&quad.x0, (long *)&quad.x1,
-                    (long *)&quad.x2, (long *)&quad.x3, &parameter, &flag);
+                    (PSXLONG *)&quad.x0, (PSXLONG *)&quad.x1,
+                    (PSXLONG *)&quad.x2, (PSXLONG *)&quad.x3, &parameter, &flag);
                 value = time * 8 / config->particle_duration;
                 setUV4(&quad, value % 4 * 32, value / 4 * 32,
                     value % 4 * 32 + 31, value / 4 * 32,

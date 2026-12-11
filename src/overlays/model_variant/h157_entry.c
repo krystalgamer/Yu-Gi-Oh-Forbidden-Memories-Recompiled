@@ -21,7 +21,7 @@ s32 ModelVariant157_HandleRequest(Model157UsState *context, s32 command)
     VECTOR scale;
     SVECTOR vertices[4];
     SVECTOR origin, target;
-    long flag, interpolation;
+    PSXLONG flag, interpolation;
     GsOT *ot;
     s32 step;
     SVECTOR *spin, *path;
@@ -167,8 +167,8 @@ s32 ModelVariant157_HandleRequest(Model157UsState *context, s32 command)
             ScaleMatrix(&matrix, &scale);
             GsSetLsMatrix(&matrix);
             x = RotAverage4(&vertices[0], &vertices[1], &vertices[2], &vertices[3],
-                (long *)&quad.x0, (long *)&quad.x1,
-                (long *)&quad.x2, (long *)&quad.x3, &interpolation, &flag);
+                (PSXLONG *)&quad.x0, (PSXLONG *)&quad.x1,
+                (PSXLONG *)&quad.x2, (PSXLONG *)&quad.x3, &interpolation, &flag);
             if (x >= 0 && flag >= 0) {
                 GsSortPoly(&quad, ot, x);
             }
@@ -235,8 +235,8 @@ s32 ModelVariant157_HandleRequest(Model157UsState *context, s32 command)
                 ScaleMatrix(&matrix, &scale);
                 GsSetLsMatrix(&matrix);
                 x = RotAverage4(&vertices[0], &vertices[1], &vertices[2], &vertices[3],
-                    (long *)&quad.x0, (long *)&quad.x1,
-                    (long *)&quad.x2, (long *)&quad.x3, &interpolation, &flag);
+                    (PSXLONG *)&quad.x0, (PSXLONG *)&quad.x1,
+                    (PSXLONG *)&quad.x2, (PSXLONG *)&quad.x3, &interpolation, &flag);
                 if (x >= 0 && flag >= 0) {
                     GsSortPoly(&quad, ot, x);
                 }
@@ -270,8 +270,8 @@ s32 ModelVariant157_HandleRequest(Model157UsState *context, s32 command)
         corner = work->quads;
         for (k = 0; k < 4; corner++, k++) {
             x = RotAverage4((*corner)[0], (*corner)[1], (*corner)[2], (*corner)[3],
-                (long *)&quad.x0, (long *)&quad.x1,
-                (long *)&quad.x2, (long *)&quad.x3, &interpolation, &flag);
+                (PSXLONG *)&quad.x0, (PSXLONG *)&quad.x1,
+                (PSXLONG *)&quad.x2, (PSXLONG *)&quad.x3, &interpolation, &flag);
             if (x >= 0 && flag >= 0) {
                 GsSortPoly(&quad, ot, x);
             }

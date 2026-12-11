@@ -23,9 +23,9 @@ void FrenchModelVariant458_DrawStrands(EntryState458 *context)
     MATRIX m;
     MATRIX ls;
     GsCOORDINATE2 coord;
-    long flags[6][9];
-    long p;
-    long flag;
+    PSXLONG flags[6][9];
+    PSXLONG p;
+    PSXLONG flag;
     EntryState458 *work;
     POLY_FT4 *poly;
     GsOT *ot;

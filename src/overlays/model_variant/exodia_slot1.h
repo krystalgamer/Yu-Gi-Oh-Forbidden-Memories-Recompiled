@@ -59,9 +59,9 @@ typedef struct {
     s32 angles[2];
     u32 frame_count, frame, animation_frame;
     s32 step, fade;
-    ExodiaSecondEntryConfig *config;
+    ExodiaSecondEntryConfig *G32 config;
     u32 field_C78;
-    GsCOORDUNIT *parts[3];
+    GsCOORDUNIT *G32 parts[3];
     u32 field_C88;
     ModelVariantSpiralParams petal;
     s16 field_C94, field_C96;

@@ -34,7 +34,7 @@ typedef struct {
  * 55-vertex dome and its colours, 48 bursts of four sparks, the 48 dome
  * spins, four texture words, the completion flag and the elapsed time. */
 typedef struct {
-    Model143UsConfig *config;
+    Model143UsConfig *G32 config;
     SVECTOR grid[169];
     CVECTOR colours[169];
     SVECTOR ring[32];

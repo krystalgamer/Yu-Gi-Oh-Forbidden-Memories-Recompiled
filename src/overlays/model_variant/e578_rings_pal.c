@@ -9,8 +9,8 @@ void FrenchModelVariant402_DrawRings(FrenchVariant412EntryState *context)
     MATRIX matrix;
     MATRIX light;
     GsCOORDINATE2 coordinate;
-    long interpolation;
-    long flag;
+    PSXLONG interpolation;
+    PSXLONG flag;
     FrenchVariant402EntryRing *ring = work->rings;
     GsOT *ot;
     POLY_GT4 *quad;
@@ -53,8 +53,8 @@ void FrenchModelVariant402_DrawRings(FrenchVariant412EntryState *context)
         for (j = 0; j < 4; j++) {
             depth = RotTransPers4(&ring->points[j], &ring->points[4 + j],
                                  &ring->points[8 + j], &ring->points[12 + j],
-                                 (long *)&quad->x0, (long *)&quad->x1,
-                                 (long *)&quad->x2, (long *)&quad->x3,
+                                 (PSXLONG *)&quad->x0, (PSXLONG *)&quad->x1,
+                                 (PSXLONG *)&quad->x2, (PSXLONG *)&quad->x3,
                                  &interpolation, &flag);
             setRGB0(quad, 0, 64, 192);
             setRGB1(quad, 0, 64, 192);

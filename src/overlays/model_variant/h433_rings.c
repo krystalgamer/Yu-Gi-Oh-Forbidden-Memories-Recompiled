@@ -10,12 +10,12 @@
  * delay slot as in the retail code. */
 void ModelVariant433_DrawRings(Variant433EntryState *context)
 {
-    long p;
+    PSXLONG p;
     SVECTOR rot;
     Variant433EntryState *work;
     GsOT *ot;
     VECTOR scale;
-    long flag;
+    PSXLONG flag;
     MATRIX m;
     MATRIX ls;
     s32 ang1;
@@ -33,7 +33,7 @@ void ModelVariant433_DrawRings(Variant433EntryState *context)
     s32 row;
     SVECTOR *edge;
     s32 wave;
-    long flags[16][9];
+    PSXLONG flags[16][9];
     s32 level;
     s32 radius;
     s32 half_radius;

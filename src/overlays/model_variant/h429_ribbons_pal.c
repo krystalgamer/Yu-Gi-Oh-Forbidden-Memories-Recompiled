@@ -10,8 +10,8 @@ void FrenchModelVariant446_DrawRibbons(EntryState446 *context)
     MATRIX m;
     MATRIX ls;
     GsCOORDINATE2 coord;
-    long p;
-    long flag;
+    PSXLONG p;
+    PSXLONG flag;
     EntryState446 *work;
     EntryPulse446 *timing;
     GsOT *ot;

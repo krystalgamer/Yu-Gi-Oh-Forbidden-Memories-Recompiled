@@ -23,10 +23,10 @@ void SpanishModelVariant472_DrawSpiral(EntryState455 *context)
     MATRIX m;
     MATRIX ls;
     GsCOORDINATE2 coord;
-    long p;
-    long flag;
+    PSXLONG p;
+    PSXLONG flag;
 #ifndef MODEL_VARIANT472_SPIRAL_DIRECT_PREVIOUS
-    long *previous;
+    PSXLONG *previous;
 #endif
     EntryState455 *work;
     GsOT *ot;

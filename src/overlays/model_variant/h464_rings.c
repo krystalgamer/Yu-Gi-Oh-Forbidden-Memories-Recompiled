@@ -8,8 +8,8 @@ void FrenchModelVariant481_DrawRings(Variant464EntryState *context)
     MATRIX matrix;
     MATRIX light;
     GsCOORDINATE2 coordinate;
-    long interpolation;
-    long flag;
+    PSXLONG interpolation;
+    PSXLONG flag;
     Variant464EntryState *state = context;
     Variant464EntryBand *band;
     ModelVariantCurtain *ring = state->funnels;
@@ -87,8 +87,8 @@ void FrenchModelVariant481_DrawRings(Variant464EntryState *context)
             }
             for (k = 0; k < 16; k++) {
                 depth = RotTransPers4(&ring->a[k], &ring->a[k + 1], &ring->b[k], &ring->b[k + 1],
-                                      (long *)&quad->x0, (long *)&quad->x1,
-                                      (long *)&quad->x2, (long *)&quad->x3, &interpolation, &flag);
+                                      (PSXLONG *)&quad->x0, (PSXLONG *)&quad->x1,
+                                      (PSXLONG *)&quad->x2, (PSXLONG *)&quad->x3, &interpolation, &flag);
                 setRGB0(quad, r0, g0, b0);
                 setRGB1(quad, r0, g0, b0);
                 setRGB2(quad, r1, g1, b1);

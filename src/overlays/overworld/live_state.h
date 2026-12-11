@@ -16,11 +16,11 @@
  * object (DisplayObject_RenderSpotlightMask), the camera tween's remaining
  * frame count, the transition flags (0x80 started, 0x40 spotlight resizing,
  * 0x20 shrinking) and the four exit sprites the location record spawns. */
-extern DisplayObject *gCampaignMap_pLocationMarker;
+extern DisplayObject *G32 gCampaignMap_pLocationMarker;
 extern s32 gCampaignMap_dwTweenRefX;
 extern s32 gCampaignMap_dwTweenRefZ;
 extern s32 gCampaignMap_nTweenFramesLeft;
-extern DisplayObject *gCampaignMap_pSpotlight;
+extern DisplayObject *G32 gCampaignMap_pSpotlight;
 extern s32 gCampaignMap_dwTweenRefXStep;
 extern s32 gCampaignMap_dwTweenRefZStep;
 extern s32 gCampaignMap_dwTweenYaw;
@@ -28,7 +28,7 @@ extern s32 gCampaignMap_dwTweenPitch;
 extern u8 gCampaignMap_bTransitionFlags;
 extern s32 gCampaignMap_dwTweenYawStep;
 extern s32 gCampaignMap_dwTweenPitchStep;
-extern DisplayObject *gCampaignMap_apExitObjects[CAMPAIGN_MAP_LOCATION_OBJECT_COUNT];
+extern DisplayObject *G32 gCampaignMap_apExitObjects[CAMPAIGN_MAP_LOCATION_OBJECT_COUNT];
 extern s32 gCampaignMap_MoveState;
 extern u8 gCampaignMap_Location;
 extern u8 gCampaignMap_bEnterSceneState;

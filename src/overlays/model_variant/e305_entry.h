@@ -51,7 +51,7 @@ typedef struct {
  * debris and embers and their velocities, the smoke frames, the timers, the
  * ring scale, the ambient level, the textures, and the ring and flash colours. */
 typedef struct {
-    Model754Config *config;
+    Model754Config *G32 config;
     SVECTOR smoke[64];
     SVECTOR inner[16];
     SVECTOR outer[16];

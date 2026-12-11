@@ -25,8 +25,8 @@ void ModelVariant407_DrawPetals(Variant407EntryState *context)
     MATRIX m;
     MATRIX ls;
     GsCOORDINATE2 coord;
-    long p;
-    long flag;
+    PSXLONG p;
+    PSXLONG flag;
     Variant407EntryState *work;
     /* A second view of the state; folding it into work changes the
      * register allocation. */
@@ -104,8 +104,8 @@ void ModelVariant407_DrawPetals(Variant407EntryState *context)
             SetRotMatrix(lp);
             otz = RotTransPers4(&work->petals.v0[i], &work->petals.v1[i],
                                 &work->petals.v2[i], &work->petals.v3[i],
-                                (long *)&poly->x0, (long *)&poly->x1,
-                                (long *)&poly->x2, (long *)&poly->x3, &p, &flag);
+                                (PSXLONG *)&poly->x0, (PSXLONG *)&poly->x1,
+                                (PSXLONG *)&poly->x2, (PSXLONG *)&poly->x3, &p, &flag);
             poly->r0 = r;
             poly->g0 = g;
             poly->b0 = b;

@@ -18,8 +18,8 @@ void ModelVariant405_DrawVeils(Variant422EntryState *ctx)
     u8 unknown_stack[24];
     CVECTOR dark;
     CVECTOR light;
-    long p;
-    long flag;
+    PSXLONG p;
+    PSXLONG flag;
     Variant422EntryState *work;
     GsOT *ot;
     s32 i;
@@ -72,8 +72,8 @@ void ModelVariant405_DrawVeils(Variant422EntryState *ctx)
             GsSetLsMatrix(&ls);
             for (j = 0; j < 16; j++) {
                 RotTransPers4(&veil->inner[j], &veil->inner[j + 1], &veil->outer[j], &veil->outer[j + 1],
-                              (long *)&poly->x0, (long *)&poly->x1, (long *)&poly->x2,
-                              (long *)&poly->x3, &p, &flag);
+                              (PSXLONG *)&poly->x0, (PSXLONG *)&poly->x1, (PSXLONG *)&poly->x2,
+                              (PSXLONG *)&poly->x3, &p, &flag);
                 if (poly->x0 < 0xA0) {
                     if (buff == 0) {
                         tpage = GetTPage(2, 1, 0x140, 0);
@@ -108,8 +108,8 @@ void ModelVariant405_DrawVeils(Variant422EntryState *ctx)
                     poly->tpage = tpage;
                 }
                 otz = RotTransPers4(&veil->inner[j], &veil->inner[j + 1], &veil->middle[j], &veil->middle[j + 1],
-                                    (long *)&poly->x0, (long *)&poly->x1, (long *)&poly->x2,
-                                    (long *)&poly->x3, &p, &flag);
+                                    (PSXLONG *)&poly->x0, (PSXLONG *)&poly->x1, (PSXLONG *)&poly->x2,
+                                    (PSXLONG *)&poly->x3, &p, &flag);
                 SetSemiTrans(poly, 1);
                 SetShadeTex(poly, 0);
                 poly->r0 = light.r;

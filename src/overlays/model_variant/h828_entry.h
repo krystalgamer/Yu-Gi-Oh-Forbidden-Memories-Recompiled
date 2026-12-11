@@ -19,7 +19,7 @@
  * spark frames, the debris frame, the spark count, the camera sequence, the
  * ambient level, the ray scale, the textures and the burst colour. */
 typedef struct {
-    ModelVariantBurstConfig *config;
+    ModelVariantBurstConfig *G32 config;
     SVECTOR rays[64];
     SVECTOR sparks[16];
     SVECTOR debris[8];

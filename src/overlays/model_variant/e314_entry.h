@@ -23,7 +23,7 @@ typedef struct {
 } FrenchModel782Config;
 
 typedef struct {
-    FrenchModel782Config *config;
+    FrenchModel782Config *G32 config;
     SVECTOR origin;
     SVECTOR debris_positions[16];
     u8 unknown_08C[0x180];

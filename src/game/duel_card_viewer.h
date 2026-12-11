@@ -48,9 +48,9 @@ extern u16 gDuel_wViewerCardID;
  * adds 0x0E.
  *
  * DuelScene_UpdateFieldActions also writes it and is still assembly. */
-extern DisplayObject *gDuel_pCardViewerBackground;
+extern DisplayObject *G32 gDuel_pCardViewerBackground;
 extern u8 gDuel_bCardViewerYOffset;
-extern DisplayObject *gDuel_pCardViewerCard;
-extern DuelEffectChannel *gDuel_pCardViewerTextBox;
+extern DisplayObject *G32 gDuel_pCardViewerCard;
+extern DuelEffectChannel *G32 gDuel_pCardViewerTextBox;
 
 #endif

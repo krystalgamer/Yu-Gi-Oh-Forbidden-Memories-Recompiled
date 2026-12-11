@@ -22,7 +22,7 @@ typedef struct {
     s32 unknown_0C;
     u16 elapsed, duration;
     u8 unknown_14, unknown_15[3];
-    GsCOORDUNIT *coord;
+    GsCOORDUNIT *G32 coord;
     SVECTOR rotation;
     VECTOR scale;
     VECTOR position;

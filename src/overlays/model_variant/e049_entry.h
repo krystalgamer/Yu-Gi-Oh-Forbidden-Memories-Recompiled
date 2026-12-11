@@ -38,7 +38,7 @@ typedef struct {
  * joint, the spark offsets, each burst's rotation, the ring trail index, the
  * three textures, the completion flag and the elapsed time. */
 typedef struct {
-    Model101Config *config;
+    Model101Config *G32 config;
     SVECTOR points[128];
     SVECTOR sparks[64];
     SVECTOR rotations[8];

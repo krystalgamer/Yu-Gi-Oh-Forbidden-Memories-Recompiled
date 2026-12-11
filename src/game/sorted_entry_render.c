@@ -573,8 +573,8 @@ u32 *Model_DrawFogTexturedQuads(GsARGUNIT_NORMAL *arg)
  * sorted_entry_render_commons subsegment places it at the retail addresses. */
 u32 gModel_dwFogBaseColor;
 u32 gModel_dwFogDrawFlags;
-SortedEntry *gSortedEntry_pBase;
-SortedEntry *gSortedEntry_pCursor;
+SortedEntry *G32 gSortedEntry_pBase;
+SortedEntry *G32 gSortedEntry_pCursor;
 u32 gSortedEntry_nCount;
 u32 gSortedEntry_nSortedCount;
 

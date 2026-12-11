@@ -10,8 +10,8 @@ void FrenchModelVariant471_DrawQuadGroup(Variant454EntryState *context)
     MATRIX matrix;
     MATRIX light;
     GsCOORDINATE2 coordinate;
-    long interpolation;
-    long flag;
+    PSXLONG interpolation;
+    PSXLONG flag;
     GsOT *ot;
     Variant454EntryState *state = context;
     Variant454EntryGroup *group = state->groups;
@@ -72,8 +72,8 @@ void FrenchModelVariant471_DrawQuadGroup(Variant454EntryState *context)
                 ScaleMatrix(&light, &scale);
                 SetRotMatrix(&light);
                 depth = RotTransPers4(&group->v0[j], &group->v1[j], &group->v2[j], &group->v3[j],
-                                     (long *)&polygon->x0, (long *)&polygon->x1,
-                                     (long *)&polygon->x2, (long *)&polygon->x3,
+                                     (PSXLONG *)&polygon->x0, (PSXLONG *)&polygon->x1,
+                                     (PSXLONG *)&polygon->x2, (PSXLONG *)&polygon->x3,
                                      &interpolation, &flag);
                 polygon->r0 = red;
                 polygon->g0 = green;

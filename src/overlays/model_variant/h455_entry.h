@@ -47,15 +47,15 @@ typedef struct {
 typedef struct {
     u8 unknown_00[0x20];
     SVECTOR a[4];
-    long sa[4];
+    PSXLONG sa[4];
     s32 angle[4];
     SVECTOR b[4];
-    long sb[4];
+    PSXLONG sb[4];
     s32 width[4];
     CVECTOR outer[4];
     CVECTOR inner[4];
     u8 unknown_C0[4];
-    long flag[4];
+    PSXLONG flag[4];
     s32 otz[4];
     s16 ox[4];
     s16 oy[4];
@@ -79,9 +79,9 @@ typedef struct {
     VECTOR origin;
     ModelVariantAim aim;
     ModelVariantClock clock;
-    EntryConfig455 *config;
+    EntryConfig455 *G32 config;
     u32 field_2F00;
-    GsCOORDUNIT *parts[3];
+    GsCOORDUNIT *G32 parts[3];
     s16 field_2F10, field_2F12, field_2F14, field_2F16;
     s32 field_2F18, spiral_size, spiral_angle, field_2F24, field_2F28, spin, field_2F30;
     SVECTOR camera_offset;

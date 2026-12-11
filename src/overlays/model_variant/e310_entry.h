@@ -39,7 +39,7 @@ typedef struct {
  * edges, the cone quad, the beam's vertical scale, the ambient level, the
  * textures, the timers, the ring frame and the beam colour. */
 typedef struct {
-    Model761Config *config;
+    Model761Config *G32 config;
     SVECTOR beam[4];
     SVECTOR offset;
     SVECTOR inner[9];

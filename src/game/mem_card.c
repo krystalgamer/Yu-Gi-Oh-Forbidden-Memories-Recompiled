@@ -37,14 +37,14 @@ u8 gMemCardWork_OperationMode;
 s32 gMemCardWork_nRequestResult;
 u16 gMemCardWork_wFlags;
 u8 gMemCardWork_OperationState;
-u8 *gMemCard_pPrimaryTransferCursor;
+u8 *G32 gMemCard_pPrimaryTransferCursor;
 u8 gSaveData_AllowIdentityBypass;
 u8 gMemCardWork_bOperationResult;
-DisplayObject *gMemCard_pDialogObject;
+DisplayObject *G32 gMemCard_pDialogObject;
 u8 gMemCardDialog_BlockCount;
 u8 gMemCardWork_bSlotIndex;
 u8 gMemCardDialog_StepIndex;
-u8 *gMemCard_pSecondaryTransferCursor;
+u8 *G32 gMemCard_pSecondaryTransferCursor;
 s32 gMemCardWork_nCompletedRequest;
 u8 gSaveData_LoadPairState;
 u8 gMemCardDialog_OperationState;
@@ -52,8 +52,8 @@ u8 gMemCardDialog_RetryCounter;
 u8 gSaveData_PairSetupState;
 u8 gMemCardDialog_ChannelIndex;
 u8 gMemCardDialog_Outcome;
-long gMemCardDialog_SyncCommand;
-long gMemCardDialog_SyncResult;
+PSXLONG gMemCardDialog_SyncCommand;
+PSXLONG gMemCardDialog_SyncResult;
 u8 gMemCardDialog_Port;
 u16 gMemCard_wDialogFlags;
 
@@ -1179,7 +1179,7 @@ void MemCardDialog_SetMessage(s32 value, s32 bits)
 
 void MemCardDialog_UpdateLoad(void)
 {
-    long files;
+    PSXLONG files;
     s32 message;
 
     switch (gMemCardDialog_OperationState & MEM_CARD_DIALOG_STEP_MASK) {
@@ -1241,7 +1241,7 @@ void MemCardDialog_UpdateLoad(void)
             gMemCardDialog_OperationState |= MEM_CARD_DIALOG_FLAG_RESULT_READY;
             MemCardDialog_SetMessage(0xD5, 0);
             MemCardReadFile(gMemCardDialog_Port, gMemCardDialog_FileNameBuffer,
-                            (unsigned long *)gMemCard_pPrimaryTransferCursor,
+                            (unsigned PSXLONG *)gMemCard_pPrimaryTransferCursor,
                             gMemCardDialog_TransferOffset,
                             gMemCardDialog_TransferSize);
             gMemCard_wDialogFlags |= MEM_CARD_DIALOG_FLAG_IO_PENDING;
@@ -1350,10 +1350,10 @@ void MemCardDialog_StepLoadUnprompted(void)
    marker, state 4 choice direction and state 5 flow used by the US build. */
 void MemCardDialog_UpdateSave(void)
 {
-    long cmds;
-    long result;
-    long apl;
-    long files;
+    PSXLONG cmds;
+    PSXLONG result;
+    PSXLONG apl;
+    PSXLONG files;
     s32 needed;
     s32 polled;
     s32 mode;
@@ -1627,7 +1627,7 @@ void MemCardDialog_UpdateSave(void)
             }
             MemCardDialog_SetMessage(message, 0);
             MemCardWriteFile(0, gMemCardDialog_FileNameBuffer,
-                             (unsigned long *)gMemCard_pPrimaryTransferCursor,
+                             (unsigned PSXLONG *)gMemCard_pPrimaryTransferCursor,
                              gMemCardDialog_TransferOffset,
                              gMemCardDialog_TransferSize);
             gMemCard_wDialogFlags |= MEM_CARD_DIALOG_FLAG_IO_PENDING;
@@ -1716,7 +1716,7 @@ void MemCardDialog_UpdateSave(void)
      takes full words, so the count's unknown upper bits need no mask there. */
 void MemCardDialog_UpdateSave(void)
 {
-    long files;
+    PSXLONG files;
     s32 needed;
     s32 result;
     s32 mode;
@@ -1923,7 +1923,7 @@ void MemCardDialog_UpdateSave(void)
             gMemCardDialog_OperationState |= MEM_CARD_DIALOG_FLAG_RESULT_READY;
             MemCardDialog_SetMessage(0xD6, 0);
             MemCardWriteFile(0, gMemCardDialog_FileNameBuffer,
-                             (unsigned long *)gMemCard_pPrimaryTransferCursor,
+                             (unsigned PSXLONG *)gMemCard_pPrimaryTransferCursor,
                              gMemCardDialog_TransferOffset,
                              gMemCardDialog_TransferSize);
             gMemCard_wDialogFlags |= MEM_CARD_DIALOG_FLAG_IO_PENDING;
@@ -2010,7 +2010,7 @@ void MemCardDialog_StepAlternateSave(void)
 
 void MemCardDialog_UpdateTradeSave(void)
 {
-    long files;
+    PSXLONG files;
     u8 *record;
     s32 state;
 
@@ -2130,11 +2130,11 @@ void MemCardDialog_UpdateTradeSave(void)
                 gMemCardDialog_OperationState &= ~MEM_CARD_DIALOG_FLAG_RESULT_CREATED;
                 if (gMemCardDialog_Port != 0) {
                     MemCardWriteFile(gMemCardDialog_Port, gMemCardDialog_FileNameBuffer,
-                                     (unsigned long *)gMemCard_pSecondaryTransferCursor,
+                                     (unsigned PSXLONG *)gMemCard_pSecondaryTransferCursor,
                                      gMemCardDialog_TransferOffset, 0x80);
                 } else {
                     MemCardWriteFile(gMemCardDialog_Port, gMemCardDialog_FileNameBuffer,
-                                     (unsigned long *)gMemCard_pPrimaryTransferCursor,
+                                     (unsigned PSXLONG *)gMemCard_pPrimaryTransferCursor,
                                      gMemCardDialog_TransferOffset, 0x80);
                 }
                 gMemCard_wDialogFlags |= MEM_CARD_DIALOG_FLAG_IO_PENDING;

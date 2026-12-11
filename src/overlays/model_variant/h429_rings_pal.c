@@ -14,8 +14,8 @@ void SpanishModelVariant446_DrawRings(EntryState446 *context)
     MATRIX m;
     MATRIX ls;
     GsCOORDINATE2 coord;
-    long p;
-    long flag;
+    PSXLONG p;
+    PSXLONG flag;
     EntryState446 *work;
     EntryPulse446 *pulse;
     POLY_GT4 *poly;
@@ -122,8 +122,8 @@ void SpanishModelVariant446_DrawRings(EntryState446 *context)
             for (j = 0; j < 16; j++) {
                 depth = RotTransPers4(&ring->a[j], &ring->a[j + 1],
                                       &ring->b[j], &ring->b[j + 1],
-                                      (long *)&poly->x0, (long *)&poly->x1,
-                                      (long *)&poly->x2, (long *)&poly->x3, &p, &flag);
+                                      (PSXLONG *)&poly->x0, (PSXLONG *)&poly->x1,
+                                      (PSXLONG *)&poly->x2, (PSXLONG *)&poly->x3, &p, &flag);
                 poly->r0 = ir;
                 poly->g0 = ig;
                 poly->b0 = ib;

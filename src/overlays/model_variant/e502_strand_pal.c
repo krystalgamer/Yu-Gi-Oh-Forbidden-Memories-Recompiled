@@ -9,8 +9,8 @@ void FrenchModelVariant336_DrawStrand(Variant336EntryState *context)
     MATRIX m;
     MATRIX ls;
     GsCOORDINATE2 coord;
-    long p;
-    long flag;
+    PSXLONG p;
+    PSXLONG flag;
     Variant336EntryState *work;
     GsLINE *line;
     ModelVariantStrandWide *strand;
@@ -60,8 +60,8 @@ void FrenchModelVariant336_DrawStrand(Variant336EntryState *context)
                 line->attribute = 0x50000000;
                 RotTransPers4(&strand->point[j], &strand->point[j + 1],
                               &strand->point[j], &strand->point[j + 1],
-                              (long *)&line->x0, (long *)&line->x1,
-                              (long *)&line->x0, (long *)&line->x1,
+                              (PSXLONG *)&line->x0, (PSXLONG *)&line->x1,
+                              (PSXLONG *)&line->x0, (PSXLONG *)&line->x1,
                               &p, &flag);
                 line->g = 0x40;
                 line->r = 0;

@@ -127,9 +127,9 @@ extern DuelCardStagingBuffer gDuel_abCardStagingBuffer;
 /* A pointer into the staging buffer read as bytes, as the BGR555 pixels a
  * GPU readback stores, or as the words LoadImage2/StoreImage2 transfer. */
 typedef union {
-    u8 *bytes;
-    u16 *pixels;
-    u32 *words;
+    u8 *G32 bytes;
+    u16 *G32 pixels;
+    u32 *G32 words;
 } DuelCardStagingPointer;
 
 extern u16 gDuel_awCombinedDeckCardIds[];

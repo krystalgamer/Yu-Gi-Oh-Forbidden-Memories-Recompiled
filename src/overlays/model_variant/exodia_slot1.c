@@ -175,12 +175,12 @@ s32 ModelExodia_HandleSecondRequest(ExodiaSecondEntryState *point, s32 command)
         work->angles[1] = -ratan2(work->view_delta.vz, work->view_delta.vx) - 1024;
         GsSetLsMatrix(Model_GetLightSourceMatrix());
         setVector(&position, work->matrix.t[0], work->matrix.t[1], work->matrix.t[2]);
-        RotTransPers(&position, (long *)&projection.projected,
+        RotTransPers(&position, (PSXLONG *)&projection.projected,
                      (&projection.interpolation), (&projection.flag));
         screen_x = projection.projected.vx;
         screen_y = projection.projected.vy;
         setVector(&target, work->target.vx, work->target.vy, work->target.vz);
-        RotTransPers(&target, (long *)&projection.target,
+        RotTransPers(&target, (PSXLONG *)&projection.target,
                      (&projection.interpolation), (&projection.flag));
         setVector(&work->target, 0, -4000, -6000);
         dx = projection.target.vx - screen_x;
@@ -341,9 +341,9 @@ void ModelExodia_DrawRings(ExodiaSecondEntryState *context)
         for (j = 0; j < 4; j++) {
             RotTransPers4(&ring->points[j], &ring->points[j + 4],
                           &ring->points[j + 8], &ring->points[j + 12],
-                          (long *)&quad->x0, (long *)&quad->x1,
-                          (long *)&quad->x2, (long *)&quad->x3,
-                          (long *)&interpolation, (long *)&flag);
+                          (PSXLONG *)&quad->x0, (PSXLONG *)&quad->x1,
+                          (PSXLONG *)&quad->x2, (PSXLONG *)&quad->x3,
+                          (PSXLONG *)&interpolation, (PSXLONG *)&flag);
 #ifdef MODEL_EXODIA_USA
             /* The US build stores the projected corners back in place. */
             setXY4(quad, quad->x0, quad->y0, quad->x1, quad->y1,
@@ -366,8 +366,8 @@ void ModelExodia_DrawPetals(ExodiaSecondEntryState *ctx)
     MATRIX m;
     MATRIX ls;
     GsCOORDINATE2 coord;
-    long p;
-    long flag;
+    PSXLONG p;
+    PSXLONG flag;
     ExodiaSecondEntryState *work;
     GsOT *ot;
     s16 i;
@@ -593,9 +593,9 @@ void ModelExodia_DrawBeam(ExodiaSecondEntryState *context)
                 SetRotMatrix(&screen);
                 beam->depth[j] = RotTransPers3(&beam->outer[j],
                     &beam->center[j], &beam->inner[j],
-                    (long *)&beam->projected[0][j], (long *)&beam->projected[1][j],
-                    (long *)&beam->projected[2][j], (long *)&interpolation,
-                    (long *)&beam->flags[j]);
+                    (PSXLONG *)&beam->projected[0][j], (PSXLONG *)&beam->projected[1][j],
+                    (PSXLONG *)&beam->projected[2][j], (PSXLONG *)&interpolation,
+                    (PSXLONG *)&beam->flags[j]);
             }
         }
         beam = work->beams;

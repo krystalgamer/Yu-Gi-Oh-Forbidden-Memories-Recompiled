@@ -44,9 +44,9 @@ typedef struct {
     ModelVariantAim aim;
     ModelVariantClock clock;
     ModelVariantSpiralParams spiral;
-    SpanishVariant438EntryConfig *config;
+    SpanishVariant438EntryConfig *G32 config;
     u8 unknown_22B8[4];
-    GsCOORDUNIT *parts[3];
+    GsCOORDUNIT *G32 parts[3];
     s16 index, field_22CA;
     CVECTOR color_22CC, color_22D0;
     s32 ring_angle;

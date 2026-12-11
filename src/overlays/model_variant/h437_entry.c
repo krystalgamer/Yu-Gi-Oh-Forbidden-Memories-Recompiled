@@ -37,7 +37,7 @@ s32 ModelVariant437_HandleRequest(Variant437State *context, s32 command)
     MATRIX unused[2];
     SVECTOR point, target;
     VECTOR squared;
-    long screen, interpolation, flag, aim_screen;
+    PSXLONG screen, interpolation, flag, aim_screen;
     Variant437Config *config;
     u16 tpage, clut;
     u16 flat_tpage, flat_clut;

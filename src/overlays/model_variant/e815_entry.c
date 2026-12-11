@@ -25,11 +25,11 @@ s32 ModelVariant632_HandleRequest(Model632State *context, s32 command)
     GsCOORDUNIT unit;
     ModelVariantViewSnapshotBytes view;
     SVECTOR corners[4];
-    long interpolation, flag;
+    PSXLONG interpolation, flag;
     s32 result, step, inactive;
     s32 i, j, k;
     u32 tex;
-    long depth;
+    PSXLONG depth;
     s32 value;
 
     work = context;
@@ -324,8 +324,8 @@ s32 ModelVariant632_HandleRequest(Model632State *context, s32 command)
                         work->flares[i][j].head.u, work->flares[i][j].head.v + 31,
                         work->flares[i][j].head.u + 31, work->flares[i][j].head.v + 31);
                     depth = RotAverage4(&work->square[0], &work->square[1], &work->square[2], &work->square[3],
-                        (long *)&work->flat.x0, (long *)&work->flat.x1,
-                        (long *)&work->flat.x2, (long *)&work->flat.x3,
+                        (PSXLONG *)&work->flat.x0, (PSXLONG *)&work->flat.x1,
+                        (PSXLONG *)&work->flat.x2, (PSXLONG *)&work->flat.x3,
                         &interpolation, &flag);
                     if (flag >= 0) {
                         GsSortPoly(&work->flat, Graphics_GetDefaultOrderingTable(), (u16)depth);
@@ -381,7 +381,7 @@ s32 ModelVariant632_HandleRequest(Model632State *context, s32 command)
                             work->dot.r = work->spheres[i].head.color[0];
                             work->dot.g = work->spheres[i].head.color[1];
                             work->dot.b = work->spheres[i].head.color[2];
-                            depth = RotTransPers(&work->grid[j][k], (long *)&work->dot.x0, &interpolation, &flag);
+                            depth = RotTransPers(&work->grid[j][k], (PSXLONG *)&work->dot.x0, &interpolation, &flag);
                             work->dot.x1 = work->dot.x0;
                             work->dot.y1 = work->dot.y0;
                             if (flag >= 0) {
@@ -466,8 +466,8 @@ s32 ModelVariant632_HandleRequest(Model632State *context, s32 command)
                         + (work->trail[i + 1].first.vz - work->trail[i + 1].second.vz) / 2
                             * rsin(((i + 1) << 10) / 10) / 4096);
                 depth = RotAverage4(&corners[0], &corners[1], &corners[2], &corners[3],
-                    (long *)&work->strip.x0, (long *)&work->strip.x1,
-                    (long *)&work->strip.x2, (long *)&work->strip.x3,
+                    (PSXLONG *)&work->strip.x0, (PSXLONG *)&work->strip.x1,
+                    (PSXLONG *)&work->strip.x2, (PSXLONG *)&work->strip.x3,
                     &interpolation, &flag);
                 if (flag >= 0) {
                     GsSortPoly(&work->strip, Graphics_GetDefaultOrderingTable(), (u16)depth);

@@ -15,9 +15,9 @@ s32 FrenchModelVariant197_HandleRequest(ModelVariantBeamRingState *context, s32 
     u16 depths[66];
     u16 interpolation[66];
     u16 flags[66];
-    long flag;
-    long p;
-    long depth;
+    PSXLONG flag;
+    PSXLONG p;
+    PSXLONG depth;
     ModelVariantBeamRingState *state;
     GsOT *ot;
     ModelVariantBeamRingConfig *config;
@@ -174,8 +174,8 @@ s32 FrenchModelVariant197_HandleRequest(ModelVariantBeamRingState *context, s32 
                 ScaleMatrix(&matrix, &scale);
                 GsSetLsMatrix(&matrix);
                 depth = RotAverage4(&corners[0], &corners[1], &corners[2], &corners[3],
-                                    (long *)&quad.x0, (long *)&quad.x1,
-                                    (long *)&quad.x2, (long *)&quad.x3, &p, &flag);
+                                    (PSXLONG *)&quad.x0, (PSXLONG *)&quad.x1,
+                                    (PSXLONG *)&quad.x2, (PSXLONG *)&quad.x3, &p, &flag);
                 if (depth >= 0 && flag >= 0) {
                     GsSortPoly(&quad, ot, depth & 0xFFFF);
                 }

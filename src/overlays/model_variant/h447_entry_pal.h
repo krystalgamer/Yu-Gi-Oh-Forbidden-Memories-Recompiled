@@ -19,7 +19,7 @@ typedef struct {
  * inner and outer colours, the scale, per-quad depth and staggered progress. */
 typedef struct {
     SVECTOR points[6];
-    long projected[3][2];
+    PSXLONG projected[3][2];
     CVECTOR inner[2], outer[2];
     VECTOR scale;
     s16 field_68, field_6A;
@@ -47,9 +47,9 @@ typedef struct {
     MATRIX matrix;
     ModelVariantAim aim;
     ModelVariantClock clock;
-    FrenchVariant464EntryConfig *config;
+    FrenchVariant464EntryConfig *G32 config;
     u32 field_1C30;
-    GsCOORDUNIT *parts[3];
+    GsCOORDUNIT *G32 parts[3];
     s32 timing_index;
     s16 field_1C44, field_1C46, width, field_1C4A;
     s32 field_1C4C, field_1C50;

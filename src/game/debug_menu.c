@@ -76,12 +76,12 @@ u16 gDebug_nLastBgmId;
 s8 gDebug_bEditorRow;
 u16 D_8009B2DE;
 u8 gDebug_bEditorRowCount;
-DisplayObject *gDebugMenu_pCursorQuad;
+DisplayObject *G32 gDebugMenu_pCursorQuad;
 u8 gDebugMenu_bLastMapId;
 s8 gDebug_bEditorDigit;
 u8 gDebug_bEditorFlags;
 u8 gDebugMenu_bStep;
-char *gDebug_pszEditorFormat;
+char *G32 gDebug_pszEditorFormat;
 u8 gDebugMenu_bPage;
 s8 gDebugMenu_bCursor;
 

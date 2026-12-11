@@ -254,7 +254,7 @@ extern GraphicsFrameBuffer gGraphics_aFrameBuffers[];
 /* Host compilers reject an array of incomplete type; the native build declares
  * it in graphics_frame_buffer.h, after the layout. */
 
-extern GraphicsFrameBuffer *gGraphics_pActiveFrameBuffer;
+extern GraphicsFrameBuffer *G32 gGraphics_pActiveFrameBuffer;
 
 /* The other half of that pair, the one the comment above refers to:
  *

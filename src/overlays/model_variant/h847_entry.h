@@ -46,7 +46,7 @@ typedef struct {
  * ring scales, the ambient level, the textures, and the ring, flash and
  * trail colours. */
 typedef struct {
-    Model847Config *config;
+    Model847Config *G32 config;
     SVECTOR unknown_4[64][2];
     SVECTOR inner[16];
     SVECTOR outer[16];

@@ -7,6 +7,6 @@
 extern void DuelEffect_RunExodiaBurst(void *work, s32 phase);
 extern const VECTOR gDuelEffect_ExodiaInitialScale;
 /* The zero-terminated card-object list the field collectors fill. */
-extern struct DisplayObject *gDuelEffect_CardObjectScratchWords[21];
+extern struct DisplayObject *G32 gDuelEffect_CardObjectScratchWords[21];
 
 #endif

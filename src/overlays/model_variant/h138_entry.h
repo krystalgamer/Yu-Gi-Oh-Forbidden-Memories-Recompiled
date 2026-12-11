@@ -20,7 +20,7 @@
  * spin angle, three texture words, the completion flag and the elapsed
  * time. */
 typedef struct {
-    ModelVariantWaveConfig *config;
+    ModelVariantWaveConfig *G32 config;
     SVECTOR grid[169];
     CVECTOR colours[169];
     CVECTOR ring[153];

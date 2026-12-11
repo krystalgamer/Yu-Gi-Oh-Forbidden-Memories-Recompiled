@@ -22,9 +22,9 @@ void FrenchModelVariant449_DrawRibbons(Variant432EntryState *context)
     MATRIX m;
     MATRIX ls;
     GsCOORDINATE2 coord;
-    long flags[4][17];
-    long interpolation;
-    long flag;
+    PSXLONG flags[4][17];
+    PSXLONG interpolation;
+    PSXLONG flag;
     Variant432EntryState *work;
     GsOT *ot;
     s16 i;

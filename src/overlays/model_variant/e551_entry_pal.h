@@ -30,10 +30,10 @@ typedef struct {
     SVECTOR upper[3];
     SVECTOR center[3];
     SVECTOR lower[3];
-    long projected[3][3];
+    PSXLONG projected[3][3];
     s16 field_6C, field_6E;
     s32 field_70;
-    long flags[3];
+    PSXLONG flags[3];
     s32 depth[3];
 } Variant385EntryTube;
 
@@ -48,12 +48,12 @@ typedef struct {
  * projection flags kept between the widths and the depths. */
 typedef struct {
     SVECTOR a[2];
-    long sa[2];
+    PSXLONG sa[2];
     s32 angle[2];
     SVECTOR b[2];
-    long sb[2];
+    PSXLONG sb[2];
     s32 width[2];
-    long flag[2];
+    PSXLONG flag[2];
     s32 otz[2];
     u16 ox[2];
     u16 oy[2];
@@ -75,9 +75,9 @@ typedef struct {
     MATRIX matrix;
     ModelVariantAim aim;
     ModelVariantClock clock;
-    Variant385EntryConfig *config;
+    Variant385EntryConfig *G32 config;
     u8 unknown_1004[4];
-    GsCOORDUNIT *parts[3];
+    GsCOORDUNIT *G32 parts[3];
     s32 index;
     CVECTOR inner, outer;
     s16 field_1020, field_1022, field_1024, field_1026;

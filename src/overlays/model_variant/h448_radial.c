@@ -11,8 +11,8 @@ void ModelVariant448_DrawRadialDisc(Variant448EntryState *context)
     MATRIX m;
     MATRIX ls;
     GsCOORDINATE2 coord;
-    long p;
-    long flag;
+    PSXLONG p;
+    PSXLONG flag;
     GsOT *ot;
     s32 i;
     Variant448EntryState *work;
@@ -46,8 +46,8 @@ void ModelVariant448_DrawRadialDisc(Variant448EntryState *context)
     for (i = 0; i < 1; i++, rec++) {
         for (j = 0; j < 16; j++) {
             otz = RotTransPers3(&rec->inner[0], &rec->inner[j + 2], &rec->inner[j + 1],
-                                (long *)&tri->x0, (long *)&tri->x1,
-                                (long *)&tri->x2, &p, &flag);
+                                (PSXLONG *)&tri->x0, (PSXLONG *)&tri->x1,
+                                (PSXLONG *)&tri->x2, &p, &flag);
             tri->r0 = rec->center.r;
             tri->g0 = rec->center.g;
             tri->b0 = rec->center.b;
@@ -62,8 +62,8 @@ void ModelVariant448_DrawRadialDisc(Variant448EntryState *context)
             }
             otz = RotTransPers4(&rec->inner[j + 1], &rec->inner[j + 2],
                                 &rec->outer[j], &rec->outer[j + 1],
-                                (long *)&quad->x0, (long *)&quad->x1,
-                                (long *)&quad->x2, (long *)&quad->x3, &p, &flag);
+                                (PSXLONG *)&quad->x0, (PSXLONG *)&quad->x1,
+                                (PSXLONG *)&quad->x2, (PSXLONG *)&quad->x3, &p, &flag);
             quad->r0 = rec->middle.r;
             quad->g0 = rec->middle.g;
             quad->b0 = rec->middle.b;

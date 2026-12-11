@@ -8,9 +8,9 @@ void FrenchModelVariant452_DrawStreamers(Variant452EntryState *context)
     MATRIX m;
     MATRIX ls;
     GsCOORDINATE2 coord;
-    long flags[16][5];
-    long p;
-    long flag;
+    PSXLONG flags[16][5];
+    PSXLONG p;
+    PSXLONG flag;
     Variant452EntryState *work;
     ModelVariantSheet *sheet;
     GsOT *ot;

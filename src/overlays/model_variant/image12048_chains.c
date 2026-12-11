@@ -8,9 +8,9 @@ void FrenchModelVariant403_DrawChains(Model386State *context)
     MATRIX matrix;
     MATRIX light;
     GsCOORDINATE2 coordinate;
-    long flags[3][9];
-    long interpolation;
-    long flag;
+    PSXLONG flags[3][9];
+    PSXLONG interpolation;
+    PSXLONG flag;
     Model386State *state = context;
     Chains12048Chain *chain = state->chains;
     POLY_FT4 *poly;

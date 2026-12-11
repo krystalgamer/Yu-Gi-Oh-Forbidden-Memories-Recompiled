@@ -16,8 +16,8 @@ void ModelVariant321_DrawRibbon(Variant338EntryState *context)
     MATRIX m;
     MATRIX ls;
     GsCOORDINATE2 coord;
-    long p;
-    long flag;
+    PSXLONG p;
+    PSXLONG flag;
     Variant338EntryState *work;
     GsOT *ot;
     s16 i;

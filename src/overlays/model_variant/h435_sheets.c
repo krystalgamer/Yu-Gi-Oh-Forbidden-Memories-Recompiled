@@ -8,8 +8,8 @@ void FrenchModelVariant452_DrawSheets(Variant452EntryState *context)
     MATRIX matrix;
     MATRIX local;
     GsCOORDINATE2 coord;
-    long p;
-    long flag;
+    PSXLONG p;
+    PSXLONG flag;
     Variant452EntryState *work = context;
     ModelVariantSheet *sheet = work->sheets;
     GsOT *ot;
@@ -47,8 +47,8 @@ void FrenchModelVariant452_DrawSheets(Variant452EntryState *context)
         for (k = 0; k < 4; k++) {
             depth = RotTransPers4(
                 &sheet->v0[k], &sheet->v1[k], &sheet->v2[k], &sheet->v3[k],
-                (long *)&poly->x0, (long *)&poly->x1,
-                (long *)&poly->x2, (long *)&poly->x3,
+                (PSXLONG *)&poly->x0, (PSXLONG *)&poly->x1,
+                (PSXLONG *)&poly->x2, (PSXLONG *)&poly->x3,
                 &p, &flag);
             poly->r0 = sheet->inner.r;
             poly->g0 = sheet->inner.g;

@@ -21,7 +21,7 @@ typedef struct {
 } Model116Config;
 
 typedef struct {
-    Model116Config *config;
+    Model116Config *G32 config;
     SVECTOR ring[16];
     SVECTOR dots[128];
     SVECTOR sprites[64];

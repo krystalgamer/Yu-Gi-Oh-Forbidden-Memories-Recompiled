@@ -74,12 +74,12 @@
 /* Zero-initialized and common (this unit builds with
    gcc_2_8_1_g0_split_comm); each layout's value_setup_commons subsegment
    places them at that image's addresses. */
-DisplayObject *gTwoPlayerDuel_pBackground;
-DisplayObject *gTwoPlayerDuel_pSetupPanel;
-DisplayObject *gTwoPlayerDuel_apSetupCursors[3];
+DisplayObject *G32 gTwoPlayerDuel_pBackground;
+DisplayObject *G32 gTwoPlayerDuel_pSetupPanel;
+DisplayObject *G32 gTwoPlayerDuel_apSetupCursors[3];
 u8 gTwoPlayerDuel_abSetupChoices[3];
 ValueSetupEntry gTwoPlayerDuel_aSetupEntries[2];
-u8 *gTwoPlayerDuel_pSetupToggle;
+u8 *G32 gTwoPlayerDuel_pSetupToggle;
 
 void MainMenu_StartValueSetup(u16 *first, u16 *second, u8 *toggle)
 {

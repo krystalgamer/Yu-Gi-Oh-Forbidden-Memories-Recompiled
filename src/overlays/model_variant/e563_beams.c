@@ -16,8 +16,8 @@ void FrenchModelVariant397_DrawBeams(Variant380EntryState *context)
     MATRIX m;
     MATRIX ls;
     GsCOORDINATE2 coord;
-    long p;
-    long flag;
+    PSXLONG p;
+    PSXLONG flag;
     Variant380EntryState *work;
     ModelVariantSheetSet *sheet;
     Variant380EntryBeam *beam;

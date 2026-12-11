@@ -38,9 +38,9 @@ typedef struct {
     VECTOR offsets[64];
     VECTOR view_delta;
     ModelVariantClock clock;
-    ModelVariantSwarmWebConfig *config;
+    ModelVariantSwarmWebConfig *G32 config;
     u32 field_3758;
-    GsCOORDUNIT *parts[3];
+    GsCOORDUNIT *G32 parts[3];
     s16 field_3768, field_376A;
     s32 sweep;
     s16 field_3770, field_3772;

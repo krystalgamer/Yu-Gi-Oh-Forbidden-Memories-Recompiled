@@ -19,7 +19,7 @@
  * whose halves the drawers subtract and shift. */
 typedef union {
     DVECTOR point;
-    long packed;
+    PSXLONG packed;
 } ModelVariantScreenPoint;
 
 /* A colour that the header 751-847 entries fade and also test as one word:
@@ -255,7 +255,7 @@ typedef struct {
  * GsGetLsUnit. The screen-wide flashes and fades (e.g. headers 668 and 683)
  * draw a flat fill and only set coord. */
 typedef struct {
-    GsCOORDUNIT *coord;
+    GsCOORDUNIT *G32 coord;
     SVECTOR rotation;
     VECTOR scale;
     VECTOR position;
@@ -287,7 +287,7 @@ typedef struct {
     u8 u, v, unknown_06[2];
     s32 mode;
     u16 elapsed, duration;
-    GsCOORDUNIT *coord;
+    GsCOORDUNIT *G32 coord;
     SVECTOR rotation;
     VECTOR scale;
     VECTOR position;
@@ -452,13 +452,13 @@ typedef struct {
  * per point the depth and the flag word RotTransPers3 writes. */
 typedef struct {
     SVECTOR a[5], b[5], c[5];
-    long sa[5], sb[5], sc[5];
+    PSXLONG sa[5], sb[5], sc[5];
     CVECTOR ca[5], cb[5];
     VECTOR scale;
     s16 field_EC, field_EE;
     s32 field_F0;
     s32 otz[5];
-    long flag[5];
+    PSXLONG flag[5];
 } ModelVariantBandShort;
 
 /* One 0x1C8-byte colour band: three rows of nine points and the screen
@@ -469,9 +469,9 @@ typedef struct {
     SVECTOR a[9];
     SVECTOR b[9];
     SVECTOR c[9];
-    long sa[9];
-    long sb[9];
-    long sc[9];
+    PSXLONG sa[9];
+    PSXLONG sb[9];
+    PSXLONG sc[9];
     CVECTOR inner[9], outer[9];
     VECTOR scale;
     s16 field_19C, field_19E;
@@ -485,15 +485,15 @@ typedef struct {
     SVECTOR a[9];
     SVECTOR b[9];
     SVECTOR c[9];
-    long sa[9];
-    long sb[9];
-    long sc[9];
+    PSXLONG sa[9];
+    PSXLONG sb[9];
+    PSXLONG sc[9];
     CVECTOR inner[9], outer[9];
     VECTOR scale;
     s16 field_19C, field_19E;
     s32 field_1A0;
     s32 otz[9];
-    long flag[9];
+    PSXLONG flag[9];
 } ModelVariantColorBandPadded;
 
 /* One 0x74-byte ribbon of header 418: a two-point spine, a copy of it moved
@@ -503,13 +503,13 @@ typedef struct {
  * draw pass; header 418 projects into a local flag and leaves it unused. */
 typedef struct {
     SVECTOR a[2];
-    long sa[2];
+    PSXLONG sa[2];
     s32 angle[2];
     SVECTOR b[2];
-    long sb[2];
+    PSXLONG sb[2];
     s32 width[2];
     u8 unknown_40[0x1C];
-    long flag[2];
+    PSXLONG flag[2];
     s32 otz[2];
     u16 ox[2];
     u16 oy[2];
@@ -520,10 +520,10 @@ typedef struct {
  * between the widths and the depths. */
 typedef struct {
     SVECTOR a[2];
-    long sa[2];
+    PSXLONG sa[2];
     s32 angle[2];
     SVECTOR b[2];
-    long sb[2];
+    PSXLONG sb[2];
     s32 width[2];
     u8 unknown_40[0x1C];
     s32 otz[2];
@@ -551,10 +551,10 @@ typedef struct {
  * count, a state, a length, a position and the depth and screen offsets. */
 typedef struct {
     SVECTOR a[11];
-    long sa[11];
+    PSXLONG sa[11];
     s32 angle[11];
     SVECTOR b[11];
-    long sb[11];
+    PSXLONG sb[11];
     s32 width[11];
     CVECTOR inner, outer;
     VECTOR scale;
@@ -571,7 +571,7 @@ typedef struct {
  * each fan. */
 typedef struct {
     SVECTOR points[3][2];
-    long projected[3][2];
+    PSXLONG projected[3][2];
     CVECTOR color;
     s32 scale[3];
     u8 unknown_58[4];
@@ -656,10 +656,10 @@ typedef struct {
  * screen offset. */
 typedef struct {
     SVECTOR a[13];
-    long sa[13];
+    PSXLONG sa[13];
     s32 angle[13];
     SVECTOR b[13];
-    long sb[13];
+    PSXLONG sb[13];
     s32 width[13];
     u8 unknown_01A0[0x34];
     CVECTOR color[13];
@@ -695,7 +695,7 @@ typedef struct {
  * projected screen point of the target. */
 typedef struct {
     DVECTOR projected;
-    long interpolation, flag;
+    PSXLONG interpolation, flag;
     DVECTOR target;
 } ModelVariantProjection;
 
@@ -704,7 +704,7 @@ typedef struct {
  * >> 16 to get the screen delta. */
 typedef struct {
     DVECTOR projected;
-    long interpolation, flag, target;
+    PSXLONG interpolation, flag, target;
 } ModelVariantPackedProjection;
 
 /* One 0x90-byte fan record: a centre point and two rings of five points
@@ -729,15 +729,15 @@ typedef struct {
 typedef struct {
     u8 unknown00[0x10];
     SVECTOR a[2];
-    long sa[2];
+    PSXLONG sa[2];
     s32 angle[2];
     SVECTOR b[2];
-    long sb[2];
+    PSXLONG sb[2];
     s32 width[2];
     CVECTOR inner[2];
     CVECTOR outer[2];
     u8 unknown60[4];
-    long flag[2];
+    PSXLONG flag[2];
     s32 otz[2];
     s16 ox[2];
     s16 oy[2];
@@ -751,10 +751,10 @@ typedef struct {
  * turned a quarter, and the projected width, (s16)sb[k] - (s16)sa[k]. */
 typedef struct {
     SVECTOR a[17];
-    long sa[17];
+    PSXLONG sa[17];
     s32 angle[17];
     SVECTOR b[17];
-    long sb[17];
+    PSXLONG sb[17];
     s32 width[17];
 } ModelVariantStripSpine;
 
@@ -774,15 +774,15 @@ typedef struct {
  * screen offset. */
 typedef struct {
     SVECTOR a[17];
-    long sa[17];
+    PSXLONG sa[17];
     s32 angle[17];
     SVECTOR b[17];
-    long sb[17];
+    PSXLONG sb[17];
     s32 width[17];
     u8 unknown220[0x44];
     CVECTOR color[17];
     s32 field_2A8;
-    long flag[17];
+    PSXLONG flag[17];
     s32 otz[17];
     s16 ox[17];
     s16 oy[17];
@@ -809,7 +809,7 @@ typedef struct {
  * centre, a 66-point double ring, five texture words, the completion flag,
  * the elapsed time and a frame count. */
 typedef struct {
-    ModelVariantGatherConfig *config;
+    ModelVariantGatherConfig *G32 config;
     SVECTOR positions[64];
     SVECTOR targets[64];
     SVECTOR centre;
@@ -837,10 +837,10 @@ typedef struct {
  * the ribbons of headers 373 and 383). */
 typedef struct {
     SVECTOR points[2];
-    long screen[2];
+    PSXLONG screen[2];
     s32 angles[2];
     SVECTOR offset_points[2];
-    long offset_screen[2];
+    PSXLONG offset_screen[2];
     s32 projected_width[2];
     u8 unknown_40[0x1C];
     s32 depth[2];
@@ -857,10 +857,10 @@ typedef struct {
 typedef struct {
     u8 unknown_00[0x18];
     SVECTOR a[3];
-    long sa[3];
+    PSXLONG sa[3];
     s32 angle[3];
     SVECTOR b[3];
-    long sb[3];
+    PSXLONG sb[3];
     s32 width[3];
     CVECTOR inner[3], outer[3];
     u8 unknown_90[4];
@@ -1012,10 +1012,10 @@ typedef struct {
 typedef struct {
     u8 unknown_00[0x10];
     SVECTOR points[2];
-    long projected[2];
+    PSXLONG projected[2];
     s32 angle[2];
     SVECTOR edges[2];
-    long edge_projected[2];
+    PSXLONG edge_projected[2];
     s32 width[2];
     CVECTOR inner[2];
     CVECTOR outer[2];
@@ -1105,7 +1105,7 @@ typedef struct {
  * scale, the elapsed time, the phase, the live particle count, the particle
  * rise speeds and ages, the ambient level and the particle texture. */
 typedef struct {
-    ModelVariantGlideConfig *config;
+    ModelVariantGlideConfig *G32 config;
     VECTOR offset;
     VECTOR velocity;
     SVECTOR particles[128];
@@ -1136,7 +1136,7 @@ typedef struct {
  * moving counts, the trail lengths and heads, the ambient level, the two
  * textures and the sprite levels. */
 typedef struct {
-    ModelVariantFlightConfig *config;
+    ModelVariantFlightConfig *G32 config;
     SVECTOR pos[8];
     SVECTOR step[8];
     SVECTOR angle[8];
@@ -1253,10 +1253,10 @@ typedef struct {
  * entries clear, and per point the depth and the width's screen offset. */
 typedef struct {
     SVECTOR a[17];
-    long sa[17];
+    PSXLONG sa[17];
     s32 angle[17];
     SVECTOR b[17];
-    long sb[17];
+    PSXLONG sb[17];
     s32 width[17];
     u8 unknown_220[0x44];
     CVECTOR color[17];
@@ -1275,7 +1275,7 @@ typedef struct {
     u8 u, unknown_05;
     u16 elapsed, duration;
     u16 unknown_0A;
-    GsCOORDUNIT *coord;
+    GsCOORDUNIT *G32 coord;
     VECTOR position;
 } ModelVariantSpark;
 
@@ -1308,7 +1308,7 @@ typedef struct {
  * outer colours, then a scale vector and the segment depths. */
 typedef struct {
     SVECTOR start[3], middle[3], end[3];
-    long start_screen[3], middle_screen[3], end_screen[3];
+    PSXLONG start_screen[3], middle_screen[3], end_screen[3];
     s32 offset[3];
     CVECTOR inner[3], outer[3];
     VECTOR scale;
@@ -1334,7 +1334,7 @@ typedef struct {
  * the elapsed time, the command group (command / 100) and the completion
  * flag. */
 typedef struct {
-    ModelVariantBeamParticleConfig *config;
+    ModelVariantBeamParticleConfig *G32 config;
     SVECTOR ring[14];
     SVECTOR origin;
     SVECTOR particles[32];
@@ -1373,7 +1373,7 @@ typedef struct {
  * slot's position, a 66-point double ring, this slot's position, two
  * texture words, the time and the completion flag. */
 typedef struct {
-    ModelVariantBeamRingConfig *config;
+    ModelVariantBeamRingConfig *G32 config;
     SVECTOR beams[32];
     SVECTOR opponent;
     SVECTOR ring[66];
@@ -1559,16 +1559,16 @@ typedef struct {
  * the width's screen offset. */
 typedef struct {
     SVECTOR a[17];
-    long sa[17];
+    PSXLONG sa[17];
     s32 angle[17];
     SVECTOR b[17];
-    long sb[17];
+    PSXLONG sb[17];
     s32 width[17];
     ModelVariantStripStyle style;
     u8 unknown_240[0x2C8 - 0x240];
     VECTOR velocity;
     s32 otz[17];
-    long flag[17];
+    PSXLONG flag[17];
     s16 ox[17];
     s16 oy[17];
 } ModelVariantSpineRibbon;
@@ -1605,12 +1605,12 @@ typedef struct {
  * a colour, a scale and the two depths. */
 typedef struct {
     SVECTOR points[3][2];
-    long projected[3][2];
+    PSXLONG projected[3][2];
     CVECTOR color;
     VECTOR scale;
     s16 field_5C, field_5E;
     s32 field_60;
-    long depth[2];
+    PSXLONG depth[2];
 } ModelVariantScaledStrip;
 
 /* One 0xE-byte command row of headers 669 and 681: the start delay, the age
@@ -1625,7 +1625,7 @@ typedef struct {
 
 /* One triangle of headers 76 and 143: pointers to its three vertices. */
 typedef struct {
-    SVECTOR *a, *b, *c;
+    SVECTOR *G32 a, *G32 b, *G32 c;
 } ModelVariantFace;
 
 /* A six-point fan (a centre and five rim points), five outer points, four
@@ -1696,7 +1696,7 @@ typedef struct {
  * and inner rings, three textures, a frame counter, whether the hit has been
  * reported and the elapsed time. */
 typedef struct {
-    ModelVariantFunnelConfig *config;
+    ModelVariantFunnelConfig *G32 config;
     SVECTOR angles[32];
     SVECTOR speeds[32];
     SVECTOR rings[66];
@@ -1722,7 +1722,7 @@ typedef struct {
  * positions, two texture words, the completion flag, the elapsed time and
  * the frame count. */
 typedef struct {
-    ModelVariantTravelBurstConfig *config;
+    ModelVariantTravelBurstConfig *G32 config;
     SVECTOR positions[64];
     SVECTOR targets[64];
     SVECTOR bursts[64];
@@ -1750,7 +1750,7 @@ typedef struct {
  * rising burst offsets, the texture words (153 packs nine images, 178 two),
  * the completion flag and the elapsed time. */
 typedef struct {
-    ModelVariantRisingBurstConfig *config;
+    ModelVariantRisingBurstConfig *G32 config;
     SVECTOR positions[64];
     SVECTOR targets[64];
     SVECTOR burst_offsets[4];
@@ -1782,7 +1782,7 @@ typedef struct {
  * scales, the camera step counter, the two texture words, the elapsed time,
  * the number of points started and the tint flag. */
 typedef struct {
-    ModelVariantFanShellConfig *config;
+    ModelVariantFanShellConfig *G32 config;
     SVECTOR positions[16];
     SVECTOR dots[64];
     s32 scales[64];
@@ -1823,7 +1823,7 @@ typedef struct {
  * ambient level, the textures, the band colours, the glow colour, the flash
  * and spoke brightness and the spoke colour. */
 typedef struct {
-    ModelVariantBandSpokeConfig *config;
+    ModelVariantBandSpokeConfig *G32 config;
     SVECTOR tips[2];
     u16 stage;
     u32 elapsed;
@@ -1869,7 +1869,7 @@ typedef struct {
  * spark ages, the elapsed time, the frame, the ambient level, the spark
  * count, the phase, the burst count, the textures and the burst colours. */
 typedef struct {
-    ModelVariantSparkBurstConfig *config;
+    ModelVariantSparkBurstConfig *G32 config;
     SVECTOR sparks[64];
     SVECTOR bursts[64];
     SVECTOR tips[64][16];
@@ -1907,12 +1907,12 @@ typedef struct {
  * the grid's 16 quads, the burst heading, three texture words, the
  * completion flag, the trail head, the elapsed time and a frame count. */
 typedef struct {
-    ModelVariantGridBeamConfig *config;
+    ModelVariantGridBeamConfig *G32 config;
     SVECTOR trail[8];
     SVECTOR grid[25];
     SVECTOR ring[17];
     SVECTOR rings[66];
-    SVECTOR *quads[16][4];
+    SVECTOR *G32 quads[16][4];
     s16 heading, unknown_4A6;
     u32 texture[3];
     u8 completed, head, unknown_4B6[2];
@@ -1924,10 +1924,10 @@ typedef struct {
  * screen offset from an origin to a target: both packed screen points, and
  * the interpolation value and flag the two calls share. */
 typedef struct {
-    long origin;
-    long interpolation;
-    long flag;
-    long target;
+    PSXLONG origin;
+    PSXLONG interpolation;
+    PSXLONG flag;
+    PSXLONG target;
 } ModelVariantTargetProjection;
 
 #endif

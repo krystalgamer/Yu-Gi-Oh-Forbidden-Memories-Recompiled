@@ -17,8 +17,8 @@ void ModelVariant458_DrawRibbons(Variant475EntryState *context)
     MATRIX m;
     MATRIX ls;
     GsCOORDINATE2 coord;
-    long p;
-    long flag;
+    PSXLONG p;
+    PSXLONG flag;
     Variant475EntryState *work;
     GsOT *ot;
     s16 i;

@@ -8,8 +8,8 @@ void FrenchModelVariant582_DrawArcs(EntryState469 *context)
     MATRIX matrix;
     MATRIX light;
     GsCOORDINATE2 coordinate;
-    long interpolation;
-    long flag;
+    PSXLONG interpolation;
+    PSXLONG flag;
     EntryState469 *state = context;
     Arcs582Group *group = state->arcs;
     GsGLINE *line = &state->line;
@@ -101,8 +101,8 @@ void FrenchModelVariant582_DrawArcs(EntryState469 *context)
                     line->attribute = 0x50000000;
                     depth = RotTransPers3(&group->near_points[k][m], &group->far_points[k][m],
                                          &group->near_points[k][m],
-                                         (long *)&line->x0, (long *)&line->x1,
-                                         (long *)&line->x0, &interpolation, &flag);
+                                         (PSXLONG *)&line->x0, (PSXLONG *)&line->x1,
+                                         (PSXLONG *)&line->x0, &interpolation, &flag);
                     setRGB0(line, 160, 0, 160);
                     setRGB1(line, 8, 0, 8);
                     if (depth >= 0 && flag >= 0) {

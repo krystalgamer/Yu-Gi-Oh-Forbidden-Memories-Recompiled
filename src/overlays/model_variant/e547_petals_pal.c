@@ -13,8 +13,8 @@ void FrenchModelVariant388_DrawPetals(Variant388EntryState *context)
     MATRIX m;
     MATRIX ls;
     GsCOORDINATE2 coord;
-    long p;
-    long flag;
+    PSXLONG p;
+    PSXLONG flag;
     Variant388EntryState *work;
     GsOT *ot;
     s16 i;

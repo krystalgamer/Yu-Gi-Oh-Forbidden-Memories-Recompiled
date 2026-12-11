@@ -9,9 +9,9 @@ void FrenchModelVariant400_DrawStreamers(Variant400EntryState *context)
     MATRIX m;
     MATRIX ls;
     GsCOORDINATE2 coord;
-    long flags[2][17];
-    long p;
-    long flag;
+    PSXLONG flags[2][17];
+    PSXLONG p;
+    PSXLONG flag;
     ModelVariantMovingRibbon *ribbon;
     POLY_FT4 *poly;
     GsOT *ot;

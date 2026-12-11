@@ -44,8 +44,8 @@
    gcc_2_8_1_g0_split_comm); each layout's trade_screen_commons subsegment
    places it at that image's addresses. gTrade_abCursorRow is only
    halfword-aligned there, as common storage allows. */
-DisplayObject *gTrade_pBackground;
-DisplayObject *gTrade_pStatsModeDisplay;
+DisplayObject *G32 gTrade_pBackground;
+DisplayObject *G32 gTrade_pStatsModeDisplay;
 MainMenuSlot gTrade_aCardSlots[2];
 #ifndef MEMORIES_PC
 /* PC: gTrade_aWorkingCards is gTrade_aInventory (trade_helpers.h), rows of

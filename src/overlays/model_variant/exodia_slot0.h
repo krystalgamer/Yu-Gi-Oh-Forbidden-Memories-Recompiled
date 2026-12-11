@@ -49,9 +49,9 @@ typedef struct {
     u32 frame_count, frame, animation_frame;
     s32 step;
     u32 field_460;
-    ExodiaEntryConfig *config;
+    ExodiaEntryConfig *G32 config;
     u32 field_468;
-    GsCOORDUNIT *parts[3];
+    GsCOORDUNIT *G32 parts[3];
     s16 field_478, field_47A, field_47C, field_47E;
     s32 field_480, progress, spoke_scale, field_48C, spoke_width, spoke_angle;
     s32 field_498, field_49C, field_4A0, field_4A4, field_4A8, field_4AC;

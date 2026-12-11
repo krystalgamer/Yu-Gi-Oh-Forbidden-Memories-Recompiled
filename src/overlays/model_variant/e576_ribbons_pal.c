@@ -23,9 +23,9 @@ void FrenchModelVariant410_DrawRibbons(Variant410EntryState *context)
     MATRIX matrix;
     MATRIX light;
     GsCOORDINATE2 coordinate;
-    long flags[9][17];
-    long interpolation;
-    long flag;
+    PSXLONG flags[9][17];
+    PSXLONG interpolation;
+    PSXLONG flag;
     Variant410EntryState *work;
     GsOT *ot;
     s16 i;
@@ -99,10 +99,10 @@ void FrenchModelVariant410_DrawRibbons(Variant410EntryState *context)
                 if (k == 16) {
                     ribbon->offsets.otz[k] = RotTransPers4(&ribbon->points[k - 1], &ribbon->points[k],
                                                    &ribbon->points[k - 1], &ribbon->points[k],
-                                                   (long *)&ribbon->screen[k - 1], (long *)&ribbon->screen[k],
-                                                   (long *)&ribbon->screen[k - 1], (long *)&ribbon->screen[k],
+                                                   (PSXLONG *)&ribbon->screen[k - 1], (PSXLONG *)&ribbon->screen[k],
+                                                   (PSXLONG *)&ribbon->screen[k - 1], (PSXLONG *)&ribbon->screen[k],
                                                    &interpolation, &flags[i][k]);
-                    RotTransPers(&ribbon->edges[k], (long *)&ribbon->edge_screen[k], &interpolation, &flag);
+                    RotTransPers(&ribbon->edges[k], (PSXLONG *)&ribbon->edge_screen[k], &interpolation, &flag);
                     dx = RIBBONS410_CLOSING(screen).point.vx - ribbon->screen[k - 1].point.vx;
                     dy = RIBBONS410_CLOSING(screen).point.vy - ribbon->screen[k - 1].point.vy;
                     ribbon->angle[k] = ratan2(dy, dx) - 3072;
@@ -112,10 +112,10 @@ void FrenchModelVariant410_DrawRibbons(Variant410EntryState *context)
                 } else {
                     ribbon->offsets.otz[k] = RotTransPers4(&ribbon->points[k], &ribbon->points[k + 1],
                                                    &ribbon->points[k], &ribbon->points[k + 1],
-                                                   (long *)&ribbon->screen[k], (long *)&ribbon->screen[k + 1],
-                                                   (long *)&ribbon->screen[k], (long *)&ribbon->screen[k + 1],
+                                                   (PSXLONG *)&ribbon->screen[k], (PSXLONG *)&ribbon->screen[k + 1],
+                                                   (PSXLONG *)&ribbon->screen[k], (PSXLONG *)&ribbon->screen[k + 1],
                                                    &interpolation, &flags[i][k]);
-                    RotTransPers(&ribbon->edges[k], (long *)&ribbon->edge_screen[k], &interpolation, &flag);
+                    RotTransPers(&ribbon->edges[k], (PSXLONG *)&ribbon->edge_screen[k], &interpolation, &flag);
 #ifdef MODEL_VARIANT410_RIBBONS_FOLDED_NEXT
                     /* Dead store, overwritten below: it only lengthens the CDK
                      * compiler's projection loop, which keeps the flag-row

@@ -23,11 +23,11 @@ void SpanishModelVariant437_DrawStreamers(Variant437EntryState *context)
     MATRIX m;
     MATRIX ls;
     GsCOORDINATE2 coord;
-    long status[3][13];
-    long p;
-    long flag;
+    PSXLONG status[3][13];
+    PSXLONG p;
+    PSXLONG flag;
 #ifndef MODEL_VARIANT437_STREAMERS_DIRECT_PREVIOUS
-    long *previous;
+    PSXLONG *previous;
 #endif
     Variant437EntryState *work;
     POLY_G4 *poly;

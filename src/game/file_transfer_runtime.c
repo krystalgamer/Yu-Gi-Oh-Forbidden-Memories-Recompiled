@@ -26,22 +26,22 @@ FileTransferDescriptor gFile_PrimaryTransferDescriptor;
 s32 gFile_anLba[8];
 volatile s32 gFile_ServiceReentryLatch;
 u16 gFile_RangeWaitCountdown;
-void (*gFile_RangeReadCallback)(void);
+void (*G32 gFile_RangeReadCallback)(void);
 volatile u32 gFile_dwTransferState;
-u32 *gFile_ReadySourceCursor;
+u32 *G32 gFile_ReadySourceCursor;
 s32 gFile_DsInitialized;
 volatile u16 gFile_wStepState;
 DiscLocation gFile_TargetLoc;
 u8 D_8009B108;
-void (*gFile_BeforePrimaryRequestCallback)(void);
+void (*G32 gFile_BeforePrimaryRequestCallback)(void);
 u8 D_8009B110;
 volatile u16 gFile_wTransferStepFlags;
 u8 gFile_ReadyEventCount;
-u8 *gFile_TransferBufferBase;
+u8 *G32 gFile_TransferBufferBase;
 CdlFILTER gFile_FilterParams;
-void (*gFile_RangePauseCallback)(void);
+void (*G32 gFile_RangePauseCallback)(void);
 volatile u16 gFile_ServiceCallGate;
-void (*gFile_SecondaryPayloadCompleteCallback)(void);
+void (*G32 gFile_SecondaryPayloadCompleteCallback)(void);
 s32 D_8009B12C;
 s32 gFile_CommandRetryCount;
 u32 gFile_dwCancelRequestState;
@@ -302,7 +302,7 @@ void File_TransferReadyCallback(u8 intr, u8 *result, u32 *unused)
         if (q->phase_remaining <= 0) {
             q->phase_size = 0;
             if (q->phase_callback != 0) {
-                q->phase_callback(q, q->phase_index++);
+                CALL32(FileTransferCallback, q->phase_callback)(q, q->phase_index++);
             }
             q->phase_remaining = q->phase_size;
         }
@@ -355,7 +355,7 @@ void File_TransferReadyCallback(u8 intr, u8 *result, u32 *unused)
         if (q->phase_remaining <= 0) {
             q->phase_size = 0;
             if (q->phase_callback != 0) {
-                q->phase_callback(q, q->phase_index++);
+                CALL32(FileTransferCallback, q->phase_callback)(q, q->phase_index++);
             }
             q->phase_remaining = q->phase_size;
         }
@@ -399,7 +399,7 @@ void File_TransferReadyCallback(u8 intr, u8 *result, u32 *unused)
         if (q->phase_remaining <= 0) {
             q->phase_size = 0;
             if (q->phase_callback != 0) {
-                q->phase_callback(q, q->phase_index++);
+                CALL32(FileTransferCallback, q->phase_callback)(q, q->phase_index++);
             }
             q->phase_remaining = q->phase_size;
         }
@@ -678,7 +678,7 @@ void File_StepActiveTransfer(void)
     if (!(gFile_dwTransferState & 0x800000)) {
         gFile_dwTransferState = gFile_dwTransferState | 0x800000;
         if (transfer->phase_callback != 0) {
-            transfer->phase_callback(transfer, transfer->phase_index++);
+            CALL32(FileTransferCallback, transfer->phase_callback)(transfer, transfer->phase_index++);
         }
         transfer->phase_remaining = transfer->phase_size;
         return;
@@ -883,7 +883,7 @@ FileTransferDescriptor *File_RequestAsyncTransfer(
         result = 0;
     } else {
         if (gFile_BeforePrimaryRequestCallback != 0) {
-            gFile_BeforePrimaryRequestCallback();
+            CALL32(void (*)(void), gFile_BeforePrimaryRequestCallback)();
         }
         File_InitTransferDescriptor(
             &gFile_PrimaryTransferDescriptor,

@@ -19,8 +19,8 @@ void FrenchModelVariant335_DrawRibbons(Model335EntryState *ctx)
     MATRIX m;
     MATRIX ls;
     GsCOORDINATE2 coord;
-    long p;
-    long flag;
+    PSXLONG p;
+    PSXLONG flag;
     Model335EntryState *work;
     ModelVariantPointSheet *sheet;
     GsOT *ot;
@@ -38,7 +38,7 @@ void FrenchModelVariant335_DrawRibbons(Model335EntryState *ctx)
     s32 dx;
     s32 dy;
     DVECTOR *previous;
-    long *projection;
+    PSXLONG *projection;
 
     work = ctx;
     ot = Graphics_GetDefaultOrderingTable();
@@ -117,8 +117,8 @@ void FrenchModelVariant335_DrawRibbons(Model335EntryState *ctx)
         for (k = 0; k < 17; k++) {
             if (k == 16) {
                 ribbon->otz[k] = RotTransPers4(&ribbon->a[15], &ribbon->a[k], &ribbon->a[15], &ribbon->a[k],
-                                              (long *)previous, &ribbon->sa[k].packed,
-                                              (long *)previous, &ribbon->sa[k].packed,
+                                              (PSXLONG *)previous, &ribbon->sa[k].packed,
+                                              (PSXLONG *)previous, &ribbon->sa[k].packed,
                                               projection, &ribbon->flag[k]);
                 RotTransPers(&ribbon->b[k], &ribbon->sb[k].packed, projection, &flag);
                 dx = ribbon->sa[k].point.vx - previous->vx;

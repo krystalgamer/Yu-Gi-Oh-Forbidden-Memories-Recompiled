@@ -18,7 +18,7 @@ s32 FrenchModelVariant107_HandleRequest(Model107State *context, s32 command)
     DISPENV display;
     DVECTOR projected[51];
     u16 depths[51], interpolation[51], flags[51];
-    long flag, depth;
+    PSXLONG flag, depth;
     s32 direction;
     GsOT *ot;
     SVECTOR *point;

@@ -21,7 +21,7 @@ void Model_ProcessType2Unit(
 {
     ModelType2Record *image_record_cursor;
     ModelType2Record *next_record_cursor;
-    unsigned long *clut_data;
+    unsigned PSXLONG *clut_data;
     u16 *palette_entry;
     GsARGUNIT_IMAGE *image_context;
     ModelType2Record *clut_record;
@@ -148,7 +148,7 @@ void Model_ProcessType2Unit(
 
     Model_GetImagePrimitiveHandler(unit->type)(scratch);
     DrawSync(0);
-    *unit->ptr = (unsigned long)GsU_00000000;
+    *unit->ptr = (unsigned PSXLONG)GsU_00000000;
 }
 
 u32 *(*Model_GetImagePrimitiveHandler(u32 v))(GsARGUNIT *)

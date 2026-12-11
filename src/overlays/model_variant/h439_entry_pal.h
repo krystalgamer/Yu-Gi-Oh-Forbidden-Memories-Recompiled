@@ -55,10 +55,10 @@ typedef struct {
  * projected width by width_scale / 1024. */
 typedef struct {
     SVECTOR a[3];
-    long sa[3];
+    PSXLONG sa[3];
     s32 angle[3];
     SVECTOR b[3];
-    long sb[3];
+    PSXLONG sb[3];
     s32 width[3];
     CVECTOR color, secondary;
     VECTOR scale;
@@ -120,9 +120,9 @@ typedef struct {
     s16 screen_x, screen_y;
     VECTOR view_delta;
     ModelVariantClock clock;
-    Variant456EntryConfig *config;
+    Variant456EntryConfig *G32 config;
     u8 unknown_2334[4];
-    GsCOORDUNIT *part;
+    GsCOORDUNIT *G32 part;
     s16 field_233C, field_233E, field_2340, field_2342;
     s32 field_2344;
     ModelVariantStreamerParams streamer;

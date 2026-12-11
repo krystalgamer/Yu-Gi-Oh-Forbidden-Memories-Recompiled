@@ -16,8 +16,8 @@ void SpanishModelVariant441_DrawRainbowSheets(Variant441EntryState *context)
     MATRIX matrix;
     MATRIX light;
     GsCOORDINATE2 coordinate;
-    long projection;
-    long flag;
+    PSXLONG projection;
+    PSXLONG flag;
     ModelVariantSheet *quad;
     GsOT *ot;
     Variant441EntryState *work;
@@ -99,8 +99,8 @@ void SpanishModelVariant441_DrawRainbowSheets(Variant441EntryState *context)
         for (k = 0; k < 4; k++) {
             depth = RotTransPers4(
                 &quad->v0[k], &quad->v1[k], &quad->v2[k], &quad->v3[k],
-                (long *)&poly->x0, (long *)&poly->x1,
-                (long *)&poly->x2, (long *)&poly->x3,
+                (PSXLONG *)&poly->x0, (PSXLONG *)&poly->x1,
+                (PSXLONG *)&poly->x2, (PSXLONG *)&poly->x3,
                 &projection, &flag);
             poly->r0 = red;
             poly->g0 = green;

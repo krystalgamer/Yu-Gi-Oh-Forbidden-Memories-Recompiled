@@ -21,12 +21,12 @@ typedef struct {
 } Model199Config;
 
 typedef struct {
-    Model199Config *config;
+    Model199Config *G32 config;
     SVECTOR rays[128];
     SVECTOR anchor;
     SVECTOR grid[9];
     SVECTOR sphere[32];
-    SVECTOR *quads[16];
+    SVECTOR *G32 quads[16];
     s32 texture[5];
     s32 elapsed;
     u8 completed;

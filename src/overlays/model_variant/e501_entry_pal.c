@@ -236,12 +236,12 @@ s32 FrenchModelVariant335_HandleRequest(Model335EntryState *context, s32 command
             work->aim.direction.vz = work->aim.target.vz - work->matrix.t[2];
             GsSetLsMatrix(Model_GetLightSourceMatrix());
             setVector(&position, work->matrix.t[0], work->matrix.t[1], work->matrix.t[2]);
-            RotTransPers(&position, (long *)&projection.projected,
+            RotTransPers(&position, (PSXLONG *)&projection.projected,
                          &projection.interpolation, &projection.flag);
             screen_x = projection.projected.vx;
             screen_y = projection.projected.vy;
             setVector(&target, work->aim.target.vx, work->aim.target.vy, work->aim.target.vz);
-            RotTransPers(&target, (long *)&projection.target,
+            RotTransPers(&target, (PSXLONG *)&projection.target,
                          &projection.interpolation, &projection.flag);
             dx = projection.target.vx - screen_x;
             dy = projection.target.vy - screen_y;

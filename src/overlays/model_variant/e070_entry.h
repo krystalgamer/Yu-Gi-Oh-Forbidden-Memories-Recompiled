@@ -38,7 +38,7 @@ typedef struct {
 } Model122Command;
 
 typedef struct {
-    Model122Command *command;
+    Model122Command *G32 command;
     SVECTOR particles[64];
     SVECTOR spray[32];
     SVECTOR dust[16];

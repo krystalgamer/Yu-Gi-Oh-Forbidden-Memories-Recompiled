@@ -9,14 +9,14 @@
 
 void DuelEffect_ProjectSubmitFt4(POLY_FT4 *packet, SVECTOR *vertices, s16 bias, u16 mode)
 {
-    long p;
-    long flag;
+    PSXLONG p;
+    PSXLONG flag;
     s32 depth;
 
     /* The GTE stores each x/y pair as one long; callers pass the bare primitive. */
     depth = RotAverage4(&vertices[0], &vertices[1], &vertices[2], &vertices[3],
-                        (long *)&packet->x0, (long *)&packet->x1,
-                        (long *)&packet->x2, (long *)&packet->x3,
+                        (PSXLONG *)&packet->x0, (PSXLONG *)&packet->x1,
+                        (PSXLONG *)&packet->x2, (PSXLONG *)&packet->x3,
                         &p, &flag);
     if (flag >= 0) {
         if (bias == 0) {
@@ -38,14 +38,14 @@ void DuelEffect_ProjectSubmitFt4(POLY_FT4 *packet, SVECTOR *vertices, s16 bias, 
 
 void DuelEffect_ProjectSubmitGt4(POLY_GT4 *packet, SVECTOR *vertices, s16 bias, u16 mode)
 {
-    long p;
-    long flag;
+    PSXLONG p;
+    PSXLONG flag;
     s32 depth;
 
     /* The GTE stores each x/y pair as one long; callers pass the bare primitive. */
     depth = RotAverage4(&vertices[0], &vertices[1], &vertices[2], &vertices[3],
-                        (long *)&packet->x0, (long *)&packet->x1,
-                        (long *)&packet->x2, (long *)&packet->x3,
+                        (PSXLONG *)&packet->x0, (PSXLONG *)&packet->x1,
+                        (PSXLONG *)&packet->x2, (PSXLONG *)&packet->x3,
                         &p, &flag);
     if (flag >= 0) {
         if (bias == 0) {
@@ -64,7 +64,7 @@ void DuelEffect_SetTransformMatrix(MATRIX *world, MATRIX *saved, SVECTOR *positi
                     SVECTOR *rotation, VECTOR *scale, u16 mode)
 {
     MATRIX matrix;
-    long flag;
+    PSXLONG flag;
 
     GsSetLsMatrix(world);
     /* RotTrans writes a VECTOR; MATRIX.t is its first three words. */

@@ -23,9 +23,9 @@ void FrenchModelVariant473_DrawRibs(EntryState473 *context)
     MATRIX m;
     MATRIX ls;
     GsCOORDINATE2 coord;
-    long p;
-    long flag;
-    long flags[5][9];
+    PSXLONG p;
+    PSXLONG flag;
+    PSXLONG flags[5][9];
     EntryState473 *work;
     GsOT *ot;
     s16 j;

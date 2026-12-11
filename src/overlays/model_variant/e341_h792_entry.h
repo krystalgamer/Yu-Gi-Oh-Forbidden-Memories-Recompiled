@@ -22,7 +22,7 @@
  * trail heads; the bolt count, the arrival flags, the phase, the ambient
  * level, the five textures and the per-bolt bolt, glow and ray colours. */
 typedef struct {
-    ModelVariantTwinBoltConfig *config;
+    ModelVariantTwinBoltConfig *G32 config;
     SVECTOR pos[2];
     SVECTOR step[2];
     SVECTOR angle[2];

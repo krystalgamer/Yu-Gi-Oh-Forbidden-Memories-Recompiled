@@ -8,8 +8,8 @@ void SpanishModelVariant472_DrawSheets(EntryState455 *context)
     MATRIX matrix;
     MATRIX light;
     GsCOORDINATE2 coordinate;
-    long interpolation;
-    long flag;
+    PSXLONG interpolation;
+    PSXLONG flag;
     EntryState455 *state = context;
     ModelVariantSheet *sheet = state->sheets;
     POLY_GT4 *polygon;
@@ -48,8 +48,8 @@ void SpanishModelVariant472_DrawSheets(EntryState455 *context)
         for (j = 0, point = sheet->v0; j < 4; j++, point++) {
             depth = RotTransPers4(point, &sheet->v1[j],
                                  &sheet->v2[j], &sheet->v3[j],
-                                 (long *)&polygon->x0, (long *)&polygon->x1,
-                                 (long *)&polygon->x2, (long *)&polygon->x3,
+                                 (PSXLONG *)&polygon->x0, (PSXLONG *)&polygon->x1,
+                                 (PSXLONG *)&polygon->x2, (PSXLONG *)&polygon->x3,
                                  &interpolation, &flag);
             polygon->r0 = sheet->inner.r;
             polygon->g0 = sheet->inner.g;

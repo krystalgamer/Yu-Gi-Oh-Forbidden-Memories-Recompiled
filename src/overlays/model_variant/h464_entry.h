@@ -23,10 +23,10 @@ typedef struct {
  * depth and the quads' half-width vector. */
 typedef struct {
     SVECTOR spine[33];
-    long screen[33];
+    PSXLONG screen[33];
     s32 heading[33];
     SVECTOR edge[33];
-    long edge_screen[33];
+    PSXLONG edge_screen[33];
     s32 length[33];
     s32 amount[33], offset[33];
     CVECTOR color[33], secondary[33];
@@ -36,7 +36,7 @@ typedef struct {
     u8 unknown_648[0x108];
     s32 direction[3];
     u8 unknown_75C[4];
-    long flag[33];
+    PSXLONG flag[33];
     s32 otz[33];
     s16 dx[33];
     s16 dy[33];
@@ -60,9 +60,9 @@ typedef struct {
     MATRIX matrix;
     ModelVariantAim aim;
     ModelVariantClock clock;
-    Variant464EntryConfig *config;
+    Variant464EntryConfig *G32 config;
     u32 field_2048;
-    GsCOORDUNIT *part;
+    GsCOORDUNIT *G32 part;
     s16 field_2050, field_2052;
     s32 width, field_2058, field_205C, field_2060, field_2064;
     s32 field_2068, field_206C, field_2070, field_2074, field_2078;

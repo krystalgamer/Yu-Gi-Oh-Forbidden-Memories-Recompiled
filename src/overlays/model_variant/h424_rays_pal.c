@@ -9,8 +9,8 @@ void SpanishModelVariant441_DrawRays(Variant441EntryState *context)
     MATRIX matrix;
     MATRIX light;
     GsCOORDINATE2 coordinate;
-    long interpolation;
-    long flag;
+    PSXLONG interpolation;
+    PSXLONG flag;
     Variant441EntryState *state = context;
     ModelVariantOffsetRay *ray = state->rays;
     ModelVariantSheet *pulse = &state->sheets[0];

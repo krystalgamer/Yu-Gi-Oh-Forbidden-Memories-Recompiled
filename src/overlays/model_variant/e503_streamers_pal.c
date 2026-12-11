@@ -8,8 +8,8 @@ void FrenchModelVariant460_DrawStreamers(Variant460EntryState *context)
     MATRIX m;
     MATRIX ls;
     GsCOORDINATE2 coord;
-    long p;
-    long flag;
+    PSXLONG p;
+    PSXLONG flag;
     Variant460EntryState *work;
     POLY_G4 *poly;
     GsOT *ot;
@@ -32,7 +32,7 @@ void FrenchModelVariant460_DrawStreamers(Variant460EntryState *context)
     s16 reach;
     s32 dx;
     s32 dy;
-    long *previous;
+    PSXLONG *previous;
 
     work = context;
     ot = Graphics_GetDefaultOrderingTable();

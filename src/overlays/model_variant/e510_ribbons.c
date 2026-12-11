@@ -13,9 +13,9 @@ void ModelVariant404_DrawRibbons(Variant404EntryState *context)
     MATRIX m;
     MATRIX ls;
     GsCOORDINATE2 coord;
-    long status[8][2];
-    long p;
-    long flag;
+    PSXLONG status[8][2];
+    PSXLONG p;
+    PSXLONG flag;
     Variant404EntryState *work;
     ModelVariantSheet *timing;
     GsOT *ot;

@@ -9,8 +9,8 @@ void SpanishModelVariant411_DrawFadingSheets(EntryState411 *context)
     MATRIX matrix;
     MATRIX light;
     GsCOORDINATE2 coordinate;
-    long interpolation;
-    long flag;
+    PSXLONG interpolation;
+    PSXLONG flag;
     EntryState411 *state = context;
     ModelVariantSheet *sheet = state->sheets;
     POLY_GT4 *quad;
@@ -55,8 +55,8 @@ void SpanishModelVariant411_DrawFadingSheets(EntryState411 *context)
         for (j = 0; j < 4; j++) {
             depth = RotTransPers4(&sheet->v0[j], &sheet->v1[j],
                                  &sheet->v2[j], &sheet->v3[j],
-                                 (long *)&quad->x0, (long *)&quad->x1,
-                                 (long *)&quad->x2, (long *)&quad->x3,
+                                 (PSXLONG *)&quad->x0, (PSXLONG *)&quad->x1,
+                                 (PSXLONG *)&quad->x2, (PSXLONG *)&quad->x3,
                                  &interpolation, &flag);
             if (state->phase >= 3 && i != 0 && state->width < 512) {
                 r = sheet->inner.r * state->width / 512;

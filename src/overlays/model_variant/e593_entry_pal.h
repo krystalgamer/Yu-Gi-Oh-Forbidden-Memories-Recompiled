@@ -26,10 +26,10 @@ typedef struct {
  * depth and the width's screen offset. */
 typedef struct {
     SVECTOR a[9];
-    long sa[9];
+    PSXLONG sa[9];
     s32 angle[9];
     SVECTOR b[9];
-    long sb[9];
+    PSXLONG sb[9];
     s32 width[9];
     CVECTOR inner[9], outer[9];
     VECTOR scale;
@@ -66,9 +66,9 @@ typedef struct {
     DVECTOR screen_delta;
     VECTOR view_delta;
     ModelVariantClock clock;
-    EntryConfig473 *config;
+    EntryConfig473 *G32 config;
     u32 field_3BF4;
-    GsCOORDUNIT *part;
+    GsCOORDUNIT *G32 part;
     s16 field_3BFC, field_3BFE;
     s32 width, field_3C04, size, field_3C0C, field_3C10, field_3C14;
     s32 intensity, field_3C1C, field_3C20, progress;

@@ -28,17 +28,17 @@ typedef struct {
  * width, projection flag, depth and screen offset. */
 typedef struct {
     SVECTOR a[13];
-    long sa[13];
+    PSXLONG sa[13];
     s32 angle[13];
     SVECTOR b[13];
-    long sb[13];
+    PSXLONG sb[13];
     s32 width[13];
     CVECTOR inner, outer;
     VECTOR scale;
     s16 field_1B8, field_1BA, field_1BC;
     u8 unknown_1BE[0x228 - 0x1BE];
     VECTOR velocity;
-    long flag[13];
+    PSXLONG flag[13];
     s32 otz[13];
     s16 ox[13];
     s16 oy[13];
@@ -61,9 +61,9 @@ typedef struct {
     s32 angles[2];
     u32 frame_count, frame, animation_frame;
     s32 step, span, fade;
-    Variant380EntryConfig *config;
+    Variant380EntryConfig *G32 config;
     u32 field_1B58;
-    GsCOORDUNIT *parts[5];
+    GsCOORDUNIT *G32 parts[5];
     s16 length[5], field_1B7A[5], mode[5], done[5];
     s16 field_1B98, field_1B9A, width;
     s32 streamer_length[5], streamer_rotation_x[5], streamer_rotation_y[5], streamer_rotation_z[5];

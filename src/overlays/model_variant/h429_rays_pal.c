@@ -17,8 +17,8 @@ void FrenchModelVariant446_DrawRays(EntryState446 *context)
     MATRIX m;
     MATRIX ls;
     GsCOORDINATE2 coord;
-    long p;
-    long flag;
+    PSXLONG p;
+    PSXLONG flag;
     EntryState446 *work;
     EntryConfig446 *timing;
     GsOT *ot;

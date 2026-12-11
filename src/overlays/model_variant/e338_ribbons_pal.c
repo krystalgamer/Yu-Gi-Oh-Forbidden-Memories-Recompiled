@@ -19,8 +19,8 @@ void FrenchModelVariant389_DrawRibbons(Model372State *context)
     MATRIX matrix;
     MATRIX light;
     GsCOORDINATE2 coordinate;
-    long interpolation;
-    long flag;
+    PSXLONG interpolation;
+    PSXLONG flag;
     Model372State *state = context;
     Model372Ribbon *ribbon;
     ModelVariantSheetSet *sheet;
@@ -115,10 +115,10 @@ void FrenchModelVariant389_DrawRibbons(Model372State *context)
             if (k == 16) {
                 ribbon->depth[k] = RotTransPers4(&ribbon->a[k - 1], &ribbon->a[k],
                                                &ribbon->a[k - 1], &ribbon->a[k],
-                                               (long *)&ribbon->sa[k - 1], (long *)&ribbon->sa[k],
-                                               (long *)&ribbon->sa[k - 1], (long *)&ribbon->sa[k],
+                                               (PSXLONG *)&ribbon->sa[k - 1], (PSXLONG *)&ribbon->sa[k],
+                                               (PSXLONG *)&ribbon->sa[k - 1], (PSXLONG *)&ribbon->sa[k],
                                                &interpolation, &ribbon->flag[k]);
-                RotTransPers(&ribbon->b[k], (long *)&ribbon->sb[k], &interpolation, &flag);
+                RotTransPers(&ribbon->b[k], (PSXLONG *)&ribbon->sb[k], &interpolation, &flag);
                 dx = (s16)RIBBONS389_SA(k, 0).packed - (s16)RIBBONS389_SA(k, -1).packed;
                 dy = (RIBBONS389_SA(k, 0).packed >> 16) - (RIBBONS389_SA(k, -1).packed >> 16);
                 ribbon->angle[k] = ratan2(dy, dx) - 1024;
@@ -128,10 +128,10 @@ void FrenchModelVariant389_DrawRibbons(Model372State *context)
             } else {
                 ribbon->depth[k] = RotTransPers4(&ribbon->a[k], &ribbon->a[k + 1],
                                                &ribbon->a[k], &ribbon->a[k + 1],
-                                               (long *)&ribbon->sa[k], (long *)&ribbon->sa[k + 1],
-                                               (long *)&ribbon->sa[k], (long *)&ribbon->sa[k + 1],
+                                               (PSXLONG *)&ribbon->sa[k], (PSXLONG *)&ribbon->sa[k + 1],
+                                               (PSXLONG *)&ribbon->sa[k], (PSXLONG *)&ribbon->sa[k + 1],
                                                &interpolation, &ribbon->flag[k]);
-                RotTransPers(&ribbon->b[k], (long *)&ribbon->sb[k], &interpolation, &flag);
+                RotTransPers(&ribbon->b[k], (PSXLONG *)&ribbon->sb[k], &interpolation, &flag);
                 dx = (s16)RIBBONS389_SA(k, 1).packed - (s16)RIBBONS389_SA(k, 0).packed;
                 dy = (RIBBONS389_SA(k, 1).packed >> 16) - (RIBBONS389_SA(k, 0).packed >> 16);
                 ribbon->angle[k] = ratan2(dy, dx) - 1024;

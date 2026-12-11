@@ -19,7 +19,7 @@ typedef struct {
 } FrenchModel173Config;
 
 typedef struct {
-    FrenchModel173Config *config;
+    FrenchModel173Config *G32 config;
     SVECTOR positions[256];
     SVECTOR offsets[256];
     SVECTOR center;

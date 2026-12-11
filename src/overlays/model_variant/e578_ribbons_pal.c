@@ -9,8 +9,8 @@ void FrenchModelVariant402_DrawRibbons(FrenchVariant412EntryState *ctx)
     MATRIX m;
     MATRIX ls;
     GsCOORDINATE2 coord;
-    long p;
-    long flag;
+    PSXLONG p;
+    PSXLONG flag;
     FrenchVariant412EntryState *work;
     FrenchVariant402EntryRing *timing;
     GsOT *ot;

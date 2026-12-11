@@ -30,7 +30,7 @@ typedef struct {
 } FrenchModel142Config;
 
 typedef struct {
-    FrenchModel142Config *config;
+    FrenchModel142Config *G32 config;
     SVECTOR history[96];
     SVECTOR dots[32];
     s32 texture[1];

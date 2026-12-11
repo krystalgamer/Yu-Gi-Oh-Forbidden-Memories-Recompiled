@@ -14,8 +14,8 @@ void SpanishModelVariant477_DrawPanels(EntryState477 *context)
     MATRIX matrix;
     MATRIX light;
     GsCOORDINATE2 coordinate;
-    long interpolation;
-    long flag;
+    PSXLONG interpolation;
+    PSXLONG flag;
     GsOT *ot;
     EntryState477 *state = context;
     ModelVariantPanel *panel = state->panels;
@@ -69,8 +69,8 @@ void SpanishModelVariant477_DrawPanels(EntryState477 *context)
                 ScaleMatrix(&light, &scale);
                 SetRotMatrix(&light);
                 depth = RotTransPers4(&panel->a[j], &panel->b[j], &panel->c[j], &panel->d[j],
-                                      (long *)&polygon->x0, (long *)&polygon->x1,
-                                      (long *)&polygon->x2, (long *)&polygon->x3,
+                                      (PSXLONG *)&polygon->x0, (PSXLONG *)&polygon->x1,
+                                      (PSXLONG *)&polygon->x2, (PSXLONG *)&polygon->x3,
                                       &interpolation, &flag);
                 polygon->r0 = red;
                 polygon->g0 = green;

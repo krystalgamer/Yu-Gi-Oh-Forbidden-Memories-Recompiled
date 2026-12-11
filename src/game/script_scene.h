@@ -232,7 +232,7 @@ extern SceneScriptRecordCallback TRANSLATED_G32 gSceneScript_RecordCallbacks[];
 
 /* Script_OpShowMenu selects element 0 or 1 from gDisplayEffect_aMenuRecords using operand bit
  * 7, arms it, then polls its display_effect_step on subsequent ticks. */
-extern MenuRecord *gScript_pMenuRecord;
+extern MenuRecord *G32 gScript_pMenuRecord;
 
 /* Creates and registers the campaign scene's primary screen-space object.
  *
@@ -286,7 +286,7 @@ void Campaign_LoadScenePackageStage(
  * releases/recreates it. DuelResult conditionally hides/restores its renderable
  * flag. Releases do not imply a null store or a live pointer afterward.
  * The debug entry selects the DATA view for its absolute load/store. */
-extern DisplayObject *gCampaign_PrimaryDisplayObject;
+extern DisplayObject *G32 gCampaign_PrimaryDisplayObject;
 
 /* The completion callback Script_OpDuelResult hands to File_RequestAsyncTransfer
  * for the duel result screen's asset sector. It dispatches on its second

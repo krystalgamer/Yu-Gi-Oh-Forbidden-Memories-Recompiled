@@ -13,8 +13,8 @@ void ModelVariant423_DrawBand(Variant423EntryState *context)
     MATRIX m;
     MATRIX ls;
     GsCOORDINATE2 coord;
-    long p;
-    long flag[1][5];
+    PSXLONG p;
+    PSXLONG flag[1][5];
     Variant423EntryState *work;
     GsOT *ot;
     s32 angle;

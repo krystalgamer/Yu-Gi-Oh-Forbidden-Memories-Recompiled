@@ -13,7 +13,7 @@ typedef struct {
 
 typedef struct {
     SVECTOR a[5], b[5], c[5];
-    long sa[5], sb[5], sc[5];
+    PSXLONG sa[5], sb[5], sc[5];
     CVECTOR ca[5], cb[5];
     VECTOR scale;
     s16 field_EC, field_EE;
@@ -47,9 +47,9 @@ typedef struct {
     u32 frame_count, frame, animation_frame;
     s32 step;
     u32 fade;
-    Variant431EntryConfig *config;
+    Variant431EntryConfig *G32 config;
     u32 field_18B4;
-    GsCOORDUNIT *parts[5];
+    GsCOORDUNIT *G32 parts[5];
     s16 field_18CC, field_18CE, field_18D0, band_brightness;
     s32 field_18D4, start_index, spin;
     ModelVariantEntryTail tail;

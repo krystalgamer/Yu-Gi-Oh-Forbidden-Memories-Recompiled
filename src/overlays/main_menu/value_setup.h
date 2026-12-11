@@ -16,11 +16,11 @@ extern u8 gTwoPlayerDuel_abSetupChoices[];
 /* gTwoPlayerDuel_pSetupToggle points at the caller's toggle; gTwoPlayerDuel_aSetupEntries holds
    the two values and their output pointers. The remaining symbols own the
    screen's display objects. */
-extern u8 *gTwoPlayerDuel_pSetupToggle;
+extern u8 *G32 gTwoPlayerDuel_pSetupToggle;
 extern ValueSetupEntry gTwoPlayerDuel_aSetupEntries[2];
-extern DisplayObject *gTwoPlayerDuel_pBackground;
-extern DisplayObject *gTwoPlayerDuel_pSetupPanel;
-extern DisplayObject *gTwoPlayerDuel_apSetupCursors[];
+extern DisplayObject *G32 gTwoPlayerDuel_pBackground;
+extern DisplayObject *G32 gTwoPlayerDuel_pSetupPanel;
+extern DisplayObject *G32 gTwoPlayerDuel_apSetupCursors[];
 
 void MainMenu_StartValueSetup(u16 *first, u16 *second, u8 *toggle);
 s32 MainMenu_UpdateValueSetup(void);

@@ -810,8 +810,8 @@ void Model_ResetSlotAnimationTables(s32 slot_index, ModelHmdHeader *hmd)
     ModelSlot *slot;
     u8 *mask_clear_cursor;
     ModelHmdPrimitiveBlock *owner;
-    void **kind3_payload;
-    void **kind2_payload;
+    void *G32 *kind3_payload;
+    void *G32 *kind2_payload;
     u8 *part_flags_cursor;
     u8 *part_flags_base;
     u8 *part_mask_cursor;

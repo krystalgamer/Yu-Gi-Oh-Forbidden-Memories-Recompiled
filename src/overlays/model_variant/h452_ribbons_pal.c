@@ -21,8 +21,8 @@ void FrenchModelVariant469_DrawRibbons(EntryState469 *context)
     MATRIX m;
     MATRIX ls;
     GsCOORDINATE2 coord;
-    long p;
-    long flag;
+    PSXLONG p;
+    PSXLONG flag;
     EntryState469 *work;
     GsOT *ot;
     s16 i;

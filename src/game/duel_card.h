@@ -28,9 +28,9 @@ typedef union {
 #define DUEL_CARD_STATUS_FLAGS(flags) ((u32)(flags) << 16)
 
 typedef struct {
-    struct DisplayObject *object;
+    struct DisplayObject *G32 object;
     /* The card's gDuel_aDeckCardRecords entry. */
-    struct DuelDeckCardRecord *data;
+    struct DuelDeckCardRecord *G32 data;
     s16 screen_x;
     s16 screen_y;
     s16 card_id;

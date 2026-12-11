@@ -33,7 +33,7 @@ typedef struct {
 } Model67Command;
 
 typedef struct {
-    Model67Command *command;
+    Model67Command *G32 command;
     SVECTOR ribbon[8][16];
     SVECTOR ring[8];
     CVECTOR color[16];

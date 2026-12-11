@@ -10,8 +10,8 @@ void FrenchModelVariant402_DrawStrip(FrenchVariant412EntryState *context)
     MATRIX matrix;
     MATRIX light;
     GsCOORDINATE2 coordinate;
-    long interpolation;
-    long flags;
+    PSXLONG interpolation;
+    PSXLONG flags;
     FrenchVariant412EntryState *work;
     FrenchVariant402EntryRecord *strip;
     POLY_GT4 *quad;

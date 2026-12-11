@@ -36,7 +36,7 @@ extern s32 (*const gModel_apfnEffectHandlers[4])(s32, s32);
 
 /* The whole table as one record, for that single four-word copy. */
 typedef struct {
-    s32 (*handlers[4])(s32, s32);
+    s32 (*G32 handlers[4])(s32, s32);
 } ModelEffectHandlerTable;
 
 typedef char ModelEffectHandlerTable_size_must_be_0x10[

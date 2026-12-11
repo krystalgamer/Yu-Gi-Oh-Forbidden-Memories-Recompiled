@@ -21,14 +21,14 @@ s32 ModelVariant633_HandleRequest(Model633State *context, s32 command)
     GsCOORDUNIT unit;
     ModelVariantViewSnapshotBytes view;
     SVECTOR rot;
-    long interpolation, flag;
+    PSXLONG interpolation, flag;
     s32 result, step, inactive;
     s32 i, k, n, t, h, w, w2;
     s16 idx;
     u16 drop;
     s16 travel, lift;
     u32 tex;
-    long depth;
+    PSXLONG depth;
 
     work = context;
     result = 0;
@@ -539,8 +539,8 @@ s32 ModelVariant633_HandleRequest(Model633State *context, s32 command)
                             work->trails[i].head.color[1] * (4 - k) / 5, work->trails[i].head.color[2] * (4 - k) / 5);
                         depth = RotAverage4(&work->grid[t][k][i], &work->grid[t + 1][k][i],
                             &work->grid[t][k + 1][i], &work->grid[t + 1][k + 1][i],
-                            (long *)&work->shaded.x0, (long *)&work->shaded.x1,
-                            (long *)&work->shaded.x2, (long *)&work->shaded.x3, &interpolation, &flag);
+                            (PSXLONG *)&work->shaded.x0, (PSXLONG *)&work->shaded.x1,
+                            (PSXLONG *)&work->shaded.x2, (PSXLONG *)&work->shaded.x3, &interpolation, &flag);
                         if (flag >= 0) {
                             Graphics_SubmitDrawModePacket((u32 *)&work->shaded, Graphics_GetDefaultOrderingTable(), (u16)depth,
                                 work->trails[i].head.mode);
@@ -589,7 +589,7 @@ s32 ModelVariant633_HandleRequest(Model633State *context, s32 command)
                     work->box.r = work->bursts[i].head.color[0];
                     work->box.g = work->bursts[i].head.color[1];
                     work->box.b = work->bursts[i].head.color[2];
-                    depth = RotTransPers(&work->ring_lower[k], (long *)&work->box.x, &interpolation, &flag);
+                    depth = RotTransPers(&work->ring_lower[k], (PSXLONG *)&work->box.x, &interpolation, &flag);
                     work->box.w = 1;
                     work->box.h = 1;
                     if (flag >= 0) {
@@ -642,8 +642,8 @@ s32 ModelVariant633_HandleRequest(Model633State *context, s32 command)
                         work->sparks[i][k].head.u, work->sparks[i][k].head.v + 31,
                         work->sparks[i][k].head.u + 31, work->sparks[i][k].head.v + 31);
                     depth = RotAverage4(&work->square[0], &work->square[1], &work->square[2], &work->square[3],
-                        (long *)&work->flat.x0, (long *)&work->flat.x1,
-                        (long *)&work->flat.x2, (long *)&work->flat.x3, &interpolation, &flag);
+                        (PSXLONG *)&work->flat.x0, (PSXLONG *)&work->flat.x1,
+                        (PSXLONG *)&work->flat.x2, (PSXLONG *)&work->flat.x3, &interpolation, &flag);
                     if (flag >= 0) {
                         GsSortPoly(&work->flat, Graphics_GetDefaultOrderingTable(), (u16)depth);
                     }
@@ -698,8 +698,8 @@ s32 ModelVariant633_HandleRequest(Model633State *context, s32 command)
                         work->flares[i][k].head.u, work->flares[i][k].head.v + 31,
                         work->flares[i][k].head.u + 31, work->flares[i][k].head.v + 31);
                     depth = RotAverage4(&work->square[0], &work->square[1], &work->square[2], &work->square[3],
-                        (long *)&work->flat.x0, (long *)&work->flat.x1,
-                        (long *)&work->flat.x2, (long *)&work->flat.x3, &interpolation, &flag);
+                        (PSXLONG *)&work->flat.x0, (PSXLONG *)&work->flat.x1,
+                        (PSXLONG *)&work->flat.x2, (PSXLONG *)&work->flat.x3, &interpolation, &flag);
                     if (flag >= 0) {
                         GsSortPoly(&work->flat, Graphics_GetDefaultOrderingTable(), (u16)depth);
                     }
@@ -748,7 +748,7 @@ s32 ModelVariant633_HandleRequest(Model633State *context, s32 command)
                     work->box.r = work->glows[i].head.color[0];
                     work->box.g = work->glows[i].head.color[1];
                     work->box.b = work->glows[i].head.color[2];
-                    depth = RotTransPers(&work->ring_upper[k], (long *)&work->box.x, &interpolation, &flag);
+                    depth = RotTransPers(&work->ring_upper[k], (PSXLONG *)&work->box.x, &interpolation, &flag);
                     work->box.w = 1;
                     work->box.h = 1;
                     if (flag >= 0) {

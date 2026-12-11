@@ -262,5 +262,5 @@ extern FrontendDebugDigitCounts gDebug_abEditorDigitCounts;
 extern u8 gDebug_bEditorLeadingLineCount;
 extern u8 gDebug_bEditorRowCount;
 extern u8 gDebug_bEditorFlags;
-extern char *gDebug_pszEditorFormat;
+extern char *G32 gDebug_pszEditorFormat;
 #endif

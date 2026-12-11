@@ -11,7 +11,7 @@
 
 /* Small globals other units own, declared here as common symbols the
  * way the original read them through $gp. */
-DisplayObject *gGameOver_pTitleObject;
+DisplayObject *G32 gGameOver_pTitleObject;
 
 #ifndef GAME_OVER_SCREEN_HEIGHT
 #define GAME_OVER_SCREEN_HEIGHT GRAPHICS_DEFAULT_HEIGHT

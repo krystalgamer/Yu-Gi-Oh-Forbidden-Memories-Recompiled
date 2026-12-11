@@ -35,10 +35,10 @@
 /* The frontend menu state, zero-initialized and common (this unit builds
    with gcc_2_8_1_g0_split_comm); each layout's frontend_commons subsegment
    places it at that image's addresses. */
-struct DisplayObject *gMainMenu_pTitleLogo;
-struct DisplayObject *gMainMenu_pCopyrightNotice;
-struct DisplayObject *gMainMenu_pStartPrompt;
-struct DisplayObject *gMain_apMenuEntries[11];
+struct DisplayObject *G32 gMainMenu_pTitleLogo;
+struct DisplayObject *G32 gMainMenu_pCopyrightNotice;
+struct DisplayObject *G32 gMainMenu_pStartPrompt;
+struct DisplayObject *G32 gMain_apMenuEntries[11];
 u8 gMain_bMenuID;
 u8 gMainMenu_bBackRequested;
 u8 gMainMenu_bTransitionMode;
@@ -171,8 +171,8 @@ s32 MainMenu_UpdateFrontendMenu(void)
     DisplayObject *ent3;
     DisplayObject *entry;
     DisplayObject *ent6;
-    DisplayObject **slot;
-    DisplayObject **slot2;
+    DisplayObject *G32 *slot;
+    DisplayObject *G32 *slot2;
     s32 step;
     s32 level;
     s16 timer;
@@ -688,7 +688,7 @@ void MainMenu_StartFrontendEntryTransition(s32 mode)
 {
     s32 i;
     s32 offset;
-    DisplayObject **entries = gMain_apMenuEntries;
+    DisplayObject *G32 *entries = gMain_apMenuEntries;
 
     for (i = 0; i < 0xB; i++) {
         if (i & 1) {

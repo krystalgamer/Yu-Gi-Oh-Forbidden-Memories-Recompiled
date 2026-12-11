@@ -43,9 +43,9 @@ typedef struct {
     DVECTOR screen_delta;
     VECTOR view_delta;
     ModelVariantClock clock;
-    Variant459EntryConfig *config;
+    Variant459EntryConfig *G32 config;
     u32 field_27C4;
-    GsCOORDUNIT *parts[3];
+    GsCOORDUNIT *G32 parts[3];
     s16 field_27D4, field_27D6, field_27D8, field_27DA;
     s32 field_27DC, time;
     s32 spiral_size, field_27E8, spiral_arm_length, spiral_angle, field_27F4, field_27F8;

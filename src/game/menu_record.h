@@ -24,7 +24,7 @@ typedef struct MenuRecord {
        DisplayEffect_SetObjectRowBlend, DisplayEffect_BuildResourceObjects
        and DisplayEffect_ReleaseObjectRow as DisplayObject **, and single
        slots such as grid[0][0] and grid[0][1] are read as objects. */
-    struct DisplayObject *grid[4][3];
+    struct DisplayObject *G32 grid[4][3];
     s8 effect_id;
     /* DisplayEffect_ResetRecordState clears it; Script_OpShowMenu and
        display_effect.c reach it too. */

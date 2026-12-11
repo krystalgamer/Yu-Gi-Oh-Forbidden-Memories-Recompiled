@@ -9,7 +9,7 @@
  * rows and scale the entry seeds, and the two depths. */
 typedef struct {
     SVECTOR a[2], b[2], c[2];
-    long sa[2], sb[2], sc[2];
+    PSXLONG sa[2], sb[2], sc[2];
     u8 unknown_48[0x20];
     s32 level[2];
     s32 done[2];
@@ -36,9 +36,9 @@ typedef struct {
     MATRIX matrix;
     ModelVariantAim aim;
     ModelVariantClock clock;
-    ModelVariantWebConfig *config;
+    ModelVariantWebConfig *G32 config;
     u32 field_1A64;
-    GsCOORDUNIT *parts[3];
+    GsCOORDUNIT *G32 parts[3];
     s16 field_1A74, field_1A76, scale, field_1A7A;
     s32 field_1A7C, quad_angle;
     ModelVariantEntryTail tail;

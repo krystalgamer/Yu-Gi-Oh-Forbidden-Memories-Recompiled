@@ -20,16 +20,16 @@ typedef struct {
     SVECTOR a[5];
     SVECTOR b[5];
     SVECTOR c[5];
-    long sa[5];
-    long sb[5];
-    long sc[5];
+    PSXLONG sa[5];
+    PSXLONG sb[5];
+    PSXLONG sc[5];
     CVECTOR color;
     s32 scale[3];
     u8 unknown_C4[4];
     s16 field_C8, field_CA;
     s32 field_CC;
-    long flag[5];
-    long otz[5];
+    PSXLONG flag[5];
+    PSXLONG otz[5];
 } Variant388EntryTube;
 
 typedef struct {
@@ -54,9 +54,9 @@ typedef struct {
     MATRIX matrix;
     ModelVariantAim aim;
     ModelVariantClock clock;
-    Variant388EntryConfig *config;
+    Variant388EntryConfig *G32 config;
     u8 unknown_1870[4];
-    GsCOORDUNIT *parts[3];
+    GsCOORDUNIT *G32 parts[3];
     s32 index;
     ModelVariantSpiralParams spiral;
     s16 field_188C, field_188E, progress, strip_width;

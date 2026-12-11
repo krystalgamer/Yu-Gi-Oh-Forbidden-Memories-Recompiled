@@ -9,8 +9,8 @@ void FrenchModelVariant431_DrawFans(Variant431EntryState *context)
     MATRIX m;
     MATRIX ls;
     GsCOORDINATE2 coord;
-    long p;
-    long flag;
+    PSXLONG p;
+    PSXLONG flag;
     GsOT *ot;
     Variant431EntryState *work;
     Variant414Fan *rec;
@@ -51,8 +51,8 @@ void FrenchModelVariant431_DrawFans(Variant431EntryState *context)
         for (j = 0; j < 4; j += 2) {
             otz = RotTransPers4(&rec->point[j + 1], &rec->point[0],
                                 &rec->point[j + 2], &rec->point[j + 3],
-                                (long *)&poly->x0, (long *)&poly->x1,
-                                (long *)&poly->x2, (long *)&poly->x3, &p, &flag);
+                                (PSXLONG *)&poly->x0, (PSXLONG *)&poly->x1,
+                                (PSXLONG *)&poly->x2, (PSXLONG *)&poly->x3, &p, &flag);
             poly->r0 = rec->outer.r;
             poly->g0 = rec->outer.g;
             poly->b0 = rec->outer.b;
@@ -70,8 +70,8 @@ void FrenchModelVariant431_DrawFans(Variant431EntryState *context)
             }
             otz = RotTransPers4(&rec->point[j + 6], &rec->point[0],
                                 &rec->point[j + 7], &rec->point[j + 8],
-                                (long *)&poly->x0, (long *)&poly->x1,
-                                (long *)&poly->x2, (long *)&poly->x3, &p, &flag);
+                                (PSXLONG *)&poly->x0, (PSXLONG *)&poly->x1,
+                                (PSXLONG *)&poly->x2, (PSXLONG *)&poly->x3, &p, &flag);
             poly->r0 = rec->outer.r;
             poly->g0 = rec->outer.g;
             poly->b0 = rec->outer.b;

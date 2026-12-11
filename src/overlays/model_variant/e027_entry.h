@@ -17,7 +17,7 @@ typedef struct {
 } FrenchModel96Config;
 
 typedef struct {
-    FrenchModel96Config *config;
+    FrenchModel96Config *G32 config;
     u8 field_04[8];
     SVECTOR outer[65];
     SVECTOR inner[65];

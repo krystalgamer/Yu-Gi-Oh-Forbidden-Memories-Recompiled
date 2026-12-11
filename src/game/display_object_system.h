@@ -246,13 +246,13 @@ typedef union {
     struct {
         u32 tag;
         u32 rgb0;
-        long xy0;
+        PSXLONG xy0;
         u32 uv0;
-        long xy1;
+        PSXLONG xy1;
         u32 uv1;
-        long xy2;
+        PSXLONG xy2;
         u32 uv2;
-        long xy3;
+        PSXLONG xy3;
         u32 uv3;
     } w;
 } DisplayObjectFT4Packet;
@@ -262,13 +262,13 @@ typedef union {
     struct {
         u32 tag;
         u32 rgb0;
-        long xy0;
+        PSXLONG xy0;
         u32 rgb1;
-        long xy1;
+        PSXLONG xy1;
         u32 rgb2;
-        long xy2;
+        PSXLONG xy2;
         u32 rgb3;
-        long xy3;
+        PSXLONG xy3;
     } w;
 } DisplayObjectG4Packet;
 
@@ -277,19 +277,19 @@ typedef union {
     struct {
         u32 tag;
         u32 rgb0;
-        long xy0;
+        PSXLONG xy0;
         u16 uv0;
         u16 clut;
         u32 rgb1;
-        long xy1;
+        PSXLONG xy1;
         u16 uv1;
         u16 tpage;
         u32 rgb2;
-        long xy2;
+        PSXLONG xy2;
         u16 uv2;
         u16 pad2;
         u32 rgb3;
-        long xy3;
+        PSXLONG xy3;
         u16 uv3;
         u16 pad3;
     } w;

@@ -8,8 +8,8 @@ void SpanishModelVariant446_DrawStrip(EntryState446 *context)
     MATRIX matrix;
     MATRIX light;
     GsCOORDINATE2 coordinate;
-    long interpolation;
-    long flag;
+    PSXLONG interpolation;
+    PSXLONG flag;
     GsOT *ot;
     EntryState446 *state = context;
     EntryStrip446 *strip;

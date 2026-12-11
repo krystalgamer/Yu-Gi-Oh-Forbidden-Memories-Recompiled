@@ -12,8 +12,8 @@ void FrenchModelVariant412_DrawTrails(FrenchVariant412EntryState *context)
     MATRIX matrix;
     MATRIX light;
     GsCOORDINATE2 coordinate;
-    long interpolation;
-    long flag;
+    PSXLONG interpolation;
+    PSXLONG flag;
     FrenchVariant412EntryState *work;
     GsOT *ot;
     s16 i;
@@ -132,8 +132,8 @@ void FrenchModelVariant412_DrawTrails(FrenchVariant412EntryState *context)
         for (j = 0; j < last; j++) {
             depth = RotTransPers4(&trail->moved[i][j], &trail->moved[i][j + 1],
                                  &trail->moved[i + 1][j], &trail->moved[i + 1][j + 1],
-                                 (long *)&quad->x0, (long *)&quad->x1,
-                                 (long *)&quad->x2, (long *)&quad->x3,
+                                 (PSXLONG *)&quad->x0, (PSXLONG *)&quad->x1,
+                                 (PSXLONG *)&quad->x2, (PSXLONG *)&quad->x3,
                                  &interpolation, &flag);
             setRGB0(quad, inner[i][j].r, inner[i][j].g, inner[i][j].b);
             setRGB1(quad, inner[i][j + 1].r, inner[i][j + 1].g, inner[i][j + 1].b);

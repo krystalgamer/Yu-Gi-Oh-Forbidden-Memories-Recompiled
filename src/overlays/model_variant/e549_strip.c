@@ -8,8 +8,8 @@ void FrenchModelVariant383_DrawStrip(Variant366State *context)
     MATRIX matrix;
     MATRIX light;
     GsCOORDINATE2 coordinate;
-    long interpolation;
-    long flag;
+    PSXLONG interpolation;
+    PSXLONG flag;
     Variant366State *work;
     ModelVariantScaledStrip *strip;
     POLY_GT4 *quad;

@@ -19,12 +19,12 @@ s32 ModelVariant809_HandleRequest(ModelVariantSparkBurstState *context, s32 comm
     VECTOR scale;
     SVECTOR vertices[4];
     MATRIX saved;
-    long flag, interpolation;
+    PSXLONG flag, interpolation;
     s32 step;
     GsOT *ot;
     s32 slot;
     s32 i, j;
-    long depth;
+    PSXLONG depth;
 
     memset(&rotation, 0, 8);
     memset(&position, 0, 8);
@@ -124,8 +124,8 @@ s32 ModelVariant809_HandleRequest(ModelVariantSparkBurstState *context, s32 comm
             ScaleMatrix(&matrix, &scale);
             GsSetLsMatrix(&matrix);
             depth = RotAverage4(&vertices[0], &vertices[1], &vertices[2], &vertices[3],
-                (long *)&packet.x0, (long *)&packet.x1, (long *)&packet.x2,
-                (long *)&packet.x3, &interpolation, &flag);
+                (PSXLONG *)&packet.x0, (PSXLONG *)&packet.x1, (PSXLONG *)&packet.x2,
+                (PSXLONG *)&packet.x3, &interpolation, &flag);
             if (work->ages[i] < 8) {
                 setUV4(&packet, work->ages[i] % 4 * 64, 0, work->ages[i] % 4 * 64 + 63, 0,
                     work->ages[i] % 4 * 64, 63, work->ages[i] % 4 * 64 + 63, 63);
@@ -161,8 +161,8 @@ s32 ModelVariant809_HandleRequest(ModelVariantSparkBurstState *context, s32 comm
             ScaleMatrix(&matrix, &scale);
             GsSetLsMatrix(&matrix);
             depth = RotAverage4(&vertices[0], &vertices[1], &vertices[2], &vertices[3],
-                (long *)&packet.x0, (long *)&packet.x1, (long *)&packet.x2,
-                (long *)&packet.x3, &interpolation, &flag);
+                (PSXLONG *)&packet.x0, (PSXLONG *)&packet.x1, (PSXLONG *)&packet.x2,
+                (PSXLONG *)&packet.x3, &interpolation, &flag);
             setUV4(&packet, 0, 128, 63, 128, 0, 191, 63, 191);
             if (depth >= 0) {
                 Graphics_SubmitDrawModePacket((u32 *)&packet, ot, (u16)depth, 1);
@@ -182,7 +182,7 @@ s32 ModelVariant809_HandleRequest(ModelVariantSparkBurstState *context, s32 comm
                 ScaleMatrix(&matrix, &scale);
                 GsSetLsMatrix(&matrix);
                 depth = RotAverage3(&work->tips[i][j], &vertices[0], &vertices[1],
-                    (long *)&spoke_packet.x0, (long *)&spoke_packet.x1, (long *)&spoke_packet.x2,
+                    (PSXLONG *)&spoke_packet.x0, (PSXLONG *)&spoke_packet.x1, (PSXLONG *)&spoke_packet.x2,
                     &interpolation, &flag);
                 if (depth >= 0) {
                     Graphics_SubmitDrawModePacket((u32 *)&spoke_packet, ot, (u16)depth, 1);
@@ -195,7 +195,7 @@ s32 ModelVariant809_HandleRequest(ModelVariantSparkBurstState *context, s32 comm
                 ScaleMatrix(&matrix, &scale);
                 GsSetLsMatrix(&matrix);
                 depth = RotAverage3(&work->tips[i][j], &vertices[0], &vertices[1],
-                    (long *)&spoke_packet.x0, (long *)&spoke_packet.x1, (long *)&spoke_packet.x2,
+                    (PSXLONG *)&spoke_packet.x0, (PSXLONG *)&spoke_packet.x1, (PSXLONG *)&spoke_packet.x2,
                     &interpolation, &flag);
                 if (depth >= 0) {
                     Graphics_SubmitDrawModePacket((u32 *)&spoke_packet, ot, (u16)depth, 3);

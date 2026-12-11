@@ -20,7 +20,7 @@
  * builder, the renderer and the trade screen. CardList_RenderDeckBoxStats independently confirms
  * the enabled halfword and the card entries below. */
 typedef struct {
-    struct DisplayObject *object;
+    struct DisplayObject *G32 object;
     s16 x;
     s16 y;
     u16 enabled;

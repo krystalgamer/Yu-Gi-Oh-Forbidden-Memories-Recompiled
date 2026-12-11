@@ -20,7 +20,7 @@ typedef struct {
 } Model198Config;
 
 typedef struct {
-    Model198Config *config;
+    Model198Config *G32 config;
     SVECTOR rays[32];
     SVECTOR opponent;
     SVECTOR ring[66];

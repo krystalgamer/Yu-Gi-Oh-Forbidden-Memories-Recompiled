@@ -23,11 +23,11 @@ s32 ModelVariant654_HandleRequest(Model654State *context, s32 command)
     MATRIX ls;
     GsCOORDUNIT unit;
     ModelVariantViewSnapshotBytes view;
-    long interpolation, flag;
+    PSXLONG interpolation, flag;
     s32 result, step, inactive;
     s32 i, j, k, n;
     u32 tex;
-    long depth;
+    PSXLONG depth;
     s32 d;
 
     work = context;
@@ -291,8 +291,8 @@ s32 ModelVariant654_HandleRequest(Model654State *context, s32 command)
                         work->bursts[i][j].head.u + 31, work->bursts[i][j].head.v + 31);
                     setRGB0(&work->flat, work->bursts[i][j].head.color[0], work->bursts[i][j].head.color[1], work->bursts[i][j].head.color[2]);
                     depth = RotAverage4(&work->square[0], &work->square[1], &work->square[2], &work->square[3],
-                        (long *)&work->flat.x0, (long *)&work->flat.x1,
-                        (long *)&work->flat.x2, (long *)&work->flat.x3, &interpolation, &flag);
+                        (PSXLONG *)&work->flat.x0, (PSXLONG *)&work->flat.x1,
+                        (PSXLONG *)&work->flat.x2, (PSXLONG *)&work->flat.x3, &interpolation, &flag);
                     if (flag >= 0) {
                         GsSortPoly(&work->flat, Graphics_GetDefaultOrderingTable(), (u16)depth);
                     }
@@ -354,8 +354,8 @@ s32 ModelVariant654_HandleRequest(Model654State *context, s32 command)
                         work->rings[i][j].head.u + 31, work->rings[i][j].head.v + 31);
                     setRGB0(&work->flat, work->rings[i][j].head.color[0], work->rings[i][j].head.color[1], work->rings[i][j].head.color[2]);
                     depth = RotAverage4(&work->square[0], &work->square[1], &work->square[2], &work->square[3],
-                        (long *)&work->flat.x0, (long *)&work->flat.x1,
-                        (long *)&work->flat.x2, (long *)&work->flat.x3, &interpolation, &flag);
+                        (PSXLONG *)&work->flat.x0, (PSXLONG *)&work->flat.x1,
+                        (PSXLONG *)&work->flat.x2, (PSXLONG *)&work->flat.x3, &interpolation, &flag);
                     if (flag >= 0) {
                         GsSortPoly(&work->flat, Graphics_GetDefaultOrderingTable(), (u16)depth);
                     }
@@ -406,8 +406,8 @@ s32 ModelVariant654_HandleRequest(Model654State *context, s32 command)
                         work->line.g1 = work->spheres[i].head.color[1];
                         work->line.b1 = work->spheres[i].head.color[2];
                         /* Both ends are the same point, as in retail: a dotted sphere. */
-                        RotTransPers(&work->grid[k][j], (long *)&work->line.x0, &interpolation, &flag);
-                        depth = RotTransPers(&work->grid[k][j], (long *)&work->line.x1, &interpolation, &flag);
+                        RotTransPers(&work->grid[k][j], (PSXLONG *)&work->line.x0, &interpolation, &flag);
+                        depth = RotTransPers(&work->grid[k][j], (PSXLONG *)&work->line.x1, &interpolation, &flag);
                         if (flag >= 0) {
                             GsSortGLine(&work->line, Graphics_GetDefaultOrderingTable(), (u16)depth);
                         }

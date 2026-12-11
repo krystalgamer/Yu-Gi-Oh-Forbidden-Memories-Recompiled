@@ -51,9 +51,9 @@ void SpanishModelVariant432_DrawSheets(Variant415EntryState *context, s32 phase)
             depth = RotTransPers4(
                 &ring->v0[j], &ring->v1[j],
                 &ring->v2[j], &ring->v3[j],
-                (long *)&quad->x0, (long *)&quad->x1,
-                (long *)&quad->x2, (long *)&quad->x3,
-                (long *)&interpolation, (long *)&flag);
+                (PSXLONG *)&quad->x0, (PSXLONG *)&quad->x1,
+                (PSXLONG *)&quad->x2, (PSXLONG *)&quad->x3,
+                (PSXLONG *)&interpolation, (PSXLONG *)&flag);
             quad->r0 = ring->inner.r;
             quad->g0 = ring->inner.g;
             quad->b0 = ring->inner.b;

@@ -13,8 +13,8 @@ void ModelVariant448_DrawWebs(Variant448EntryState *context)
     MATRIX m;
     MATRIX ls;
     GsCOORDINATE2 coord;
-    long p;
-    long flag;
+    PSXLONG p;
+    PSXLONG flag;
     Variant448Orbit *timing;
     ModelVariantWebNarrow *web;
     GsOT *ot;
@@ -110,8 +110,8 @@ void ModelVariant448_DrawWebs(Variant448EntryState *context)
             for (k = 0; k < 6; k++) {
                 line->attribute = 0x50000000;
                 otz = RotTransPers4(&web->near[j][k], &web->far[j][k], &web->near[j][k], &web->far[j][k],
-                                    (long *)&line->x0, (long *)&line->x1, (long *)&line->x0,
-                                    (long *)&line->x1, &p, &flag);
+                                    (PSXLONG *)&line->x0, (PSXLONG *)&line->x1, (PSXLONG *)&line->x0,
+                                    (PSXLONG *)&line->x1, &p, &flag);
                 if (work->phase < 2) {
                     line->r0 = 0;
                     line->g0 = 0;

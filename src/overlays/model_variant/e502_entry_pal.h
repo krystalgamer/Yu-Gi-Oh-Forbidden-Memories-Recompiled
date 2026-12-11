@@ -19,7 +19,7 @@ typedef struct {
     u8 unknown_240[0x88];
     VECTOR origin, end;
     s32 state, count, extent;
-    long flag[17];
+    PSXLONG flag[17];
     ModelVariantStripOffsets offsets;
 } Variant336EntryRecord;
 
@@ -40,9 +40,9 @@ typedef struct {
     VECTOR span;
     ModelVariantAim aim;
     ModelVariantClock clock;
-    Variant336EntryConfig *config;
+    Variant336EntryConfig *G32 config;
     u8 unknown_1FDC[4];
-    GsCOORDUNIT *part0, *part1;
+    GsCOORDUNIT *G32 part0, *G32 part1;
     s32 field_1FE8, sheet_count;
     s16 segment_start, segment_end;
     s32 wave0, wave1, extent, phase;

@@ -6,8 +6,8 @@
    alternate_location_tick_commons subsegment places it in that image's
    order. CampaignMap_PickAlternateExit reads gCampaignMapAlt_MoveState and
    gCampaignMapAlt_Location through their extern declarations. */
-DisplayObject *gCampaignMapAlt_pLocationMarker;
-DisplayObject *gCampaignMapAlt_pSpotlight;
+DisplayObject *G32 gCampaignMapAlt_pLocationMarker;
+DisplayObject *G32 gCampaignMapAlt_pSpotlight;
 u8 gCampaignMapAlt_bTransitionFlags;
 s32 gCampaignMapAlt_MoveState;
 u8 gCampaignMapAlt_Location;

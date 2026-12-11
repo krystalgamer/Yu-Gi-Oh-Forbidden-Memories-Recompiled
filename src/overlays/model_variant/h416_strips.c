@@ -10,8 +10,8 @@ void ModelVariant416_DrawBands(Variant416EntryState *context)
     MATRIX m;
     MATRIX ls;
     GsCOORDINATE2 coord;
-    long flag[2][2];
-    long p;
+    PSXLONG flag[2][2];
+    PSXLONG p;
     GsOT *ot;
     s16 i;
     s16 j;

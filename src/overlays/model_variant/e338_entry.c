@@ -30,9 +30,9 @@ s32 ModelVariant372_HandleRequest(Model372State *context, s32 command)
     Model372Path25 beamer;
     SVECTOR origin, target;
     VECTOR squared;
-    long screen0;
-    long depth, flag;
-    long screen1;
+    PSXLONG screen0;
+    PSXLONG depth, flag;
+    PSXLONG screen1;
     Model372Ribbon *ribbon;
     ModelVariantSheetSet *sheet;
     POLY_GT4 *textured;

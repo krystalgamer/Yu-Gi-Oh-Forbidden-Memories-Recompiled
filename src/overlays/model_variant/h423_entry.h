@@ -8,7 +8,7 @@
  * depths. */
 typedef struct {
     SVECTOR a[5], b[5], c[5];
-    long sa[5], sb[5], sc[5];
+    PSXLONG sa[5], sb[5], sc[5];
     CVECTOR ca[5], cb[5];
     VECTOR scale;
     s16 field_EC, field_EE;
@@ -31,9 +31,9 @@ typedef struct {
     MATRIX matrix;
     ModelVariantAim aim;
     ModelVariantClock clock;
-    ModelVariantWebConfig *config;
+    ModelVariantWebConfig *G32 config;
     u32 field_F04;
-    GsCOORDUNIT *parts[3];
+    GsCOORDUNIT *G32 parts[3];
     s16 field_F14, field_F16, scale, field_F1A, progress, band_wave;
     s32 quad_angle;
     ModelVariantEntryTail tail;

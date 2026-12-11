@@ -9,7 +9,7 @@
  * MemCard_InitIOEvents registers them: I/O end, timeout, error, new card.
  * gMemCard_aIOEventHandles is the SwCARD set and gMemCard_aHwIOEventHandles
  * the HwCARD set. */
-void MemCard_ClearIOEvents(long *handles);
+void MemCard_ClearIOEvents(PSXLONG *handles);
 s32 MemCard_WaitIOEvent(PSXLONG *handles, s32 once);
 void MemCard_Init(PSXLONG val);
 void MemCard_InitIOEvents(void);
@@ -66,7 +66,7 @@ s32 MemCard_DoLoadDirectory(void);
 s32 MemCard_FindLoadedEntry(char *name);
 
 /* Current directory-entry buffer and the number of records loaded into it. */
-extern struct DIRENTRY *gMemCard_pDirEntries;
+extern struct DIRENTRY *G32 gMemCard_pDirEntries;
 extern s32 gMemCard_nDirEntries;
 extern s32 gMemCard_nFreeBlocks;
 extern struct DIRENTRY gMemCard_aDirEntries[];

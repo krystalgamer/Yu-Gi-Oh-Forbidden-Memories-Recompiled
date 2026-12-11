@@ -11,8 +11,8 @@ void FrenchModelVariant431_DrawSheets(Variant431EntryState *context)
     Variant431EntryState *work;
     MATRIX ls;
     GsCOORDINATE2 coord;
-    long p;
-    long flag;
+    PSXLONG p;
+    PSXLONG flag;
     Variant431EntryBand *companion;
     GsOT *ot;
     POLY_GT4 *poly;
@@ -71,8 +71,8 @@ void FrenchModelVariant431_DrawSheets(Variant431EntryState *context)
         SetRotMatrix(&ls);
         for (k = 0, v = sheet->v0; k < 4; k++, v++) {
             otz = RotTransPers4(v, &sheet->v1[k], &sheet->v2[k], &sheet->v3[k],
-                                (long *)&poly->x0, (long *)&poly->x1,
-                                (long *)&poly->x2, (long *)&poly->x3, &p, &flag);
+                                (PSXLONG *)&poly->x0, (PSXLONG *)&poly->x1,
+                                (PSXLONG *)&poly->x2, (PSXLONG *)&poly->x3, &p, &flag);
             poly->r0 = sheet->inner.r;
             poly->g0 = sheet->inner.g;
             poly->b0 = sheet->inner.b;

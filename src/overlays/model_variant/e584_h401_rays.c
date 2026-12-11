@@ -11,11 +11,11 @@ void FrenchModelVariant433_DrawRays(Variant401EntryState *ctx)
     MATRIX m;
     MATRIX ls;
     GsCOORDINATE2 coord;
-    long flag[16][9];
+    PSXLONG flag[16][9];
     u8 r[9];
     u8 g[9];
     u8 b[9];
-    long p;
+    PSXLONG p;
     Variant401EntryState *work;
     GsOT *ot;
     ModelVariantTrail *ray;
@@ -96,8 +96,8 @@ void FrenchModelVariant433_DrawRays(Variant401EntryState *ctx)
             line->attribute = 0x50000000;
             otz = RotTransPers4(&ray->point[j], &ray->point[j + 1],
                                &ray->point[j], &ray->point[j + 1],
-                               (long *)&line->x0, (long *)&line->x1,
-                               (long *)&line->x0, (long *)&line->x1, &p, &flag[i][j]);
+                               (PSXLONG *)&line->x0, (PSXLONG *)&line->x1,
+                               (PSXLONG *)&line->x0, (PSXLONG *)&line->x1, &p, &flag[i][j]);
             line->r0 = r[j];
             line->g0 = g[j];
             line->b0 = b[j];

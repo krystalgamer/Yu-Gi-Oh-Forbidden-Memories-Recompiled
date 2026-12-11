@@ -27,7 +27,7 @@
  * the ambient level, the shared texture page, the textures and the
  * per-bolt bolt, glow and flare colours. */
 typedef struct {
-    ModelVariantBoltVolleyConfig *config;
+    ModelVariantBoltVolleyConfig *G32 config;
     SVECTOR pos[4];
     SVECTOR step[4];
     SVECTOR angle[4];

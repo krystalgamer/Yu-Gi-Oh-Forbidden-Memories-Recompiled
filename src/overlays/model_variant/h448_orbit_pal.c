@@ -10,8 +10,8 @@ void ModelVariant448_DrawOrbitSheets(Variant448EntryState *context)
     Variant448EntryState *work;
     MATRIX ls;
     GsCOORDINATE2 coord;
-    long p;
-    long flag;
+    PSXLONG p;
+    PSXLONG flag;
     Variant448FanUnit *fan;
     GsOT *ot;
     POLY_GT4 *poly;
@@ -59,7 +59,7 @@ void ModelVariant448_DrawOrbitSheets(Variant448EntryState *context)
                     SetRotMatrix(&ls);
                     for (n = 0; n < 4; n++) {
                         otz = RotTransPers4(&sheet->points[0][n], &sheet->points[1][n], &sheet->points[2][n], &sheet->points[3][n],
-                            (long *)&poly->x0, (long *)&poly->x1, (long *)&poly->x2, (long *)&poly->x3, &p, &flag);
+                            (PSXLONG *)&poly->x0, (PSXLONG *)&poly->x1, (PSXLONG *)&poly->x2, (PSXLONG *)&poly->x3, &p, &flag);
                         poly->r0 = sheet->inner.r;
                         poly->g0 = sheet->inner.g;
                         poly->b0 = sheet->inner.b;

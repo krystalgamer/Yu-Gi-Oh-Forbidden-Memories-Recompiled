@@ -32,9 +32,9 @@ typedef struct {
     MATRIX matrix;
     ModelVariantAim aim;
     ModelVariantClock clock;
-    Variant444EntryConfig *config;
+    Variant444EntryConfig *G32 config;
     u32 field_1650;
-    GsCOORDUNIT *part;
+    GsCOORDUNIT *G32 part;
     s16 field_1658, field_165A;
     s32 progress;
     CVECTOR inner, outer;

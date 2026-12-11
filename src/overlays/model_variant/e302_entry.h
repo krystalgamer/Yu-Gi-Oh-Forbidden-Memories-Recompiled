@@ -22,7 +22,7 @@ typedef struct {
 } FrenchModel770Config;
 
 typedef struct {
-    FrenchModel770Config *config;
+    FrenchModel770Config *G32 config;
     SVECTOR trail_first[32];
     SVECTOR trail_second[32];
     SVECTOR quad[4];

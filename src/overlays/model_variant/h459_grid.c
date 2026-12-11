@@ -16,8 +16,8 @@ void ModelVariant459_DrawGlobe(Variant459EntryState *context)
     MATRIX m;
     MATRIX ls;
     GsCOORDINATE2 coord;
-    long p;
-    long flag;
+    PSXLONG p;
+    PSXLONG flag;
     ModelVariantMesh *grid;
     GsOT *ot;
     Variant459EntryState *work;
@@ -80,8 +80,8 @@ void ModelVariant459_DrawGlobe(Variant459EntryState *context)
         poly->b3 = grid->colors[i + 1].b;
         for (j = 0; j < 16; j++) {
             otz = RotTransPers4(&grid->rows[i][j], &grid->rows[i][j + 1], &grid->rows[i + 1][j],
-                                &grid->rows[i + 1][j + 1], (long *)&poly->x0, (long *)&poly->x1,
-                                (long *)&poly->x2, (long *)&poly->x3, &p, &flag);
+                                &grid->rows[i + 1][j + 1], (PSXLONG *)&poly->x0, (PSXLONG *)&poly->x1,
+                                (PSXLONG *)&poly->x2, (PSXLONG *)&poly->x3, &p, &flag);
             if (otz >= 0 && flag >= 0) {
                 GsSortPoly(poly, ot, otz);
             }

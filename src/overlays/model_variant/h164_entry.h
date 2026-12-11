@@ -20,7 +20,7 @@
  * words, the completion flag, the elapsed time, a frame count and the mode
  * (command / 100). */
 typedef struct {
-    ModelVariantGatherConfig *config;
+    ModelVariantGatherConfig *G32 config;
     SVECTOR positions[64];
     SVECTOR targets[64];
     SVECTOR centre;

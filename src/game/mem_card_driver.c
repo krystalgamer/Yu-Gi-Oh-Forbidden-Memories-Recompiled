@@ -10,7 +10,7 @@
 
 /* Zero-initialized storage this unit owns. Each build's generated
  * mem_card_driver_commons subsegments place it at the retail addresses. */
-u8 *gMemCard_pRequestBuf;
+u8 *G32 gMemCard_pRequestBuf;
 u16 gMemCard_wRequestSize;
 u8 gMemCard_bTransferRetriesRemaining;
 u8 gMemCard_bChannel;
@@ -19,14 +19,14 @@ u8 gMemCard_bRetries;
 u8 gMemCard_bLoadStep;
 s8 gMemCard_bRequest;
 s32 gMemCard_nDirEntries;
-struct DIRENTRY *gMemCard_pDirEntries;
+struct DIRENTRY *G32 gMemCard_pDirEntries;
 u16 gMemCard_wRequestOffset;
 u8 gMemCard_bDirFlags;
 u8 gMemCard_bRequestStep;
 volatile s32 gMemCard_nIOResult;
 struct DIRENTRY gMemCard_aDirEntries[15];
-long gMemCard_aIOEventHandles[4];
-long gMemCard_aHwIOEventHandles[4];
+PSXLONG gMemCard_aIOEventHandles[4];
+PSXLONG gMemCard_aHwIOEventHandles[4];
 char gMemCard_szRequestPath[32];
 
 void MemCard_ClearIOEvents(PSXLONG *handles)

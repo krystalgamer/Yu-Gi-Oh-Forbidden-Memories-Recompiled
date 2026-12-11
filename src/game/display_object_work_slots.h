@@ -45,7 +45,7 @@ typedef char DisplayObjectWorkSlots_scale_offsets_must_match[
 #define DISPLAY_OBJECT_WORK_STORAGE_WORDS 8
 
 typedef union DisplayObjectWorkSlots {
-    DisplayObject *slots[DISPLAY_OBJECT_WORK_STORAGE_WORDS];
+    DisplayObject *G32 slots[DISPLAY_OBJECT_WORK_STORAGE_WORDS];
     struct {
         DisplayObject *G32 effects[2];
         DuelRitualResult result;

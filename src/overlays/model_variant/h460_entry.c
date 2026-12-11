@@ -11,7 +11,7 @@ s32 ModelVariant460_HandleRequest(Variant460State *context, s32 command)
     Variant460State *work = context;
     SVECTOR position, target;
     VECTOR squared;
-    long origin, interpolation, flag, projected;
+    PSXLONG origin, interpolation, flag, projected;
     ModelVariantPanel *panel;
     ModelVariantBandPair *pair = &work->pair;
     ModelVariantSheet *sheet = work->sheets;

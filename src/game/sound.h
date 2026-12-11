@@ -96,7 +96,7 @@ typedef struct {
     s32 transfer_sector_offset;
     s32 field_0018;
     s32 transfer_spu_destination;
-    void *transfer_ram_destination;
+    void *G32 transfer_ram_destination;
     s32 transfer_spu_size;
     s32 transfer_ram_size;
     s32 field_002C;
@@ -317,11 +317,11 @@ typedef struct SDValue {
     u8 s_bSD_VOICE_CURSOR;
     u8 pad0436[2];
     u32 s_dwSD_SEGROUP_SPU_ADDR;
-    u16 *s_pwSD_SE_INDEX;
+    u16 *G32 s_pwSD_SE_INDEX;
     u16 s_wSD_NEXT_SE_INDEX;
     u16 s_wSD_SEGROUP_REQUEST;
-    SDNote *s_pstSD_SE_TABLE;
-    SDValueLink *s_pstSD_SEGROUP_TABLE;
+    SDNote *G32 s_pstSD_SE_TABLE;
+    SDValueLink *G32 s_pstSD_SEGROUP_TABLE;
     /* Indirect-code banks hold sound IDs, not note-table indices. */
     u16 s_aawSD_INDIRECT_SE_ID[SD_VOICE_LOOKUP_BANK_COUNT][SD_VOICE_LOOKUP_BANK_ENTRY_COUNT];
     s32 s_dwSD_TRANSFER_HOLD;
@@ -332,7 +332,7 @@ typedef struct SDValue {
     u8 pad0516[2];
     /* Three descriptor-table bases within the CD mixer-out bank, installed
        after its trailer check even when the signature does not match. */
-    SDCdDescriptorBank *s_apbSD_CD_DESCRIPTOR_BANK[3];
+    SDCdDescriptorBank *G32 s_apbSD_CD_DESCRIPTOR_BANK[3];
     u8 pad0524[4];
     u32 s_dwSD_CD_START_SECTOR;
     u32 s_dwSD_CD_END_SECTOR;
@@ -344,12 +344,12 @@ typedef struct SDValue {
     u8 pad0536[2];
     s32 s_dwSD_DECODED_HALF;
     SpuDecodedData s_stSD_DECODED_DATA;
-    s16 *s_apwSD_DECODED_CD_HALF[4];
+    s16 *G32 s_apwSD_DECODED_CD_HALF[4];
     SDLevelWord s_uSD_OUTPUT_LEVEL;
     SDLevelWord s_uSD_OUTPUT_LEVEL_AUX;
     u8 pad1554[0xC];
-    SDMusicTableEntry *s_pstSD_MUSIC_TABLE;
-    SDMusicPackage *s_pwSD_MUSIC_TRACK;
+    SDMusicTableEntry *G32 s_pstSD_MUSIC_TABLE;
+    SDMusicPackage *G32 s_pwSD_MUSIC_TRACK;
     u8 pad1568[0x10];
     s16 s_wSD_OPEN_MUSIC_PACKAGE;
     s16 s_wSD_MUSIC_VAB_ID;
@@ -459,9 +459,9 @@ typedef struct {
 typedef struct {
     s16 state_token;
     u8 pad0002[2];
-    SDVabHeader *vab_header;
+    SDVabHeader *G32 vab_header;
     s32 header_size_bytes;
-    u8 *full_body_source_address;
+    u8 *G32 full_body_source_address;
     s32 body_size_bytes;
     u32 spu_body_base;
     u8 vab_master_volume;
@@ -505,13 +505,13 @@ typedef struct {
 typedef struct SDSequencePlayer {
     SDSequenceTrack tracks[SD_SEQUENCE_TRACK_COUNT];
     u8 pad07D8[4];
-    u8 *sequence_read_base;
+    u8 *G32 sequence_read_base;
     /* Retained open argument; only compared with the -1 closed marker. */
     s16 sequence_open_token;
     s16 sequence_state;
     s16 spatial_level_left;
     s16 spatial_level_right;
-    u8 *sequence_source;
+    u8 *G32 sequence_source;
     s32 sequence_read_limit;
     s32 sequence_tick_count;
     s32 sequence_tick_count_saved;
@@ -534,11 +534,11 @@ typedef struct SDSecondaryState {
     u8 update_in_progress;
     u8 shared_track_updates_enabled;
     u8 event_guard;
-    long event_handle;
+    PSXLONG event_handle;
     u8 timer_maintenance_counter;
     u8 vsync_update_mode;
     u8 pad050A[2];
-    void (*timer_maintenance_callback)(void);
+    void (*G32 timer_maintenance_callback)(void);
     s16 object_count;
     s16 sequence_level;
     u16 master_level_left;
@@ -969,11 +969,11 @@ typedef char SDSecondaryState_reverb_control_layout_must_match[
 
 /* The sound root. Every unit outside its owner loads it with lui %hi /
  * lw %lo at each use, the assembler's -G0 form for an extern. */
-extern SDValue *g_SDValue;
+extern SDValue *G32 g_SDValue;
 
 /* Voice setup units keep the pointer outside small data for their absolute
  * loads; other resident consumers use the shared layout. */
-extern SDSecondaryState *gSD_pSecondaryState;
+extern SDSecondaryState *G32 gSD_pSecondaryState;
 
 /* One SPU voice bit per entry.  The object at gSD_adwVoiceMasks is twenty words
  * holding 1 << n for n = 0 .. 19, defined in sound_secondary_voice.c right

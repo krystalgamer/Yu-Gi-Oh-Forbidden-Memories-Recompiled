@@ -40,7 +40,7 @@
  * that the overlay reached it as D_800E9DB4, with a private declaration in
  * each unit. Every slot is reached as an element of
  * gMain_apFrameServiceCallbacks; no slot has a symbol of its own. */
-extern void (*gMain_apFrameServiceCallbacks[4])(void);
+extern void (*G32 gMain_apFrameServiceCallbacks[4])(void);
 
 /* The recovery point the registry's comment above already places at
  * 0x800E9DC0. Main_Init arms it with setjmp once the boot sequence is up,

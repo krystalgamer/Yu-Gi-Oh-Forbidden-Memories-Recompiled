@@ -8,8 +8,8 @@ void FrenchModelVariant481_DrawBand(Variant464EntryState *context)
     MATRIX matrix;
     MATRIX light;
     GsCOORDINATE2 coordinate;
-    long interpolation;
-    long flag;
+    PSXLONG interpolation;
+    PSXLONG flag;
     Variant464EntryState *state = context;
     Variant464EntryBand *band;
     GsOT *ot;

@@ -43,7 +43,7 @@ CreditsCue gCredits_aCues[32] = {
  * subsegment places it at the image's addresses. */
 u8 gCredits_bFinished;
 CreditsChannel gCredits_aChannels[4];
-DisplayObject *gCredits_pGridObject;
+DisplayObject *G32 gCredits_pGridObject;
 u32 gCredits_dwFrameCounter;
 
 void Credits_StartLineGroup(s32 index)

@@ -8,8 +8,8 @@ void SpanishModelVariant405_DrawOuterBands(Variant405EntryState *context)
     MATRIX matrix;
     MATRIX light;
     GsCOORDINATE2 coordinate;
-    long interpolation;
-    long flag;
+    PSXLONG interpolation;
+    PSXLONG flag;
     Variant405EntryState *state = context;
     Variant405EntryBand *band = state->outer_bands;
     Variant405EntryRing *primary = state->rings;
@@ -64,8 +64,8 @@ void SpanishModelVariant405_DrawOuterBands(Variant405EntryState *context)
             for (; j < 16; j++, polygon++) {
                 depth = RotTransPers4(&band->inner[j], &band->inner[j + 1],
                                      &band->outer[j], &band->outer[j + 1],
-                                     (long *)&polygon->x0, (long *)&polygon->x1,
-                                     (long *)&polygon->x2, (long *)&polygon->x3,
+                                     (PSXLONG *)&polygon->x0, (PSXLONG *)&polygon->x1,
+                                     (PSXLONG *)&polygon->x2, (PSXLONG *)&polygon->x3,
                                      &interpolation, &flag);
                 polygon->r0 = inner_r;
                 polygon->g0 = inner_g;

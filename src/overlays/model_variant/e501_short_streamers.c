@@ -16,8 +16,8 @@ void ModelVariant318_DrawShortStreamers(Model335EntryState *context)
     MATRIX m;
     MATRIX ls;
     GsCOORDINATE2 coord;
-    long p;
-    long flag;
+    PSXLONG p;
+    PSXLONG flag;
     Model335EntryState *work;
     POLY_FT4 *poly;
     GsOT *ot;

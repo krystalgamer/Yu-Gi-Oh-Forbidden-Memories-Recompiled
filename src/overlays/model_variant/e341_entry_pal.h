@@ -14,7 +14,7 @@ typedef struct {
 
 typedef struct {
     SVECTOR a[2], b[2], c[2];
-    long sa[2], sb[2], sc[2];
+    PSXLONG sa[2], sb[2], sc[2];
     u8 field_48, field_49, field_4A, unknown_4B;
     s32 field_4C, field_50, field_54;
     u8 unknown_58[4];
@@ -67,9 +67,9 @@ typedef struct {
     VECTOR view_delta;
     ModelVariantClock clock;
     s32 pulse_count;
-    Variant405EntryConfig *config;
+    Variant405EntryConfig *G32 config;
     u8 unknown_3234[4];
-    GsCOORDUNIT *parts[1];
+    GsCOORDUNIT *G32 parts[1];
     s32 field_323C, field_3240, field_3244, field_3248, field_324C;
     u8 unknown_3250[4];
     s32 phase, field_3258;

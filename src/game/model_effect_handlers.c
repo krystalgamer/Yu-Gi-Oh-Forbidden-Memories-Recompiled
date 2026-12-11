@@ -96,9 +96,9 @@ s32 Model_UpdateSubdividedEffect(ModelSubdividedEffect *data, s32 mode)
     SVECTOR position;
     VECTOR scale;
     ModelEffectAdjustment bounds;
-    long flag;
-    long interpolation;
-    long depth;
+    PSXLONG flag;
+    PSXLONG interpolation;
+    PSXLONG depth;
     GsOT *ot;
     s32 i;
     ModelSubdividedEffect *effect;
@@ -534,7 +534,7 @@ s32 Model_UpdateDiscEffect(ModelDiscEffectState *state, s32 request)
     u16 sz[68];
     u16 p[68];
     u16 flags[68];
-    long flag;
+    PSXLONG flag;
     GsOT *ot;
     u8 step;
     ModelDiscEffectConfig *t;
@@ -719,8 +719,8 @@ s32 Model_UpdateBurstEffect(void *data, s32 request)
     SVECTOR pos;
     VECTOR scale;
     SVECTOR q[4];
-    long flag;
-    long p;
+    PSXLONG flag;
+    PSXLONG p;
     s32 slot;
     GsOT *ot;
     s16 sign;
@@ -1261,8 +1261,8 @@ s32 Model_UpdateSparkEffect(void *data, s32 request)
     SVECTOR pos;
     VECTOR scale;
     SVECTOR q[4];
-    long flag;
-    long p;
+    PSXLONG flag;
+    PSXLONG p;
     s32 slot;
     GsOT *ot;
     s16 sign;

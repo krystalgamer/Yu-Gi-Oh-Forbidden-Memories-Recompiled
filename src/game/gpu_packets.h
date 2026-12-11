@@ -11,7 +11,7 @@
 /* The packet cursor these helpers write through: a cursor into the frame's
  * scratch packet area, advanced past each packet as it is linked. It is
  * libgs.h's GsOUT_PACKET_P, and DivideFT4 also returns the advanced cursor. */
-extern u32 *gGraphics_pPacketWorkCursor;
+extern u32 *G32 gGraphics_pPacketWorkCursor;
 
 /* Copies a primitive of any type, adds draw mode, and links it into the
    ordering table. */

@@ -8,8 +8,8 @@ void SpanishModelVariant461_DrawSheets(EntryState461 *context)
     MATRIX matrix;
     MATRIX light;
     GsCOORDINATE2 coordinate;
-    long interpolation;
-    long flag;
+    PSXLONG interpolation;
+    PSXLONG flag;
     EntryState461 *state = context;
     ModelVariantCountedRibbon *primary = state->ribbons;
     ModelVariantSheetSet *sheet = state->quads;
@@ -66,8 +66,8 @@ void SpanishModelVariant461_DrawSheets(EntryState461 *context)
         SetRotMatrix(&light);
         for (j = 0; j < 4; j++) {
             depth = RotTransPers4(&sheet->v0[j], &sheet->v1[j], &sheet->v2[j], &sheet->v3[j],
-                                 (long *)&polygon->x0, (long *)&polygon->x1,
-                                 (long *)&polygon->x2, (long *)&polygon->x3,
+                                 (PSXLONG *)&polygon->x0, (PSXLONG *)&polygon->x1,
+                                 (PSXLONG *)&polygon->x2, (PSXLONG *)&polygon->x3,
                                  &interpolation, &flag);
             polygon->r0 = sheet->inner.r;
             polygon->g0 = sheet->inner.g;

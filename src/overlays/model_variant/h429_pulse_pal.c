@@ -9,8 +9,8 @@ void SpanishModelVariant446_DrawPulse(EntryState446 *context)
     MATRIX matrix;
     MATRIX light;
     GsCOORDINATE2 coordinate;
-    long interpolation;
-    long flag;
+    PSXLONG interpolation;
+    PSXLONG flag;
     EntryState446 *state = context;
     EntryPulse446 *group = state->pulses;
     POLY_GT4 *quad;
@@ -54,8 +54,8 @@ void SpanishModelVariant446_DrawPulse(EntryState446 *context)
         for (j = 0; j < 4; j++) {
             depth = RotTransPers4(&group->points[0][j], &group->points[1][j],
                                  &group->points[2][j], &group->points[3][j],
-                                 (long *)&quad->x0, (long *)&quad->x1,
-                                 (long *)&quad->x2, (long *)&quad->x3,
+                                 (PSXLONG *)&quad->x0, (PSXLONG *)&quad->x1,
+                                 (PSXLONG *)&quad->x2, (PSXLONG *)&quad->x3,
                                  &interpolation, &flag);
             setRGB0(quad, 0, 64, 192);
             setRGB1(quad, 0, 64, 192);

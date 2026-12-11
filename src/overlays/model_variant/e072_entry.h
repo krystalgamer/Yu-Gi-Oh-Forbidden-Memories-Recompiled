@@ -19,7 +19,7 @@ typedef struct {
 } FrenchModel141Config;
 
 typedef struct {
-    FrenchModel141Config *config;
+    FrenchModel141Config *G32 config;
     SVECTOR positions[28];
     u8 unknown_e4[0x120];
     SVECTOR offsets[32], velocities[32];

@@ -40,15 +40,15 @@ DuelEffectTextureTable gDuelEffect_TexturePageClutPairs;
 #endif
 #ifdef MEMORIES_PC
 /* The PC build reads it in the module's retail image (pinned by name): a gated module keeps no data of its own. */
-extern struct DisplayObject *gDuelEffect_CardObjectScratchWords[21];
+extern struct DisplayObject *G32 gDuelEffect_CardObjectScratchWords[21];
 #else
-struct DisplayObject *gDuelEffect_CardObjectScratchWords[21];
+struct DisplayObject *G32 gDuelEffect_CardObjectScratchWords[21];
 #endif
 #ifdef MEMORIES_PC
 /* The PC build reads it in the module's retail image (pinned by name): a gated module keeps no data of its own. */
-extern GsOT *gDuelEffect_pOrderingTable;
+extern GsOT *G32 gDuelEffect_pOrderingTable;
 #else
-GsOT *gDuelEffect_pOrderingTable;
+GsOT *G32 gDuelEffect_pOrderingTable;
 #endif
 
 #ifdef MEMORIES_PC

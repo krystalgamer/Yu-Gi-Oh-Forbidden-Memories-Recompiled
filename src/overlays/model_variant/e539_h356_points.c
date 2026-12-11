@@ -12,9 +12,9 @@ void FrenchModelVariant373_DrawSparks(EntryState373 *context)
     u8 unknown_stack[16];
     CVECTOR dark;
     CVECTOR light;
-    long screen;
-    long interpolation;
-    long flag;
+    PSXLONG screen;
+    PSXLONG interpolation;
+    PSXLONG flag;
     GsOT *ot;
     s32 i;
     EntryState373 *work;

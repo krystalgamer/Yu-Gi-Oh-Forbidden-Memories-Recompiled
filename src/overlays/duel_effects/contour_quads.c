@@ -14,8 +14,8 @@ void DuelEffect_DrawQuadContour(CVECTOR *color, SVECTOR *inner, SVECTOR *outer, 
     POLY_FT4 polygon;
     POLY_FT4 *packet = &polygon;
     SVECTOR vertices[4];
-    long p;
-    long flag;
+    PSXLONG p;
+    PSXLONG flag;
     s32 depth;
     s32 i;
     s32 j;

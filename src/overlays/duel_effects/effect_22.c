@@ -78,8 +78,8 @@ void DuelEffect_RunRitual(void *buffer, s32 phase)
     SVECTOR vertices[4];
     CVECTOR color;
     MATRIX backup;
-    long flag;
-    long p;
+    PSXLONG flag;
+    PSXLONG p;
     s32 depth;
     POLY_FT4 *packet;
     POLY_GT4 *gradient_packet;

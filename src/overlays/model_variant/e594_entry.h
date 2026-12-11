@@ -35,9 +35,9 @@ typedef struct {
     VECTOR offsets[32];
     VECTOR view_delta;
     ModelVariantClock clock;
-    Variant411UsEntryConfig *config;
+    Variant411UsEntryConfig *G32 config;
     u32 field_2754;
-    GsCOORDUNIT *parts[3];
+    GsCOORDUNIT *G32 parts[3];
     s16 field_2764, field_2766;
     s32 sweep;
     s16 field_276C, field_276E;

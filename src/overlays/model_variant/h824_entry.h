@@ -24,7 +24,7 @@
  * flags, phase, per-bolt shock-ring growth, ambient level, the shock-ring
  * texture page and CLUT, the textures and the per-bolt colours. */
 typedef struct {
-    ModelVariantBoltStreamConfig *config;
+    ModelVariantBoltStreamConfig *G32 config;
     SVECTOR pos[28];
     SVECTOR step[28];
     SVECTOR angle[28];

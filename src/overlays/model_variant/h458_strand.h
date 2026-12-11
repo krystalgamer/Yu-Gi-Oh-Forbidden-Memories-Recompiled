@@ -15,9 +15,9 @@ void Strand458_GsGetLs(GsCOORDINATE2 *m, MATRIX *out);
 void Strand458_GsSetLsMatrix(MATRIX *mp);
 int Strand458_rcos(int a);
 int Strand458_rsin(int a);
-long Strand458_RotTransPers4(SVECTOR *v0, SVECTOR *v1, SVECTOR *v2, SVECTOR *v3,
-                             long *sxy0, long *sxy1, long *sxy2, long *sxy3,
-                             long *p, long *flag);
+PSXLONG Strand458_RotTransPers4(SVECTOR *v0, SVECTOR *v1, SVECTOR *v2, SVECTOR *v3,
+                             PSXLONG *sxy0, PSXLONG *sxy1, PSXLONG *sxy2, PSXLONG *sxy3,
+                             PSXLONG *p, PSXLONG *flag);
 void Strand458_GsSortLine(GsLINE *lp, GsOT *ot, unsigned short pri);
 GsOT *Strand458_func_80058F10(void);
 

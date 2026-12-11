@@ -9,9 +9,9 @@ s32 FrenchModelVariant76_HandleRequest(Model76State *context, s32 command)
     MATRIX matrix;
     VECTOR scale;
     SVECTOR origin;
-    long flag;
-    long projection;
-    long depth;
+    PSXLONG flag;
+    PSXLONG projection;
+    PSXLONG depth;
     s32 side;
     SVECTOR *velocity;
     SVECTOR *rotation;
@@ -126,8 +126,8 @@ s32 FrenchModelVariant76_HandleRequest(Model76State *context, s32 command)
             for (j = 0; j < 4; j++) {
                 face = &work->faces[j];
                 clip = RotAverageNclip3(face->a, face->b, face->c,
-                    (long *)&triangle.x0, (long *)&triangle.x1,
-                    (long *)&triangle.x2, &projection, &depth, &flag);
+                    (PSXLONG *)&triangle.x0, (PSXLONG *)&triangle.x1,
+                    (PSXLONG *)&triangle.x2, &projection, &depth, &flag);
                 setRGB0(&triangle, red * (4 - j) / 4, green * (4 - j) / 4, blue * (4 - j) / 4);
                 if (clip > 0 && depth >= 0 && flag >= 0) {
                     if (work->life[i] > config->fade) {

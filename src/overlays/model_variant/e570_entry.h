@@ -12,7 +12,7 @@ typedef struct {
  * a scale and the sweep amount of each end. */
 typedef struct {
     SVECTOR point[3][2];
-    long screen[3][2];
+    PSXLONG screen[3][2];
     CVECTOR color;
     VECTOR scale;
     s16 field_5C, field_5E;
@@ -64,9 +64,9 @@ typedef struct {
     s16 screen_x[5], screen_y[5];
     VECTOR view_delta;
     ModelVariantClock clock;
-    Variant415EntryConfig *config;
+    Variant415EntryConfig *G32 config;
     u32 field_30B4;
-    GsCOORDUNIT *parts[5];
+    GsCOORDUNIT *G32 parts[5];
     s32 field_30CC, field_30D0, field_30D4, start_index, restart, field_30E0;
     u8 unknown_30E4[4];
     ModelVariantEntryTail tail;

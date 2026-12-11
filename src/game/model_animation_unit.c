@@ -23,17 +23,17 @@ void Model_LinkSlotAnimationUnit(GsTYPEUNIT *object, ModelSlot *entry)
 #ifdef VERSION_EUROPE
         printf("unsupported ANIMATION primitive 0x%08lx.\n", object->type);
 #endif
-        *object->ptr = (unsigned long)GsU_00000000;
+        *object->ptr = (unsigned PSXLONG)GsU_00000000;
         return;
     }
-    *object->ptr = (unsigned long)Model_UpdateAnimationUnit;
+    *object->ptr = (unsigned PSXLONG)Model_UpdateAnimationUnit;
 #ifdef MEMORIES_PC
     /* The slot has MODEL_SLOT_PART_COUNT parts; a mod's bigger model with
        more would be linked past them (the disc's have 42 at most). It is
        not linked, and BattleModels_Check loads the model's base instead. */
     if (entry->animation_sequence_count + ((u16 *)object->ptr)[3] > MODEL_SLOT_PART_COUNT) {
         BattleModels_TooManyParts();
-        *object->ptr = (unsigned long)GsU_00000000;
+        *object->ptr = (unsigned PSXLONG)GsU_00000000;
         return;
     }
 #endif
@@ -46,7 +46,7 @@ void Model_LinkSlotAnimationUnit(GsTYPEUNIT *object, ModelSlot *entry)
     if (GsScanAnim((u32 *)object->ptr, 0)) {
         while (GsScanAnim(0, &scanned_unit)) {
             *scanned_unit.ptr =
-                (unsigned long)Model_GetAnimationInterpolationHandler(scanned_unit.type);
+                (unsigned PSXLONG)Model_GetAnimationInterpolationHandler(scanned_unit.type);
         }
         entry->animation_sequence_count += linked_sequence_count;
     }
@@ -142,7 +142,7 @@ static inline void Model_UpdateAnimationSequence(
     u32 active_frames,
     ModelAnimationHandler *const handler_words,
     ModelSeqDescriptor *const commands,
-    unsigned long *const parameter_words
+    unsigned PSXLONG *const parameter_words
 )
 {
     ModelAnimParams *interpolation_parameters;
@@ -272,7 +272,7 @@ u32 *Model_UpdateAnimationUnit(GsARGUNIT_ANIM *ctx)
     s32 sequence_count;
     ModelAnimationHandler *handler_words;
     ModelSeqDescriptor *commands;
-    unsigned long *parameter_words;
+    unsigned PSXLONG *parameter_words;
     s32 sequence_index;
     u32 active_frames;
     u32 *unit_words;

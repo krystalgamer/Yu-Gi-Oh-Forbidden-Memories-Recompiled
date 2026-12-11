@@ -16,9 +16,9 @@ void FrenchModelVariant425_DrawRibbon(EntryState425 *context)
     MATRIX m;
     MATRIX ls;
     GsCOORDINATE2 coord;
-    long flags[1][17];
-    long p;
-    long flag;
+    PSXLONG flags[1][17];
+    PSXLONG p;
+    PSXLONG flag;
     EntryState425 *work;
     EntryRibbon425 *ribbon;
     POLY_GT4 *poly;

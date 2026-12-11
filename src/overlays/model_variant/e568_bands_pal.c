@@ -10,8 +10,8 @@ void FrenchModelVariant402_DrawBands(FrenchVariant402EntryState *context)
     MATRIX matrix;
     MATRIX light;
     GsCOORDINATE2 coordinate;
-    long interpolation;
-    long flag;
+    PSXLONG interpolation;
+    PSXLONG flag;
     FrenchVariant402EntryState *work;
     ModelVariantCurtain *band;
     GsOT *ot;
@@ -93,8 +93,8 @@ void FrenchModelVariant402_DrawBands(FrenchVariant402EntryState *context)
             for (j = 0; j < 16; j++) {
                 depth = RotTransPers4(&band->a[j], &band->a[j + 1],
                                      &band->b[j], &band->b[j + 1],
-                                     (long *)&quad->x0, (long *)&quad->x1,
-                                     (long *)&quad->x2, (long *)&quad->x3,
+                                     (PSXLONG *)&quad->x0, (PSXLONG *)&quad->x1,
+                                     (PSXLONG *)&quad->x2, (PSXLONG *)&quad->x3,
                                      &interpolation, &flag);
                 setRGB0(quad, r0, g0, b0);
                 setRGB1(quad, r0, g0, b0);
