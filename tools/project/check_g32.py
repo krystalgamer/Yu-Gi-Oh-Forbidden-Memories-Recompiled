@@ -17,12 +17,13 @@ text, with no compiler and no retail input, and rejects:
            is guest storage, so a 64-bit build would read eight bytes of it.
            A definition that initializes it is a declaration here too
            (gModel_pCurrentEffectKey = 0 was missed while only pinned globals
-           without one were read). Left out: function pointers (the port keeps
-           host callbacks in guest tables, test_guest_storage_layout.py), a
-           name initialized with the port's own data (an '&' or a name, the
-           native .data exception below, which TRANSLATED_G32 fits), src/pc's
-           host code, and the blocks the PC build does not compile
-           (`#ifndef MEMORIES_PC`);
+           without one were read), and function-pointer tables are read one
+           entry at a time: `T (*G32 t[])()` is 4 bytes an entry, a 64-bit
+           build reads 8 and takes two guest code addresses as one host
+           pointer. Left out: a name initialized with the port's own data
+           (an '&' or a name, the native .data exception below, which
+           TRANSLATED_G32 fits), src/pc's host code, and the blocks the PC
+           build does not compile (`#ifndef MEMORIES_PC`);
   locals   a local `T **p` that is given guest pointer storage, directly or
            through another such local: `p = gTable`, `p = &o->slots[i]`,
            `p = o->slots + 1` (write `T *G32 *p`). An explicit cast, such as
@@ -463,7 +464,14 @@ def declarator(tokens: list):
             depth -= 1
         elif token == "=" and depth <= 0:
             item.initialized = True
-            item.init = tokens[index + 1:]
+            # An aggregate initializer is kept as one placeholder, and its
+            # entries after it (what it stores, as a G32 initializer).
+            rest = tokens[index + 1:]
+            if rest[:1] == ["{"]:
+                close = matching(rest, 0, "{", "}")
+                item.init = [Tok("\0init", rest[0].line), *rest[1:close]]
+            else:
+                item.init = rest
             break
     return item
 
@@ -896,12 +904,18 @@ def check(units: list, macros=frozenset(), pinned=frozenset()):
 
     def native_initializer(item) -> bool:
         """Initialized with the port's own data (`= &x`, `= gTable[...]`, or an
-        aggregate, which the parser marks \\0init), as the `initialized`
-        exemption below already allows: not a guest value."""
-        return item.initialized and bool(item.init) and \
-            (item.init[0].startswith("\0init") or item.init[0] == "&" or
-             (item.init[0] == "(" and len(item.init) > 1 and item.init[1] == "&") or
-             (IDENT.match(item.init[0]) is not None and item.init[0] not in KEYWORDS))
+        aggregate of them, `{ &x, &y }`), as the `initialized` exemption below
+        already allows: not a guest value. An aggregate of function names is a
+        table of guest code addresses, not port data."""
+        if not item.initialized or not item.init:
+            return False
+        init = item.init
+        if init[0].startswith("\0init"):
+            entries = [token for token in init[1:] if token not in ("{", "}", ",")]
+            init = entries[:1]
+        return bool(init) and (
+            (init[0] == "(" and len(init) > 1 and init[1] == "&") or
+            (IDENT.match(init[0]) is not None and init[0] not in KEYWORDS))
 
     def annotated(item) -> bool:
         return item.missing == 0 if item.stars else item.g32
@@ -946,15 +960,23 @@ def check(units: list, macros=frozenset(), pinned=frozenset()):
                    if item.initialized and not item.function}
     # Names some declaration initializes with the port's own data (an extern
     # beside them follows the definition's choice, as the exemption above).
+    # A function's address in a table is not port data: it is a guest code
+    # address, so a pinned table of them is guest storage.
+    annotated_names = {item.name for unit in units for item in unit.globals
+                       if annotated(item)}
     port_data = {item.name for unit in units for item in unit.globals
-                 if native_initializer(item)}
+                 if native_initializer(item) and
+                 (item.name in annotated_names or item.name not in pinned)}
     guest_globals, fn_globals = set(), set()
     for unit in units:
         for item in unit.globals:
             # In guest storage (config/pc/guest_addresses.txt): what it stores
-            # is a guest value, so `= 0` does not make it native .data.
-            if item.name in pinned and pointer(item) and not function_pointer(item) \
-                    and not item.translated and item.name not in port_data:
+            # is a guest value, so `= 0` does not make it native .data. A
+            # function-pointer table too: read 8 bytes an entry it takes two
+            # guest code addresses as one host pointer (the Android dialog
+            # table's crash), and `T (*G32 t[])()` reads one.
+            if item.name in pinned and pointer(item) and not item.translated \
+                    and item.name not in port_data:
                 if not annotated(item):
                     findings.append((unit.path, item.line,
                                      f"global '{item.name}' is in guest storage "
@@ -1251,15 +1273,15 @@ CASES = (
      "extern NATIVE_G32 H gBeforeH[];\n"
      "extern u8 *G32 PSX_SECTION;\n", {1, 2, 3, 5, 6}),
     # A name in config/pc/guest_addresses.txt is guest storage: G32 whatever
-    # its initializer (a definition with one is a declaration too), and not
-    # in a block the PC build does not compile.
+    # its initializer (a definition with one is a declaration too), function
+    # pointer tables included, and not in a block the PC build does not
+    # compile.
     ("extern Key *gKey;\n"
      "Key *gKey2 = 0;\n"
      "Key *G32 gKey3 = 0;\n"
      "extern void (*gStep)(void);\n"
-     "#ifndef MEMORIES_PC\n"
-     "u8 *const gConsoleOnly = (u8 *)0x80100000;\n"
-     "#endif\n", {1, 2, 4}, {"gKey", "gKey2", "gStep"}),
+     "void (*G32 gSteps[])() = { 0 };\n"
+     "extern s32 (*gEffect[4])(s32);\n", {1, 2, 4, 6}, {"gKey", "gKey2", "gStep", "gEffect"}),
 )
 # The macros the cases see, as run() reads them from src/port_ptr.h.
 CASE_MACROS = "#define G32\n#define TRANSLATED_G32 G32\n#define NATIVE_G32\n" \
