@@ -271,9 +271,9 @@ s32 func_8013B004(SVECTOR *point, s32 command)
         work->angles[1] = -ratan2(work->view_delta.vz, work->view_delta.vx) - 1024;
         GsSetLsMatrix(Model_GetLightSourceMatrix());
         if (work->slot == 0) {
-            Model_CopySlotPosition(1, (u16 *)&work->target);
+            Model_CopySlotPosition(1, (SVECTOR *)&work->target);
         } else {
-            Model_CopySlotPosition(0, (u16 *)&work->target);
+            Model_CopySlotPosition(0, (SVECTOR *)&work->target);
         }
         setVector(&target, work->target.vx, work->target.vy, work->target.vz);
         RotTransPers(&target, (PSXLONG *)&projection.projected,

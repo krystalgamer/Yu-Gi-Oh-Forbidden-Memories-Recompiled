@@ -277,9 +277,9 @@ s32 func_8013B004(SVECTOR *point, s32 command)
                                 SquareRoot0(squared.vx + squared.vz));
         work->angles[1] = -ratan2(work->view_delta.vz, work->view_delta.vx) - 1024;
         if (work->slot == 0) {
-            Model_CopySlotPosition(1, (u16 *)&work->target);
+            Model_CopySlotPosition(1, (SVECTOR *)&work->target);
         } else {
-            Model_CopySlotPosition(0, (u16 *)&work->target);
+            Model_CopySlotPosition(0, (SVECTOR *)&work->target);
         }
         GsGetLwUnit(work->part, &work->matrix);
         setVector(&work->direction,

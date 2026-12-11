@@ -9,10 +9,21 @@
 #endif
 #include <assert.h>
 #include <string.h>
-/* Its psyq/stdio.h declares printf and puts. */
-#include "../../src/game/duel_magic_effect_dispatch.c"
+/* The dispatch is in duel_scene.c, linked with the game build's flags
+ * (CMakeLists.txt's memories_link_game_units): what this file defines stands
+ * in for the unit's own. */
+#include "types.h"
+#include <stdio.h>
+#include "game/duel_scene.h"
+#include "game/duel_grid.h"
+#include "game/duel_effect_tables.h"
+#include "game/duel_effect_object_pool.h"
+#include "pc/mods/mods.h"
+#include "pc/cards/cards.h"
+#include "pc/cards/monster_effects_duel.h"
 
-u8 gDuel_bActiveSide, gDuel_abFieldGridCardRecordIndices[40];
+u8 gDuel_bActiveSide;
+DuelFieldGrid gDuel_abFieldGridCardRecordIndices;
 u16 gDuel_wCardEffectFlags;
 s16 gDuel_sCardEffectIndex, gDuel_wEffectCardID;
 DuelCardRecord gDuel_aCardRecords[30];

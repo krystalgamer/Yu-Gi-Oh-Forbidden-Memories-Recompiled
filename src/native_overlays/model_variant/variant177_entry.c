@@ -74,7 +74,7 @@ s32 func_8013B004(u8 *context, s32 command)
     if (work->elapsed < config->delay) {
         PushMatrix();
         GsSetLsMatrix(&base);
-        Model_CopySlotPosition(Model_GetActiveSlotIndex() ^ 1, (u16 *)&work->origin);
+        Model_CopySlotPosition(Model_GetActiveSlotIndex() ^ 1, (SVECTOR *)&work->origin);
         work->origin.vy = 0;
         PopMatrix();
         work->elapsed += Model_GetFrameStep();

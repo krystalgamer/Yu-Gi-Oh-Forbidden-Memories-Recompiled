@@ -16,14 +16,16 @@ s8 gDuel_bSide0ControllerSelector[2];
 u8 gDuel_bActiveSide;
 DuelSideState gDuel_aSideStates[2];
 DuelSideState *gDuel_pActiveSideState;
-u8 gFile_StagingBuffer[6144], gAiScript_abFieldScript[6144], gAi_Selection[12], gDuel_abHandCardRecordIndices[10];
+FileStagingBuffer gFile_StagingBuffer;
+AiSelection gAi_Selection;
+u8 gAiScript_abFieldScript[6144], gDuel_abHandCardRecordIndices[10];
 DuelDeckCardRecord gDuel_aDeckCardRecords[80];
 DuelCardRecord gDuel_aCardRecords[30];
 DuelHandSlot gDuelHand_aSlots[5];
 u8 gDuel_bTerrain;
 s8 gDuel_aTerrainBoost[20][6];
 s32 gDuel_adwCardStats[1024];
-static DuelCardDisplayObject objects[10];
+static DisplayObject objects[10];
 static int spawned, released, original_calls, hidden_lookups, observed_visibility, observed_mode;
 static int deck_mode, hidden_mode, custom_window = 20, retail_hand = 1;
 /* -1: the host has no stored value, so the mod's own default applies. */
@@ -81,19 +83,19 @@ void AiScript_FindWeakest(void) { AiScript_FindStrongest(); }
 void AiScript_FindCard(void) { }
 void AiScript_MatchType(void) { }
 void AiScript_FindDefenseStopper(void) { }
-u8 *Duel_SetupCardRecord(s32 index, s32 deck)
+DuelCardRecord *Duel_SetupCardRecord(s32 index, s32 deck)
 {
     gDuel_aCardRecords[index].card_id = gDuel_aDeckCardRecords[deck].id;
     return 0;
 }
-DuelCardDisplayObject *Duel_CreateHandCardDisplayObject(DuelCardRecord *record, s32 x, s32 y)
+DisplayObject *Duel_CreateHandCardDisplayObject(DuelCardRecord *record, s32 x, s32 y)
 {
     (void)record;
     assert(spawned < 5);
-    objects[5+spawned].out_x = x; objects[5+spawned].out_y = y;
+    objects[5+spawned].xy.s.x = x; objects[5+spawned].xy.s.y = y;
     return &objects[5+spawned++];
 }
-void DisplayObject_ReleaseIfPresent(void *p) { assert(p); released++; }
+void DisplayObject_ReleaseIfPresent(struct DisplayObject *p) { assert(p); released++; }
 static int fake_setting(const MemoriesModHost *h, const char *key, int fallback)
 {
     (void)h;
@@ -114,7 +116,7 @@ static void reset(void)
 {
     int i;
     memset(gDuel_aActiveCards,0,sizeof(gDuel_aActiveCards));
-    memset(gAi_Selection,0,12); memset(gDuel_aSideStates,0,sizeof(gDuel_aSideStates));
+    memset(&gAi_Selection,0,12); memset(gDuel_aSideStates,0,sizeof(gDuel_aSideStates));
     gDuel_bActiveSide = 1; gDuel_bSide0ControllerSelector[0] = -1; gDuel_bSide0ControllerSelector[1] = 8; gDuel_bOpponentID = 8;
     gDuel_pActiveSideState = &gDuel_aSideStates[1];
     for (i = 0; i < 2; i++) {
@@ -130,14 +132,14 @@ static void reset(void)
         gDuel_aDeckCardRecords[i].data_block_index = i;
     }
     for (i = 0; i < 5; i++) {
-        gDuelHand_aSlots[i].object = (u8 *)&objects[i];
-        objects[i].out_x = i*20; objects[i].out_y = 100;
+        gDuelHand_aSlots[i].object = &objects[i];
+        objects[i].xy.s.x = i*20; objects[i].xy.s.y = 100;
         gDuel_abHandCardRecordIndices[i+5] = i+15;
     }
     spawned = released = original_calls = hidden_lookups = 0;
     ai_card = ai_value = 0;
     hidden_mode = deck_mode = 0; retail_hand = 1;
-    initialize(gFile_StagingBuffer);
+    initialize(gFile_StagingBuffer.bytes);
 }
 
 int main(void)
@@ -164,7 +166,7 @@ int main(void)
     deck_mode = 2; custom_window = 999; assert(window() == 20);
     gDuel_aSideStates[1].deck_draw_cursor = 39; assert(window() == 6);
     gDuel_aActiveCards[17].card_id = 500;
-    initialize(gFile_StagingBuffer); assert(!gDuel_aActiveCards[17].card_id);
+    initialize(gFile_StagingBuffer.bytes); assert(!gDuel_aActiveCards[17].card_id);
     gDuel_aSideStates[1].hand[4] = -1; assert(window() == 4);
 
     /* "Attack face-down defenders" is read, on unless set off. */
@@ -201,16 +203,16 @@ int main(void)
     edge_calls = 0; b = board(&o); assert(!edge_calls && !b.hit[0][0][0]);
     o = options(); gDuel_aActiveCards[1].card_id = 0;
     hidden_mode = 1;
-    for (i = 0; i < 5; i++) gFile_StagingBuffer[i] = i;
+    for (i = 0; i < 5; i++) gFile_StagingBuffer.bytes[i] = i;
     gAiScript_aMemory[2] = 123;
     strongest(); assert(observed_visibility == 1 && gAiScript_aMemory[2] == 123 && gAiScript_aMemory[4] == 77);
-    gAiScript_State.script_cursor = gFile_StagingBuffer; gFile_StagingBuffer[4] = 2;
+    gAiScript_State.script_cursor = gFile_StagingBuffer.bytes; gFile_StagingBuffer.bytes[4] = 2;
     strongest(); assert(gAiScript_aMemory[2] == 77);
-    gAiScript_State.script_cursor = gFile_StagingBuffer;
-    gFile_StagingBuffer[0] = 2; gFile_StagingBuffer[4] = 4; gAiScript_aMemory[2] = 0;
+    gAiScript_State.script_cursor = gFile_StagingBuffer.bytes;
+    gFile_StagingBuffer.bytes[0] = 2; gFile_StagingBuffer.bytes[4] = 4; gAiScript_aMemory[2] = 0;
     strongest();
     assert(observed_mode == 0 && observed_visibility == 1 && gAiScript_aMemory[2] == 0);
-    assert(gAiScript_State.script_cursor == gFile_StagingBuffer + 5);
+    assert(gAiScript_State.script_cursor == gFile_StagingBuffer.bytes + 5);
 
     /* A replacement spell/trap's retail effect is not its tactical effect.
      * Hard mode must use the approved analogue, or treat it as unknown. */
@@ -227,19 +229,19 @@ int main(void)
      * swaps with an upcoming card; both deck identity and art index follow. */
     reset(); gDuel_adwCardStats[40] = 300; gDuel_adwCardStats[41] = 50;
     gDuel_adwCardStats[42] = 70; gDuel_adwCardStats[43] = 400; gDuel_adwCardStats[44] = 250;
-    gAi_Selection[0] = 12; gAi_Selection[1] = 16; gAi_Selection[2] = 17;
+    gAi_Selection.bytes[0] = 12; gAi_Selection.bytes[1] = 16; gAi_Selection.bytes[2] = 17;
     gDuel_aActiveCards[16].deck_index = 50; gDuel_aActiveCards[17].deck_index = 51;
     swap_selection();
-    assert(gAi_Selection[0] == 12 && gAi_Selection[1] == 13 && gAi_Selection[2] == 15);
+    assert(gAi_Selection.bytes[0] == 12 && gAi_Selection.bytes[1] == 13 && gAi_Selection.bytes[2] == 15);
     assert(gDuel_aDeckCardRecords[41].id == 42);
     assert(gDuel_aDeckCardRecords[42].id == 51 && gDuel_aDeckCardRecords[50].id == 43);
     assert(gDuel_aDeckCardRecords[42].data_block_index == 50);
     assert(gDuel_aDeckCardRecords[42].deck_index == 42 && gDuel_aDeckCardRecords[50].deck_index == 50);
     assert(gDuel_aDeckCardRecords[44].id == 52 && spawned == 2 && released == 2);
-    assert(((DuelCardDisplayObject *)gDuelHand_aSlots[2].object)->out_x == 40);
+    assert(gDuelHand_aSlots[2].object->xy.s.x == 40);
 
     reset(); gDuel_aActiveCards[11].card_id = 10;
-    assert(run() == 1 && gAi_Selection[0] == 11 && !original_calls);
+    assert(run() == 1 && gAi_Selection.bytes[0] == 11 && !original_calls);
     retail_hand = 0; assert(run() == 1 && original_calls == 1);
     gDuel_bSide0ControllerSelector[1] = -1; assert(run() == 1 && original_calls == 2);
     puts("AI hard mode adapter: hand windows, redaction, Swords, retail fallback and real deck swaps passed");

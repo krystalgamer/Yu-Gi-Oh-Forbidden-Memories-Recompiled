@@ -37,7 +37,7 @@ s32 func_8013B004(u8 *context, s32 command)
     step = Model_GetFrameStep();
     if (command >= 0) {
         config = work->config = &D_8013BD34[command % 100];
-        Model_CopySlotPosition(Model_GetActiveSlotIndex() ^ 1, (u16 *)&vertices[0]);
+        Model_CopySlotPosition(Model_GetActiveSlotIndex() ^ 1, (SVECTOR *)&vertices[0]);
         vertices[0].vy = -350;
         point = work->targets;
         /* Retail fills 513 targets: the last one overwrites texture[0] and

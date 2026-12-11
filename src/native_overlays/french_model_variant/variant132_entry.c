@@ -59,7 +59,7 @@ s32 func_8013B004(u8 *context, s32 command)
         for (i = 0; i < 1; i++) {
             work->texture[i] = ModelTexture_PackPageClutCopy(Model_GetActiveSlotIndex(), 1, &D_8013BEC8[i]);
         }
-        Model_CopySlotPosition(Model_GetActiveSlotIndex() ^ 1, work->position);
+        Model_CopySlotPosition(Model_GetActiveSlotIndex() ^ 1, (SVECTOR *)work->position);
         work->position[1] = 0;
         work->elapsed = 0;
         work->started = 0;

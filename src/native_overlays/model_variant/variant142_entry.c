@@ -49,7 +49,7 @@ s32 func_8013B004(u8 *context, s32 command)
         }
         point = work->targets;
         for (i = 0; i < 64; i++) {
-            Model_CopySlotPosition(Model_GetActiveSlotIndex() ^ 1, (u16 *)point);
+            Model_CopySlotPosition(Model_GetActiveSlotIndex() ^ 1, (SVECTOR *)point);
             point->vx += side * config->width * csin(i << 6) / 4096;
             point->vy += config->width / 2 * ccos(i << 6) / 4096;
             point->vz += side * (rand() % config->width);

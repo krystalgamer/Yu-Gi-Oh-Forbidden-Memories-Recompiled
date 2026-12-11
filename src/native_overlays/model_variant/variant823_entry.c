@@ -123,7 +123,7 @@ s32 func_8013B004(u8 *context, s32 command)
 
     PushMatrix();
     light = *(MATRIX *)Model_GetLightSourceMatrix();
-    Model_CopySlotPosition(slot ^ 1, (u16 *)&target);
+    Model_CopySlotPosition(slot ^ 1, (SVECTOR *)&target);
     if (work->elapsed <= work->config->end && work->count < 36) {
         GsGetLwUnit(Model_GetSlotDataEntry(Model_GetActiveSlotIndex(), work->config->part), &m);
         setVector(&pos, m.t[0], m.t[1], m.t[2]);

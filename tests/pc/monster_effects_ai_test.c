@@ -10,25 +10,34 @@
 #include <stdio.h>
 #include <string.h>
 #include "../../src/pc/cards/monster_effects_duel.c"
-#include "../../src/game/ai_script_find_killer.c"
-#include "../../src/game/duel_calc_card_stats.c"
-#include "../../src/game/func_80027DF8.c"
+/* AiScript_FindKiller (ai_script.c), Duel_CalcCardStats and
+ * Ai_ExportSideSnapshot (duel_scene.c) are linked with the game build's flags
+ * (CMakeLists.txt's memories_link_game_units): what this file defines stands
+ * in for the units' own. */
+#include "game/ai.h"
+#include "game/ai_script.h"
+#include "game/duel_scene.h"
+#include "game/duel_card.h"
+#include "game/duel_grid.h"
+#include "game/duel_effect_states.h"
+#include "game/display_object_work_slots.h"
 
 /* The duel's state the effects read. */
 MonsterEffectsState gMonsterEffects;
 DuelCardRecord gDuel_aCardRecords[30];
 DuelSideState gDuel_aSideStates[2];
 DuelSideState *gDuel_pActiveSideState;
-u8 gDuel_bActiveSide, gDuel_bSelectedTrapSlot, gDuel_abFieldGridCardRecordIndices[40];
+u8 gDuel_bActiveSide, gDuel_bSelectedTrapSlot;
+DuelFieldGrid gDuel_abFieldGridCardRecordIndices;
 u8 *gDuel_pActiveFieldGrid;
 u16 gDuel_wDisplayTransitionFlags, gDuel_wSceneStateFlags, gDuel_wCardEffectFlags;
 u8 gDuel_bEffectState, gDuel_bQuitDialogState;
 s16 gDuel_wSelectedTrapCardId;
-DisplayObject *gDisplayObject_apWorkSlots[2];
+DisplayObjectWorkSlots gDisplayObject_apWorkSlots;
 u16 gDuel_awSavedRecordFlags[2];
 AiActiveCard gDuel_aActiveCards[112];
 DuelDeckCardRecord gDuel_aDeckCardRecords[80];
-DuelCardStagingDeckView D_8015C424_cards;
+
 s32 gDuel_adwCardStats[1024];
 s32 gAiScript_aMemory[AI_SCRIPT_MEMORY_COUNT];
 const char *const MonsterEffect_WhenNames[MONSTER_WHEN_COUNT];
@@ -74,14 +83,14 @@ enum { GIANT = 1, STEER = 2, DRAGON_FOE = 3, WARRIOR = 4, WINGED = 5, BABY = 6 }
 #define TYPE_DRAGON 0
 #define TYPE_WARRIOR 3
 
-static DuelCardDisplayObject card_objects[30];
+static DisplayObject card_objects[30];
 
 static void put(int side, int zone, int card, int face_up)
 {
     int record = side * 15 + 5 + zone;
     gDuel_aCardRecords[record].object = &card_objects[record];
     gDuel_aCardRecords[record].card_id = (s16)card;
-    gDuel_aCardRecords[record].flags = DUEL_CARD_FLAG_OCCUPIED | (face_up ? 0 : DUEL_CARD_FLAG_FACE_DOWN);
+    gDuel_aCardRecords[record].status.f.flags = DUEL_CARD_FLAG_OCCUPIED | (face_up ? 0 : DUEL_CARD_FLAG_FACE_DOWN);
     gMonsterEffects.card[record] = (short)card;
     gMonsterEffects.face_up[record] = (unsigned char)face_up;
 }
@@ -178,7 +187,7 @@ static void preview_against_battle(void)
         attacker = turn * 15 + 5 + a;
         target = (turn ^ 1) * 15 + 5 + t;
         if (!gDuel_aCardRecords[attacker].card_id || !gDuel_aCardRecords[target].card_id) continue;
-        if (against_defense) gDuel_aCardRecords[target].flags |= DUEL_CARD_FLAG_DEFENSE_POSITION;
+        if (against_defense) gDuel_aCardRecords[target].status.f.flags |= DUEL_CARD_FLAG_DEFENSE_POSITION;
         Ai_ExportSideSnapshot(&gDuel_aActiveCards[AI_SLOT_OWN_MONSTER_FIRST], turn);
         Ai_ExportSideSnapshot(&gDuel_aActiveCards[AI_SLOT_OPPONENT_MONSTER_FIRST], turn ^ 1);
         foreseen = gDuel_aActiveCards[AI_SLOT_OWN_MONSTER_FIRST + a].attack -
@@ -186,11 +195,11 @@ static void preview_against_battle(void)
                              : gDuel_aActiveCards[AI_SLOT_OPPONENT_MONSTER_FIRST + t].attack) +
             MonsterEffects_AiBattleEdge(AI_SLOT_OWN_MONSTER_FIRST + a, AI_SLOT_OPPONENT_MONSTER_FIRST + t,
                                         against_defense);
-        attacker_object.field_6A = (s16)attacker;
-        target_object.field_6A = (s16)target;
-        gDisplayObject_apWorkSlots[0] = &attacker_object;
-        gDisplayObject_apWorkSlots[1] = &target_object;
-        gDuel_awSavedRecordFlags[1] = gDuel_aCardRecords[target].flags;
+        attacker_object.kind_index.card_record_index = (s16)attacker;
+        target_object.kind_index.card_record_index = (s16)target;
+        gDisplayObject_apWorkSlots.slots[0] = &attacker_object;
+        gDisplayObject_apWorkSlots.slots[1] = &target_object;
+        gDuel_awSavedRecordFlags[1] = gDuel_aCardRecords[target].status.f.flags;
         gDuel_wSceneStateFlags = PHASE_BATTLE;
         MonsterEffects_Battle();
         packed_a = Duel_CalcCardStats(&gDuel_aCardRecords[attacker]);

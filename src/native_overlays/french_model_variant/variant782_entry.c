@@ -32,7 +32,7 @@ s32 func_8013B004(u8 *context, s32 command)
     if (command >= 0) {
         work->config = &D_8013C54C[command];
         point = work->debris_positions;
-        Model_CopySlotPosition(slot ^ 1, (u16 *)&work->origin);
+        Model_CopySlotPosition(slot ^ 1, (SVECTOR *)&work->origin);
         other = work->debris_velocities;
         for (i = 0; i < work->config->debris_count; point++, other++, i++) {
             k = rand() % 4096 - rand() % 4096;

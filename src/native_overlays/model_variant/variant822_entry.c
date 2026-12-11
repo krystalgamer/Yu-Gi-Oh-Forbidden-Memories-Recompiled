@@ -185,7 +185,7 @@ s32 func_8013B004(u8 *context, s32 command)
     }
     if (work->stage != 0) {
         if (work->stage == 1) {
-            Model_CopySlotPosition(slot ^ 1, (u16 *)&work->origin);
+            Model_CopySlotPosition(slot ^ 1, (SVECTOR *)&work->origin);
             Model_GetSlotDimensionsWithMinimums(slot ^ 1, (ModelEffectAdjustment *)&rotation);
             for (i = 0; i < 32; i++) {
                 setVector(&work->centers[i], rotation.vx / 2 * ((rand() - rand()) % 4096) / 4096,

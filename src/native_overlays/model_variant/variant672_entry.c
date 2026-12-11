@@ -41,7 +41,7 @@ s32 func_8013B004(u8 *context, s32 command)
         work->slot = Model_GetActiveSlotIndex();
         work->direction = work->slot * 2 - 1;
         work->elapsed = 0;
-        Model_CopySlotPosition(work->slot == 0, (u16 *)&work->origin);
+        Model_CopySlotPosition(work->slot == 0, (SVECTOR *)&work->origin);
         tex = ModelTexture_PackPageClutCopy(work->slot, 1, &D_8013CB18[2]);
         work->tpage[0] = tex >> 16;
         work->clut[0] = tex;

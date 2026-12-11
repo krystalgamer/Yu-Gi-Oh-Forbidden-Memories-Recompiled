@@ -7,9 +7,20 @@
 #include <stdio.h>
 #include <stddef.h>
 #include <string.h>
-#include "../../src/game/duel_trap_resolution.c"
+/* The selectors are in duel_scene.c, linked with the game build's flags
+ * (CMakeLists.txt's memories_link_game_units): what this file defines stands
+ * in for the unit's own. */
+#include "types.h"
+#include "game/duel_scene.h"
+#include "game/duel_card_staging.h"
+#include "game/view_state_orbit.h"
+#include "pc/cards/cards.h"
+#include "pc/cards/monster_effects_duel.h"
 
-u8 gDuel_bActiveSide, gDuel_bSelectedTrapSlot, gDuel_abFieldGridCardRecordIndices[40], gDuel_abCardStagingBuffer[0x20000];
+u8 gDuel_bActiveSide, gDuel_bSelectedTrapSlot;
+DuelFieldGrid gDuel_abFieldGridCardRecordIndices;
+DuelCardStagingBuffer gDuel_abCardStagingBuffer;
+extern u8 gDuel_abTrapAttackThresholds[]; /* the unit's own table, which no header declares */
 s16 gDuel_wSelectedTrapCardId;
 /* PE retains references from the unused presentation function. These must
  * never run: the disc-backed runtime test covers presentation separately. */
@@ -19,7 +30,7 @@ ViewState gViewState_Current;
 void Duel_StartViewTween(s32 frames, s32 x, s32 z, s32 y, s32 value)
 { (void)frames; (void)x; (void)z; (void)y; (void)value; assert(0); }
 DuelEffectRequest *DuelEffect_CreateRequest(s32 id) { (void)id; assert(0); return NULL; }
-void DuelCard_RemoveFromField(DuelCardRecord *card) { card->flags = 0; card->object = NULL; }
+void DuelCard_RemoveFromField(DuelCardRecord *card) { card->status.f.flags = 0; card->object = NULL; }
 void SD_SEPlayFull(u32 sound) { (void)sound; assert(0); }
 DuelCardRecord gDuel_aCardRecords[30];
 static DisplayObject objects[30];
@@ -51,14 +62,14 @@ static void reset(void)
     memset(gDuel_aSideStates, 0, sizeof(gDuel_aSideStates));
     memset(effects, 0, sizeof(effects));
     for (i = 0; i < 1024; i++) thresholds[i] = -1;
-    for (i = 0; i < 30; i++) objects[i].field_6A = i;
-    for (i = 0; i < 5; i++) gDuel_abFieldGridCardRecordIndices[i] = i;
+    for (i = 0; i < 30; i++) objects[i].kind_index.card_record_index = i;
+    for (i = 0; i < 5; i++) gDuel_abFieldGridCardRecordIndices.flat[i] = i;
     replace_id = played_card = played_side = 0;
     gDuel_bActiveSide = 0;
 }
 static void put(int slot, int id, int effect, int threshold)
 {
-    gDuel_aCardRecords[slot].flags = DUEL_CARD_FLAG_OCCUPIED;
+    gDuel_aCardRecords[slot].status.f.flags = DUEL_CARD_FLAG_OCCUPIED;
     gDuel_aCardRecords[slot].card_id = id;
     gDuel_aCardRecords[slot].object = &objects[slot];
     effects[id] = effect;
@@ -68,7 +79,7 @@ static int select_trap(void)
 {
     gDuel_wSelectedTrapCardId = 0;
     gDuel_bSelectedTrapSlot = 255;
-    return Duel_SelectAttackTrap((u8 *)&objects[29]);
+    return Duel_SelectAttackTrap(&objects[29]);
 }
 int main(void)
 {
@@ -121,7 +132,7 @@ int main(void)
     put(0, 900, 681, 1500); attack = 1500; replace_id = 900;
     assert(!select_trap());
     assert(played_card == 900 && played_side == 0);
-    assert(!(gDuel_aCardRecords[0].flags & DUEL_CARD_FLAG_OCCUPIED));
+    assert(!(gDuel_aCardRecords[0].status.f.flags & DUEL_CARD_FLAG_OCCUPIED));
     assert(gDuel_aSideStates[0].rank.traps_triggered == 1);
     puts("trap selection: retail parity, inclusive thresholds, copies and Fake Trap passed");
     return 0;

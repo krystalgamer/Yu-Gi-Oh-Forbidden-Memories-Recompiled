@@ -49,7 +49,7 @@ s32 func_8013B004(u8 *context, s32 command)
         work->elapsed = 0;
         work->cursor = 0;
         work->other_slot = work->slot == 0;
-        Model_CopySlotPosition(work->other_slot, (u16 *)&work->origin);
+        Model_CopySlotPosition(work->other_slot, (SVECTOR *)&work->origin);
         tex = ModelTexture_PackPageClutCopy(work->slot, 1, &D_8013D798[1]);
         work->tpage[0] = tex >> 16;
         work->clut[0] = tex;

@@ -72,9 +72,9 @@ int Memories_DiscFileStart(const char *path)
 static char exported_function[16];
 static int exported_variable = 42;
 const MemoriesModExport Memories_ModExports[] = {
-    {"gRuntime_pSharedWorkBase", (void *)0x80010000u},
     {"Duel_DrawFieldCards", exported_function},
     {"gDuel_wSceneStateFlags", &exported_variable},
+    {"gRuntime_pSharedWorkBase", (void *)0x80010000u},
 };
 const unsigned Memories_ModExportCount = sizeof(Memories_ModExports) / sizeof(Memories_ModExports[0]);
 

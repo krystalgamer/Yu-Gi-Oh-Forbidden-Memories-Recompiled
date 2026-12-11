@@ -44,8 +44,8 @@ s32 func_8013B004(u8 *context, s32 command)
             point->vy = 0;
             point->vz = 0;
         }
-        Model_CopySlotPosition(Model_GetActiveSlotIndex(), (u16 *)&work->self);
-        Model_CopySlotPosition(Model_GetActiveSlotIndex() ^ 1, (u16 *)&work->other);
+        Model_CopySlotPosition(Model_GetActiveSlotIndex(), (SVECTOR *)&work->self);
+        Model_CopySlotPosition(Model_GetActiveSlotIndex() ^ 1, (SVECTOR *)&work->other);
         point = work->ring;
         for (i = 0; i < 17; i++) {
             point->vx = config->radius * ccos(i << 8) / 4096;

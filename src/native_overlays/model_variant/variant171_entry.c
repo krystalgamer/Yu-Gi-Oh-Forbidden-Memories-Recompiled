@@ -39,7 +39,7 @@ s32 func_8013B004(u8 *context, s32 command)
         point = work->positions;
         start = work->starts;
         config = work->config = &D_8013C0DC[command % 100];
-        Model_CopySlotPosition(Model_GetActiveSlotIndex() ^ 1, (u16 *)&vertices[0]);
+        Model_CopySlotPosition(Model_GetActiveSlotIndex() ^ 1, (SVECTOR *)&vertices[0]);
         vertices[0].vy = -350;
         for (i = 0; i <= 512; i++) {
             a = rand() % 4096;

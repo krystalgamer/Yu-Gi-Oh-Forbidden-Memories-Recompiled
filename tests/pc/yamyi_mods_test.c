@@ -5,7 +5,8 @@
 
 int gCard_nCount = 723;
 s16 gDuel_wSelectedCardID;
-u8 gMain_bActiveModeState[1], gLibrary_State[1];
+u8 gMain_bActiveModeState;
+LibraryState gLibrary_State;
 const char *const Tables_DuelistNames[40] = {"", "Opponent"};
 static u16 edited[724];
 static int uploads;

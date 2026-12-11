@@ -4,7 +4,7 @@
 #include "pc/saves/deck_menu.c"
 #include <assert.h>
 
-u8 gSaveData_Workspace[sizeof(SaveDataWorkspace)];
+SaveDataWorkspace gSaveData_Workspace;
 /* Rendering and input are outside these draft tests. */
 u8 gMain_bReturnMode, gMain_bActiveModeState, gMain_bModeRunnerStep, gMain_bMenuID, gDuel_bEffectState;
 u16 gScript_wCommandWord;

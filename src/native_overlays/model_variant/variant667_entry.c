@@ -78,7 +78,7 @@ s32 func_8013B004(u8 *context, s32 command)
          * argument into the slot load's delay slot. */
         do {
         } while (0);
-        Model_CopySlotPosition(k, (u16 *)work->origin);
+        Model_CopySlotPosition(k, (SVECTOR *)work->origin);
         tex = ModelTexture_PackPageClutCopy(work->slot, 1, &D_8013DE14[0]);
         work->tpage[0] = tex >> 16;
         work->clut[0] = tex;

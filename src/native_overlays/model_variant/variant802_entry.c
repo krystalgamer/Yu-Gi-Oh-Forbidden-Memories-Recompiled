@@ -67,8 +67,8 @@ s32 func_8013B004(u8 *context, s32 command)
     side = slot * 2 - 1;
     if (command >= 0) {
         work->config = &D_8013C2F8[command];
-        Model_CopySlotPosition(slot, (u16 *)&position);
-        Model_CopySlotPosition(slot ^ 1, (u16 *)&rotation);
+        Model_CopySlotPosition(slot, (SVECTOR *)&position);
+        Model_CopySlotPosition(slot ^ 1, (SVECTOR *)&rotation);
         work->offset.vx = 0;
         work->offset.vy = 0;
         work->offset.vz = 0;

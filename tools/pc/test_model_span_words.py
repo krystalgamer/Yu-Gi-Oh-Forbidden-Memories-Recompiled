@@ -521,7 +521,7 @@ class Table(unittest.TestCase):
         for name in ("src/port_ptr.h", "src/types.h", "src/psyq/libgte.h", "src/pc/overlays/model_stale_locals.h"):
             self.assertIn(name, names)
         for name in ("tools/pc/model_gate_scan.py", "tools/pc/model_gate.py", "tools/pc/model_gate_port.py",
-                     "src/game/model_texture_upload.c", "src/game/func_80059A50.c"):
+                     "src/game/model_texture_upload.c", "src/game/model_scene_runtime.c"):
             self.assertIn(name, model_span_words.TOOL_FILES)
         self.assertTrue(any(name.startswith("src/psyq/") for name in names), names)
         with tempfile.TemporaryDirectory(prefix="span-words-") as folder:

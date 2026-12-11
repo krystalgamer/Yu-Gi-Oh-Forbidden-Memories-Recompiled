@@ -160,7 +160,7 @@ s32 func_8013B004(u8 *context, s32 command)
         if (work->states[i] == 0) {
             work->states[i] = 1;
             setVector(&work->positions[i], pos.vx, pos.vy, pos.vz);
-            Model_CopySlotPosition(slot ^ 1, (u16 *)&rot);
+            Model_CopySlotPosition(slot ^ 1, (SVECTOR *)&rot);
             setVector(&work->targets[i], rot.vx + (rand() - rand()) % 256 / 2,
                       rot.vy + (rand() - rand()) % 256 / 2,
                       rot.vz - direction * (rand() % 256 << 5) / 256);

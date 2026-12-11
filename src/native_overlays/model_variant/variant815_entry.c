@@ -111,7 +111,7 @@ s32 func_8013B004(u8 *context, s32 command)
     PushMatrix();
     base = *(MATRIX *)Model_GetLightSourceMatrix();
     if (work->phase == 0) {
-        Model_CopySlotPosition(slot ^ 1, (u16 *)&work->position);
+        Model_CopySlotPosition(slot ^ 1, (SVECTOR *)&work->position);
         work->position.vy = 0;
         work->phase = 1;
     }

@@ -243,7 +243,7 @@ s32 func_8013B004(u8 *context, s32 command)
         }
     } else if (work->phase == 1) {
         work->phase = 2;
-        Model_CopySlotPosition(slot ^ 1, (u16 *)&work->center);
+        Model_CopySlotPosition(slot ^ 1, (SVECTOR *)&work->center);
         for (i = 0; i < 16; i++) {
             j = i * 256 % 4096;
             setVector(&work->ring[i][0], work->config->radius * ccos(j) / 4096, work->config->height >> 2,

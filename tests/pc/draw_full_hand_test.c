@@ -1,5 +1,6 @@
-/* DuelScene_UpdateDrawResolution (src/game/duel_draw_resolution.c, included
- * as it is): a turn that starts with a full hand has nothing to draw, so the
+/* DuelScene_UpdateDrawResolution (src/game/duel_scene.c, linked with the
+ * game build's flags by CMakeLists.txt's memories_link_game_units; what this
+ * file defines stands in for the unit's own): a turn that starts with a full hand has nothing to draw, so the
  * draw ends at once and touches no hand slot, hand[] entry or deck card. The
  * count went below zero there and the draw ran past the hand until the deck
  * was out. One empty slot still draws it. Compile as 32-bit for the game's
@@ -9,14 +10,15 @@
 #endif
 #include <assert.h>
 #include <string.h>
-#include "../../src/game/duel_draw_resolution.c"
+#include "types.h"
+#include "game/duel_scene.h"
+#include "game/duel_grid.h"
+#include "game/duel_card_staging.h"
+#include "pc/cards/cards.h"
 
-u8 gDuel_bPendingDrawCount, gDuel_bDrawStepCountdown, gDuel_bActiveSide, gDuel_abHandCardRecordIndices[2 * HAND_SIZE];
-u8 gDuel_abCardStagingBuffer[0x60000];
-/* The deck view's asm label carries no leading underscore on Windows. */
-#ifdef _WIN32
-__asm__(".globl gDuel_abCardStagingBuffer\n.set gDuel_abCardStagingBuffer, _D_8015C424");
-#endif
+s8 gDuel_bPendingDrawCount;
+u8 gDuel_bDrawStepCountdown, gDuel_bActiveSide, gDuel_abHandCardRecordIndices[2 * HAND_SIZE];
+DuelCardStagingBuffer gDuel_abCardStagingBuffer;
 u16 gDuel_wSceneStateFlags;
 u8 gDuel_bWinnerSide;
 DuelSideState gDuel_aSideStates[DUEL_SIDE_COUNT];
@@ -27,7 +29,7 @@ DuelCardRecord gDuel_aCardRecords[8];
  * to this storage instead of being defined. */
 DuelHandSlot hand_slots[HAND_SIZE + 1] = {{0}};   /* initialised: no common symbol */
 #ifdef _WIN32
-__asm__(".globl _D_800EA030\n.set _D_800EA030, _hand_slots");
+__asm__(".globl _gDuelHand_aSlots\n.set _gDuelHand_aSlots, _hand_slots");
 #else
 __asm__(".globl gDuelHand_aSlots\n.set gDuelHand_aSlots, hand_slots");
 #endif
@@ -46,7 +48,7 @@ void *DisplayObject_FindAllocatedByTag(s32 value)
     allocated++;
     return sliding ? &card_object : 0;
 }
-u8 *Duel_SetupCardRecord(s32 k, s32 deck)
+DuelCardRecord *Duel_SetupCardRecord(s32 k, s32 deck)
 {
     set_up++;
     last_k = k;
@@ -55,11 +57,11 @@ u8 *Duel_SetupCardRecord(s32 k, s32 deck)
 }
 void Duel_UpdateDrawCardSlide(DisplayObject *object) { (void)object; }
 void SD_SEPlayFull(u32 id) { (void)id; sounds++; }
-DuelCardDisplayObject *Duel_CreateHandCardDisplayObject(DuelCardRecord *card, s32 x, s32 y)
+DisplayObject *Duel_CreateHandCardDisplayObject(DuelCardRecord *card, s32 x, s32 y)
 {
     (void)card; (void)x; (void)y;
     placed++;
-    return (DuelCardDisplayObject *)&card_object;
+    return &card_object;
 }
 
 static void reset(int empty_slots)
@@ -76,8 +78,7 @@ static void reset(int empty_slots)
     gDuel_abHandCardRecordIndices[HAND_SIZE - 1] = 2;
     /* The drawn card's record, which points at its deck entry. */
     deck_card.deck_index = 3;
-    ((DuelCardReplayRecordBlock *)(gDuel_abCardStagingBuffer + DUEL_CARD_STAGING_REPLAY_BASE_OFFSET))->record.data =
-        (u8 *)&deck_card;
+    gDuel_abCardStagingBuffer.deck.field_cards[card_object.kind_index.card_record_index].data = &deck_card;
     allocated = set_up = placed = sounds = 0;
     sliding = 1;
 }
@@ -124,7 +125,7 @@ int main(void)
     assert(placed == 1 && sounds == 1);
     assert(gDuel_bPendingDrawCount == 0);
     assert(gDuel_pActiveSideState->deck_draw_cursor == 7);
-    assert(hand_slots[HAND_SIZE - 1].object == (u8 *)&card_object);
+    assert(hand_slots[HAND_SIZE - 1].object == &card_object);
     for (i = 0; i < HAND_SIZE - 1; i++) assert(hand_slots[i].object == slots_before[i].object);
     assert(!memcmp(&hand_slots[HAND_SIZE], &slots_before[HAND_SIZE], sizeof(DuelHandSlot)));
     assert(gDuel_pActiveSideState->hand[HAND_SIZE - 1] == 3);

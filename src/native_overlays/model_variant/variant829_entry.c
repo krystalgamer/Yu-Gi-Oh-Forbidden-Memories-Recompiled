@@ -105,8 +105,8 @@ s32 func_8013B004(u8 *context, s32 command)
     PushMatrix();
     base = *(MATRIX *)Model_GetLightSourceMatrix();
     if (work->phase == 0) {
-        Model_CopySlotPosition(slot, (u16 *)&position);
-        Model_CopySlotPosition(slot ^ 1, (u16 *)&rotation);
+        Model_CopySlotPosition(slot, (SVECTOR *)&position);
+        Model_CopySlotPosition(slot ^ 1, (SVECTOR *)&rotation);
         work->step.vx = 0;
         work->step.vy = (rotation.vy - position.vy) / 6;
         work->step.vz = (rotation.vz - position.vz) / 6;
@@ -193,7 +193,7 @@ s32 func_8013B004(u8 *context, s32 command)
             }
         }
     }
-    Model_CopySlotPosition(slot ^ 1, (u16 *)&position);
+    Model_CopySlotPosition(slot ^ 1, (SVECTOR *)&position);
     GsSetLsMatrix(&base);
     RotTrans(&position, (VECTOR *)matrix.t, &flag);
     RotMatrix(&rotation, &matrix);

@@ -128,7 +128,7 @@ s32 func_8013B004(u8 *context, s32 command)
     for (i = 0; i < config->count; i++) {
         t = work->elapsed - config->delay - i * config->spacing;
         if (t < 0) {
-            Model_CopySlotPosition(Model_GetActiveSlotIndex(), (u16 *)point);
+            Model_CopySlotPosition(Model_GetActiveSlotIndex(), (SVECTOR *)point);
             point->vy = 0;
         } else if (t < config->duration) {
             for (j = 0; j < 4; j++) {

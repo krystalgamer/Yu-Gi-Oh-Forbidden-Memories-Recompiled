@@ -27,7 +27,13 @@
 #include "pc/platform/loading.h"
 #include "pc/compat/fs.h"
 #include "game/card_constants.h"
-#include "game/duel_scene.h"
+
+/* The duel's rank scores, as game/duel_scene.h has them. That header's
+ * guest layouts assert 4-byte pointers, which a 64-bit build without G32
+ * (the tests') cannot give, so the three values are spelled here. */
+#define DUEL_RANK_SCORE_INITIAL 50
+#define DUEL_RANK_ADJUST_EXODIA_WIN 40
+#define DUEL_RANK_ADJUST_DECK_OUT_WIN (-40)
 #include <ctype.h>
 #include <stdio.h>
 #include <stdlib.h>

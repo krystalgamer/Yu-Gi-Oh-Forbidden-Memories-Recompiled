@@ -1,7 +1,10 @@
 #include "pc/memory.h"
 #include "pc/rng.h"
 #include "game/util.h"
-#include "game/duel_scene.h"
+/* duel_scene.h's declaration: the header, as the unit, is the 32-bit game's,
+ * and this test builds on 64-bit hosts too (the function is cut out of the
+ * unit, CMakeLists.txt's memories_game_text). */
+int Util_CompareS16(const short *left, const short *right);
 #include <limits.h>
 #include <stdio.h>
 
