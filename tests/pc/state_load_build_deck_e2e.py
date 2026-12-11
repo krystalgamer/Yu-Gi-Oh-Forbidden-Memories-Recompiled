@@ -19,10 +19,10 @@ the main menu and on the one before a duel: a state is saved in the Chest,
 loaded once at once and played on (the reference), then loaded again after
 going over to the Deck and moving its cursor, and played on the same way.
 Both must show the Chest, frame for frame: the frame hashes (all of VRAM)
-and the shown picture. gGraphics_sViewportX is not read by its guest
-address: the Windows build keeps small data after the rest of its game
-data, not there (a peek at 0x8009B146 read 0 with the Deck on screen). The
-pictures go to --out, emptied first. It needs the disc, so it is a local
+and the shown picture (since the decomp sync, #520, gGraphics_sViewportX is
+pinned at its retail address, in guest RAM, which every state carries; the
+case still guards the small data the build defines). The pictures go to
+--out, emptied first. It needs the disc, so it is a local
 gate, run before a PR like the replays (notes/agent-control.md).
 
     python tests/pc/state_load_build_deck_e2e.py --exe tmp/pc/game32/memories-pc.exe --out <folder>
