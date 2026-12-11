@@ -36,8 +36,12 @@
 
 #define STACK_SIZE 0x00800000u
 #define STACK_TOKEN 0xe1000000u
-/* ARM64 has a different stack/register ABI from the existing v3 i386 file. */
-#define STATE_VERSION 0x00040040u
+/* ARM64 has a different stack/register ABI from the existing v3 i386 file.
+ * 0x00040041: the game on upstream's decomp of 2026-11-21 (#520), whose
+ * variables are laid out anew; a state from 0x00040040 is refused as an
+ * update's (OLDER_STATE_VERSION). */
+#define STATE_VERSION 0x00040041u
+#define OLDER_STATE_VERSION 0x00040040u
 typedef struct NativeEntry {
     MemoriesArm64Context context;
     uint64_t image_base, image_size, stack_base, stack_size;
@@ -500,6 +504,11 @@ static int load_image(uint8_t *image, size_t length, const char *path, int slot,
     load_began = now_us();
     if (memcmp(image, "YFMSTATE", 8)) goto refused;
     memcpy(header, image + 8, sizeof(header));
+    if (header[0] == OLDER_STATE_VERSION) {
+        reason = "this state was made by an older version of the game; save states don't carry over across this "
+                 "update (memory card saves do)";
+        goto refused;
+    }
     if (header[0] != STATE_VERSION) { reason = "this state uses another architecture or state format"; goto refused; }
     other_build = header[1] != Memories_StateBuildId();
     state = (MemoriesState){1, NULL, image, length};
