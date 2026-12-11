@@ -12,6 +12,17 @@ text, with no compiler and no retail input, and rejects:
            or after the typedef name for a pointer typedef (`Callback G32 f`);
   globals  the same for a file-scope pointer that no declaration in src/
            initializes: it is pinned to a retail address;
+  pinned   a file-scope pointer whose name is in config/pc/guest_addresses.txt
+           (the retail address the PC port pins it to) without G32: the word
+           is guest storage, so a 64-bit build would read eight bytes of it.
+           A definition that initializes it is a declaration here too
+           (gModel_pCurrentEffectKey = 0 was missed while only pinned globals
+           without one were read). Left out: function pointers (the port keeps
+           host callbacks in guest tables, test_guest_storage_layout.py), a
+           name initialized with the port's own data (an '&' or a name, the
+           native .data exception below, which TRANSLATED_G32 fits), src/pc's
+           host code, and the blocks the PC build does not compile
+           (`#ifndef MEMORIES_PC`);
   locals   a local `T **p` that is given guest pointer storage, directly or
            through another such local: `p = gTable`, `p = &o->slots[i]`,
            `p = o->slots + 1` (write `T *G32 *p`). An explicit cast, such as
@@ -64,6 +75,9 @@ ROOT = Path(__file__).resolve().parents[2]
 EXEMPT_RECORDS = {"MainMenuComparators"}
 MACRO_HEADER = "src/port_ptr.h"
 HOST_CODE = "src/pc/"
+# The retail addresses the PC port pins its globals to (tools/pc/build_game32.py
+# writes it): a name here is a word of guest memory.
+GUEST_ADDRESSES = "config/pc/guest_addresses.txt"
 
 KEYWORDS = {
     "auto", "break", "case", "char", "const", "continue", "default", "do",
@@ -125,6 +139,47 @@ def strip_comments(text: str) -> str:
         return found
 
     return COMMENT_OR_STRING.sub(keep_lines, text)
+
+
+def host_only_lines(text: str) -> set:
+    """The lines inside `#ifndef MEMORIES_PC` (and `#if !defined(MEMORIES_PC)`)
+    blocks: the console's code, which the PC build does not compile, so its
+    globals need no G32 for the port."""
+    found: set = set()
+    stack: list = []   # (this branch is host only, the block is host only)
+    skipping = 0        # #if depth inside a branch that is not read
+    number = 0
+    lines = strip_comments(text).split("\n")
+    while number < len(lines):
+        line = lines[number]
+        start = number
+        while line.endswith("\\") and number + 1 < len(lines):
+            number += 1
+            line = line[:-1] + " " + lines[number]
+        number += 1
+        directive = DIRECTIVE.match(line)
+        if directive and line.lstrip().startswith("#"):
+            kind, argument = directive.group(1), directive.group(2).strip()
+            if kind in ("if", "ifdef", "ifndef"):
+                if skipping:
+                    skipping += 1
+                    continue
+                host = (kind == "ifndef" and argument.split()[:1] == ["MEMORIES_PC"]) or \
+                    (kind == "if" and re.fullmatch(r"!\s*defined\s*\(?\s*MEMORIES_PC\s*\)?", argument) is not None)
+                stack.append([host, host])
+            elif kind == "else" and stack and not skipping:
+                stack[-1][0] = False
+            elif kind == "elif" and stack and not skipping:
+                stack[-1][0] = False
+            elif kind == "endif":
+                if skipping:
+                    skipping -= 1
+                elif stack:
+                    stack.pop()
+            continue
+        if any(entry[0] is True for entry in stack):
+            found.add(start + 1)
+    return found
 
 
 def events(text: str):
@@ -786,7 +841,7 @@ def postfix_root(tokens: list):
     return root
 
 
-def check(units: list, macros=frozenset()):
+def check(units: list, macros=frozenset(), pinned=frozenset()):
     counts: Counter = Counter()
     sites: list = []   # (path, line, kind, name) of every annotated site
     findings: list = []
@@ -839,6 +894,15 @@ def check(units: list, macros=frozenset()):
         return item.function_pointer or (item.stars == 1 and base in function_typedefs) \
             or (not item.stars and base in fnptr_typedefs)
 
+    def native_initializer(item) -> bool:
+        """Initialized with the port's own data (`= &x`, `= gTable[...]`, or an
+        aggregate, which the parser marks \\0init), as the `initialized`
+        exemption below already allows: not a guest value."""
+        return item.initialized and bool(item.init) and \
+            (item.init[0].startswith("\0init") or item.init[0] == "&" or
+             (item.init[0] == "(" and len(item.init) > 1 and item.init[1] == "&") or
+             (IDENT.match(item.init[0]) is not None and item.init[0] not in KEYWORDS))
+
     def annotated(item) -> bool:
         return item.missing == 0 if item.stars else item.g32
 
@@ -880,9 +944,23 @@ def check(units: list, macros=frozenset()):
 
     initialized = {item.name for unit in units for item in unit.globals
                    if item.initialized and not item.function}
+    # Names some declaration initializes with the port's own data (an extern
+    # beside them follows the definition's choice, as the exemption above).
+    port_data = {item.name for unit in units for item in unit.globals
+                 if native_initializer(item)}
     guest_globals, fn_globals = set(), set()
     for unit in units:
         for item in unit.globals:
+            # In guest storage (config/pc/guest_addresses.txt): what it stores
+            # is a guest value, so `= 0` does not make it native .data.
+            if item.name in pinned and pointer(item) and not function_pointer(item) \
+                    and not item.translated and item.name not in port_data:
+                if not annotated(item):
+                    findings.append((unit.path, item.line,
+                                     f"global '{item.name}' is in guest storage "
+                                     f"({GUEST_ADDRESSES}): write G32 {how(item)}",
+                                     fix(item, "all")))
+                continue
             if not pointer(item) or item.name in initialized:
                 continue
             guest_globals.add(item.name)
@@ -1052,6 +1130,19 @@ def macro_names(text: str) -> set:
                           strip_comments(text), re.M))
 
 
+def guest_names(root: Path = ROOT) -> set:
+    """The global names config/pc/guest_addresses.txt pins to retail addresses
+    (`name ADDRESS` lines; `text START END`, comments and [region] sections are
+    not names)."""
+    path = root / GUEST_ADDRESSES
+    if not path.is_file():
+        return set()
+    return {line.split()[0] for line in strip_comments(path.read_text(
+                encoding="utf-8", errors="surrogateescape")).split("\n")
+            if len(line.split()) == 2 and IDENT.match(line.split()[0])
+            and re.fullmatch(r"[0-9A-Fa-f]{8}", line.split()[1])}
+
+
 def run(root: Path = ROOT):
     units = []
     macros: set = set()
@@ -1062,7 +1153,11 @@ def run(root: Path = ROOT):
             macros = macro_names(text)
             continue
         units.append(parse(relative, text))
-    findings, counts, extra = check(units, macros)
+    findings, counts, extra = check(units, macros, guest_names(root))
+    # The console's code (inside `#ifndef MEMORIES_PC`) is not the PC build's.
+    host_only = {unit.path: host_only_lines(path.read_text(encoding="utf-8", errors="surrogateescape"))
+                 for unit, path in zip(units, [p for p in sources(root) if p.relative_to(root).as_posix() != MACRO_HEADER])}
+    findings = [f for f in findings if f[1] not in host_only.get(f[0], ())]
     # The native port's own code (src/pc) is host code: its pointers are
     # native ones, and its longs are the host's. It is still read above, so
     # a name it initializes keeps its exemption in game code.
@@ -1072,7 +1167,8 @@ def run(root: Path = ROOT):
 
 # -- self-test --------------------------------------------------------------
 
-# (source, expected finding lines). Each case is its own file.
+# (source, expected finding lines[, the names guest_addresses.txt pins]).
+# Each case is its own file.
 CASES = (
     # Members: every '*' of the declarator, function pointers, typedefs.
     ("typedef struct { u8 *G32 a; u8 *b; void (*G32 f)(void); void (*g)(void);\n"
@@ -1154,6 +1250,16 @@ CASES = (
      "extern NATIVE_G32 u8 *gBefore;\n"
      "extern NATIVE_G32 H gBeforeH[];\n"
      "extern u8 *G32 PSX_SECTION;\n", {1, 2, 3, 5, 6}),
+    # A name in config/pc/guest_addresses.txt is guest storage: G32 whatever
+    # its initializer (a definition with one is a declaration too), and not
+    # in a block the PC build does not compile.
+    ("extern Key *gKey;\n"
+     "Key *gKey2 = 0;\n"
+     "Key *G32 gKey3 = 0;\n"
+     "extern void (*gStep)(void);\n"
+     "#ifndef MEMORIES_PC\n"
+     "u8 *const gConsoleOnly = (u8 *)0x80100000;\n"
+     "#endif\n", {1, 2, 4}, {"gKey", "gKey2", "gStep"}),
 )
 # The macros the cases see, as run() reads them from src/port_ptr.h.
 CASE_MACROS = "#define G32\n#define TRANSLATED_G32 G32\n#define NATIVE_G32\n" \
@@ -1181,9 +1287,13 @@ FIXES = (
 def self_test() -> int:
     failures = 0
     macros = macro_names(CASE_MACROS)
-    for number, (source, expected) in enumerate(CASES, 1):
+    for number, case in enumerate(CASES, 1):
+        source, expected = case[0], case[1]
+        pinned = case[2] if len(case) > 2 else ()
         unit = parse(f"case{number}.c", source)
-        found = {finding[1] for finding in check([unit], macros)[0]}
+        host_only = host_only_lines(source)
+        found = {finding[1] for finding in check([unit], macros, pinned)[0]
+                 if finding[1] not in host_only}
         if found != expected:
             failures += 1
             print(f"check-g32 self-test case {number}: expected lines "
