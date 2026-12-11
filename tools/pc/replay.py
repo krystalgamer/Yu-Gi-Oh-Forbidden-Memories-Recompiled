@@ -10,9 +10,18 @@ files in a zip (.yfmreplay, to pass around):
                     "recording": "recording.txt", "script": "scenario.py"}
     recording.txt  recorded: MEMORIES_RECORD's lines (src/pc/debug/recorder.h): the
                    pad bits per VBlank, a frame hash at every safe point (H), save
-                   states (S) and the end (E)
+                   states (S), the host actions a player's recording holds (A: the
+                   deck slots, P: a game setting changed; both done again by the
+                   play, which writes them again, and neither part of the check)
+                   and the end (E)
     scenario.py    scripted: run(game, out) on tools/pc/yfm_control.py; its
                    assertions are the verdict, so it survives timing changes
+    progress/      a player's replay (Game > Record replay, notes/replays.md): the
+                   saves as they were when it began, put in the play's user folder
+    mod-data/<id>/ a player's replay: what a code mod kept in its own folder (the ini a mod
+                   reads), as it was when the recording began, put in the play's user folder
+                   too; `F mod-data:` of the recording says which mods have one, and which were
+                   left out (too big, the mod's choice, changed since it read it)
     mods.py        optional: make(folder, root) writes the data mods the run had
                    into folder and returns their ids (made from the repository and
                    the player's disc at play time, as a texture pack's images
@@ -49,6 +58,7 @@ import struct
 import subprocess
 import sys
 import tempfile
+import urllib.parse
 import time
 import zipfile
 
@@ -68,9 +78,6 @@ ROOT = Path(__file__).resolve().parents[2]
 REPLAYS = ROOT / "tests/pc/replays"
 OUTPUT = ROOT / "tmp/pc/replays"
 GUEST_RAM, RAM_SIZE, SCRATCHPAD = 0x80000000, 0x200000, 0x1F800000
-# RAM a deterministic run does not hold the same from run to run: the sound
-# driver's work area (g_SDValue), which the mixer thread updates in real time.
-MASKS = [(0x801E0384, 0x801E1B44)]
 
 
 # The container: a folder or a zip of the same files.
@@ -82,7 +89,7 @@ class Replay:
         if not self.path.is_dir():
             with zipfile.ZipFile(self.path) as archive:
                 archive.extractall(self.folder)
-        self.meta = json.loads((self.folder / "replay.json").read_text(encoding="utf-8"))
+        self.meta = json.loads((self.folder / "replay.json").read_text(encoding="utf-8"), object_pairs_hook=first_wins)
         if self.meta.get("format") != 1 or self.meta.get("kind") not in ("recorded", "scripted"):
             raise SystemExit(f"{path}: not a replay this tool reads")
 
@@ -123,7 +130,7 @@ def write_replay(out: Path, meta: dict, files: dict[str, Path | str]) -> None:
 # Recordings (recorder.h's lines).
 
 def parse(path: Path) -> dict:
-    result = {"I": [], "H": {}, "S": {}, "F": {}, "E": None, "start": "boot", "build": None}
+    result = {"I": [], "H": {}, "S": {}, "F": {}, "A": [], "P": [], "E": None, "start": "boot", "build": None}
     for line in path.read_text(encoding="utf-8", errors="replace").splitlines():
         kind, _, rest = line.partition(" ")
         if kind == "I":
@@ -134,6 +141,8 @@ def parse(path: Path) -> dict:
         elif kind == "S":
             index, frame, state = rest.split(" ", 2)
             result["S"][int(index)] = (int(frame), state)
+        elif kind in ("A", "P"):
+            result[kind].append(line)   # the host actions: kept, never compared (the frames they change are)
         elif kind == "F":
             key, _, value = rest.partition(": ")
             result["F"][key] = value
@@ -146,14 +155,32 @@ def parse(path: Path) -> dict:
     return result
 
 
+def first_wins(pairs) -> dict:
+    """The game takes the first of a repeated key (a stranger's file may repeat an id), not the last, which dict() and json.loads keep."""
+    found: dict = {}
+    for key, value in pairs:
+        found.setdefault(key, value)
+    return found
+
+
 def header_from(recording: dict, extra_settings: dict | None = None) -> dict:
     settings = dict(item.split("=", 1) for item in recording["F"].get("settings", "").split() if "=" in item)
     settings.update({key: str(value) for key, value in (extra_settings or {}).items()})
     mods = recording["F"].get("mods", "none")
-    return {"build": recording["build"], "clock": recording["F"].get("clock", "virtual"),
-            "os": recording["F"].get("os", sys.platform), "recorded_on": sys.platform,
-            "commit": recording["F"].get("build", ""), "settings": settings,
-            "mods": [] if mods == "none" else mods.split(), "language": settings.get("language", "0")}
+    header = {"build": recording["build"], "clock": recording["F"].get("clock", "virtual"),
+              "os": recording["F"].get("os", sys.platform), "recorded_on": sys.platform,
+              "commit": recording["F"].get("build", ""), "settings": settings,
+              "mods": [] if mods == "none" else mods.split(), "language": settings.get("language", "0")}
+    # The game's own mod lines (recorder.c, write_mod_facts), as replay.json carries them: optional, none in a
+    # recording from before them. mod_set: id -> "hash/kind/version" (the version %XX-escaped).
+    for key, field in (("mod-set", "mod_set"), ("mod-settings", "mod_settings"), ("data-signatures", "data_signatures"),
+                       ("mod-data", "mod_data")):
+        if key in recording["F"]:
+            value = recording["F"][key]
+            header[field] = {} if value == "none" else first_wins(item.split("=", 1) for item in value.split() if "=" in item)
+    if "mod-signature" in recording["F"]:
+        header["mod_signature"] = recording["F"]["mod-signature"]
+    return header
 
 
 def thin(lines: list[str], every: int) -> list[str]:
@@ -236,6 +263,9 @@ def settings_text(header: dict, executable: Path, mods: Path | None = None) -> s
     """The recorded settings, and each mod beside the executable (and in the
     replay's own mods folder) on or off as the recording had it."""
     settings = dict(header.get("settings", {}))
+    # What the game applied of the mods' own settings (their order and options, as the recording had them): the
+    # player's replay reads them from its own file (the in-game player), a play of recording.txt from here.
+    settings.update(header.get("mod_settings", {}))
     manifests = sorted((executable.parent / "mods").glob("*/mod.json"))
     if mods:
         manifests += sorted(mods.glob("*/mod.json"))
@@ -244,10 +274,122 @@ def settings_text(header: dict, executable: Path, mods: Path | None = None) -> s
     return "".join(f"{key}={value}\n" for key, value in settings.items())
 
 
+# What the game takes of a code mod's own folder (replay_file.h): the same names and caps, so that replay.py's play has what the
+# game's would.
+DATA_FILE_MAX, DATA_BYTES, DATA_FILES, DATA_FILES_ALL, DATA_NAME_MAX = 16 << 20, 16 << 20, 64, 256, 100
+DATA_DEVICES = {"con", "prn", "aux", "nul", "conin$", "conout$", "clock$"}
+
+
+def plain_name(name: str) -> bool:
+    """replay_file.c's plain_name: a name every file system takes that reaches nothing but itself (a leading dot is a name)."""
+    raw = name.encode("utf-8", "surrogatepass")
+    if not raw or len(raw) > DATA_NAME_MAX or name[-1] in ". ":
+        return False
+    if any(ord(c) < 0x20 or ord(c) == 0x7F or c in '/\\:<>"|?*' for c in name):
+        return False
+    base = ascii_lower(name.split(".", 1)[0].rstrip(" "))
+    if base in DATA_DEVICES:
+        return False
+    if len(base) == 4 and base[:3] in ("com", "lpt") and base[3] in "0123456789¹²³":
+        return False
+    return True
+
+
+def plain_id(mod_id: str) -> bool:
+    return 0 < len(mod_id) < 64 and all(c.isascii() and (c.isalnum() or c in "_-") for c in mod_id)
+
+
+def ascii_lower(name: str) -> str:
+    """A name's letters as replay_file.c compares them: A-Z folded, nothing else (str.lower folds every alphabet)."""
+    return "".join(chr(ord(c) + 32) if "A" <= c <= "Z" else c for c in name)
+
+
+def copy_mod_data(replay: "Replay", user: Path) -> None:
+    """The mods' own folders of a player's replay into the play's user folder: only the ids the recording's `F mod-data:` marks
+    `copied` and its mod set names, only the plain files right in `mod-data/<id>/` (never a link or a name replay_file.c would
+    not take), within the caps of a file, of a mod and of the replay."""
+    header = replay.meta["header"]
+    # The mod set the file names: its `F mod-set` when it has one (even an empty one), else the ids of `F mods` (as the game).
+    in_set = set(header.get("mod_set") or {}) if "mod_set" in header else set(header.get("mods") or [])
+    root = replay.file("mod-data")
+    if not root.is_dir():
+        return
+    total_bytes, total_files = 0, 0
+    for mod_id, detail in (header.get("mod_data") or {}).items():
+        if not plain_id(mod_id) or mod_id not in in_set or detail.partition("/")[0] != "copied":
+            continue
+        source = root / mod_id
+        if source.is_symlink() or not source.is_dir():
+            continue
+        files, taken = [], set()
+        for p in sorted(source.iterdir(), key=lambda q: q.name):
+            # Another spelling of a name already taken (a file system that does not tell "A" from "a" would make one file of two)
+            # is left out, as the game leaves it out.
+            if p.is_file() and not p.is_symlink() and plain_name(p.name) and ascii_lower(p.name) not in taken:
+                files.append(p)
+                taken.add(ascii_lower(p.name))
+        sizes = [p.stat().st_size for p in files]
+        if len(files) > DATA_FILES or any(s > DATA_FILE_MAX for s in sizes) or total_bytes + sum(sizes) > DATA_BYTES \
+                or total_files + len(files) > DATA_FILES_ALL:
+            report(f"replay: mod-data of {mod_id} is over the caps: not put in the play")
+            continue
+        target = user / "mod-data" / mod_id
+        target.mkdir(parents=True, exist_ok=True)
+        for path in files:
+            shutil.copyfile(path, target / path.name)
+        total_bytes += sum(sizes)
+        total_files += len(files)
+
+
+DATA_LEFT_OUT = {"big": "too big", "optout": "the mod keeps it out of replays", "changed": "changed after the mod read it",
+                 "failed": "it could not be copied"}
+
+
+def mod_set_warnings(header: dict, executable: Path, mods: Path | None = None) -> list[str]:
+    """How the mods installed here differ from the ones the recording was made with (its `mod_set`, which a
+    file from before the game wrote it lacks): a mod that counts and is not here, or is another version. The
+    verdict stays the frames', as for the build; a look-only mod (kind `look`: metadata and sounds only, the game's
+    `Mods_LookOnly`; a texture pack or named images are kind `data`) is not told. A mod's own data (mod-data/<id>/)
+    is in the replay when the recording says so (`mod_data`: copied, or left out and why): a play puts it where
+    the game reads it, and one that was left out is told here, as the game's play tells it."""
+    recorded = header.get("mod_set") or {}
+    installed = {}
+    for manifest in sorted((executable.parent / "mods").glob("*/mod.json")) + (sorted(mods.glob("*/mod.json")) if mods else []):
+        try:
+            installed[manifest.parent.name] = json.loads(manifest.read_text(encoding="utf-8")).get("version", "")
+        except (OSError, ValueError, AttributeError):
+            installed[manifest.parent.name] = None
+    warnings = []
+    for mod_id, detail in recorded.items():
+        _, _, rest = detail.partition("/")
+        kind, _, version = rest.partition("/")
+        version = urllib.parse.unquote(version.partition("/")[0])   # then, for a code mod, "<target>:<code fingerprint>"
+        if kind == "look":
+            continue
+        if mod_id not in installed:
+            warnings.append(f"recorded with mod {mod_id} {version}, which is not installed here")
+        elif installed[mod_id] is not None and str(installed[mod_id]) != version:
+            warnings.append(f"mod {mod_id}: recorded {version}, installed {installed[mod_id]}")
+    for mod_id, detail in (header.get("mod_data") or {}).items():
+        status, _, rest = detail.partition("/")
+        if status != "copied" and mod_id in installed:
+            warnings.append(f"mod {mod_id}: its data was left out of the recording ({DATA_LEFT_OUT.get(status, status)})")
+        elif status == "copied" and mod_id in installed:
+            left_out = rest.split("/")[3] if len(rest.split("/")) > 3 else "0"
+            if left_out.isdigit() and int(left_out) > 0:
+                warnings.append(f"mod {mod_id}: {left_out} things in its folder were left out of the recording")
+    return warnings
+
+
 def play_recorded(replay: Replay, executable: Path, out: Path, timeout: float,
                   more_env: dict[str, str] | None = None) -> Path | None:
     out.mkdir(parents=True, exist_ok=True)
     (out / "user").mkdir(exist_ok=True)
+    if replay.meta.get("progress") and replay.file(replay.meta["progress"]).is_dir():
+        # A player's replay (Game > Record replay): the saves as they were when it began.
+        shutil.copytree(replay.file(replay.meta["progress"]), out / "user", dirs_exist_ok=True)
+    # What the code mods had in their own folders (the game's play puts them under replays/.playing).
+    copy_mod_data(replay, out / "user")
     settings = out / "settings.txt"
     mods = None
     if replay.meta.get("mods"):
@@ -257,6 +399,8 @@ def play_recorded(replay: Replay, executable: Path, out: Path, timeout: float,
         except ModsError as failure:
             report(f"replay: {replay.name}: FAILED: {failure}")
             return None
+    for warning in mod_set_warnings(replay.meta["header"], executable, mods):
+        report(f"replay: {replay.name}: {warning}")
     settings.write_text(settings_text(replay.meta["header"], executable, mods), encoding="utf-8")
     actual = out / "actual.txt"
     extra = {"MEMORIES_PLAY": str(replay.file(replay.meta["recording"])), "MEMORIES_RECORD": str(actual)}
@@ -298,11 +442,9 @@ def memory(path: Path) -> bytes:
 
 
 def first_ram_difference(expected: Path, actual: Path) -> str | None:
-    """The first differing range of guest RAM and the scratchpad, with the
-    masks applied; None when they agree."""
-    a, b = bytearray(memory(expected)), bytearray(memory(actual))
-    for low, high in MASKS:
-        a[low - GUEST_RAM:high - GUEST_RAM] = b[low - GUEST_RAM:high - GUEST_RAM] = bytes(high - low)
+    """The first differing range of guest RAM and the scratchpad, none of it
+    masked; None when they agree."""
+    a, b = memory(expected), memory(actual)
     for at in range(0, min(len(a), len(b)), 4096):
         if a[at:at + 4096] != b[at:at + 4096]:
             start = next(i for i in range(at, at + 4096) if a[i] != b[i])
@@ -358,7 +500,7 @@ def check(replay: Replay, actual_path: Path) -> bool:
         difference = first_ram_difference(replay.file(Path(name).name), Path(mine[1]))
         if difference:
             report(f"replay: {replay.name}: RAM at the state checkpoint of VBlank {index} differs first at "
-                  f"{difference} (g_SDValue masked)")
+                  f"{difference}")
             ok = False
             break
     return ok
@@ -426,6 +568,14 @@ def play_in(path: Path, executable: Path, do_check: bool, update: bool, timeout:
         keep = {tuple(line.split()[1:3]) for line in recording.read_text().splitlines() if line.startswith("H ")}
         lines = [line for line in actual.read_text().splitlines()
                  if not line.startswith("H ") or tuple(line.split()[1:3]) in keep]
+        # `F mod-data:` is what the recording copied, not what a play does (a plain play never copies): it stays.
+        data = [line for line in recording.read_text().splitlines() if line.startswith("F mod-data: ")]
+        if data and not any(line.startswith("F mod-data: ") for line in lines):
+            # The header block: the lines up to the first that is none of its own (the pads, the frames), and the F lines in it.
+            header_end = next((i for i, line in enumerate(lines) if not line.startswith(("yfm-recording", "build ", "start ", "F "))),
+                              len(lines))
+            at = max((i for i in range(header_end) if lines[i].startswith("F ")), default=header_end - 1) + 1
+            lines[at:at] = data
         if not path.is_dir():
             raise SystemExit("--update rewrites a replay folder, not a zip")
         (path / replay.meta["recording"]).write_text("\n".join(lines) + "\n", encoding="utf-8")
@@ -474,6 +624,10 @@ def record(arguments) -> int:
     return 0
 
 
+MEMORY_HELP = ("a scripted replay's saves and loads go through the game's memory (savemem and loadmem), "
+               "not state files: the state-load replays' hashes must be the same")
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0],
                                      formatter_class=argparse.RawDescriptionHelpFormatter, epilog=__doc__)
@@ -500,12 +654,14 @@ def main() -> int:
     playing.add_argument("--env", action="append", default=[], metavar="KEY=VALUE",
                          help="a variable for the game (MEMORIES_TRACE...); repeat for more")
     playing.add_argument("--keep", action="store_true", help="keep the play's folder (its log) when it passes")
+    playing.add_argument("--memory", action="store_true", help=MEMORY_HELP)
     running = commands.add_parser("run", help="every replay in a folder, checked")
     running.add_argument("folder", type=Path, nargs="?", default=REPLAYS)
     running.add_argument("--executable", type=Path)
     running.add_argument("--timeout", type=float, default=900)
     running.add_argument("--env", action="append", default=[], metavar="KEY=VALUE",
                          help="a variable for every replay's game (MEMORIES_X64_HIGH_HEAP=1...); repeat for more")
+    running.add_argument("--memory", action="store_true", help=MEMORY_HELP)
     arguments = parser.parse_args()
     executable = Path(arguments.executable or os.environ.get("YFM_EXECUTABLE") or yfm_control.EXECUTABLE).resolve()
     if arguments.command == "record":
@@ -515,6 +671,7 @@ def main() -> int:
     if bad:
         (playing if arguments.command == "play" else running).error(f"--env takes KEY=VALUE, not {bad[0]!r}")
     more_env = dict(item.split("=", 1) for item in arguments.env)
+    yfm_control.MEMORY_STATES = arguments.memory
     if arguments.command == "play":
         return 0 if play(arguments.replay, executable, arguments.check, arguments.update, arguments.timeout,
                          more_env, arguments.keep) else 1

@@ -99,7 +99,38 @@ int main(void)
     assert(((uint64_t *)(uintptr_t)new_global[0])[2] == new_global[0] + 3 * sizeof(*heap));
     uint32_t *restored_mapping = GuestRuntime_ResolveData((void *)(uintptr_t)0x9ff00000u, 4096);
     assert(restored_mapping != mapping && restored_mapping[17] == 0x12345678);
+    /* The load made that mapping (this process's own had another length): the
+     * first fixed map of its address and length takes it with the state's
+     * bytes, as a code mod's arena does after a load in a new process (issue
+     * #567); another length or a second take does not. */
+    assert(!GuestRuntime_ClaimMapping(0x9ff00000u, 8192));
+    assert(GuestRuntime_ClaimMapping(0x9ff00000u, 4096) == restored_mapping && restored_mapping[17] == 0x12345678);
+    assert(!GuestRuntime_ClaimMapping(0x9ff00000u, 4096));
+    /* An offer goes with its mapping's region: unregistered (an unmap, or a
+     * later load that freed it), another mapping registered at the address
+     * is not handed out. */
+    GuestRuntime_OfferMapping(0x9ff00000u, 4096);
+    assert(!GuestRuntime_UnregisterData(restored_mapping));
+    assert(!GuestRuntime_RegisterMapping(restored_mapping, 4096, 0x9ff00000u));
+    restored_mapping[17] = 7;
+    assert(!GuestRuntime_ClaimMapping(0x9ff00000u, 4096) && restored_mapping[17] == 7);
     Memories_NativeMemoryFree(pending);
+    /* A state from before the format is refused, naming why. */
+    {
+        size_t length = 0;
+        uint8_t *chunk = (uint8_t *)Memories_StateFindChunk(&load, "arm64-regions", &length);
+        unsigned count;
+        uint64_t format, none = 0;
+        size_t at;
+        assert(chunk);
+        memcpy(&count, chunk, sizeof(count));
+        at = sizeof(count) + (count - 1) * (3 * sizeof(uint64_t) + 2 * sizeof(uint32_t)) + 2 * sizeof(uint64_t);
+        memcpy(&format, chunk + at, sizeof(format));
+        assert(format == MEMORIES_STATE_REGIONS_FORMAT);
+        memcpy(chunk + at, &none, sizeof(none));
+        assert(!Memories_NativeMemoryPrepare(&load, why, sizeof(why)) && strstr(why, "older build"));
+        memcpy(chunk + at, &format, sizeof(format));
+    }
     /* Invalid containers are rejected before modifying running storage. */
     load.image_size--;
     assert(!Memories_NativeMemoryPrepare(&load, why, sizeof(why)));

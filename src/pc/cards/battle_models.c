@@ -159,7 +159,14 @@ static void stamp(s32 from_address, s32 to_address, int bank)
             u32 command = from[at];
             unsigned op = command >> 24, length = (unsigned)Memories_GpuCommandWords(command);
             if (!length || at + length > words + 1) break;
-            if (op >= 0x24 && op <= 0x3f && (op & 4)) from[at + 4 + ((op & 0x10) ? 1 : 0)] |= bits;
+            if (op >= 0x24 && op <= 0x3f && (op & 4)) {
+                unsigned gouraud = (op & 0x10) ? 1 : 0;
+                from[at + 4 + gouraud] |= bits;
+                /* The third corner's spare half is a banked polygon's fade
+                 * (soft_gpu.h): the record's pad, or a Gouraud quad's first
+                 * normal, must not fade it. */
+                from[at + 6 + 2 * gouraud] &= 0xffffu;
+            }
             at += length;
         }
         from += words + 1;
@@ -175,7 +182,7 @@ static void textures(int k, s32 from, s32 to)
     unsigned size;
     const unsigned char *pages = Mods_ModelPages(k, &count);
     const int *windows = Mods_ModelWindows(&size);
-    const uint16_t *vram = SoftGpu_Vram();
+    const uint16_t *vram = SoftGpu_VramRaw();
     uint16_t *bank;
     if (!pages || !(bank = SoftGpu_Bank(TEXTURE_BANK(k)))) return;
     if (placed[k] != windows[k]) {
@@ -188,6 +195,9 @@ static void textures(int k, s32 from, s32 to)
         placed[k] = windows[k];
         LOG(LOG_MODS, "battle slot %d: %d texture pages of its own, in texture bank %d", k, count, TEXTURE_BANK(k));
     }
+    SoftGpu_Settle(k * 256, 256, 256, 256);
+    SoftGpu_Settle(k * 256, 0xF0, 256, 16);
+    SoftGpu_Settle(0x200, 0xF0, 256, 4);
     bank_rect(bank, vram, k * 256, 256, 256, 256);
     bank_rect(bank, vram, k * 256, 0xF0, 256, 16);
     bank_rect(bank, vram, 0x200, 0xF0, 256, 4);

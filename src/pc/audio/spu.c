@@ -1,7 +1,9 @@
 #include "spu.h"
 #include "spu_gauss.h"
+#include "spu_reverb.h"
 #include "replace.h"
 #include "game/sound_voice_constants.h"
+#include <stdio.h>
 #include <string.h>
 #include "pc/guest/state.h"
 #include "pc/debug/log.h"
@@ -58,11 +60,88 @@ _Static_assert(CD_RING == 0x10000u, "cd_tail keeps the position in its low 16 bi
 static uint32_t cd_phase;
 static int16_t cd_last[2], cd_next[2];
 
+/* The reverb unit (spu_reverb.h), the mixer's own. What LIBSPU sets is
+ * staged in single words and taken up at the top of Spu_Mix (reverb_take),
+ * as key-ons are: the setters run in the game's interrupt handlers, and the
+ * mixer may be another thread. A new work area (each mode set) counts up
+ * reverb_rebase, so two in one period still zero it. */
+static SpuReverb reverb;
+static volatile uint32_t reverb_mode_word, reverb_rebase, reverb_depth_word, reverb_voices;
+static volatile int reverb_master;
+static uint32_t reverb_taken_word, reverb_taken_rebase;
+static int reverb_was_on; /* the setting, as the last mix call had it */
+static volatile int reverb_output = 1;
+/* Spu_SetReverbDump's files (MEMORIES_DUMP_REVERB), the mixer's from then on. */
+static FILE *volatile reverb_dump_offered, *volatile reverb_dump_events_offered;
+static FILE *reverb_dump, *reverb_dump_events;
+static unsigned long reverb_dump_frame;
+
+static void reverb_reset(void)
+{
+    SpuReverb_Reset(&reverb);
+    reverb_mode_word = reverb_rebase = reverb_depth_word = reverb_voices = 0;
+    reverb_master = 0;
+    reverb_taken_word = reverb_taken_rebase = 0;
+    reverb_was_on = 0;
+}
+
 void Spu_Reset(void)
 {
     memset(voices, 0, sizeof(voices));
     pending_on = pending_off = pending_late_off = keyed_mask = 0;
     Spu_CdFlush();
+    reverb_reset();
+}
+
+/* The mode word's top byte carries the count of new work areas, so the mixer
+ * takes a mode and its work area in one load: a mode taken in the gap
+ * between two stores ran for a whole mix call on the last work area. */
+void Spu_SetReverbMode(uint32_t word, int rebase)
+{
+    const uint32_t count = rebase ? __atomic_add_fetch(&reverb_rebase, 1, __ATOMIC_ACQ_REL)
+                                  : __atomic_load_n(&reverb_rebase, __ATOMIC_ACQUIRE);
+    __atomic_store_n(&reverb_mode_word, (word & 0xffffffu) | (count & 0xffu) << 24, __ATOMIC_RELEASE);
+}
+void Spu_SetReverbDepth(int16_t left, int16_t right)
+{
+    __atomic_store_n(&reverb_depth_word, (uint32_t)(uint16_t)left | (uint32_t)(uint16_t)right << 16, __ATOMIC_RELEASE);
+}
+void Spu_SetReverbEnable(int on) { reverb_master = !!on; }
+void Spu_SetReverbVoices(uint32_t mask) { reverb_voices = mask & 0xffffff; }
+void Spu_SetReverbOutput(int on) { reverb_output = !!on; }
+int Spu_ReverbOutput(void) { return reverb_output; }
+void Spu_SetReverbDump(FILE *frames, FILE *events)
+{
+    reverb_dump_events_offered = events;
+    __atomic_store_n(&reverb_dump_offered, frames, __ATOMIC_RELEASE);
+}
+
+/* The mixer: what LIBSPU staged since its last call. */
+static void reverb_take(int dumping)
+{
+    const uint32_t word = __atomic_load_n(&reverb_mode_word, __ATOMIC_ACQUIRE);
+    const uint32_t rebase = word >> 24;
+    const uint32_t depth = __atomic_load_n(&reverb_depth_word, __ATOMIC_ACQUIRE);
+    const int16_t left = (int16_t)(depth & 0xffff), right = (int16_t)(depth >> 16);
+    const uint32_t master = (uint32_t)reverb_master;
+    if (word != reverb_taken_word) {
+        uint16_t regs[32];
+        SpuReverb_ModeRegisters(word, regs);
+        SpuReverb_SetRegisters(&reverb, regs);
+        reverb_taken_word = word;
+    }
+    if (rebase != reverb_taken_rebase) {
+        const unsigned mode = word & 0xff;
+        SpuReverb_SetBase(&reverb, SpuReverb_Bases[mode < SPU_REVERB_MODES ? mode : 0]);
+        reverb_taken_rebase = rebase;
+        if (dumping) fprintf(reverb_dump_events, "%lu mode %u\n", reverb_dump_frame, mode);
+    }
+    if (dumping && (left != reverb.depth[0] || right != reverb.depth[1]))
+        fprintf(reverb_dump_events, "%lu depth %d %d\n", reverb_dump_frame, left, right);
+    if (dumping && master != reverb.enabled) fprintf(reverb_dump_events, "%lu enable %u\n", reverb_dump_frame, (unsigned)master);
+    reverb.depth[0] = left;
+    reverb.depth[1] = right;
+    reverb.enabled = master;
 }
 
 /* The mixer applies a period's key-offs before its key-ons, which is the
@@ -252,67 +331,20 @@ void Spu_CdFlush(void)
     } while (!__atomic_compare_exchange_n(&cd_tail, &tail, to, 0, __ATOMIC_ACQ_REL, __ATOMIC_ACQUIRE));
 }
 
-void Spu_Mix(int16_t *out, size_t frames)
+/* The mixer's own gains, walked to their targets; no other writer. */
+static int output_gain = GAIN_ONE;
+static int bus_gain[SPU_BUS_COUNT] = {GAIN_ONE, GAIN_ONE, GAIN_ONE};
+
+/* The frames of one Spu_Mix call. Inlined twice, with the reverb and
+ * without: off, the loop is the one from before there was a reverb. */
+static inline __attribute__((always_inline)) void mix_frames(int16_t *out, size_t frames, uint32_t sounding, int cubic,
+                                                             int replaced, const int bus_target[SPU_BUS_COUNT],
+                                                             int output_target, uint32_t send, const int with_reverb)
 {
-    static int output_gain = GAIN_ONE; /* the audio thread's own; no other writer */
-    static int bus_gain[SPU_BUS_COUNT] = {GAIN_ONE, GAIN_ONE, GAIN_ONE};
-    const int output_target = (output_muted ? 0 : output_volume) << 8;
-    const int bus_target[SPU_BUS_COUNT] = {bus_volume[SPU_BUS_MUSIC] << 8,
-                                           bus_volume[SPU_BUS_SFX] << 8,
-                                           bus_volume[SPU_BUS_STREAM] << 8};
     size_t n;
     unsigned v;
-    uint32_t on, sounding = 0;
-    int replaced, cubic;
-    /* A save state is being taken or applied: stay out of the voices. */
-    __atomic_store_n(&mixing, 1, __ATOMIC_SEQ_CST);
-    if (__atomic_load_n(&hold, __ATOMIC_SEQ_CST)) {
-        memset(out, 0, frames * 2 * sizeof(*out));
-        __atomic_store_n(&mixing, 0, __ATOMIC_SEQ_CST);
-        return;
-    }
-    /* A mod's replacement sounds (replace.h): what they add to each bus, and
-     * whether the game's music voices are silenced under a replaced song. */
-    replaced = AudioReplace_MixBegin();
-    on = __atomic_exchange_n(&pending_on, 0, __ATOMIC_SEQ_CST);
-    uint32_t off = __atomic_exchange_n(&pending_off, 0, __ATOMIC_SEQ_CST);
-    uint32_t late_off = __atomic_exchange_n(&pending_late_off, 0, __ATOMIC_SEQ_CST);
-    for (v = 0; v < SPU_VOICES; v++) {
-        Voice *voice = &voices[v];
-        if (off >> v & 1) {
-            voice->keyed = 0;
-            if (voice->phase != OFF) {
-                voice->phase = RELEASE;
-                voice->wait = 0;
-            }
-        }
-        if (on >> v & 1) {
-            voice->address = voice->start;
-            voice->counter = 0;
-            voice->position = 28;
-            voice->history[0] = voice->history[1] = 0;
-            voice->block[28] = voice->block[29] = voice->block[30] = 0;
-            voice->level = 0;
-            voice->wait = 0;
-            voice->stop = 0;
-            voice->loop_set = 0;
-            voice->phase = ATTACK;
-            voice->keyed = 1;
-        }
-        if (late_off >> v & 1) {
-            voice->keyed = 0;
-            voice->phase = RELEASE;
-            voice->wait = 0;
-        }
-        if (voice->phase != OFF) {
-            sounding |= 1u << v;
-        }
-    }
-    /* Keys change only above, so within the period the voices that sound
-     * can only fall silent: the frames visit just those. */
-    cubic = interpolation == SPU_INTERPOLATION_CUBIC;
     for (n = 0; n < frames; n++) {
-        int music_l = 0, music_r = 0, sfx_l = 0, sfx_r = 0, left, right;
+        int music_l = 0, music_r = 0, sfx_l = 0, sfx_r = 0, send_l = 0, send_r = 0, left, right;
         int bus, extra[6] = {0, 0, 0, 0, 0, 0};
         for (bus = 0; bus < SPU_BUS_COUNT; bus++) {
             if (bus_gain[bus] != bus_target[bus]) {
@@ -365,13 +397,22 @@ void Spu_Mix(int16_t *out, size_t frames)
                 sounding &= ~(1u << v); /* released: this is its last sample */
             }
             sample = (sample * voice->level) >> 15;
-            if (v < SPU_SFX_FIRST_VOICE) {
-                if (replaced & AUDIO_MIX_MUTE_MUSIC) continue; /* still advanced: the song keeps its time */
-                music_l += (sample * volume(voice->left)) >> 15;
-                music_r += (sample * volume(voice->right)) >> 15;
-            } else {
-                sfx_l += (sample * volume(voice->left)) >> 15;
-                sfx_r += (sample * volume(voice->right)) >> 15;
+            /* Still advanced: the song keeps its time. Nor does it reach the
+             * reverb, whose tail dies away under the mod's song. */
+            if (v < SPU_SFX_FIRST_VOICE && (replaced & AUDIO_MIX_MUTE_MUSIC)) continue;
+            {
+                const int l = (sample * volume(voice->left)) >> 15, r = (sample * volume(voice->right)) >> 15;
+                if (v < SPU_SFX_FIRST_VOICE) {
+                    music_l += l;
+                    music_r += r;
+                } else {
+                    sfx_l += l;
+                    sfx_r += r;
+                }
+                if (with_reverb && (send >> v & 1)) {
+                    send_l += l;
+                    send_r += r;
+                }
             }
         }
         if (replaced & AUDIO_MIX_ACTIVE) {
@@ -380,6 +421,22 @@ void Spu_Mix(int16_t *out, size_t frames)
             music_r += extra[1];
             sfx_l += extra[2];
             sfx_r += extra[3];
+        }
+        if (with_reverb) {
+            /* The reverb's output joins the voices before the main volume,
+             * as on the console; here on the music bus, whose voices are
+             * the ones the game sends. */
+            int wet[2];
+            SpuReverb_Frame(&reverb, send_l, send_r, wet);
+            music_l += wet[0];
+            music_r += wet[1];
+            if (reverb_dump) {
+                const int16_t quad[4] = {(int16_t)(send_l < -32768 ? -32768 : send_l > 32767 ? 32767 : send_l),
+                                         (int16_t)(send_r < -32768 ? -32768 : send_r > 32767 ? 32767 : send_r),
+                                         (int16_t)wet[0], (int16_t)wet[1]};
+                fwrite(quad, sizeof(quad), 1, reverb_dump);
+                reverb_dump_frame++;
+            }
         }
         if (bus_gain[SPU_BUS_MUSIC] == GAIN_ONE && bus_gain[SPU_BUS_SFX] == GAIN_ONE) {
             left = music_l + sfx_l; /* what the sums below give at full gain */
@@ -390,8 +447,11 @@ void Spu_Mix(int16_t *out, size_t frames)
             right = (int)(((int64_t)music_r * bus_gain[SPU_BUS_MUSIC] +
                            (int64_t)sfx_r * bus_gain[SPU_BUS_SFX]) / GAIN_ONE);
         }
-        left = (left * volume(master_left)) >> 15;
-        right = (right * volume(master_right)) >> 15;
+        /* In 64 bits: the sum of a few full-scale voices times the master
+         * volume (up to 0x7ffe) is beyond an int, and wrapping flips the
+         * sign where the final clamp should clip. */
+        left = (int)(((int64_t)left * volume(master_left)) >> 15);
+        right = (int)(((int64_t)right * volume(master_right)) >> 15);
         if (cd_enabled) {
             cd_phase += cd_rate;
             while (cd_phase >= 44100) {
@@ -436,7 +496,84 @@ void Spu_Mix(int16_t *out, size_t frames)
         out[n * 2] = (int16_t)(left < -32768 ? -32768 : left > 32767 ? 32767 : left);
         out[n * 2 + 1] = (int16_t)(right < -32768 ? -32768 : right > 32767 ? 32767 : right);
     }
+}
+
+void Spu_Mix(int16_t *out, size_t frames)
+{
+    const int output_target = (output_muted ? 0 : output_volume) << 8;
+    const int bus_target[SPU_BUS_COUNT] = {bus_volume[SPU_BUS_MUSIC] << 8,
+                                           bus_volume[SPU_BUS_SFX] << 8,
+                                           bus_volume[SPU_BUS_STREAM] << 8};
+    unsigned v;
+    uint32_t on, sounding = 0, send = 0;
+    int replaced, cubic;
+    /* Off, the reverb is skipped, not run at depth 0: the output is the
+     * same as before the port had one. */
+    const int wet_on = reverb_output;
+    /* A save state is being taken or applied: stay out of the voices. */
+    __atomic_store_n(&mixing, 1, __ATOMIC_SEQ_CST);
+    if (__atomic_load_n(&hold, __ATOMIC_SEQ_CST)) {
+        memset(out, 0, frames * 2 * sizeof(*out));
+        __atomic_store_n(&mixing, 0, __ATOMIC_SEQ_CST);
+        return;
+    }
+    /* A mod's replacement sounds (replace.h): what they add to each bus, and
+     * whether the game's music voices are silenced under a replaced song. */
+    replaced = AudioReplace_MixBegin();
+    on = __atomic_exchange_n(&pending_on, 0, __ATOMIC_SEQ_CST);
+    uint32_t off = __atomic_exchange_n(&pending_off, 0, __ATOMIC_SEQ_CST);
+    uint32_t late_off = __atomic_exchange_n(&pending_late_off, 0, __ATOMIC_SEQ_CST);
+    for (v = 0; v < SPU_VOICES; v++) {
+        Voice *voice = &voices[v];
+        if (off >> v & 1) {
+            voice->keyed = 0;
+            if (voice->phase != OFF) {
+                voice->phase = RELEASE;
+                voice->wait = 0;
+            }
+        }
+        if (on >> v & 1) {
+            voice->address = voice->start;
+            voice->counter = 0;
+            voice->position = 28;
+            voice->history[0] = voice->history[1] = 0;
+            voice->block[28] = voice->block[29] = voice->block[30] = 0;
+            voice->level = 0;
+            voice->wait = 0;
+            voice->stop = 0;
+            voice->loop_set = 0;
+            voice->phase = ATTACK;
+            voice->keyed = 1;
+        }
+        if (late_off >> v & 1) {
+            voice->keyed = 0;
+            voice->phase = RELEASE;
+            voice->wait = 0;
+        }
+        if (voice->phase != OFF) {
+            sounding |= 1u << v;
+        }
+    }
+    /* Keys change only above, so within the period the voices that sound
+     * can only fall silent: the frames visit just those. */
+    cubic = interpolation == SPU_INTERPOLATION_CUBIC;
+    if (wet_on && !reverb_dump && __atomic_load_n(&reverb_dump_offered, __ATOMIC_ACQUIRE)) {
+        reverb_dump = reverb_dump_offered;
+        reverb_dump_events = reverb_dump_events_offered;
+    }
+    reverb_take(wet_on && reverb_dump);
+    if (wet_on) {
+        if (!reverb_was_on) SpuReverb_Clear(&reverb); /* what it held is from before it was turned off */
+        send = reverb_voices;
+    }
+    reverb_was_on = wet_on;
+    if (wet_on) mix_frames(out, frames, sounding, cubic, replaced, bus_target, output_target, send, 1);
+    else mix_frames(out, frames, sounding, cubic, replaced, bus_target, output_target, 0, 0);
     AudioReplace_MixEnd();
+    if (reverb_dump) {
+        fflush(reverb_dump);
+        fflush(reverb_dump_events);
+    }
     __atomic_store_n(&mixing, 0, __ATOMIC_SEQ_CST);
 }
 
@@ -447,6 +584,11 @@ void Spu_Hold(int on)
     while (on && __atomic_load_n(&mixing, __ATOMIC_SEQ_CST)) {
         nanosleep(&nap, NULL);
     }
+}
+
+int Spu_Held(void)
+{
+    return __atomic_load_n(&hold, __ATOMIC_SEQ_CST);
 }
 
 void Spu_State(MemoriesState *state)
@@ -467,3 +609,19 @@ void Spu_State(MemoriesState *state)
         cd_last[0] = cd_last[1] = cd_next[0] = cd_next[1] = 0;
     }
 }
+
+/* Its own chunk, so the "spu" chunk keeps its layout. A state from before
+ * the reverb has none: LibSpu_State then resets the unit (Spu_ReverbReset)
+ * and sets the song's mode and depth again. */
+void Spu_ReverbState(MemoriesState *state)
+{
+    const MemoriesStateField fields[] = {
+        {&reverb, sizeof(reverb)}, {&reverb_taken_word, sizeof(reverb_taken_word)},
+        {&reverb_taken_rebase, sizeof(reverb_taken_rebase)}, {&reverb_was_on, sizeof(reverb_was_on)},
+        {(void *)&reverb_mode_word, sizeof(reverb_mode_word)}, {(void *)&reverb_rebase, sizeof(reverb_rebase)},
+        {(void *)&reverb_depth_word, sizeof(reverb_depth_word)}, {(void *)&reverb_voices, sizeof(reverb_voices)},
+        {(void *)&reverb_master, sizeof(reverb_master)}};
+    if (Memories_StateChunk(state, "spu-reverb", fields, sizeof(fields) / sizeof(fields[0]))) SpuReverb_Loaded(&reverb);
+}
+
+void Spu_ReverbReset(void) { reverb_reset(); }

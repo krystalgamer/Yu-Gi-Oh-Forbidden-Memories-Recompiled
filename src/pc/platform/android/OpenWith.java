@@ -3,13 +3,16 @@ package org.yfmredecomp.game;
 import android.app.Activity;
 import android.content.ClipData;
 import android.content.Intent;
+import android.database.Cursor;
 import android.net.Uri;
 import android.os.Bundle;
+import android.provider.OpenableColumns;
 import android.util.Log;
 import java.io.File;
 import java.io.FileOutputStream;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
+import java.util.Locale;
 
 /**
  * "Open with" for a mod's .zip: what the system starts when the player
@@ -26,7 +29,12 @@ import java.nio.charset.StandardCharsets;
  * record while it runs, or at its next start (android.c,
  * Platform_TakeOpenedMod), and opens its Mods panel on the same import Import
  * mod... runs (mods_window.c, ModsWindow_ImportOpened), which asks before it
- * imports. Nothing here reads the document.
+ * imports. A document whose name (OpenableColumns.DISPLAY_NAME) ends in
+ * .yfmreplay, a player's replay, goes to {@link #REPLAY_RECORD} instead:
+ * the game copies it into its replays and asks whether to play it (android.c,
+ * Platform_TakeOpenedReplay; notes/replays.md, "Android"). A replay whose
+ * provider gives no name reaches the Mods import, which hands it over.
+ * Nothing here reads the document, only its name.
  *
  * <p>It runs in a process of its own (":open", package_android.py), as
  * Restart does, and everything it does is caught: an intent from any app,
@@ -56,6 +64,10 @@ public class OpenWith extends Activity {
     private static final String TAG = "memories";
     /** The record's file, in getFilesDir(); android.c reads and removes it. */
     public static final String RECORD = "open-with.txt";
+    /** The record of a replay (a document whose name ends in .yfmreplay): android.c, Platform_TakeOpenedReplay. */
+    public static final String REPLAY_RECORD = "open-replay.txt";
+    /** The record this activity wrote last (a failure to hand the right on goes there too). */
+    private String written = RECORD;
     private static final String UNREADABLE = "The game cannot read that file; open it from a file manager or the Downloads app.";
 
     @Override
@@ -66,20 +78,44 @@ public class OpenWith extends Activity {
             Uri uri = uriOf(intent);
             if (uri == null) {
                 Log.w(TAG, "memories-pc: open with: no document in the intent");
-                write("failed", "The app that sent this file did not give the game a file to read.");
+                write(RECORD, "failed", "The app that sent this file did not give the game a file to read.");
             } else if (!"content".equals(uri.getScheme())) {
                 Log.w(TAG, "memories-pc: open with: not a content URI (" + uri.getScheme() + ")");
-                write("failed", UNREADABLE);
+                write(RECORD, "failed", UNREADABLE);
                 uri = null;
             } else {
-                Log.i(TAG, "memories-pc: open with: content URI of " + uri.toString().length() + " characters");
-                write("chosen", uri.toString());
+                boolean replay = isReplay(displayName(uri));
+                Log.i(TAG, "memories-pc: open with: content URI of " + uri.toString().length() + " characters"
+                        + (replay ? ", a replay" : ""));
+                write(replay ? REPLAY_RECORD : RECORD, "chosen", uri.toString());
             }
             bringGame(uri);
         } catch (Throwable e) {
             Log.e(TAG, "memories-pc: open with: " + e);
         }
         finish();
+    }
+
+    /**
+     * The document's name as its provider gives it
+     * (OpenableColumns.DISPLAY_NAME), or null: a provider may give none, or
+     * refuse the question. Only the name is read, never the document.
+     */
+    private String displayName(Uri uri) {
+        try (Cursor cursor = getContentResolver().query(uri, new String[] {OpenableColumns.DISPLAY_NAME}, null, null,
+                null)) {
+            int column = cursor != null ? cursor.getColumnIndex(OpenableColumns.DISPLAY_NAME) : -1; /* a provider may ignore the projection */
+            if (column >= 0 && cursor.moveToFirst() && !cursor.isNull(column))
+                return cursor.getString(column);
+        } catch (RuntimeException e) {
+            Log.w(TAG, "memories-pc: open with: the document's name could not be read: " + e);
+        }
+        return null;
+    }
+
+    /** A player's replay, by its name (a .zip is anything else). */
+    static boolean isReplay(String name) {
+        return name != null && name.toLowerCase(Locale.ROOT).endsWith(".yfmreplay");
     }
 
     /** The intent's document, or null. */
@@ -121,7 +157,7 @@ public class OpenWith extends Activity {
         }
         if (uri == null)
             return;
-        write("failed", "The game could not be given access to that file; open it from a file manager or the Downloads app.");
+        write(written, "failed", "The game could not be given access to that file; open it from a file manager or the Downloads app.");
         try {
             startActivity(new Intent().setClassName(this, "org.libsdl.app.SDLActivity"));
         } catch (RuntimeException e) {
@@ -134,11 +170,13 @@ public class OpenWith extends Activity {
      * Any earlier record goes first: one that could not be written must not
      * leave the file opened before it to be imported in its place. Two
      * lines, as DiscPicker's: "chosen" or "failed" and a blank id, then the
-     * URI or the reason.
+     * URI or the reason. `name` is the record's file: {@link #RECORD} or
+     * {@link #REPLAY_RECORD}.
      */
-    private void write(String what, String text) {
-        File record = new File(getFilesDir(), RECORD);
-        File temporary = new File(getFilesDir(), RECORD + ".tmp");
+    private void write(String name, String what, String text) {
+        File record = new File(getFilesDir(), name);
+        File temporary = new File(getFilesDir(), name + ".tmp");
+        written = name;
         if (record.exists() && !record.delete())
             Log.e(TAG, "memories-pc: open with: could not remove " + record);
         try (FileOutputStream out = new FileOutputStream(temporary)) {

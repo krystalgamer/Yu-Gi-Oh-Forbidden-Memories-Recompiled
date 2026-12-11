@@ -1,8 +1,10 @@
-/* LIBSPU over the software SPU (src/pc/audio/spu.c). Reverb calls are
- * accepted and have no effect. Transfers complete immediately. */
+/* LIBSPU over the software SPU (src/pc/audio/spu.c). Transfers complete
+ * immediately. The reverb calls keep the retail library's state and pass
+ * it on as registers (src/pc/audio/spu_reverb.h). */
 #include "types.h"
 #include "psyq/libspu.h"
 #include "pc/audio/spu.h"
+#include "pc/audio/spu_reverb.h"
 #include "pc/platform/platform.h"
 #include "pc/debug/log.h"
 #include <stdio.h>
@@ -15,10 +17,27 @@ static PSXLONG reverb_on, reverb_reserved;
 static unsigned PSXLONG reverb_voices;
 static int started;
 static u16 sample_notes[SPU_VOICES];
+/* The retail library's reverb mode, delay time, feedback (D_80092B2C,
+ * D_80092B34, D_80092B38) and depth (D_80092B30, D_80092B32). */
+static PSXLONG reverb_mode, reverb_delay, reverb_feedback;
+static short reverb_depth[2];
+
+/* The sound driver's cache of the song's reverb mode and depth byte; 0 if
+ * the driver has no state yet (libspu_driver.c). */
+int LibSpu_DriverReverb(unsigned *mode, unsigned *depth);
+
+static void reverb_mode_to_spu(int rebase)
+{
+    Spu_SetReverbMode(SPU_REVERB_MODE_WORD(reverb_mode, reverb_delay, reverb_feedback), rebase);
+}
 
 void SpuInit(void)
 {
     Spu_Reset();
+    reverb_mode = reverb_delay = reverb_feedback = 0;
+    reverb_depth[0] = reverb_depth[1] = 0;
+    Spu_SetReverbEnable(reverb_on == SPU_ON);
+    Spu_SetReverbVoices((uint32_t)reverb_voices);
     if (!started) {
         started = 1;
         Platform_StartAudio(Spu_Mix);
@@ -26,16 +45,84 @@ void SpuInit(void)
 }
 
 void SpuQuit(void) {}
-PSXLONG SpuSetReverb(PSXLONG on_off) { return reverb_on = on_off; }
+PSXLONG SpuSetReverb(PSXLONG on_off)
+{
+    reverb_on = on_off;
+    Spu_SetReverbEnable(reverb_on == SPU_ON);
+    return reverb_on;
+}
 PSXLONG SpuGetReverb(void) { return reverb_on; }
-PSXLONG SpuSetReverbModeParam(SpuReverbAttr *attr) { (void)attr; return 0; }
-PSXLONG SpuSetReverbModeType(PSXLONG type) { (void)type; return 0; }
+
+/* A mode's delay time and feedback before the call sets them: Echo and
+ * Delay only. */
+static void reverb_mode_defaults(PSXLONG mode)
+{
+    reverb_delay = mode == SPU_REV_MODE_ECHO || mode == SPU_REV_MODE_DELAY ? 0x7f : 0;
+    reverb_feedback = mode == SPU_REV_MODE_ECHO ? 0x7f : 0;
+}
+
+/* As the retail SpuSetReverbModeParam (func_80075DE0): a mask of 0 is every
+ * field. Setting the mode loads its preset and work area and zeroes both
+ * depths, whatever the call says of them (the game's own start-up asks for
+ * Studio A at full depth and gets it at depth 0); the depth only changes in
+ * a call without a mode. The delay time and feedback apply to Echo and
+ * Delay only. The work-area probe (_SpuIsInAllocateArea_) always passes:
+ * the game never calls SpuInitMalloc. SPU_REV_MODE_CLEAR_WA asks for a
+ * cleared work area, which the port's always is after a mode change. */
+PSXLONG SpuSetReverbModeParam(SpuReverbAttr *attr)
+{
+    const unsigned PSXLONG mask = attr->mask;
+    const int all = mask == 0;
+    int mode_set = 0, changed = 0;
+    if (all || (mask & SPU_REV_MODE)) {
+        PSXLONG mode = attr->mode & ~(PSXLONG)SPU_REV_MODE_CLEAR_WA;
+        if ((unsigned PSXLONG)mode >= SPU_REV_MODE_MAX) return -1;
+        reverb_mode = mode;
+        reverb_mode_defaults(mode);
+        mode_set = 1;
+    }
+    if ((all || (mask & SPU_REV_DELAYTIME)) && (reverb_mode == SPU_REV_MODE_ECHO || reverb_mode == SPU_REV_MODE_DELAY)) {
+        reverb_delay = attr->delay;
+        changed = 1;
+    }
+    if ((all || (mask & SPU_REV_FEEDBACK)) && (reverb_mode == SPU_REV_MODE_ECHO || reverb_mode == SPU_REV_MODE_DELAY)) {
+        reverb_feedback = attr->feedback;
+        changed = 1;
+    }
+    if (mode_set) {
+        reverb_depth[0] = reverb_depth[1] = 0;
+    } else {
+        if (all || (mask & SPU_REV_DEPTHL)) reverb_depth[0] = attr->depth.left;
+        if (all || (mask & SPU_REV_DEPTHR)) reverb_depth[1] = attr->depth.right;
+    }
+    /* The depth first: a mixer call between the two stores then plays the
+     * new mode at depth 0, never at the last mode's depth. */
+    Spu_SetReverbDepth(reverb_depth[0], reverb_depth[1]);
+    if (mode_set || changed) reverb_mode_to_spu(mode_set);
+    return 0;
+}
+
+/* As the retail SpuSetReverbModeType (func_80077FF0): the mode's preset and
+ * work area, depth 0. */
+PSXLONG SpuSetReverbModeType(PSXLONG type)
+{
+    const PSXLONG mode = type & ~(PSXLONG)SPU_REV_MODE_CLEAR_WA;
+    if ((unsigned PSXLONG)mode >= SPU_REV_MODE_MAX) return -1;
+    reverb_mode = mode;
+    reverb_mode_defaults(mode);
+    reverb_depth[0] = reverb_depth[1] = 0;
+    Spu_SetReverbDepth(0, 0);
+    reverb_mode_to_spu(1);
+    return 0;
+}
+
 PSXLONG SpuReserveReverbWorkArea(PSXLONG on_off) { return reverb_reserved = on_off; }
 PSXLONG SpuIsReverbWorkAreaReserved(PSXLONG on_off) { (void)on_off; return reverb_reserved; }
 
 unsigned PSXLONG SpuSetReverbVoice(PSXLONG on_off, unsigned PSXLONG voice_bit)
 {
     reverb_voices = on_off ? reverb_voices | voice_bit : reverb_voices & ~voice_bit;
+    Spu_SetReverbVoices((uint32_t)reverb_voices);
     return reverb_voices;
 }
 
@@ -224,5 +311,26 @@ void LibSpu_State(MemoriesState *state)
     const MemoriesStateField fields[] = {{&transfer_address, sizeof(transfer_address)}, {&reverb_on, sizeof(reverb_on)},
                                          {&reverb_reserved, sizeof(reverb_reserved)},
                                          {&reverb_voices, sizeof(reverb_voices)}, {sample_notes, sizeof(sample_notes)}};
+    const MemoriesStateField reverb[] = {{&reverb_mode, sizeof(reverb_mode)}, {&reverb_delay, sizeof(reverb_delay)},
+                                         {&reverb_feedback, sizeof(reverb_feedback)},
+                                         {reverb_depth, sizeof(reverb_depth)}};
     Memories_StateChunk(state, "libspu", fields, sizeof(fields) / sizeof(fields[0]));
+    if (!Memories_StateChunk(state, "libspu-reverb", reverb, sizeof(reverb) / sizeof(reverb[0])) &&
+        Memories_StateLoading(state)) {
+        /* A state from before the reverb: the mode and depth the sound
+         * driver keeps for the song, set again on a cleared reverb. The
+         * voices and the master enable were in the "libspu" chunk already. */
+        unsigned mode = 0, depth = 0;
+        if (!LibSpu_DriverReverb(&mode, &depth)) mode = depth = 0;
+        Spu_ReverbReset();
+        reverb_mode = mode < SPU_REV_MODE_MAX ? (PSXLONG)mode : SPU_REV_MODE_OFF;
+        reverb_mode_defaults(reverb_mode);
+        reverb_depth[0] = reverb_depth[1] = (short)(depth << 8);
+        reverb_mode_to_spu(1);
+        Spu_SetReverbDepth(reverb_depth[0], reverb_depth[1]);
+        fprintf(stderr, "memories-pc: state: reverb mode %ld depth %d from the sound driver\n", (long)reverb_mode,
+                reverb_depth[0]);
+        Spu_SetReverbEnable(reverb_on == SPU_ON);
+        Spu_SetReverbVoices((uint32_t)reverb_voices);
+    }
 }

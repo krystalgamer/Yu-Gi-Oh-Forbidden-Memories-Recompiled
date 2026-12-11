@@ -44,6 +44,24 @@ typedef struct {
     s32 field_002C;
 } SDCommand;
 
+/* Every builder of a request writes only the fields its command reads and
+ * hands the whole 0x30-byte local to SD_EnqueueCommand, which copies it into
+ * the queue in g_SDValue (0x801E0080); the dispatcher copies its tail on to
+ * field_005C (0x801E005C). The unwritten words are dead (no dispatcher reads
+ * them), and on the PS1 they hold what earlier guest code left on its stack.
+ * Native code finds what host code left there instead -- text from the
+ * host printf and host pointers, which move with ASLR and differ between
+ * builds and between what host code ran -- so the port clears the local
+ * first, and guest RAM holds zeros rather than host memory. The matching
+ * build writes nothing, as retail. */
+#ifdef MEMORIES_PC
+/* No padding (the members fill the 0x30 bytes: SDCommand_size_must_be_0x30
+ * below), so clearing the members clears every byte the queue copies. */
+#define SD_COMMAND_CLEAR(command) ((command) = (SDCommand){0})
+#else
+#define SD_COMMAND_CLEAR(command)
+#endif
+
 typedef struct {
     u32 words[8];
 } SDCommandTail;

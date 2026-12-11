@@ -77,6 +77,10 @@ typedef enum {
 } CardLayoutHandElement;
 
 CardLayoutPlacement CardLayout_HandGet(int card_id, CardLayoutHandElement element);
+/* CardLayout_HandGet through a pointer, for a code mod: a function that returns a structure by value cannot be
+ * called across the mod ABI (the i386 and Windows ABIs return it differently: notes/portable-mods-plan.md). `out`
+ * takes five ints: visible, x, y, width, height. */
+void CardLayout_HandPlace(int card_id, int element, int *out);
 int CardLayout_HandStyled(int card_id);
 CardLayoutPlacement CardLayout_Get(CardLayoutElement element);
 /* Older layouts put ``stars`` beside the shared card_layout keys and use
@@ -97,6 +101,10 @@ int CardLayout_FullBleed(void);
 /* Whether an applied layout is currently enabled.  Unlike FramePaths(), this
  * remains true for a palette/icon-only layout with no large frame image. */
 int CardLayout_Active(void);
+/* Whether the current card (CardLayout_SetCard) wears one of the layout's
+ * styles (or a layout from before "frame_styles"), its full_bleed setting on.
+ * False for a card no style claims, which keeps retail's frame and digits. */
+int CardLayout_Styled(void);
 /* The frame texture's path on disk (the layout mod's own "frame" image,
  * already joined with its directory and validated the way a "title" mod's
  * image is -- card_layout_art.c just opens it), or "" when no mod applies
@@ -110,18 +118,40 @@ const char *CardLayout_FramePath(void);
  * CardLayoutArt_Prewarm. */
 int CardLayout_FramePaths(char (*paths)[1024], int max);
 
-/* The full-bleed layout's own ATK/DFD digits (the active `frame_styles` entry's
+/* The layout's own ATK/DFD digits (the active `frame_styles` entry's
  * "digits", falling back to card_layout's "digits": {"image", "width",
  * "height", "step"}): `path` is the image (joined with the mod's directory,
  * card_layout_art.h's digit strip), `w`x`h` one digit's draw size in the
  * card's own units, `step` the distance between two digits' left edges.
- * 0, with `path` empty, when the layout gives none (or full-bleed is off):
- * the retail digits are drawn then. */
+ * 0, with `path` empty, when the layout gives none (or the mod's full_bleed
+ * setting is off): the retail digits are drawn then. It does not depend on
+ * the style having a frame image: a style that keeps retail's frame gets its
+ * strip too, centred on the box retail's digits fill (func_80028B08.c). */
 int CardLayout_Digits(char *path, size_t size, int *w, int *h, int *step);
+
+/* Whether the active style keeps the game's own frame ("game_frame") and does not give its name (CardLayout_GameTitle)
+ * or its ATK (dfd 0) or DFD (dfd 1) word (CardLayout_GameLabel): the game's own is then drawn where it puts it. */
+int CardLayout_GameTitle(void);
+int CardLayout_GameLabel(int dfd);
+
+/* Whether the active style draws the card's picture under the name, the stars, the element and ATK/DEF
+ * ("parts_over_art": true in its frame style; the picture stays over the frame): a full art card's, which
+ * runs past its window. Off, as it was always, the picture is over those (a layout that relies on it covers
+ * the game's own captions with it). */
+int CardLayout_PartsOverArt(void);
+
+/* The active style's own picture for a level star (its "stars" part's "image", with "width", "height" and "step"
+ * in card units: 9, 9 and the width left out): the stars are drawn from it, a row going left from the first as
+ * the game's own go, in the part's "color". 0, with `path` empty, when the style gives none (or full-bleed is
+ * off): the game's own star is drawn then. */
+int CardLayout_StarImage(char *path, size_t size, int *w, int *h, int *step);
 
 /* An optional, active-style-only static ATK or DFD label. `dfd` is non-zero
  * for the defense label. The PNG's own texture is drawn at x/y and w/h in
- * card units; 0 means that style does not supply that label. */
+ * card units; 0 means that style does not supply that label. It does not
+ * depend on the style having a frame image: with the mod's full_bleed
+ * setting on, a style that keeps retail's frame gets its label too, drawn
+ * in place of retail's own caption (func_80028B08.c). */
 int CardLayout_StatLabel(int dfd, char *path, size_t size, int *x, int *y, int *w, int *h);
 
 /* `kind`'s own "type_label" entry: card_constants.h's CARD_TYPE_MAGIC,

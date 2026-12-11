@@ -26,8 +26,21 @@ s32 gDuel_adwCardStats[1024];
 static DuelCardDisplayObject objects[10];
 static int spawned, released, original_calls, hidden_lookups, observed_visibility, observed_mode;
 static int deck_mode, hidden_mode, custom_window = 20, retail_hand = 1;
+/* -1: the host has no stored value, so the mod's own default applies. */
+static int blind_defense = -1;
 static int terrain_override, terrain_points, star_points;
 static int ai_card, ai_value;
+static int edge_calls;
+
+/* Own slot 1 attacking enemy slot 56: +700 against its ATK, +300 against
+ * its DEF; that enemy attacking own slot 1: -400 against either. */
+int MonsterEffects_AiBattleEdge(int attacker_slot, int target_slot, int against_defense)
+{
+    edge_calls++;
+    if (attacker_slot == 1 && target_slot == 56) return against_defense ? 300 : 700;
+    if (attacker_slot == 56 && target_slot == 1) return -400;
+    return 0;
+}
 
 int Cards_Valid(int id) { return id > 0 && id < 1024; }
 int Cards_EffectId(int id) { if (id == 999) hidden_lookups++; return id; }
@@ -88,6 +101,7 @@ static int fake_setting(const MemoriesModHost *h, const char *key, int fallback)
     if (!strcmp(key,"hidden_cards")) return hidden_mode;
     if (!strcmp(key,"deck_window")) return custom_window;
     if (!strcmp(key,"hand_planning")) return retail_hand;
+    if (!strcmp(key,"blind_defense") && blind_defense >= 0) return blind_defense;
     return fallback;
 }
 static int fake_hook(const MemoriesModHost *h, void *fn, void *replacement, void **previous)
@@ -153,6 +167,12 @@ int main(void)
     initialize(D_801A8000); assert(!gDuel_aActiveCards[17].card_id);
     D_800E9FF0[1].hand[4] = -1; assert(window() == 4);
 
+    /* "Attack face-down defenders" is read, on unless set off. */
+    o = options(); assert(o.blind_defense == 1);
+    blind_defense = 0; o = options(); assert(o.blind_defense == 0);
+    blind_defense = 1; o = options(); assert(o.blind_defense == 1);
+    blind_defense = -1;
+
     reset(); hidden_mode = 1;
     gDuel_aActiveCards[56] = (AiActiveCard){999,9999,9999,HM_DOWN,0,8,9,0};
     o = options(); b = board(&o);
@@ -167,6 +187,19 @@ int main(void)
     D_800E9FF0[0].swords_turns_remaining = 2; b = board(&o); assert(b.enemy_pinned);
     D_800E9FF0[0].swords_turns_remaining = 1; b = board(&o); assert(!b.enemy_pinned);
     D_800E9FF0[0].swords_turns_remaining = 0;
+
+    /* The "combat" edges between the field's monsters, from the game; not
+       against a hidden enemy, and none on printed stats. */
+    gDuel_aActiveCards[1] = (AiActiveCard){10,1000,1000,0,0,1,2,0};
+    gDuel_aActiveCards[56].flags = 0;
+    edge_calls = 0; b = board(&o);
+    assert(b.own[0].zone == 1 && !b.enemy[0].zone && b.edge[0][0][0] == 700 && b.edge[0][0][1] == 300);
+    assert(b.hit[0][0][0] == -400 && b.hit[0][0][1] == -400 && edge_calls == 4);
+    gDuel_aActiveCards[56].flags = HM_DOWN; hidden_mode = 1;
+    edge_calls = 0; b = board(&o); assert(!edge_calls && !b.edge[0][0][0]);
+    hidden_mode = 2; o.effective = 0;
+    edge_calls = 0; b = board(&o); assert(!edge_calls && !b.hit[0][0][0]);
+    o = options(); gDuel_aActiveCards[1].card_id = 0;
     hidden_mode = 1;
     for (i = 0; i < 5; i++) D_801A8000[i] = i;
     gAiScript_aMemory[2] = 123;

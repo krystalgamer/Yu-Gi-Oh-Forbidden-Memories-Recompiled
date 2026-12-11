@@ -43,6 +43,13 @@ static unsigned read_u32(const unsigned char *p) { return p[0] | p[1] << 8 | p[2
 int SaveSlots_Path(int slot, char *out, size_t size)
 {
     char relative[32];
+#ifndef _WIN32
+    /* The saves folder a renewal moved aside but had not yet replaced (store(),
+     * cut short between its two moves): its copy is put in place before the
+     * folder would be made anew, empty. One look at the folder's name while
+     * it exists. */
+    if (out && size && !Paths_User(out, size, "saves")) Paths_RenewFolderFinish(out);
+#endif
     if (slot < 0 || slot >= SAVE_SLOT_COUNT) return -1;
     snprintf(relative, sizeof(relative), "saves/slot%02d.sav", slot + 1);
     return Paths_User(out, size, relative);
@@ -185,11 +192,62 @@ int SaveSlots_ReadState(int slot, unsigned char state[SAVE_SLOT_STATE_SIZE], Sav
 static char last_error[1200];
 const char *SaveSlots_LastError(void) { return last_error; }
 
+/* Where a try at writing a slot stopped. */
+typedef enum { WRITE_OK, WRITE_CREATE, WRITE_DATA, WRITE_REPLACE } WriteStep;
+
+static int denied(int error) { return error == EACCES || error == EPERM; }
+
+/* The slot written beside itself, on the disk, then moved over the old one.
+ * With `may_repair`, a refusal (not the disk's, the file's or folder's
+ * owner: a folder or file made by a file manager or a backup tool) to make
+ * the partial file or to replace the slot says nothing and leaves errno, for
+ * store() to mend; any other failure is described in last_error at once. */
+static WriteStep write_slot(const char *path, const char *partial, const unsigned char image[SAVE_SLOT_FILE_SIZE],
+                            int may_repair)
+{
+    FILE *file;
+    int failed;
+    Paths_WriteBegin(); /* not the "already exists" the folder that was there left */
+    file = fopen(partial, "wb");
+    if (!file) {
+        if (!may_repair || !denied(errno)) Paths_WriteError(last_error, sizeof(last_error), partial);
+        return WRITE_CREATE;
+    }
+    failed = fwrite(image, 1, SAVE_SLOT_FILE_SIZE, file) != SAVE_SLOT_FILE_SIZE;
+    /* On the disk before it replaces the old save, so a power cut leaves
+     * one or the other and never an empty slot. */
+    if (fflush(file) != 0 || fsync(fileno(file)) != 0) failed = 1;
+    /* Always close, including after a short write (e.g. a full disk). */
+    if (fclose(file) != 0) failed = 1;
+    if (failed) {
+        Paths_WriteError(last_error, sizeof(last_error), path); /* before remove() changes the reason */
+        remove(partial);
+        return WRITE_DATA;
+    }
+    if (rename(partial, path) != 0) {
+        int error = errno;
+        if (!may_repair || !denied(error)) Paths_WriteError(last_error, sizeof(last_error), path);
+        remove(partial);
+        errno = error;
+        return WRITE_REPLACE;
+    }
+    return WRITE_OK;
+}
+
+/* Set after a renewed folder failed too, so a refusal that is not about who
+ * owns the folder is not answered again and again with folders. Windows is
+ * never renewed: there a refusal is a read-only file, or a program (an
+ * antivirus, a cloud sync) holding it, and the player's folder stays put. */
+#ifdef _WIN32
+static int renew_failed = 1;
+#else
+static int renew_failed;
+#endif
+
 static int store(int slot, const unsigned char image[SAVE_SLOT_FILE_SIZE])
 {
     char path[1024], partial[1100];
-    FILE *file;
-    int failed;
+    WriteStep step;
     last_error[0] = '\0';
     Paths_WriteBegin(); /* the reason below is mkdir's own (Paths_MakeDirs) */
     if (SaveSlots_Path(slot, path, sizeof(path))) { /* the saves folder could not be made */
@@ -199,23 +257,38 @@ static int store(int slot, const unsigned char image[SAVE_SLOT_FILE_SIZE])
         return -1;
     }
     snprintf(partial, sizeof(partial), "%s.partial", path);
-    Paths_WriteBegin(); /* not the "already exists" the folder that was there left */
-    file = fopen(partial, "wb");
-    if (!file) {
-        Paths_WriteError(last_error, sizeof(last_error), path);
-        fprintf(stderr, "memories-pc: cannot write save slot %s\n", last_error);
-        return -1;
+    step = write_slot(path, partial, image, 1);
+    if (step && !last_error[0]) {
+        /* Refused, which an app's own folder and files never do: what a file
+         * manager, MTP or a backup tool put there belongs to someone else,
+         * and the app cannot add to that folder or replace in it. A partial
+         * file left that way is removed (it is never a save); else the folder
+         * is renewed, which keeps every file in it (Paths_RenewFolder). */
+        static const char *const what[] = {"", "make", "write", "replace"};
+        int error = errno;
+        fprintf(stderr, "memories-pc: %s save slot %d was refused (%s); trying again\n", what[step], slot + 1,
+                strerror(error));
+        if (step == WRITE_CREATE && !remove(partial)) step = write_slot(path, partial, image, 1);
+        if (step && !last_error[0]) {
+            char folder[1024], aside[1100];
+            size_t cut = strlen(path);
+            int renewed = 0;
+            while (cut && path[cut - 1] != '/' && path[cut - 1] != '\\') cut--;
+            snprintf(folder, sizeof(folder), "%.*s", (int)(cut ? cut - 1 : 0), path);
+            if (!renew_failed && Paths_RenewFolder(folder, aside, sizeof(aside))) {
+                fprintf(stderr, "memories-pc: %s could not be renewed: %s\n", folder, strerror(errno));
+            } else if (!renew_failed) {
+                fprintf(stderr, "memories-pc: %s could not be written to; its files are in a new folder and the old one is kept as %s\n",
+                        folder, aside);
+                renewed = 1;
+            }
+            step = write_slot(path, partial, image, 0); /* in the new folder, or says why */
+            if (renewed && step) renew_failed = 1;
+        }
     }
-    failed = fwrite(image, 1, SAVE_SLOT_FILE_SIZE, file) != SAVE_SLOT_FILE_SIZE;
-    /* On the disk before it replaces the old save, so a power cut leaves
-     * one or the other and never an empty slot. */
-    if (fflush(file) != 0 || fsync(fileno(file)) != 0) failed = 1;
-    /* Always close, including after a short write (e.g. a full disk). */
-    if (fclose(file) != 0) failed = 1;
-    if (failed || rename(partial, path) != 0) {
-        Paths_WriteError(last_error, sizeof(last_error), path); /* before remove() changes the reason */
+    if (step) {
+        if (!last_error[0]) Paths_WriteError(last_error, sizeof(last_error), path);
         fprintf(stderr, "memories-pc: cannot write save slot %s\n", last_error);
-        remove(partial);
         return -1;
     }
     Paths_WriteDone(path);
@@ -303,7 +376,7 @@ static int import_card(int index, const char *name)
 {
     static unsigned char card[CARD_SIZE], existing[SAVE_SLOT_FILE_SIZE];
     char path[1024], target[1024];
-    const char *named = getenv(index ? "MEMORIES_MEMCARD2" : "MEMORIES_MEMCARD1");
+    const char *named = Paths_ProgressDir() ? NULL : getenv(index ? "MEMORIES_MEMCARD2" : "MEMORIES_MEMCARD1");
     FILE *file;
     int block;
     long have = read_file(index, existing, NULL);

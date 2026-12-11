@@ -53,7 +53,11 @@ The loader accommodates 256 discovered mods. Named integer settings grow with
 the collection instead of dropping entries after 128. Overlong keys or failed
 allocation cause saving to fail rather than report a successful incomplete save.
 
-Settings use `host->setting` as before. Keys use letters, digits, `_`, `-`;
+Settings use `host->setting` as before: it answers with the fallback the code
+mod passes for a key nobody has stored. What the game reads from a manifest
+itself (a `setting` on a pack entry or a `frame_for` rule, `full_bleed`,
+`count_setting`) is the setting's declared `default` until the player changes
+it, the value the Mods window shows. Keys use letters, digits, `_`, `-`;
 `order` is reserved. `description` supplies help, and `restart: true` marks an
 option that cannot be updated live. A `key` value is a normalized pad-button
 bitmask (Select through Square), not an OS keyboard scancode; keyboard and
@@ -173,6 +177,14 @@ mod order; keep that backup if the original set is uncertain.
 at most 1 MiB. Keep the allocation alive until shutdown; store values/indices,
 not pointers. Bump the version whenever the layout changes. A failed registration
 returns zero. Use SAVE/LOAD events for packing or rebuilding richer state.
+A jump in a replay is a state load: the mod gets its buffer back, `reset` and
+`LOAD/AFTER` as with F7, and a mod whose picture-changing state lives elsewhere
+makes the frames after a jump differ from the recording
+([replays.md](replays.md#jumping-in-a-replay)). Its mod-data follows the jump:
+before the load the play's copy of the mod's `open_data` folder is put back as
+it was at the checkpoint (a file written since is written back, a new one
+removed). A file the mod holds open cannot be removed on Windows: it is left as
+it is, and the jump goes on.
 
 Before changing game memory, loading checks the active mod identities, manifests,
 loaded code hashes, actual activation order, effective declared options and stored

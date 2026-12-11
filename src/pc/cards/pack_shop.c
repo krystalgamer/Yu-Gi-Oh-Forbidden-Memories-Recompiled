@@ -78,11 +78,10 @@ u32 Text_LookupString(s32 bank, s32 id);
 enum {
     STATE_LIST = 5, STATE_CONFIRM, STATE_PAY, STATE_REVEAL, STATE_SUMMARY, STATE_INFO, STATE_LEAVE
 };
-/* The screen's own strings, by id (Text_Resolve): past the port's composed
- * ones (text.h), clear of everything the disc has. */
-#define TEXT_NAME_ID 0xFFF0
-#define TEXT_MESSAGE_ID 0xFFF1
-#define TEXT_CONFIRM_ID 0xFFF2
+/* The screen's own strings, by id (Text_Resolve; pack_shop.h). */
+#define TEXT_NAME_ID PACK_SHOP_NAME_TEXT_ID
+#define TEXT_MESSAGE_ID PACK_SHOP_MESSAGE_TEXT_ID
+#define TEXT_CONFIRM_ID PACK_SHOP_CONFIRM_TEXT_ID
 
 #define SAVE_DUELIST_CODE 0x334
 #define BOX_LETTERS 20                /* the message box: 0xA0 wide, 8 a letter */

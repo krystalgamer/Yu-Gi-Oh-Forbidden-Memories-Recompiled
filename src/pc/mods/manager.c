@@ -11,6 +11,7 @@
 #include "pc/platform/settings.h"
 #include "pc/compat/posix.h" /* rename() that replaces, on Windows too */
 #include <limits.h>
+#include <stdarg.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -132,7 +133,8 @@ static int order_ranked(const int *enabled, const int *ranks, int *order, char *
                 }
                 snprintf(key, sizeof(key), "mod.%s.order", Mods_Id(i));
                 rank = ranks ? ranks[i] : Settings_GetNamed(key, (int)Json_Number(member(i, "priority"), 0));
-                if (!blocked && (best < 0 || rank < priority)) {
+                if (!blocked && (best < 0 || rank < priority ||
+                                 (rank == priority && Mods_ReplayPosition(i) < Mods_ReplayPosition(best)))) {
                     best = i;
                     priority = rank;
                 }
@@ -174,7 +176,24 @@ static int newest_first(int *out)
     }
     return count;
 }
+static int apply_set(const int *enabled, char *error, size_t size);
+
+/* The models' module notes are worked out once, after the whole set
+ * (Mods_HoldModuleNotes), not after each mod. */
 int Mods_Apply(const int *enabled, char *error, size_t size)
+{
+    int applied;
+    if (Mods_ReplayHeld()) {
+        snprintf(error, size, "%s", Mods_ReplayLockMessage());
+        return 0;
+    }
+    Mods_HoldModuleNotes(1);
+    applied = apply_set(enabled, error, size);
+    Mods_HoldModuleNotes(0);
+    return applied;
+}
+
+static int apply_set(const int *enabled, char *error, size_t size)
 {
     int old[MODS_MAX], stored[MODS_MAX], order[MODS_MAX], newest[MODS_MAX], i, n;
     if (!Mods_Validate(enabled, error, size))
@@ -278,8 +297,8 @@ int Mods_OptionSet(int mod, int option, int value)
 {
     char key[256];
     int old;
-    if (!Mods_OptionValid(mod, option, value))
-        return 0;
+    if (!Mods_OptionValid(mod, option, value) || Mods_ReplayHeld())
+        return 0;   /* a replay's options stay as it was made (mods.h) */
     old = Mods_OptionValue(mod, option);
     snprintf(key, sizeof(key), "mod.%s.%s", Mods_Id(mod),
              Json_String(Json_Member(Mods_Option(mod, option), "key"), ""));
@@ -312,6 +331,10 @@ int Mods_ProfileSave(const char *name)
     FILE *file;
     int i, failed;
     profile_error[0] = 0;
+    if (Mods_ReplayHeld()) {   /* what it would write is the replay's mods, not the player's */
+        snprintf(profile_error, sizeof(profile_error), "%s", Mods_ReplayLockMessage());
+        return 0;
+    }
     if (!profile_path(path, sizeof(path), name))
         return 0;
     snprintf(temp, sizeof(temp), "%s", path);
@@ -324,7 +347,7 @@ int Mods_ProfileSave(const char *name)
         Paths_WriteError(profile_error, sizeof(profile_error), path);
         return 0;
     }
-    Settings_VisitNamed(profile_write, file);
+    Settings_VisitStoredNamed(profile_write, file);
     /* Include defaults, so a profile is complete even before any edit. */
     for (i = 0; i < Mods_Count(); i++) {
         int j;
@@ -440,6 +463,10 @@ unsigned Mods_Signature(void)
         char number[40];
         hash = hash_text(hash, Mods_Id(i));
         hash = hash_json(hash, Mods_Manifest(i));
+        /* Only a mod with these lists: the signature of one without stays what it was,
+         * and with it the save states made under it. */
+        if (Mods_FusionsHash(i)) hash = (hash ^ Mods_FusionsHash(i)) * 16777619u;
+        if (Mods_CardsHash(i)) hash = (hash ^ Mods_CardsHash(i)) * 16777619u;
         hash = (hash ^ Mods_CodeHash(i)) * 16777619u;
         for (int j = 0; j < Mods_OptionCount(i); j++) {
             snprintf(number, sizeof(number), "%d", Mods_RuntimeOption(i, j));
@@ -452,6 +479,140 @@ unsigned Mods_Signature(void)
         hash ^= settings_hash;
     }
     return hash ^ Mods_CardSignature() ^ Mods_PackSignature() ^ Mods_DiscSignature();
+}
+
+/* --- a replay's view of the mods (mods.h, Mods_ReplayHash) ------------------
+ *
+ * Which mod is which in a recording, from what is in memory already: the same pieces as Mods_Signature, one mod
+ * at a time, and nothing read from disk. The hash covers the manifest, the lists read from it, the data the mod
+ * put on the disc (Mods_DataHash) and the options as they are applied; not its code (an object is built for each
+ * target, so its fingerprint is written beside the hash with the target, Mods_ReplaySetLine), and not the files
+ * a code mod reads when it runs (its mod-data is the replay's own, paths.h). */
+unsigned Mods_ReplayHash(int i)
+{
+    unsigned hash = hash_text(2166136261u, Mods_Id(i));
+    char number[40];
+    hash = hash_json(hash, Mods_Manifest(i));
+    if (Mods_FusionsHash(i)) hash = (hash ^ Mods_FusionsHash(i)) * 16777619u;
+    if (Mods_CardsHash(i)) hash = (hash ^ Mods_CardsHash(i)) * 16777619u;
+    hash = (hash ^ Mods_DataHash(i)) * 16777619u;
+    for (int j = 0; j < Mods_OptionCount(i); j++) {
+        snprintf(number, sizeof(number), "%d", Mods_RuntimeOption(i, j));
+        hash = hash_text(hash, number);
+    }
+    return hash;
+}
+
+/* snprintf's way of building a line twice: once to measure it, once to write it. */
+typedef struct {
+    char *out;
+    size_t size, needed;
+} Line;
+
+static void line_add(Line *line, const char *format, ...)
+{
+    va_list arguments;
+    int room = line->out && line->size > line->needed, length;
+    va_start(arguments, format);
+    length = vsnprintf(room ? line->out + line->needed : NULL, room ? line->size - line->needed : 0, format, arguments);
+    va_end(arguments);
+    if (length > 0) line->needed += (size_t)length;
+}
+
+/* The active mods, in the order they were put in place (the order of Mods_Signature). */
+static int next_active(unsigned *previous)
+{
+    int best = -1;
+    for (int i = 0; i < Mods_Count(); i++)
+        if (Mods_Active(i) && Mods_Sequence(i) > *previous && (best < 0 || Mods_Sequence(i) < Mods_Sequence(best)))
+            best = i;
+    if (best >= 0) *previous = Mods_Sequence(best);
+    return best;
+}
+
+/* A version as one word: what is not a letter, a digit or one of ._+- is %XX (a UTF-8 byte at a time), so that
+ * the line stays splittable at a space and a '/'. */
+static void line_add_word(Line *line, const char *text)
+{
+    for (; *text; text++) {
+        unsigned char c = (unsigned char)*text;
+        if ((c >= '0' && c <= '9') || (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || c == '.' || c == '_' || c == '+' ||
+            c == '-')
+            line_add(line, "%c", c);
+        else
+            line_add(line, "%%%02X", c);
+    }
+}
+
+size_t Mods_ReplaySetLine(char *out, size_t size)
+{
+    Line line = {out, size, 0};
+    unsigned previous = 0;
+    int i;
+    if (out && size) out[0] = '\0';
+    while ((i = next_active(&previous)) >= 0) {
+        line_add(&line, "%s%s=%08x/%s/", line.needed ? " " : "", Mods_Id(i), Mods_ReplayHash(i),
+                 Mods_HasCode(i) ? "code" : Mods_LookOnly(i) ? "look" : "data");
+        line_add_word(&line, Mods_Metadata(i, "version"));
+        /* A code mod's fingerprint is of its object, which each target makes of its own: written with the target, and
+         * compared only where the target is the same. */
+        if (Mods_HasCode(i)) line_add(&line, "/%s:%08x", Mods_CodeTarget(), Mods_CodeHash(i));
+    }
+    return line.needed;
+}
+
+/* The active mods that paint over the game's pictures (a texture pack, named images), by id: `F mod-pictures:`. */
+size_t Mods_ReplayPicturesLine(char *out, size_t size)
+{
+    Line line = {out, size, 0};
+    unsigned previous = 0;
+    int i;
+    if (out && size) out[0] = '\0';
+    while ((i = next_active(&previous)) >= 0) {
+        if (Mods_HasPictures(i)) line_add(&line, "%s%s", line.needed ? " " : "", Mods_Id(i));
+    }
+    return line.needed;
+}
+
+typedef struct {
+    Line *line;
+    int mod;
+    char prefix[100];
+} OptionVisit;
+
+static void option_visit(const char *key, int value, void *context)
+{
+    OptionVisit *visit = context;
+    const char *suffix;
+    if (strncmp(key, visit->prefix, strlen(visit->prefix))) return;
+    suffix = key + strlen(visit->prefix);
+    if (!strcmp(suffix, "order")) return;
+    for (int j = 0; j < Mods_OptionCount(visit->mod); j++)
+        if (!strcmp(suffix, Json_String(Json_Member(Mods_Option(visit->mod, j), "key"), ""))) return;
+    line_add(visit->line, " %s=%d", key, value);
+}
+
+/* The load order and every option of the active mods, as they are applied: `mod.<id>.order=<n>`, a declared
+ * option's value and a knob the mod keeps that is not declared (a key the player's file holds). */
+size_t Mods_ReplaySettingsLine(char *out, size_t size)
+{
+    Line line = {out, size, 0};
+    unsigned previous = 0;
+    int i;
+    if (out && size) out[0] = '\0';
+    while ((i = next_active(&previous)) >= 0) {
+        OptionVisit visit = {&line, i, ""};
+        char key[160];
+        snprintf(key, sizeof(key), "mod.%s.order", Mods_Id(i));
+        line_add(&line, "%s%s=%d", line.needed ? " " : "", key,
+                 Settings_GetNamed(key, (int)Json_Number(member(i, "priority"), 0)));
+        for (int j = 0; j < Mods_OptionCount(i); j++)
+            line_add(&line, " mod.%s.%s=%d", Mods_Id(i), Json_String(Json_Member(Mods_Option(i, j), "key"), ""),
+                     Mods_RuntimeOption(i, j));   /* as applied: what the hash and a start state's signature read */
+        snprintf(visit.prefix, sizeof(visit.prefix), "mod.%s.", Mods_Id(i));
+        Settings_VisitNamed(option_visit, &visit);
+    }
+    return line.needed;
 }
 
 /* --- overlaps (overlap.h) --------------------------------------------------
@@ -566,6 +727,22 @@ static void log_overlaps(const ModsOverlaps *found)
     }
 }
 
+static long source_fusions(int mod, int (*each)(const JsonValue *, long, void *), void *each_context, void *context)
+{
+    char ignored[128];
+    (void)context;
+    return Mods_EachFusion(Mods_Id(overlap_mod[mod]), each, each_context, ignored, sizeof(ignored));
+}
+static JsonDocument *source_cards(int mod, void *context)
+{
+    (void)context;
+    return Mods_CardsDocument(overlap_mod[mod], NULL);
+}
+static long source_fusion_bytes(int mod, void *context)
+{
+    (void)context;
+    return Mods_FusionsSize(overlap_mod[mod]);
+}
 const ModsOverlaps *Mods_Overlaps(const int *enabled, const int *ranks, const int *const *values)
 {
     ModsOverlapMod list[MODS_MAX];
@@ -597,6 +774,9 @@ const ModsOverlaps *Mods_Overlaps(const int *enabled, const int *ranks, const in
     if (overlap_card_name) source.card_name = source_card_name;
     if (overlap_duelist) source.duelist = source_duelist;
     source.setting = source_setting;
+    source.fusions = source_fusions;
+    source.fusion_bytes = source_fusion_bytes;
+    source.cards = source_cards;
     source.hook = source_hook;
     source.event = source_event;
     overlaps = Mods_OverlapCompute(list, n, &source);

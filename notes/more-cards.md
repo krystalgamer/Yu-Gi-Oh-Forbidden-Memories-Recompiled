@@ -47,6 +47,7 @@ The release ships no card mod; the checks below were made with test mods
 | `art` | a PNG in the mod (a path relative to its directory): the card's picture and, made from the same image, the small one the hand and field show. Any size: the middle of it at the card's shape is taken and scaled to 102x96 and 40x32, and its colors reduced to the 255 and 63 each has. An image bigger than that is also drawn at its own resolution when View > Console resolution is set above 1x (Internal 2x, 4x), as a texture pack's image is ([HD pictures](#hd-pictures)), so 408x384 (4x) or 816x768 (8x) looks best |
 | `thumbnail` | a PNG for the small picture alone, when the scaled-down `art` does not read well at 40x32; bigger than 40x32, it is drawn at its own resolution too |
 | `field_art` | a PNG (same sizing rule as `art`) for the 3D Monsters mod's Card art style cutout alone, on top of the card on the duel field: never patched into the card's own record, so the Library, hand, trade screen and detail panel keep showing `art` (or the base's own picture) untouched. Without one the cutout shows the same picture everything else does |
+| `art_transparent` | `true`: a part of the `art` PNG that is mostly transparent (under half alpha) stays see-through, so what is behind the picture (a frame style's frame) shows there, in the `thumbnail` too; the default `false` draws the picture over black. Needs a `card_layout` frame style to show anything behind it |
 | `title` | a PNG for the name plate at the top of the card's picture (96x14; dark ink on white, or on a transparent background). Without one, a card with its own name gets a plate with that name set in Times at the retail plates' size (Times New Roman on Windows, fontconfig's match for `Times` elsewhere, Liberation Serif on most Linux systems), or a blank plate when there is none |
 | `attack`, `defense` | 0 to 5110, in tens, as the game stores them |
 | `type` | a number or a name (`"Dragon"`, `"Winged Beast"`). A copy may become Magic, Trap, Ritual or Equip when `effect` selects a retail behavior of that type. Without a matching effect it keeps its original kind; any copy may become a monster, as a replaced card may (below) |
@@ -59,6 +60,8 @@ The release ships no card mod; the checks below were made with test mods
 | `fusion_groups` | the fusion guides' groups the card is in, for a ritual's `fusion_group` condition ([Gameplay tables](gameplay-tables.md#rituals)): a list such as `["Elf", "Female"]`, `[]` for none; without it, its base's |
 | `drops` | whether the card can be won in its base's place (default `true`, below) |
 | `opponents` | whether an opponent's deck can be dealt it in its base's place (default `false`) |
+| `variant_permille` | makes the copy a **variant** of its base: the chance, in thousandths (1 to 1000: 50 is 5%), that a roll of the base card gives this card instead ([Variants](#variants-alternate-versions-of-a-card)) |
+| `variant_label` | a short name for the variant ("Rainbow foil"), 24 letters at most; needs `variant_permille` |
 | `password` | the password used by the Password shop and shown on the card by View > Card passwords: up to eight digits as a string (`"08124921"`, leading zeros kept) or a number, `""` or `null` for none. The [gameplay tables'](gameplay-tables.md#passwords-and-prices-on-the-password-screen) `passwords` entry overrides it and sets the price, for added cards as well as replacements. Added cards default to 999999 starchips and allow repeat purchases. A copy without a password has none (its base's would give the base) |
 | `monster_effects` | what the monster does on the field: on summon, on flip, at its owner's draw, before a battle, when destroyed, or while face up ([below](#monster-effects)). Left out, a copy has its base's and a replace keeps an earlier one's; `[]` takes them away |
 | `notes` | text of the modder's own, which the game shows and plays by none of ([below](#notes-on-a-card)) |
@@ -428,6 +431,22 @@ destroys a monster whose `destroyed` effect fires next), and the CPU's
 monsters' effects fire as the player's do. Apart from putting such
 monsters down face up, the CPU plays as it always has: it sees the boosts
 in its view of the board, but it does not plan around a card's effects.
+A `combat` boost is in that view too, though it exists only in its battle:
+a monster's own (`self`) are in the ATK and DEF the CPU sees for it on the
+field, and those on the monster it battles (`battle`) in its weighing of
+each attack (counted as the battle counts them, both monsters face up), so
+it does not attack into a monster that would win once its boost comes, and
+does attack with one of its own that would. AI Hard Mode weighs them the
+same way, in its attacks and in the threats it keeps its monsters safe
+from. What it cannot foresee: a code mod that takes the battle's occasion,
+a `combat` heal or damage, what a `destroyed` or `destroy_opponent`
+effect does after the battle, and, in the retail AI, the field script's
+lethal check, which compares printed ATK (`CalcCardPower`), so at 500 LP
+its 1800 still attacks a 1200 with +1500 and loses. A boost is added to
+stats already held to 0 and the cap, so a monster past the cap reads low (a
+real 11000 with -2000 is 9000, the CPU sees 7999). What each CPU knows does
+not change: its own face-down monsters count, a player's face-down one only
+for a duelist that sees hidden stats already.
 
 The [FM Editor](../tools/pc/fm_editor/README.md#monster-effects) edits
 them in the Cards tab. A [code mod](modding.md#code-mods) hears every one of
@@ -453,6 +472,13 @@ with the monsters chosen in place of its ATK test. A `magic` effect runs through
 card-effect dispatch (`DuelEffect_StartCardEffect`), first handler then
 second, as playing the card does. On the other side's turn, the turn is
 lent to the owner (`D_8009B1D5`, `D_8009B1C8`, `D_8009B22C`) while it runs.
+The CPU chooses its attacks before a battle begins, so it foresees the
+battle's `combat` boosts as `MonsterEffects_Battle` will make them, and
+makes none: `MonsterEffects_AiStats` adds a monster's own to the AI
+snapshot (`func_80027DF8`), and `MonsterEffects_AiBattleEdge` those on the
+monster it battles to `AiScript_FindKiller`'s difference and AI Hard
+Mode's board (its `edge` and `hit`). Both add nothing when no monster
+declares one, so the disc's duels play as ever.
 The state is a game variable (`src/pc/game/trigger_state.c`), so save states
 carry it.
 
@@ -499,6 +525,56 @@ if (host->api >= 7 && host->card_tag(host, card, "burn", value, sizeof(value)) >
 ```
 
 The notes are known once the card tables are built, before the title screen.
+
+## Variants: alternate versions of a card
+
+A copy of a retail card that has `variant_permille` is an **alternate version**
+of it, as a card of the trading card game comes with another picture or
+frame: it has the base's name, stats, effect, fusions and model unless its
+entry says otherwise, and a picture (`art`) and frame (`frame_style`) of its
+own.
+
+```json
+{ "copy": "Blue-eyes White Dragon", "id": "bewd-rainbow",
+  "art": "art/bewd-rainbow.png", "frame_style": "rainbow",
+  "variant_permille": 50, "variant_label": "Rainbow foil" }
+```
+
+* **The chance.** When a roll of a disc table lands on the base card (a duel's
+  reward, an opponent's deal), each of its variants gets its own chance to take
+  its place, in card order, one random number apiece; the first to hit is the
+  card. A variant ignores `drops`, and the CPU rolls it only with
+  `"opponents": true`. A card with no variants draws no number, so without
+  variants the game's random numbers are as they were. Packs, passwords (a
+  variant with its own `password` can be bought) and the tower's fixed rewards
+  do not roll variants.
+* **The deck limit.** A deck holds three (or the mods' `deck_copies`) of a card
+  and its variants **together**: Build Deck refuses a card when its family is
+  full, and the list's red count marks every member of a full family.
+* Only a retail card that is not a piece of Exodia can have variants (copies
+  of added cards cannot). A chance outside 1 to 1000, a `variant_label` with no
+  `variant_permille`, and the keys on a `replace` entry are noted in the Mods
+  window and the card is an ordinary copy.
+* **The Library** shows a card and its variants as one entry (View > Library:
+  variants in one entry, on unless the player turns it off, [pc-build.md](pc-build.md#library-variants-in-one-entry)).
+  The card's view steps through the entry with L3 and R3 (L1 and R1 turn the list's pages): the card itself,
+  then each variant seen. The entry counts once in the heading, is seen once
+  any of its cards is and owned once any is. What a save keeps is by card.
+* **The Build Deck's chest** has one row for a card and its variants too
+  (View > Build Deck: variants in one row, on unless the player turns it off,
+  [pc-build.md](pc-build.md#build-deck-variants-in-one-row)). The row shows one
+  of the entry's cards, L3 and R3 step through the ones the player has, and it
+  shows that card's own count with what the player has of the whole entry
+  dim above it, and a variant's row has its `variant_label` before the name; the name on
+  the row under the cursor scrolls when it does not fit.
+  L3 and R3 step the card viewer (Triangle) as well. The deck stays one row a card, and the limit of copies in the
+  deck is the entry's.
+* A copy with the older `drops: true` (no `variant_permille`) still takes its
+  base's place in an even share, and is its own card for the deck limit.
+
+A code mod reads them with `Cards_VariantOf`, `Cards_VariantCount`,
+`Cards_VariantMember`, `Cards_VariantPermille`, `Cards_VariantLabel` and
+`Cards_FamilyCopies` (`src/pc/cards/cards.h`).
 
 ## Where a card comes from
 
@@ -657,15 +733,39 @@ engine's insert command (`duel_effect_command.c`, op 0x40).
 <a id="hd-pictures"></a>**HD pictures.** A texture pack finds its images by where their
 bytes came from on the disc, and a mod card's picture comes from no place on
 the disc, so the port registers the PNG itself: for an `art` or `thumbnail`
-bigger than the console's picture, `Cards_Build` hands the record's made
-bytes (the picture, 51 words by 96 rows at 8 bits, and its 256-entry CLUT;
-the thumbnail, 20 by 32, and its 64 entries) and the PNG's crop (the same
-middle `resample` takes, `CardArt_Crop`) to `TexturePack_AddMade`. Each
-distinct block of bytes gets a place of its own from `TEXTURE_MADE_BASE`
-(0xC0000000, past any CD) up, and the pack's recall index knows it by its
-bytes: the upload of a patched record has no disc provenance (the patch
-reported it written), so `TextureDump_Loaded` asks `recall`, which checks
-the whole block, and the words are tagged with the made place. From there
+bigger than the console's picture, the first time the game reads the card
+(`own_art` in `cards.c`; the record exists only then, `card_art_cache.c`) the
+record's made bytes (the picture, 51 words by 96 rows at 8 bits, and its
+256-entry CLUT; the thumbnail, 20 by 32, and its 64 entries) and the PNG's
+crop (the same middle `resample` takes, `CardArt_Crop`) go to
+`TexturePack_AddMade` (`TexturePack_AddMadeSeeThrough` for an `art_transparent`
+entry whose PNG has see-through parts; such an entry's record is made with
+art.h's see-through calls, and is a record and a cache file of its own, apart
+from the same PNGs' without it). Each distinct block of bytes gets a place of its own
+from `TEXTURE_MADE_BASE` (0xC0000000, past any CD) up, and the pack's recall
+index knows it by its bytes from that moment: the upload of a patched record,
+which follows in the same frame, has no disc provenance (the patch reported
+it written), so `TextureDump_Loaded` asks `recall`, which checks the whole
+block, and the words are tagged with the made place. The entry joins the
+pack's where it is, so the first sight of a card does not sort the pack again
+or read the disc, and the renderers keep the pictures they hold; the one entry
+that has to sort is a block already known, under a new palette, with newer
+blocks after it. `Cards_Build` installs the
+pack's hooks when any PNG is bigger than the console's, so uploads are tagged
+from the start, as they were when the blocks were all made there. A state
+keeps the last 160 such cards whose records went out (`Cards_ArtShown`, the
+`card-art-shown` chunk, `state_subsystems.c`), and its load makes those not
+seen in this run yet, so a state loaded in another run (a replay from a start
+state, a load after a restart) draws them from their PNGs as the run that
+saved it did; on a cold cache that is about 30 ms a card (a duel's state of a
+20x mod, loaded on a Galaxy A22 in a new run with the folder empty, took 20.6 s
+in all). The pack finds the made blocks in VRAM
+again (`rediscover`) at the end of the first frame after the load and reads
+their PNGs in the same Service, so the next frame draws them, as the run that
+saved the state did (`replays.md`, Mods).
+A state from before this has no such list: a card already in VRAM whose block
+has not been made in this run stays at the console's size until it is read
+again. From there
 it is a pack entry like any other: painted into the shadow, resampled at
 1x, sampled at its own resolution above it by both renderers, found again
 after a state load (`rediscover` compares against the made bytes). A made
@@ -712,7 +812,9 @@ rows of 200 (`CARD_GRID_SECTION_ROW_COUNT`).
 * The generated name plate is set in a system font, not the retail plates'
   own lettering; a `title` PNG replaces it.
 * Copies of Exodia's pieces do not complete Exodia, and Build Deck's one-copy
-  rule for the pieces is by id: a copy is another card.
+  rule for the pieces is by id: a copy is another card. The deck's copy limit
+  is by id too, except for a retail card and its [variants](#variants-alternate-versions-of-a-card),
+  which count together.
 * Legacy numeric sidecars require the original card mods and order for an
   explicit migration. See [API 3 migration](mod-api-3.md); new sidecars use stable identities.
 * The Library's panels past section 7 carry no range numbers; the card number

@@ -311,7 +311,9 @@ void Tower_UnlockRetailDuelists(const TowerFloor *floor);
 void Tower_Enter(void);
 /* Mode TOWER_MODE's runner, from Main_RunUnusedDeveloperMode (tower_screen.c). */
 void Tower_RunMode(void);
-/* Text_Resolve: the screen's text by string id, NULL for any other. */
+/* Text_Resolve: the screen's text by string id, NULL for any other. The id is
+ * past the port's own (translation.c checks that no two share one), clear of the disc's. */
+#define TOWER_TEXT_ID 0xFFF8
 const unsigned char *Tower_Text(int id);
 /* Text_Retarget: the screen's choices end its text. NULL for a stream not
  * the screen's. */

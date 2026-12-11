@@ -400,6 +400,11 @@ void StClearRing(void)
 
 void StUnSetRing(void) { st_active = 0; StClearRing(); }
 
+/* The game has set a movie's stream going and not ended it (StSetStream, StUnSetRing): the buffered frames of it are
+ * in this unit's state, but a state saved there did not resume pixel for pixel (agent-control.md), so the checkpoints
+ * of a replay wait until it is over (state.h). */
+int LibDs_MovieStreaming(void) { return st_active; }
+
 void StSetStream(u32 stream_mode, u32 start_frame, u32 end_frame, void (*first)(void), void (*second)(void))
 {
     (void)stream_mode; (void)start_frame; (void)end_frame; (void)first; (void)second;

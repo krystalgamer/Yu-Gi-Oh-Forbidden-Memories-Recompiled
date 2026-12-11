@@ -18,8 +18,8 @@
 #include "types.h"
 
 #define STARCHIP_PRIZE_ROW 8            /* the pictures the disc's row draws */
-/* The composed string ids are handed out from the top down (page_box.h):
- * 0xFFFF card drops, 0xFFFE card passwords, 0xFFFD the Free Duel page. */
+/* The port's own string ids are 0xFFF0-0xFFFF, one each; translation.c lists
+ * them and refuses to build when two share one. */
 #define STARCHIP_PRIZE_TEXT_ID 0xFFFC
 /* The page's own text is channel 0. The duel's messages on 1 are over by
  * the results, and 2 and 3 stay free for the quit prompt and the screens

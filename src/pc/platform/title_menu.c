@@ -35,6 +35,7 @@
 #include "menu.h"
 #include "platform.h"
 #include "pc/guest/state.h"
+#include "pc/debug/recorder.h"
 #include "pc/mods/mods.h"
 #include "pc/tower/tower.h"
 #include "types.h"
@@ -336,11 +337,19 @@ static int choose(int menu, int item)
     return 1;
 }
 
+/* A notice has the pad, unless a replay records or plays the game's pads: the file does not hold whether a notice was
+ * up, so a play with one ("Replay recovered" at the start, on a phone) or without one would not take the title's presses
+ * as the recording did. The game's own pads are held from it while a notice shows anyway (ControlsRuntime_Hold). */
+static int notice_has_pad(void)
+{
+    return Menu_NoticeShown() && !Recorder_PadsInReplay();
+}
+
 /* Waiting for the player: no slide, fade, dialog or notice. */
 static int waiting(void)
 {
     return run.open && !prompt_up() && !D_80184599 && !D_80184598 && !D_8018459A && !D_8018459B && !D_8018459C &&
-           !D_8018459D && run.leaving < 0 && !Menu_NoticeShown() && entry(base_of(menu_of(gMain_bMenuID)));
+           !D_8018459D && run.leaving < 0 && !notice_has_pad() && entry(base_of(menu_of(gMain_bMenuID)));
 }
 
 unsigned TitleMenu_Before(void)
@@ -350,7 +359,7 @@ unsigned TitleMenu_Before(void)
     int menu = menu_of(gMain_bMenuID), shown = config()->shown[menu], had = notice;
     /* A notice has the pad, and the frame it closes on too: the press that
      * closed it is not a choice. */
-    notice = Menu_NoticeShown();
+    notice = notice_has_pad();
     if ((notice || had) && run.open && !prompt_up()) return 0xFFFF;
     if (!waiting() || !shown) return 0;
     if (repeat & PAD_DIRECTION_VERTICAL_MASK) {
@@ -363,6 +372,43 @@ unsigned TitleMenu_Before(void)
     if ((pressed & (PAD_BUTTON_START | PAD_BUTTON_CANCEL | PAD_BUTTON_CONFIRM_MASK)) && !(pressed & PAD_BUTTON_CANCEL))
         return choose(menu, cursor_item(menu)) ? 0xFFFF : 0;
     return 0;
+}
+
+/* The mouse over the menu. An item is where it is drawn: its middle at run.x and its y, as large as its picture (or
+ * the game's 96 x 24 entry, at the item's size in percent). Looked up by the item's place and size, not by the
+ * game's sprites, which stand off the screen for every entry a mod gave a picture. */
+int TitleMenu_PointerAt(int x, int y)
+{
+    int menu = TitleMenu_Showing(), row;
+    if (menu < 0 || !waiting()) return -1;
+    for (row = 0; row < config()->shown[menu]; row++) {
+        int item = config()->order[menu][row], w = 96, h = 24, which;
+        const TitleItem *it = &config()->items[item];
+        if (it->hidden) continue;
+        which = TITLE_IMAGE_ITEM(item, 0);
+        if (!TitleImages_Ready(which, &w, &h)) {
+            const int scale = it->scale > 0 ? it->scale : 100;
+            w = 96 * scale / 100;
+            h = 24 * scale / 100;
+        }
+        if (x >= run.x[item] - w / 2 && x < run.x[item] - w / 2 + w && y >= item_y(it) - h / 2 &&
+            y < item_y(it) - h / 2 + h)
+            return item;
+    }
+    return -1;
+}
+
+/* The cursor onto `item`, as the pad's Up and Down would leave it. 1 when it moved. */
+int TitleMenu_PointerSelect(int item)
+{
+    int menu = TitleMenu_Showing(), row;
+    if (menu < 0 || !waiting()) return 0;
+    row = row_of(menu, item);
+    if (row < 0 || row == run.cursor[menu]) return 0;
+    run.cursor[menu] = row;
+    settle(menu);
+    SD_SEPlay(SE_MOVE, 0xFF, 0);
+    return 1;
 }
 
 /* The game's slide (frontend_update.c): from + sin(90 degrees * t / 16) *

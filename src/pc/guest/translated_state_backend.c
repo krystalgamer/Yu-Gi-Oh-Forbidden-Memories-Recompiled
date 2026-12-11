@@ -5,16 +5,20 @@
 #include "translated_state_backend.h"
 #include "state_arm64.h"
 #include "state_io.h"
+#include "state_gap.h"
 #include "state_requests.h"
 #include "state_subsystems.h"
 #include "translated_state_memory.h"
 #include "translated_runtime.h"
+#include "pc/audio/replace.h"
 #include "pc/audio/spu.h"
 #include "pc/cards/pack_shop.h"
 #include "pc/saves/deck_menu.h"
 #include "pc/platform/paths.h"
 #include "pc/platform/menu.h"
 #include "pc/debug/crash.h"
+#include "pc/debug/log.h"
+#include "pc/mods/mods.h"
 #ifdef __APPLE__
 #include <mach-o/dyld.h>
 #include <mach-o/loader.h>
@@ -28,6 +32,7 @@
 #include <errno.h>
 #include <stdlib.h>
 #include <string.h>
+#include <time.h>
 
 #define STACK_SIZE 0x00800000u
 #define STACK_TOKEN 0xe1000000u
@@ -51,6 +56,23 @@ static uint8_t *pending_image;
 static size_t pending_size;
 static MemoriesNativeMemoryState *pending_memory;
 static uintptr_t restore_image_base;
+/* What a state costs (Memories_NativeStateLastTimes). */
+static uint64_t load_began;
+static unsigned serialize_time, checks_time, apply_time;
+
+static uint64_t now_us(void)
+{
+    struct timespec now;
+    clock_gettime(CLOCK_MONOTONIC, &now);
+    return (uint64_t)now.tv_sec * 1000000u + (uint64_t)now.tv_nsec / 1000u;
+}
+
+void Memories_NativeStateLastTimes(unsigned *serialize_us, unsigned *checks_us, unsigned *apply_us)
+{
+    if (serialize_us) *serialize_us = serialize_time;
+    if (checks_us) *checks_us = checks_time;
+    if (apply_us) *apply_us = apply_time;
+}
 
 void Memories_NativeStateRelocateField(const char *tag, void *data, size_t size)
 {
@@ -206,6 +228,7 @@ static void apply(void)
     size_t length;
     const uint8_t *chunk;
     uintptr_t old_image = saved_entry.image_base;
+    const uint64_t began = now_us();
     executable(&now);
     restore_image_base = now.image_base;
     hold(1);
@@ -238,10 +261,30 @@ static void apply(void)
     Memories_NativeMemoryFree(pending_memory); pending_memory = NULL;
     Memories_NativeSymbolsClear();
     free(pending_image); pending_image = NULL; pending_size = 0;
+    /* The mods are told as the fixed backend's apply tells them (state.c):
+     * another game, so what they held is not it, then the LOAD/AFTER event.
+     * Before, a load here kept them as they were: a from-here recording, which
+     * loads its own start state, went on with 3D Monsters' models and their
+     * animation, while its play, a new process, began them again, and parted
+     * at frame 0 (issue #567); an F7 load kept a mod's view of the game it
+     * left. The SPU goes on first, as there (a mod's reset may let its
+     * sounds go); the signals stay held until hold(0). */
+    Spu_Hold(0);
+    Mods_Reset();
+    /* A mod's replacement sounds are not in a state either: the loaded game's
+     * song starts its replacement again, as state.c does. Before, a load here
+     * left the replacement of the game it left playing, or none. */
+    AudioReplace_StateLoaded();
+    {
+        MemoriesModEvent event = {MEMORIES_EVENT_LOAD, MEMORIES_AFTER, 0, 0, 0, 0, 0};
+        Mods_Dispatch(&event);
+    }
     /* Complete the saved VSync boundary exactly as the fixed backend does;
      * otherwise the CPU sees a stale last_vsync after restoring its turn. */
     extern int LibEtc_StateResumed(void);
     const int value = LibEtc_StateResumed();
+    apply_time = (unsigned)(now_us() - began);
+    LOG(LOG_STATE, "state applied in %u us (its checks %u us)", apply_time, checks_time);
     hold(0);
     Memories_Arm64Restore(&saved_entry.context, value);
 }
@@ -282,15 +325,75 @@ void Memories_NativeStateRequest(int what, int slot)
 {
     Memories_StateQueue(&requests, what, slot);
 }
+/* This process's entry for a state taken at the boundary: the image's
+ * identity, the saved registers and the game stack. */
+static int native_entry(NativeEntry *entry)
+{
+    if (executable(entry)) { errno = EINVAL; return -1; }
+    entry->context = Memories_Arm64Boundary;
+    entry->stack_base = (uintptr_t)game_stack;
+    entry->stack_size = STACK_SIZE;
+    return 0;
+}
+
+/* The whole state into `state`, a file's or a memory sink (Memories_StateWrite,
+ * which both take). 0, or -1 with the errno to report in *error. */
+static int write_state(MemoriesState *state, NativeEntry *entry, int *error)
+{
+    uint32_t header[2] = {STATE_VERSION, Memories_StateBuildId()};
+    MemoriesStateField field;
+    int failed;
+    hold(1);
+    Memories_StateWrite(state, "YFMSTATE", 8);
+    Memories_StateWrite(state, header, sizeof(header));
+    field = (MemoriesStateField){entry, sizeof(*entry)};
+    Memories_StateChunk(state, "arm64-entry", &field, 1);
+    {
+        /* This build's symbol table, so that another build can carry the
+         * state over by name (translated_state_symbols.c). */
+        size_t table_length;
+        char *table = Memories_NativeSymbolsText(&table_length);
+        if (table) {
+            field = (MemoriesStateField){table, table_length};
+            Memories_StateChunk(state, "arm64-symbols", &field, 1);
+            free(table);
+        }
+    }
+    field = (MemoriesStateField){GuestRuntime_Memory(), sizeof(MemoriesMemory)};
+    Memories_StateChunk(state, "memory", &field, 1);
+    {
+        /* As the fixed backend's save (state.c), at the same point. */
+        MemoriesModEvent event = {MEMORIES_EVENT_SAVE, MEMORIES_BEFORE, 0, 0, 0, 0, 0};
+        Mods_Dispatch(&event);
+    }
+    failed = Memories_NativeMemorySave(state);
+    if (failed) *error = errno ? errno : EIO;
+    Memories_StateSubsystems(state);
+    field = (MemoriesStateField){(void *)(uintptr_t)entry->context.sp,
+                                (uintptr_t)game_stack + STACK_SIZE - entry->context.sp};
+    Memories_StateChunk(state, "arm64-stack", &field, 1);
+    if (Memories_StateSeal(state) && !failed) {
+        failed = -1;
+        *error = errno ? errno : EIO;
+    }
+    if (state->file && ferror(state->file) && !failed) {
+        failed = -1;
+        *error = errno ? errno : EIO;
+    }
+    if (Memories_StateMemoryFailed(state) && !failed) {
+        failed = -1;
+        *error = ENOMEM;
+    }
+    hold(0);
+    return failed;
+}
 int Memories_NativeStateSave(const char *path)
 {
     NativeEntry entry = {0};
     /* A tower whose mod turns save states off (tower.h, Tower_Guard). */
     if (Tower_Guard(TOWER_GUARD_SAVE_STATE, 0, NULL, 0)) return -1;
-    uint32_t header[2] = {STATE_VERSION, Memories_StateBuildId()};
     char partial[1024];
     MemoriesState state = {0, NULL, NULL, 0};
-    MemoriesStateField field;
     int failed, error = 0, length;
     if (!boundary()) { errno = EINVAL; return -2; }
     if (!path) { errno = EINVAL; return -1; }
@@ -299,45 +402,10 @@ int Memories_NativeStateSave(const char *path)
         errno = ENAMETOOLONG;
         return -1;
     }
-    if (executable(&entry)) { errno = EINVAL; return -1; }
-    entry.context = Memories_Arm64Boundary;
-    entry.stack_base = (uintptr_t)game_stack;
-    entry.stack_size = STACK_SIZE;
+    if (native_entry(&entry)) return -1;
     state.file = fopen(partial, "w+b");
     if (!state.file) return -1;
-    hold(1);
-    Memories_StateWrite(&state, "YFMSTATE", 8);
-    Memories_StateWrite(&state, header, sizeof(header));
-    field = (MemoriesStateField){&entry, sizeof(entry)};
-    Memories_StateChunk(&state, "arm64-entry", &field, 1);
-    {
-        /* This build's symbol table, so that another build can carry the
-         * state over by name (translated_state_symbols.c). */
-        size_t table_length;
-        char *table = Memories_NativeSymbolsText(&table_length);
-        if (table) {
-            field = (MemoriesStateField){table, table_length};
-            Memories_StateChunk(&state, "arm64-symbols", &field, 1);
-            free(table);
-        }
-    }
-    field = (MemoriesStateField){GuestRuntime_Memory(), sizeof(MemoriesMemory)};
-    Memories_StateChunk(&state, "memory", &field, 1);
-    failed = Memories_NativeMemorySave(&state);
-    if (failed) error = errno ? errno : EIO;
-    Memories_StateSubsystems(&state);
-    field = (MemoriesStateField){(void *)(uintptr_t)entry.context.sp,
-                                (uintptr_t)game_stack + STACK_SIZE - entry.context.sp};
-    Memories_StateChunk(&state, "arm64-stack", &field, 1);
-    if (Memories_StateSeal(&state) && !failed) {
-        failed = -1;
-        error = errno ? errno : EIO;
-    }
-    if (ferror(state.file) && !failed) {
-        failed = -1;
-        error = errno ? errno : EIO;
-    }
-    hold(0);
+    failed = write_state(&state, &entry, &error);
     if (fclose(state.file) && !failed) {
         failed = -1;
         error = errno ? errno : EIO;
@@ -352,19 +420,33 @@ int Memories_NativeStateSave(const char *path)
     } else fprintf(stderr, "memories-pc: ARM64 state saved: %s\n", path);
     return failed ? -1 : 0;
 }
+int Memories_NativeStateSaveToMemory(MemoriesStateImage *out)
+{
+    NativeEntry entry = {0};
+    MemoriesStateMemory sink;
+    uint64_t began;
+    int failed, error = 0;
+    if (!out) { errno = EINVAL; return -1; }
+    if (!boundary()) { errno = EINVAL; return -2; }
+    if (native_entry(&entry)) return -1;
+    Memories_StateMemoryOpen(&sink, out->data, out->capacity);
+    began = now_us();
+    failed = write_state(&sink.state, &entry, &error);
+    serialize_time = (unsigned)(now_us() - began);
+    out->data = sink.buffer; /* grown, or kept */
+    out->capacity = sink.capacity;
+    out->size = failed ? 0 : sink.used;
+    if (failed) errno = error;
+    else LOG(LOG_STATE, "state to memory: %lu bytes in %u us", (unsigned long)out->size, serialize_time);
+    return failed ? -1 : 0;
+}
+static int load_image(uint8_t *image, size_t length, const char *path, int slot, char *why, size_t size);
 int Memories_NativeStateLoad(const char *path, char *why, size_t size)
 {
     if (Tower_Guard(TOWER_GUARD_LOAD_STATE, 0, why, size)) return -1;   /* the caller tells */
     FILE *file;
     long length;
     uint8_t *image = NULL;
-    uint32_t header[2];
-    NativeEntry now = {0};
-    MemoriesState state;
-    size_t have, at;
-    const uint8_t *chunk;
-    const char *reason = "invalid or unreadable ARM64 save state";
-    int other_build = 0;
     if (!boundary()) return -2;
     Memories_NativeSymbolsClear();
     file = path ? fopen(path, "rb") : NULL;
@@ -376,11 +458,51 @@ int Memories_NativeStateLoad(const char *path, char *why, size_t size)
     if (!image) { fclose(file); goto refused; }
     if (fread(image, 1, (size_t)length, file) != (size_t)length) { fclose(file); goto refused; }
     fclose(file);
+    return load_image(image, (size_t)length, path, Memories_StateSlotFromPath(path), why, size);
+refused:
+    Memories_NativeSymbolsClear();
+    free(image);
+    if (why && size) snprintf(why, size, "invalid or unreadable ARM64 save state");
+    return -1;
+}
+/* From memory (state.h): the image is copied, as apply() frees what it
+ * applies, and no tower is asked. */
+int Memories_NativeStateAtBoundary(void) { return boundary(); }
+
+int Memories_NativeStateLoadFromMemory(const MemoriesStateImage *in, char *why, size_t size)
+{
+    uint8_t *image;
+    if (!in || !in->data) {
+        if (why && size) snprintf(why, size, "there is no state in memory to load");
+        return -1;
+    }
+    if (!boundary()) return -2;
+    image = in->size >= 16 ? malloc(in->size) : NULL;
+    if (!image) {
+        if (why && size) snprintf(why, size, "invalid or unreadable ARM64 save state");
+        return -1;
+    }
+    memcpy(image, in->data, in->size);
+    Memories_NativeSymbolsClear();
+    return load_image(image, in->size, "the state in memory", -1, why, size);
+}
+/* The checks and the switch to apply(). `image` (malloc'd) is owned from here:
+ * freed when refused, by apply() when taken. `path` only names it. */
+static int load_image(uint8_t *image, size_t length, const char *path, int slot, char *why, size_t size)
+{
+    uint32_t header[2];
+    NativeEntry now = {0};
+    MemoriesState state;
+    size_t have, at;
+    const uint8_t *chunk;
+    const char *reason = "invalid or unreadable ARM64 save state";
+    int other_build = 0;
+    load_began = now_us();
     if (memcmp(image, "YFMSTATE", 8)) goto refused;
     memcpy(header, image + 8, sizeof(header));
     if (header[0] != STATE_VERSION) { reason = "this state uses another architecture or state format"; goto refused; }
     other_build = header[1] != Memories_StateBuildId();
-    state = (MemoriesState){1, NULL, image, (size_t)length};
+    state = (MemoriesState){1, NULL, image, length};
     if (!Memories_StateIntegrity(&state)) { reason = "the ARM64 state is truncated or its integrity check failed"; goto refused; }
     for (at = 16; at < state.image_size;) {
         uint32_t bytes;
@@ -463,8 +585,10 @@ int Memories_NativeStateLoad(const char *path, char *why, size_t size)
         fprintf(stderr, "memories-pc: ARM64 state from another build: carried over by its symbol table\n");
     }
     pending_image = image;
+    Memories_StateGapRestart();
     pending_size = state.image_size;
-    last_slot = Memories_StateSlotFromPath(path);
+    if (slot >= 0) last_slot = slot; /* a file's (0 for one that is no slot's), not a state in memory's */
+    checks_time = (unsigned)(now_us() - load_began);
     fprintf(stderr, "memories-pc: ARM64 state loading: %s\n", path);
     Memories_Arm64Restore(&service, 2);
 refused:
@@ -494,9 +618,12 @@ static void load_requested(const char *path, int slot)
 void Memories_NativeStatePoint(unsigned frames)
 {
     static const MemoriesStateActions actions = {save_requested, load_requested};
-    if (boundary()) Memories_StateProcess(&requests, frames, &actions);
+    if (!boundary()) return;
+    Memories_StateNoteGap(((const uint8_t *)GuestRuntime_Memory())[0x9B26Cu]); /* D_8009B26C */
+    Memories_StateProcess(&requests, frames, &actions);
 }
 int Memories_NativeStateStartupDone(void) { return requests.startup_done; }
+int Memories_NativeStateStartupFailed(void) { return requests.startup_failed; }
 int Memories_NativeStateLastSlot(void) { return last_slot; }
 void Memories_NativeStateRemapRange(MemoriesState *state, uint32_t from, uint32_t to, uint32_t size)
 {

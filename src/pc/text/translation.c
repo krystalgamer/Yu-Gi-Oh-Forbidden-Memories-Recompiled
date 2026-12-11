@@ -983,6 +983,20 @@ static int game_buffer(const unsigned char *retail)
     return at == 0x801B122Bu || at == 0x801B1238u || at == 0x801B1245u || at == 0x801B125Au;
 }
 
+/* The port's own strings answer on ids past the disc's, one each: two on the same id would have the first
+ * hook below hide the other (the Library's variant line once took View > Card passwords' 0xFFFE, and the
+ * card viewer's text came up empty). A new one goes here too. */
+#define PORT_TEXT_BIT(id) ((id) >= 0xFFF0 && (id) <= 0xFFFF ? 1u << ((id) - 0xFFF0) : 0x10000u)
+#define PORT_TEXT_IDS(op)                                                                                        \
+    (PORT_TEXT_BIT(PACK_SHOP_NAME_TEXT_ID) op PORT_TEXT_BIT(PACK_SHOP_MESSAGE_TEXT_ID) op                       \
+     PORT_TEXT_BIT(PACK_SHOP_CONFIRM_TEXT_ID) op PORT_TEXT_BIT(TOWER_TEXT_ID) op                                 \
+     PORT_TEXT_BIT(LIBRARY_VARIANT_TEXT_ID) op PORT_TEXT_BIT(STARCHIP_PRIZE_TEXT_ID) op                          \
+     PORT_TEXT_BIT(FREE_DUEL_PAGE_TEXT_ID) op PORT_TEXT_BIT(CARD_PASSWORD_TEXT_ID) op PORT_TEXT_BIT(CARD_DROPS_TEXT_ID))
+/* Distinct bits add up to what they make together; a shared id makes the sum larger, and one out of the range
+ * adds a bit past them. */
+_Static_assert(PORT_TEXT_IDS(+) == PORT_TEXT_IDS(|) && PORT_TEXT_IDS(|) < 0x10000u,
+               "two of the port's own strings share an id, or one is outside 0xFFF0-0xFFFF");
+
 const unsigned char *Text_Resolve(int id, const unsigned char *retail)
 {
     const unsigned char *own = overrides && id >= 0 && id <= 0xFFFF ? overrides[id] : NULL;

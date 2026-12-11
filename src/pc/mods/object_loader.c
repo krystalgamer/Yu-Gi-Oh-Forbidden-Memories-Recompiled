@@ -125,6 +125,9 @@
 #else
 #define TRANSLATED_OBJECTS 0
 #endif
+#if defined(__APPLE__) && defined(__aarch64__) && defined(MEMORIES_TRANSLATED)
+#include "pc/guest/translated_runtime.h"   /* GuestRuntime_ModGlobals */
+#endif
 /* A 64-bit object's calls to a host function too far for the call's offset
  * (32 bits on x86-64, 28 on AArch64: the C library, far above 4 GB) go
  * through a veneer each, `jmp *[rip]` or `ldr x16, 8; br x16` and the
@@ -1119,7 +1122,11 @@ int ObjectLoader_Load(const void *data, size_t size, ObjectResolver resolve, voi
                  (unsigned)(total - code_size));
             goto done;
         }
+        /* At the base of the arena: the same tokens in the next process
+         * (GuestRuntime_ModGlobals, a start state's need). */
+        GuestRuntime_ModGlobals(1);
         registration.function();
+        GuestRuntime_ModGlobals(0);
         object->unregister = cleanup.function;
     }
 #endif
@@ -1206,7 +1213,9 @@ int ObjectLoader_LoadPath(const char *path, LoadedObject *object, char *error, s
         memset(object, 0, sizeof(*object));
         return -1;
     }
+    GuestRuntime_ModGlobals(1);   /* as ObjectLoader_Load does */
     registration();
+    GuestRuntime_ModGlobals(0);
     object->hash = hash;
     return 0;
 invalid:

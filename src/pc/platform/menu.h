@@ -34,14 +34,16 @@ typedef enum {
     MENU_EVENT_MOTION,      /* x, y */
     MENU_EVENT_WHEEL,       /* wheel: +1 up, -1 down; x, y */
     MENU_EVENT_LEAVE,       /* the pointer left the window */
-    MENU_EVENT_KEY_DOWN,    /* key */
+    MENU_EVENT_KEY_DOWN,    /* key; button ' ' when MENU_KEY_ENTER is the Space bar's */
     MENU_EVENT_KEY_UP,
     MENU_EVENT_TEXT
 } MenuEventType;
 
 typedef enum {
     MENU_KEY_OTHER, MENU_KEY_ESCAPE, MENU_KEY_F10, MENU_KEY_LEFT, MENU_KEY_RIGHT, MENU_KEY_UP, MENU_KEY_DOWN,
-    MENU_KEY_ENTER, MENU_KEY_TAB, MENU_KEY_BACKSPACE
+    MENU_KEY_ENTER, MENU_KEY_TAB, MENU_KEY_BACKSPACE,
+    MENU_KEY_DELETE, MENU_KEY_HOME, MENU_KEY_END, MENU_KEY_PAGE_UP, MENU_KEY_PAGE_DOWN,
+    MENU_KEY_A, MENU_KEY_C, MENU_KEY_V, MENU_KEY_X
 } MenuKey;
 
 typedef struct MenuEvent {
@@ -49,7 +51,9 @@ typedef struct MenuEvent {
     int x, y, button, wheel;
     MenuKey key;
     char text[32];
+    unsigned modifiers; /* MENU_MOD_*; appended to preserve existing field offsets */
 } MenuEvent;
+enum { MENU_MOD_SHIFT = 1, MENU_MOD_CTRL = 2 };
 
 /* A code mod may name these (Menu_SetItemEnabled), so each keeps its number
  * from release to release: new ones go at the end, retired ones stay
@@ -97,9 +101,22 @@ typedef enum {
  * and the mods they say are applied. Applied whether or not a window opens,
  * so headless runs honour them too. */
 void Menu_LoadSettings(void);
+/* Menu_LoadSettings in its two halves, for a window that opens between them
+ * (sdl.c): the settings, then the mods they say are applied. The mods are
+ * read after the window exists so the loading screen (loading.h) can show
+ * the minutes a big one takes. A backend with no such screen, and a reload of
+ * the settings, call Menu_LoadSettings. */
+void Menu_LoadSettingsWithoutMods(void);
+void Menu_LoadMods(void);
 int Menu_Height(void);
+/* The bar's menu whose title is at (x, y), in the window's coordinates, or
+ * -1 (an empty part of the bar, or below it). Shown or not. */
+int Menu_BarItemAt(int x, int y);
 /* Prepare fonts and layout; needs no display. */
 void Menu_Init(void);
+/* The font alone, for text before Menu_Init (the loading screen): the same
+ * face at the menu's scale as it stands, which Menu_Init then keeps. */
+void Menu_PrepareFont(void);
 /* The menu's size multiple: bar, rows, font and HUD scale together. The
  * platform sets it from the setting, or from the window height when that is
  * 0 (Menu_AutoScale), before it sizes a window or lays one out. */
@@ -112,9 +129,18 @@ void Menu_Draw(MenuCanvas *canvas);
  * not UTF-8, is drawn as "?". */
 void Menu_DrawText(MenuCanvas *canvas, int x, int y, const char *text, uint32_t color);
 int Menu_TextWidth(const char *text);
+/* The `scale` of Menu_DrawTextScaled and Menu_TextWidthScaled is a whole number (the face at 13 pixels times it), or
+ * MENU_TEXT_PX(pixels): the face at exactly that size in pixels, any size (4 to 512), its glyphs rendered at it and
+ * spaced by their own advances. The mods' draw_text_px (API 30) is this. */
+#define MENU_TEXT_PX_FLAG 0x40000000
+#define MENU_TEXT_PX(pixels) (MENU_TEXT_PX_FLAG | (pixels))
 /* Auxiliary windows can fit their UI without changing the game menu scale. */
 void Menu_DrawTextScaled(MenuCanvas *canvas, int x, int y, const char *text, uint32_t color, int scale);
 int Menu_TextWidthScaled(const char *text, int scale);
+/* Text as a picture of its own (white on transparent, straight alpha 0xAARRGGBB), `px` pixels (4 to 512) with a margin
+ * round it; *middle_row the row of the line's vertical middle. Free the pixels with Menu_TextBitmapFree. 0 when it cannot be made. */
+int Menu_TextBitmap(const char *text, int px, uint32_t **pixels, int *width, int *height, int *middle_row);
+void Menu_TextBitmapFree(uint32_t *pixels);
 
 /* For code that cuts UTF-8 text to fit, so a cut never splits a character.
  * Menu_TextBack: where the character that ends at byte `at` starts.
@@ -204,6 +230,10 @@ void Menu_SetPresentPass(int on);
 void Menu_ShowNotice(const char *title, const char *text, const char *const *buttons, int count, int focus,
                      void (*chosen)(int button, int *quit));
 void Menu_CloseNotice(void);
+/* Internal resolution `refused` could not be made and the game runs at `fallback`
+ * (Memories_ScaleRefused): its Video > Resolution row is dimmed with the reason,
+ * and one notice says so. The saved setting is left as it was. */
+void Menu_ScaleRefused(int refused, int fallback, int why);
 int Menu_NoticeShown(void);
 /* A controller's newly pressed pad buttons (PS1 bits) for the notice shown:
  * the D-pad moves the focus, Cross presses the focused button and Circle the

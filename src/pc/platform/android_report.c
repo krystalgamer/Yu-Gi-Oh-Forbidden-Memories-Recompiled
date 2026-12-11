@@ -70,7 +70,6 @@ static struct {
     char name[128];            /* its file name in the reports folder */
     long long sec;             /* its modification time */
     char file_name[96];        /* what the copy is called: yfm-redecomp-crash-<when>.txt */
-    char saved_name[128];      /* what Downloads called it ("" when unknown) */
     const char *kind;          /* "crash report" or "start-up report": the share's subject and title */
     char *text;                /* the copy: built when offered */
     size_t size;
@@ -243,16 +242,42 @@ static char *build_report(size_t *size)
 
 /* --- the Java side (JNI), on the thread's own stack ------------------ */
 
-/* One Share or Save: the JNI environment and what went wrong, if anything.
- * Once a step has failed every later one is skipped, so no JNI call is made
- * with an exception pending or with a lookup that came back empty (CheckJNI,
- * on for a debuggable app, aborts on either). */
+/* One Share or Save: what goes out, the JNI environment and what went wrong,
+ * if anything. Once a step has failed every later one is skipped, so no JNI
+ * call is made with an exception pending or with a lookup that came back
+ * empty (CheckJNI, on for a debuggable app, aborts on either). What goes out
+ * is a report (offer.text, `path` NULL: Share writes the copy ReportProvider
+ * serves) or a file of the app's folder (`path`; Share hands out `address`,
+ * ReportProvider's path for it, and copies nothing). */
 typedef struct Java {
     JNIEnv *env;
     int share; /* 1 Share, 0 Save to Downloads */
     int bad;
     char why[512];
+    const char *path;    /* the file that goes out, or NULL for offer.text */
+    const char *address; /* Share of `path`: ReportProvider's path ("replays/<name>") */
+    const char *name;    /* its name: the share's label, the name in Downloads */
+    const char *mime;
+    const char *subject; /* the share's subject */
+    const char *title;   /* the share sheet's title */
+    const char *what;    /* what it is, in the log */
+    char saved[128];     /* Save: what Downloads called it ("" when unknown) */
 } Java;
+
+/* A Share or Save of the report offered. */
+static void report_call(Java *call, int share)
+{
+    static char subject[96], title[96];
+    memset(call, 0, sizeof(*call));
+    call->share = share;
+    call->name = offer.file_name;
+    call->mime = "text/plain";
+    snprintf(subject, sizeof(subject), "YFM Re-Decomp %s", offer.kind ? offer.kind : "crash report");
+    snprintf(title, sizeof(title), "Share the %s", offer.kind ? offer.kind : "crash report");
+    call->subject = subject;
+    call->title = title;
+    call->what = offer.kind ? offer.kind : "crash report";
+}
 
 /* 1 when the step `what` failed: a Java exception pending (cleared; the
  * player is told its text) or `empty` (a lookup or call that returned
@@ -286,7 +311,7 @@ static int failed(Java *java, const char *what, int empty)
         snprintf(java->why, sizeof(java->why), "%s failed: %s", what, chars ? chars : "unknown error");
         if (chars) (*env)->ReleaseStringUTFChars(env, message, chars);
     }
-    fprintf(stderr, "memories-pc: %s: %s\n", offer.kind ? offer.kind : "crash report", java->why);
+    fprintf(stderr, "memories-pc: %s: %s\n", java->what ? java->what : "crash report", java->why);
     java->bad = 1;
     return 1;
 }
@@ -324,10 +349,10 @@ static jstring string(Java *java, const char *text)
 }
 
 /* The name Downloads gave the copy (MediaStore adds " (1)" when the name is
- * taken), into offer.saved_name; "" when it cannot be had. Its steps run on
- * a Java of their own (`look`), so that their failing does not fail the
- * save. */
-static void saved_name(JNIEnv *env, jclass resolver_type, jobject resolver, jobject uri, jstring name_key)
+ * taken), into `out`; "" when it cannot be had. Its steps run on a Java of
+ * their own (`look`), so that their failing does not fail the save. */
+static void saved_name(JNIEnv *env, jclass resolver_type, jobject resolver, jobject uri, jstring name_key, char *out,
+                       size_t out_size)
 {
     Java look;
     jclass string_type, cursor_type;
@@ -339,7 +364,8 @@ static void saved_name(JNIEnv *env, jclass resolver_type, jobject resolver, jobj
     const char *chars;
     memset(&look, 0, sizeof(look));
     look.env = env;
-    offer.saved_name[0] = '\0';
+    look.what = "the saved file's name";
+    out[0] = '\0';
     string_type = find_class(&look, "java/lang/String");
     cursor_type = find_class(&look, "android/database/Cursor");
     query = method(&look, resolver_type, "query",
@@ -359,7 +385,7 @@ static void saved_name(JNIEnv *env, jclass resolver_type, jobject resolver, jobj
         if (!failed(&look, "Reading the saved name", !name)) {
             chars = (*env)->GetStringUTFChars(env, name, NULL);
             if (!failed(&look, "Reading the saved name", !chars)) {
-                snprintf(offer.saved_name, sizeof(offer.saved_name), "%s", chars);
+                snprintf(out, out_size, "%s", chars);
                 (*env)->ReleaseStringUTFChars(env, name, chars);
             }
         }
@@ -367,6 +393,52 @@ static void saved_name(JNIEnv *env, jclass resolver_type, jobject resolver, jobj
     /* Closed whatever happened (failed() cleared any exception). */
     (*env)->CallVoidMethod(env, cursor, close);
     if ((*env)->ExceptionCheck(env)) (*env)->ExceptionClear(env);
+}
+
+#define FILE_CHUNK (256 * 1024) /* a file goes to Downloads this much at a time */
+
+/* The bytes of what goes out into `stream`: the report at once, a file chunk
+ * by chunk (a replay is up to tens of MB, more than one Java array should
+ * hold). The step that failed is named in java->why. */
+static void write_out(Java *java, jobject stream, jmethodID write_range)
+{
+    JNIEnv *env = java->env;
+    jbyteArray bytes;
+    if (!java->path) {
+        bytes = (*env)->NewByteArray(env, (jsize)offer.size);
+        if (failed(java, "Copying the report", !bytes)) return;
+        (*env)->SetByteArrayRegion(env, bytes, 0, (jsize)offer.size, (const jbyte *)offer.text);
+        if (failed(java, "Copying the report", 0)) return;
+        (*env)->CallVoidMethod(env, stream, write_range, bytes, (jint)0, (jint)offer.size);
+        failed(java, "Writing the report", 0);
+        return;
+    }
+    {
+        static unsigned char chunk[FILE_CHUNK];
+        FILE *file = fopen(java->path, "rb");
+        size_t got;
+        if (!file) {
+            snprintf(java->why, sizeof(java->why), "Could not read %s (%s).", java->name, strerror(errno));
+            fprintf(stderr, "memories-pc: %s: %s\n", java->what, java->why);
+            java->bad = 1;
+            return;
+        }
+        bytes = (*env)->NewByteArray(env, (jsize)sizeof(chunk));
+        if (!failed(java, "Copying the file", !bytes)) {
+            while ((got = fread(chunk, 1, sizeof(chunk), file)) > 0) {
+                (*env)->SetByteArrayRegion(env, bytes, 0, (jsize)got, (const jbyte *)chunk);
+                if (failed(java, "Copying the file", 0)) break;
+                (*env)->CallVoidMethod(env, stream, write_range, bytes, (jint)0, (jint)got);
+                if (failed(java, "Writing the file", 0)) break;
+            }
+            if (!java->bad && ferror(file)) {
+                snprintf(java->why, sizeof(java->why), "Could not read %s.", java->name);
+                fprintf(stderr, "memories-pc: %s: %s\n", java->what, java->why);
+                java->bad = 1;
+            }
+        }
+        fclose(file);
+    }
 }
 
 /* Downloads, through MediaStore (API 29+): the entry is added pending
@@ -393,15 +465,14 @@ static int save_to_downloads(Java *java, jobject activity)
     jmethodID update = method(java, resolver_type, "update",
                               "(Landroid/net/Uri;Landroid/content/ContentValues;Ljava/lang/String;[Ljava/lang/String;)I");
     jmethodID erase = method(java, resolver_type, "delete", "(Landroid/net/Uri;Ljava/lang/String;[Ljava/lang/String;)I");
-    jmethodID write = method(java, stream_type, "write", "([B)V");
+    jmethodID write = method(java, stream_type, "write", "([BII)V");
     jmethodID close = method(java, stream_type, "close", "()V");
     jfieldID content_uri = NULL;
-    jstring name_key = string(java, "_display_name"), name = string(java, offer.file_name);
-    jstring type_key = string(java, "mime_type"), type = string(java, "text/plain");
+    jstring name_key = string(java, "_display_name"), name = string(java, java->name);
+    jstring type_key = string(java, "mime_type"), type = string(java, java->mime);
     jstring folder_key = string(java, "relative_path"), folder = string(java, "Download");
     jstring pending_key = string(java, "is_pending");
     jobject resolver, collection, values, pending, published, uri, stream;
-    jbyteArray bytes;
     jint updated;
     if (!java->bad) {
         content_uri = (*env)->GetStaticFieldID(env, downloads, "EXTERNAL_CONTENT_URI", "Landroid/net/Uri;");
@@ -432,30 +503,23 @@ static int save_to_downloads(Java *java, jobject activity)
     /* The entry exists from here: on any failure it is removed. */
     stream = (*env)->CallObjectMethod(env, resolver, open, uri);
     if (!failed(java, "Opening the file in Downloads", !stream)) {
-        bytes = (*env)->NewByteArray(env, (jsize)offer.size);
-        if (!failed(java, "Copying the report", !bytes)) {
-            (*env)->SetByteArrayRegion(env, bytes, 0, (jsize)offer.size, (const jbyte *)offer.text);
-            if (!failed(java, "Copying the report", 0)) {
-                (*env)->CallVoidMethod(env, stream, write, bytes);
-                failed(java, "Writing the report", 0);
-            }
-        }
+        write_out(java, stream, write);
         /* Closed whatever happened (no exception is pending here). */
         (*env)->CallVoidMethod(env, stream, close);
         if (java->bad) {
             if ((*env)->ExceptionCheck(env)) (*env)->ExceptionClear(env);
         } else {
-            failed(java, "Closing the report", 0);
+            failed(java, "Closing the file", 0);
         }
     }
     if (!java->bad) {
         (*env)->CallVoidMethod(env, values, clear);
-        if (!failed(java, "Publishing the report", 0)) {
+        if (!failed(java, "Publishing the file", 0)) {
             (*env)->CallVoidMethod(env, values, put_integer, pending_key, published);
-            if (!failed(java, "Publishing the report", 0)) {
+            if (!failed(java, "Publishing the file", 0)) {
                 updated = (*env)->CallIntMethod(env, resolver, update, uri, values, NULL, NULL);
-                if (!failed(java, "Publishing the report", updated < 1)) {
-                    saved_name(env, resolver_type, resolver, uri, name_key);
+                if (!failed(java, "Publishing the file", updated < 1)) {
+                    saved_name(env, resolver_type, resolver, uri, name_key, java->saved, sizeof(java->saved));
                     return 1;
                 }
             }
@@ -508,19 +572,27 @@ static int write_shared_copy(Java *java)
     return ok;
 }
 
-/* ACTION_SEND with the report attached (EXTRA_STREAM and the ClipData,
- * read permission granted), in the system's chooser. */
+/* ACTION_SEND with the report or the file attached (EXTRA_STREAM and the
+ * ClipData, read permission granted), in the system's chooser. */
 static int share(Java *java, jobject activity)
 {
     JNIEnv *env = java->env;
-    char address[200];
+    char address[1400];
     jclass activity_type, uri_type, intent_type, clip_type;
     jmethodID parse, intent_new, set_type, put_parcel, put_string, add_flags, set_clip, new_raw_uri, create_chooser,
         start;
     jstring text_address, action, mime, stream_key, subject_key, subject, label, title;
     jobject uri, intent, clip, chooser;
-    if (!write_shared_copy(java)) return 0;
-    snprintf(address, sizeof(address), "content://" AUTHORITY "/%s", offer.file_name);
+    if (java->path) {
+        if (snprintf(address, sizeof(address), "content://" AUTHORITY "/%s", java->address) >= (int)sizeof(address)) {
+            snprintf(java->why, sizeof(java->why), "The file's name is too long to share.");
+            java->bad = 1;
+            return 0;
+        }
+    } else {
+        if (!write_shared_copy(java)) return 0;
+        snprintf(address, sizeof(address), "content://" AUTHORITY "/%s", offer.file_name);
+    }
     activity_type = (*env)->GetObjectClass(env, activity);
     uri_type = find_class(java, "android/net/Uri");
     intent_type = find_class(java, "android/content/Intent");
@@ -539,31 +611,29 @@ static int share(Java *java, jobject activity)
     start = method(java, activity_type, "startActivity", "(Landroid/content/Intent;)V");
     text_address = string(java, address);
     action = string(java, "android.intent.action.SEND");
-    mime = string(java, "text/plain");
+    mime = string(java, java->mime);
     stream_key = string(java, "android.intent.extra.STREAM");
     subject_key = string(java, "android.intent.extra.SUBJECT");
-    snprintf(address, sizeof(address), "YFM Re-Decomp %s", offer.kind ? offer.kind : "crash report");
-    subject = string(java, address);
-    label = string(java, offer.file_name);
-    snprintf(address, sizeof(address), "Share the %s", offer.kind ? offer.kind : "crash report");
-    title = string(java, address);
+    subject = string(java, java->subject);
+    label = string(java, java->name);
+    title = string(java, java->title);
     if (java->bad) return 0;
     uri = (*env)->CallStaticObjectMethod(env, uri_type, parse, text_address);
-    if (failed(java, "Naming the report", !uri)) return 0;
+    if (failed(java, "Naming the file", !uri)) return 0;
     intent = (*env)->NewObject(env, intent_type, intent_new, action);
     if (failed(java, "Making the share", !intent)) return 0;
     (*env)->CallObjectMethod(env, intent, set_type, mime);
     if (failed(java, "Making the share", 0)) return 0;
     (*env)->CallObjectMethod(env, intent, put_parcel, stream_key, uri);
-    if (failed(java, "Attaching the report", 0)) return 0;
+    if (failed(java, "Attaching the file", 0)) return 0;
     (*env)->CallObjectMethod(env, intent, put_string, subject_key, subject);
     if (failed(java, "Making the share", 0)) return 0;
     clip = (*env)->CallStaticObjectMethod(env, clip_type, new_raw_uri, label, uri);
-    if (failed(java, "Attaching the report", !clip)) return 0;
+    if (failed(java, "Attaching the file", !clip)) return 0;
     (*env)->CallVoidMethod(env, intent, set_clip, clip);
-    if (failed(java, "Attaching the report", 0)) return 0;
+    if (failed(java, "Attaching the file", 0)) return 0;
     (*env)->CallObjectMethod(env, intent, add_flags, (jint)1 /* FLAG_GRANT_READ_URI_PERMISSION */);
-    if (failed(java, "Attaching the report", 0)) return 0;
+    if (failed(java, "Attaching the file", 0)) return 0;
     chooser = (*env)->CallStaticObjectMethod(env, intent_type, create_chooser, intent, title);
     if (failed(java, "Opening the share sheet", !chooser)) return 0;
     /* createChooser moves the grant and the ClipData onto the chooser
@@ -620,11 +690,10 @@ static void chosen(int button, int *quit)
     char text[768];
     int save = offer.api >= DOWNLOADS_API, retired;
     (void)quit;
-    memset(&call, 0, sizeof(call));
     if (button == 0) {
-        call.share = 1;
+        report_call(&call, 1);
     } else if (button == 1 && save) {
-        call.share = 0;
+        report_call(&call, 0);
     } else if (button == (save ? 2 : 1)) {
         /* Don't ask again. A setting that could not be saved is told by
          * menu.c ("Settings not saved") once this notice has closed. */
@@ -644,16 +713,15 @@ static void chosen(int button, int *quit)
         fprintf(stderr, "memories-pc: crash report %s: not now (offered again next launch)\n", offer.name);
         return;
     }
-    offer.saved_name[0] = '\0';
     Memories_OnHostStack(java_call, &call);
     if (!call.bad) {
         retired = retire_reports();
         fprintf(stderr, "memories-pc: crash report %s: %s %s\n", offer.name,
                 call.share ? "shared as" : "saved to Downloads as",
-                offer.saved_name[0] ? offer.saved_name : offer.file_name);
+                call.saved[0] ? call.saved : offer.file_name);
         if (!call.share) {
-            if (offer.saved_name[0])
-                snprintf(text, sizeof(text), "It is in your Downloads folder as %s.%s", offer.saved_name,
+            if (call.saved[0])
+                snprintf(text, sizeof(text), "It is in your Downloads folder as %s.%s", call.saved,
                          retired ? "" : AGAIN);
             else
                 snprintf(text, sizeof(text), "It is in your Downloads folder.%s", retired ? "" : AGAIN);
@@ -792,9 +860,7 @@ int Android_OfferStartupReport(const char *title, const char *message, const cha
             return 0;
         }
         if (button != 0 && button != 1) break;
-        memset(&call, 0, sizeof(call));
-        call.share = button == 0;
-        offer.saved_name[0] = '\0';
+        report_call(&call, button == 0);
         Memories_OnHostStack(java_call, &call);
         /* What happened takes the place of the message's first paragraph
          * (what to do), so the box keeps its height and its buttons stay
@@ -807,11 +873,91 @@ int Android_OfferStartupReport(const char *title, const char *message, const cha
                      facts);
         else
             snprintf(shown, shown_size, "The report is in your Downloads folder as %s.%s",
-                     offer.saved_name[0] ? offer.saved_name : offer.file_name, facts);
+                     call.saved[0] ? call.saved : offer.file_name, facts);
         fprintf(stderr, "memories-pc: start-up report %s: %s\n", offer.file_name,
                 call.bad ? call.why : call.share ? "shared" : "saved to Downloads");
     }
     free(shown);
+    return 1;
+}
+
+/* --- a file of the app's folder (a replay) ---------------------------- */
+
+int Android_DownloadsOffered(void)
+{
+    char value[PROP_VALUE_MAX];
+    property("ro.build.version.sdk", value);
+    return atoi(value) >= DOWNLOADS_API;
+}
+
+/* A file Share or Save sends: its name, and for Share ReportProvider's path for it, which serves replays/<name> and
+ * replays/received/<name> of the user folder only (the name %XX-escaped past letters, digits, '.', '_' and '-'). */
+static int file_call(Java *call, int share, const char *path, const char *mime, const char *subject, char *why,
+                     size_t why_size)
+{
+    static char address[1400], title[160];
+    const char *user = Paths_UserDir(), *slash = strrchr(path, '/'), *rest;
+    size_t length = user ? strlen(user) : 0, used = 0;
+    memset(call, 0, sizeof(*call));
+    call->share = share;
+    call->path = path;
+    call->name = slash ? slash + 1 : path;
+    call->mime = mime;
+    call->subject = subject;
+    snprintf(title, sizeof(title), "Share %s", call->name);
+    call->title = title;
+    call->what = "replay";
+    if (!length || strncmp(path, user, length) || strncmp(path + length, "/replays/", 9)) {
+        snprintf(why, why_size, "Only the game's replays can be shared from here.");
+        return 0;
+    }
+    for (rest = path + length + 1; *rest && used + 4 < sizeof(address); rest++) {
+        unsigned char c = (unsigned char)*rest;
+        if ((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '.' || c == '_' ||
+            c == '-' || c == '/')
+            address[used++] = (char)c;
+        else
+            used += (size_t)snprintf(address + used, sizeof(address) - used, "%%%02X", c);
+    }
+    address[used] = '\0';
+    if (*rest) {
+        snprintf(why, why_size, "The file's name is too long to share.");
+        return 0;
+    }
+    call->address = address;
+    return 1;
+}
+
+int Android_ShareFile(const char *path, const char *mime, const char *subject, char *why, size_t why_size)
+{
+    Java call;
+    if (!file_call(&call, 1, path, mime, subject, why, why_size)) return 0;
+    Memories_OnHostStack(java_call, &call);
+    if (call.bad) {
+        snprintf(why, why_size, "%s", call.why[0] ? call.why : "Something went wrong.");
+        return 0;
+    }
+    fprintf(stderr, "memories-pc: replay %s: to the share sheet as content://" AUTHORITY "/%s\n", call.name, call.address);
+    return 1;
+}
+
+int Android_SaveToDownloads(const char *path, const char *mime, char *saved, size_t saved_size, char *why,
+                            size_t why_size)
+{
+    Java call;
+    if (saved_size) saved[0] = '\0';
+    if (!Android_DownloadsOffered()) {
+        snprintf(why, why_size, "Saving to Downloads needs Android 10 or later.");
+        return 0;
+    }
+    if (!file_call(&call, 0, path, mime, NULL, why, why_size)) return 0;
+    Memories_OnHostStack(java_call, &call);
+    if (call.bad) {
+        snprintf(why, why_size, "%s", call.why[0] ? call.why : "Something went wrong.");
+        return 0;
+    }
+    snprintf(saved, saved_size, "%s", call.saved[0] ? call.saved : call.name);
+    fprintf(stderr, "memories-pc: replay %s: saved to Downloads as %s\n", call.name, saved);
     return 1;
 }
 #endif

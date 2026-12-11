@@ -18,7 +18,7 @@ void Monitor_Modal(int on)
 }
 void Monitor_Fact(const char *key, const char *format, ...)
 {
-    char value[1024], facts[MONITOR_FACTS_SIZE];
+    char value[MONITOR_FACTS_SIZE], facts[MONITOR_FACTS_SIZE]; /* a value the block cannot hold is cut at its end */
     const char *at = darwin_shared.facts;
     size_t used = 0, key_length = strlen(key);
     va_list args;
@@ -35,7 +35,13 @@ void Monitor_Fact(const char *key, const char *format, ...)
         }
         at += length;
     }
-    snprintf(facts + used, sizeof(facts) - used, "%s: %s\n", key, value);
+    used += (size_t)snprintf(facts + used, sizeof(facts) - used, "%s: %s\n", key, value);
+    if (used >= sizeof(facts)) {
+        /* Cut (the block holds 4096 bytes for every fact): said, and still a whole line, so the next fact starts on its own. */
+        fprintf(stderr, "memories-pc: monitor: the facts are full (%d bytes): \"%s\" is cut\n", MONITOR_FACTS_SIZE, key);
+        facts[sizeof(facts) - 2] = '\n';
+        facts[sizeof(facts) - 1] = '\0';
+    }
     __atomic_add_fetch(&darwin_shared.facts_sequence, 1, __ATOMIC_SEQ_CST);
     memcpy(darwin_shared.facts, facts, strlen(facts) + 1);
     __atomic_add_fetch(&darwin_shared.facts_sequence, 1, __ATOMIC_SEQ_CST);
@@ -101,6 +107,7 @@ int Monitor_Main(int argc, char **argv, int *status)
 #include <dbghelp.h>
 #include <psapi.h>
 #include <tlhelp32.h>
+#include "replay_file.h"
 #else
 #include <dirent.h>
 #include <fcntl.h>
@@ -150,7 +157,7 @@ void Monitor_Modal(int on)
 
 void Monitor_Fact(const char *key, const char *format, ...)
 {
-    char value[1024], rebuilt[MONITOR_FACTS_SIZE];
+    char value[MONITOR_FACTS_SIZE], rebuilt[MONITOR_FACTS_SIZE];
     size_t key_length = strlen(key), used = 0;
     const char *at = shared->facts;
     char *scan;
@@ -172,7 +179,12 @@ void Monitor_Fact(const char *key, const char *format, ...)
         at += length;
     }
     used += (size_t)snprintf(rebuilt + used, sizeof(rebuilt) - used, "%s: %s\n", key, value);
-    if (used >= sizeof(rebuilt)) used = sizeof(rebuilt) - 1;
+    if (used >= sizeof(rebuilt)) {
+        /* The block holds the facts of every report and every recording: a fact that does not fit is cut, and said. */
+        fprintf(stderr, "memories-pc: monitor: the facts are full (%d bytes): \"%s\" is cut\n", MONITOR_FACTS_SIZE, key);
+        used = sizeof(rebuilt) - 1;
+        rebuilt[used - 1] = '\n'; /* still a whole line: the next fact starts on its own */
+    }
     rebuilt[used] = '\0';
     __atomic_add_fetch(&shared->facts_sequence, 1, __ATOMIC_SEQ_CST);
     memcpy(shared->facts, rebuilt, used + 1);
@@ -1141,7 +1153,7 @@ static void describe_end(int status, char *text, size_t size, int *crashed)
             *crashed = code != 0xCFFFFFFFu;
             snprintf(text, size, "the game crashed: exception 0x%08lx %s", code, exception_name(code));
             if (!*crashed) snprintf(text, size, "the game was closed by Windows while not responding (0x%08lx)", code);
-        } else if (code == 3) {
+        } else if (code == 3 && !shared->exiting) { /* exiting: a status 3 the game chose (MEMORIES_REPLAY_STRICT) */
             *crashed = 1;
             snprintf(text, size, "the game stopped: abort() (exit code 3)");
         } else if (watch.hang_reported && !watch.recovered) {
@@ -1295,6 +1307,26 @@ static int start_game(HANDLE console_write)
     return 0;
 }
 
+/* The restart the game ended itself for (Win32_Restart) did not come: there is
+ * no game, so nothing else can take back what it left for the restart. A
+ * request for the next start (File > Play replay..., Record replay from
+ * boot...) would otherwise wait for an ordinary launch, days later. Dropped
+ * the way Recorder_BootRestart drops its own, and said to the player. */
+static void restart_failed(const char *why)
+{
+    char message[300];
+    ReplayFile_DropNext();
+    ReplayFile_DropNextRecord();
+    note_session("the restart failed: %s", why);
+    fprintf(stderr, "memories-pc: the game could not restart itself: %s\n", why);
+    if (dialogs_allowed()) {
+        snprintf(message, sizeof(message),
+                 "The game could not restart itself (%s), so it has closed. Start it again; a replay that was "
+                 "asked for is not played or recorded.", why);
+        Platform_ShowError("Yu-Gi-Oh! Forbidden Memories", message);
+    }
+}
+
 /* -1: no monitor, go on as the game. 0: the game ran and ended, *status. */
 static int run_monitor(int *status)
 {
@@ -1358,8 +1390,15 @@ static int run_monitor(int *status)
                 CloseHandle(game_process);
                 note_session("restart");
                 SetEnvironmentVariableA("MEMORIES_LOAD_STATE", NULL);
-                SetEnvironmentVariableA("MEMORIES_CONTROL", NULL); /* no client follows a restart */
-                shared->restart = 0;
+                /* No client follows a restart, but a replay's jump before its first checkpoint, whose client does. */
+                if (shared->restart_control_port) {
+                    char port[16];
+                    snprintf(port, sizeof(port), "%u", (unsigned)shared->restart_control_port);
+                    SetEnvironmentVariableA("MEMORIES_CONTROL", port);   /* the bound one: MEMORIES_CONTROL=0 too */
+                } else {
+                    SetEnvironmentVariableA("MEMORIES_CONTROL", NULL);
+                }
+                shared->restart = shared->restart_control_port = 0;
                 /* The first game's pipe end is gone with it: a new pipe. */
                 if (reader) {
                     WaitForSingleObject(reader, 1000);
@@ -1367,10 +1406,14 @@ static int run_monitor(int *status)
                     reader = NULL;
                 }
                 CloseHandle(console_read);
-                if (!CreatePipe(&console_read, &again_write, &attributes, 0)) break;
+                if (!CreatePipe(&console_read, &again_write, &attributes, 0)) {
+                    restart_failed("no pipe for its output");
+                    break;
+                }
                 SetHandleInformation(console_read, HANDLE_FLAG_INHERIT, 0);
                 if (start_game(again_write)) {
                     CloseHandle(again_write);
+                    restart_failed("the new process did not start");
                     break;
                 }
                 CloseHandle(again_write);

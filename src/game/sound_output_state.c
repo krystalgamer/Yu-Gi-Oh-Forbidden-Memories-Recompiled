@@ -103,6 +103,7 @@ void func_80045114(void)
     func_8004503C(-0x20, 0, 1);
     {
         SDCommand local;
+        SD_COMMAND_CLEAR(local);
         local.command = 0x11;
         SD_EnqueueCommand(&local);
     }
@@ -152,6 +153,7 @@ s32 func_80045208(u16 arg0, s32 unused)
                     first = table ? (second ? (s32)*table : (s32)*table) : (s32)*table;
 
                     func_800464F0();
+                    SD_COMMAND_CLEAR(req);
                     req.command = 0x24;
                     req.field_0002 = code;
                     req.field_0004 = first;
@@ -224,6 +226,7 @@ void func_80045334(s32 arg0)
         first = table ? (second ? (s32)*table : (s32)*table) : (s32)*table;
 
         func_800464F0();
+        SD_COMMAND_CLEAR(req);
         req.command = 0x21;
         req.field_0002 = code;
         req.field_0004 = first;

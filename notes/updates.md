@@ -55,6 +55,12 @@ release workflow takes from the tag. Anything that is not `vX.Y.Z` or
 local package, an untagged checkout) is a development build: it never checks
 at start, and Check for updates now points at the releases page.
 
+`memories-pc --version` (the first argument only) prints `YFM Re-Decomp
+<Memories_Version>`, or `development build` when it is empty, and ends before
+anything starts. The Windows release is a window program: its line goes to a
+file or pipe it is sent to, else to the console it was started from
+(`Memories_ParentConsole`).
+
 Versions compare as [semantic versions](https://semver.org/#spec-item-11):
 `v0.2.0-preview.2 < v0.2.0-preview.10 < v0.2.0-rc.1 < v0.2.0`. A tag with a
 hyphen is a pre-release whatever GitHub's flag says; drafts never count.

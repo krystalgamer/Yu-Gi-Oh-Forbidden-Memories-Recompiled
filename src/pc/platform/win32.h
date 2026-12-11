@@ -68,8 +68,11 @@ const char *Win32_FontPath(int japanese);
 const char *Win32_SerifFontPath(void);
 
 /* Starts the executable again with the same command line, without an
- * automatic state load, and exits. Returns -1 if it could not. */
-int Win32_Restart(void);
+ * automatic state load, and exits. Returns -1 if it could not. Under the
+ * crash monitor the monitor starts it, with its own environment: it drops
+ * MEMORIES_CONTROL unless `control_port` is nonzero, which it then sets
+ * (Platform_RestartKeepsControl). */
+int Win32_Restart(unsigned control_port);
 
 /* A guard page `room` bytes above the bottom of a stack of the port's own
  * (the game's, state.c): running out of it then raises an exception while

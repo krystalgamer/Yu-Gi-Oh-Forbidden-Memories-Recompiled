@@ -1,6 +1,7 @@
 /* Shared save-state container; stack/register payloads belong to each ABI. */
 #include "state_io.h"
 #include <errno.h>
+#include <stdlib.h>
 #include <string.h>
 #ifdef MEMORIES_TRANSLATED
 #include "translated_runtime.h"
@@ -14,12 +15,43 @@ static uint64_t hash_bytes(uint64_t hash, const uint8_t *bytes, size_t size)
     for (size_t i = 0; i < size; ++i) { hash ^= bytes[i]; hash *= 1099511628211ull; }
     return hash;
 }
+/* What tells a memory sink from a file's state: its `image` is this byte's address. */
+static const uint8_t sink_tag;
+
+static MemoriesStateMemory *memory_of(const MemoriesState *state)
+{
+    if (!state || state->loading || state->file || state->image != &sink_tag) return NULL;
+    return (MemoriesStateMemory *)(uintptr_t)state;   /* Memories_StateMemoryOpen made it the first member of one */
+}
+
+void Memories_StateMemoryOpen(MemoriesStateMemory *sink, uint8_t *buffer, size_t capacity)
+{
+    memset(sink, 0, sizeof(*sink));
+    sink->state.image = &sink_tag;
+    sink->buffer = buffer;
+    sink->capacity = buffer ? capacity : 0;
+}
+
+int Memories_StateMemoryFailed(const MemoriesState *state)
+{
+    const MemoriesStateMemory *sink = memory_of(state);
+    return sink && sink->failed;
+}
+
 int Memories_StateSeal(MemoriesState *state)
 {
     uint8_t buffer[8192];
     uint64_t hash = 14695981039346656037ull;
     size_t count;
     MemoriesStateField field = {&hash, sizeof(hash)};
+    MemoriesStateMemory *sink = memory_of(state);
+    if (sink) {
+        /* In memory: the bytes so far are in the buffer. */
+        if (sink->failed) return -1;
+        hash = hash_bytes(hash, sink->buffer, sink->used);
+        Memories_StateChunk(state, "state-integrity", &field, 1);
+        return sink->failed ? -1 : 0;
+    }
     if (!state || !state->file || fflush(state->file) || fseek(state->file, 0, SEEK_SET)) return -1;
     while ((count = fread(buffer, 1, sizeof(buffer), state->file))) hash = hash_bytes(hash, buffer, count);
     if (ferror(state->file) || fseek(state->file, 0, SEEK_END)) return -1;
@@ -40,14 +72,58 @@ int Memories_StateIntegrity(const MemoriesState *state)
     return length == sizeof(saved) && saved == hash_bytes(14695981039346656037ull, state->image, at);
 }
 
+/* The memory sink grows by half again (at least 1 MiB at first): a state is
+ * megabytes and the copy of a doubling would be the larger part of its cost.
+ * A growth that fails is remembered, not retried: the writes after it are
+ * dropped and the save reports it (Memories_StateSaveToMemory). */
+static void append(MemoriesStateMemory *state, const void *data, size_t size)
+{
+    if (state->failed) return;
+    if (size > SIZE_MAX - state->used) {
+        state->failed = 1;
+        return;
+    }
+    if (state->used + size > state->capacity) {
+        size_t wanted = state->used + size, capacity = state->capacity ? state->capacity : 1u << 20;
+        uint8_t *grown;
+        while (capacity < wanted) {
+            size_t next = capacity + capacity / 2;
+            if (next <= capacity) { capacity = wanted; break; }
+            capacity = next;
+        }
+        grown = realloc(state->buffer, capacity);
+        if (!grown && capacity != wanted) {
+            capacity = wanted;
+            grown = realloc(state->buffer, capacity);
+        }
+        if (!grown) {
+            state->failed = 1;
+            return;
+        }
+        state->buffer = grown;
+        state->capacity = capacity;
+    }
+    memcpy(state->buffer + state->used, data, size);
+    state->used += size;
+}
+
 void Memories_StateWrite(MemoriesState *state, const void *data, size_t size)
 {
     if (size) {
 #ifdef MEMORIES_TRANSLATED
         data = GuestRuntime_ResolveData((void *)data, size);
 #endif
-        fwrite(data, 1, size, state->file);
+        if (state->file) fwrite(data, 1, size, state->file);
+        else if (memory_of(state)) append(memory_of(state), data, size);
     }
+}
+
+void Memories_StateImageFree(MemoriesStateImage *image)
+{
+    if (!image) return;
+    free(image->data);
+    image->data = NULL;
+    image->size = image->capacity = 0;
 }
 
 /* Chunk: 16-byte tag, 32-bit size, payload. */
@@ -89,7 +165,7 @@ int Memories_StateChunk(MemoriesState *state, const char *tag, const MemoriesSta
         }
         total += fields[i].size;
     }
-    if (!state->loading && !state->file) { errno = EINVAL; return 0; }
+    if (!state->loading && !state->file && !memory_of(state)) { errno = EINVAL; return 0; }
     if (!state->loading) {
         char padded[16];
         size_t tag_length = 0;

@@ -32,10 +32,12 @@
 #include "manifest_code.h"
 #include "events.h"
 #include "hooks.h"
+#include "model_rows.h"
 #include "pc/platform/paths.h"
 #include "pc/platform/settings.h"
 #include "pc/platform/platform.h"
 #include "pc/platform/menu.h"
+#include "pc/platform/loading.h"
 #include "pc/debug/log.h"
 #include "pc/debug/symbols.h"
 #include "pc/sdk/disc.h"
@@ -108,8 +110,20 @@ typedef struct {
     char library[NAME_MAX_];     /* empty when the mod is data only */
     char status[STATUS_MAX];
     char warnings[STATUS_MAX];   /* what the manifest got wrong: shown again whenever status is reset */
-    const char *origin;          /* "shipped", "folder" or "installed", for the window */
+    int mips_modules;            /* its control modules the MIPS interpreter would run (check_model_modules) */
+    char mips_where[160];        /* and where they are, for its one warning */
+    int mips_more;               /* places past what mips_where holds */
+    int native_modules;          /* its control modules a code mod's C runs (mod API 29) */
+    char native_owner[ID_MAX];   /* the first one's mod */
+    int native_more;             /* another mod's C runs others */
+    char modules[STATUS_MAX];    /* its module note (Mods_ModuleNote) */
+    char mips_said[STATUS_MAX];  /* the MIPS warning last said on stderr */
+    const char *origin;         /* "shipped", "folder" or "installed", for the window */
     int restart;                 /* the manifest asks for a fresh process */
+    int replay_data;             /* "replay_data": false keeps its mod-data/ out of the replays made with it (1: default) */
+    ModsDataRead *data_reads;    /* the files of its mod-data/ it has read: what they were when it last opened each (replays) */
+    unsigned data_read_count;
+    int data_read_overflow;      /* it read more than the record holds */
     int default_enabled;
     int enabled;                 /* the player's choice, from the settings */
     int active;                  /* and whether it is in place right now */
@@ -125,8 +139,13 @@ typedef struct {
     MemoriesMod hooks;
     MemoriesModHost host;
     JsonDocument *manifest;
+    JsonDeferred fusions; /* "fusions", read from the file as it is used */
     const JsonValue *data;       /* the "data" array, applied when enabled */
-    const JsonValue *cards;      /* the "cards" array: cards the mod adds (src/pc/cards) */
+    long long file_size, file_time; /* of mod.json: what a refusal names */
+    JsonDeferred cards;          /* "cards", read from the file for Cards_Build and gone */
+    JsonDocument *cards_read;    /* while Cards_Build reads them */
+    int refused;                 /* mod_budget.h: off for this run, and says why */
+    char refusal[160];           /* that why, for a replay's differences (Mods_ReplayDifferences) */
     const JsonValue *models;     /* the "models" array: battle models the mod adds */
     char textures[PATH_MAX_];    /* a texture pack directory inside the mod, or empty */
     const JsonValue *assets;     /* named image replacements from mod.json, or NULL */
@@ -163,6 +182,14 @@ static int disc_file_count, disc_layout_frozen, preparing_data;
 
 static Mod mods[MODS_MAX];
 static int mod_count;
+/* Each mod's settings as it was started with (Mods_RuntimeOption), taken once and kept. Here and not on the heap: on
+ * arm64 a heap block is in every save state, and a play from here's start state, saved in another process, freed the
+ * block under mods[] when a saved block's token met it (issue #573). For the whole session, every mod started in it:
+ * twice the settings a replay carries (REPLAY_OPTIONS_MAX); a mod past it fails to start, as when the block's malloc
+ * failed. */
+#define RUNTIME_OPTIONS_MAX 8192
+static int runtime_option_pool[RUNTIME_OPTIONS_MAX];
+static int runtime_options_used;
 static unsigned activation_sequence;
 static unsigned change_count;   /* Mods_Changes */
 static int scanned;
@@ -174,10 +201,15 @@ static int region_count;
  * are kept. A record is read when it is wanted, into the window of the
  * battle slot that loads it (Mods_ModelWindow) or for a native extra
  * (host_disc_read, at Mods_ModelSector). */
+#include "saved_text.inc"
+#include "mod_budget.h"
 typedef struct {
     int mod;
-    const char *name;
+    char *name;
+    /* A save state holds this block and not the manifest: nothing here may
+     * point into one once the cards are built, when `base` becomes `base_card`. */
     const JsonValue *base;
+    int base_card, base_set;
     char *path;
     unsigned size, hash;
     int stale;      /* its file was found gone or changed: not read again until the next launch */
@@ -186,6 +218,7 @@ typedef struct {
 } ModModel;
 static ModModel *models;
 static int model_count, model_capacity;
+static int models_settled; /* Mods_ModelsSettle was called: the cards are built */
 static unsigned char *arenas[MODEL_ARENAS];
 /* The battle slots whose window holds a bigger model that has not been
  * parsed yet (Mods_ModelPending). */
@@ -346,16 +379,67 @@ static FILE *host_open_asset(const MemoriesModHost *host, const char *relative)
     return fopen(path, "rb");
 }
 
+/* What a replay needs to know of a mod's own folder (Mods_ReplayDataReadAt): for each file the mod opened for reading, what it
+ * was then (modification time and size), the last time it was opened and found; for a file it looked for and did not find,
+ * that it was not there (size -1: a mod that kept its defaults because it had no ini has read that, and an ini the player adds
+ * after is a change). A file the mod opens for writing, "w", "a" or with a "+", is its own from then on (its record goes: a
+ * mod that saves its config is not a mod whose file changed under it; a failed open of that kind changes nothing), and one it
+ * opened and never wrote, is the one it read; a failed re-open of a file it read keeps what it read (the file has gone).
+ * Names are compared as the file system does (no case on Windows and macOS). Only the files right in the folder are kept
+ * (the others are not copied); too many is an overflow. */
+#define DATA_READ_MAX 64
+
+static int same_data_name(const char *a, const char *b)
+{
+#if defined(_WIN32) || defined(__APPLE__)
+    for (; *a && *b && tolower((unsigned char)*a) == tolower((unsigned char)*b); a++, b++) {}
+    return !*a && !*b;
+#else
+    return !strcmp(a, b);
+#endif
+}
+
+static void note_data_open(Mod *mod, const char *relative, const char *path, const char *mode, int opened)
+{
+    struct stat info;
+    unsigned i;
+    int writing = strpbrk(mode, "wa+") != NULL, absent = !opened;
+    if (strchr(relative, '/') || strchr(relative, '\\') || strlen(relative) >= sizeof(mod->data_reads[0].name)) return;
+    for (i = 0; i < mod->data_read_count; i++)
+        if (same_data_name(mod->data_reads[i].name, relative)) break;
+    if (writing) {
+        if (opened && i < mod->data_read_count) mod->data_reads[i] = mod->data_reads[--mod->data_read_count];
+        return;
+    }
+    if (opened && (stat(path, &info) || !S_ISREG(info.st_mode))) absent = 1;   /* a folder or a file that went: not a file read */
+    /* A file the mod read and now cannot open (the player deleted it): keep what it read, so F8 sees the file gone and the mod
+     * changed; the mod may still hold what it read, and a play's mod would find nothing. */
+    if (absent && i < mod->data_read_count && mod->data_reads[i].size >= 0) return;
+    if (i == mod->data_read_count) {
+        if (i == DATA_READ_MAX || (!mod->data_reads && !(mod->data_reads = calloc(DATA_READ_MAX, sizeof(*mod->data_reads))))) {
+            mod->data_read_overflow = 1;
+            return;
+        }
+        mod->data_read_count++;
+        snprintf(mod->data_reads[i].name, sizeof(mod->data_reads[i].name), "%s", relative);
+    }
+    mod->data_reads[i].modified = absent ? 0 : (long long)info.st_mtime;
+    mod->data_reads[i].size = absent ? -1 : (long long)info.st_size;
+}
+
 static FILE *host_open_data(const MemoriesModHost *host, const char *relative, const char *mode)
 {
     Mod *mod = owner(host);
+    FILE *file;
     char relative_path[PATH_MAX_], path[PATH_MAX_];
     if (!mod || !Paths_Contained(relative) || !mode) return NULL;
     if (snprintf(relative_path, sizeof(relative_path), "mod-data/%s/%s", mod->id, relative) >= (int)sizeof(relative_path)) {
         return NULL;
     }
     if (Paths_User(path, sizeof(path), relative_path)) return NULL;
-    return fopen(path, mode);
+    file = fopen(path, mode);
+    note_data_open(mod, relative, path, mode, file != NULL);
+    return file;
 }
 
 static int host_setting(const MemoriesModHost *host, const char *key, int fallback)
@@ -613,6 +697,47 @@ void Mods_SetPointer(int (*pointer)(int *x, int *y, unsigned *buttons), int (*wh
     wheel_read = wheel;
     wheel_take = take;
 }
+/* Typed text (API 28): the window's own (Mods_SetText), and the mod that took
+ * the keyboard, which is given back when it is turned off. */
+static void (*text_capture_fn)(int);
+static int (*text_next_fn)(void);
+static int text_owner = -1;
+static void host_text_capture(const MemoriesModHost *host, int on)
+{
+    Mod *mod = owner(host);
+    int index = mod ? (int)(mod - mods) : -1;
+    if (!mod || (on && !mod->active)) return;
+    if (on) {
+        /* A new owner starts with nothing waiting: keys typed for the mod that had the keyboard (or sent with the
+         * control channel's `key` while none had it) are not this one's. */
+        if (text_owner != index && text_next_fn)
+            while (text_next_fn()) {
+            }
+        text_owner = index;
+    } else if (text_owner == index) {
+        text_owner = -1;
+    } else {
+        return; /* another mod has it */
+    }
+    if (text_capture_fn) text_capture_fn(on != 0);
+}
+static int host_text_key(const MemoriesModHost *host)
+{
+    Mod *mod = owner(host);
+    return mod && mod->active && (int)(mod - mods) == text_owner && text_next_fn ? text_next_fn() : 0;
+}
+static void release_text(int index)
+{
+    if (text_owner == index) {
+        text_owner = -1;
+        if (text_capture_fn) text_capture_fn(0);
+    }
+}
+void Mods_SetText(void (*capture)(int on), int (*next)(void))
+{
+    text_capture_fn = capture;
+    text_next_fn = next;
+}
 /* The parts of the port's HUD the applied mods hide (host->hide_hud). */
 static void host_hide_hud(const MemoriesModHost *host, unsigned mask)
 {
@@ -658,6 +783,56 @@ static int host_provide(const MemoriesModHost *host, const char *name, void *poi
 { return owner(host) ? Mods_Provide((int)(owner(host) - mods), name, pointer) : 0; }
 static void *host_find(const MemoriesModHost *host, const char *qualified)
 { return owner(host) ? Mods_Find(qualified) : NULL; }
+
+/* --- a model's control modules as a mod's C (API 29) ------------------ */
+
+static int (*module_disc_shape)(int primary, int slot, uint32_t identifier, uint32_t span, const char *sha256);
+
+static int host_model_module(const MemoriesModHost *host, const MemoriesModelModule *row)
+{
+    Mod *mod = owner(host);
+    char why[160];
+    int token, index;
+    if (!mod) return 0;
+    index = (int)(mod - mods);
+    token = ModelRows_Add(index, row, why, sizeof(why));
+    if (!token) {
+        say("%s: model_module refused: %s", mod->id, why);
+        warn(mod, 1, "model_module: %s", why);
+        return 0;
+    }
+    /* What it claims, one line a slot: tools/pc/model_oracle.py --mod reads
+     * these to know where the mod's C is to run. */
+    for (int slot = 0; slot < 2; slot++) {
+        int shape;
+        const char *kind = row->kind == MEMORIES_MODEL_PRIMARY ? "primary" : "variant";
+        char sha256[65];
+        if (row->slot != MEMORIES_MODEL_SLOT_BOTH && (int)row->slot != slot) continue;
+        for (int i = 0; i < 64; i++) sha256[i] = (char)tolower((unsigned char)row->sha256[i]);
+        sha256[64] = '\0';
+        say("%s: model_module %s slot %c identifier %u span %u sha256 %s%s token %d", mod->id, kind, slot ? 'B' : 'A',
+            (unsigned)row->identifier, (unsigned)row->span, sha256,
+            row->flags & MEMORIES_MODEL_OVER_DISC ? " over the disc" : "", token);
+        /* The disc's own bytes: its C runs unless the row says otherwise. */
+        shape = module_disc_shape ? module_disc_shape(row->kind == MEMORIES_MODEL_PRIMARY, slot, row->identifier,
+                                                      row->span, sha256)
+                                  : 0;
+        if (shape > 0) {
+            if (row->flags & MEMORIES_MODEL_OVER_DISC)
+                say("%s: model_module %s slot %c identifier %u stands over the disc's C for shape %d", mod->id, kind,
+                    slot ? 'B' : 'A', (unsigned)row->identifier, shape);
+            else
+                say("%s: model_module %s slot %c identifier %u is the disc's code for shape %d, whose own C runs "
+                    "first (MEMORIES_MODEL_OVER_DISC puts this one before it)", mod->id, kind, slot ? 'B' : 'A',
+                    (unsigned)row->identifier, shape);
+        }
+    }
+    return token;
+}
+static void host_model_module_remove(const MemoriesModHost *host, int token)
+{ if (owner(host)) ModelRows_Remove((int)(owner(host) - mods), token); }
+static uint32_t host_model_module_base(const MemoriesModHost *host)
+{ return owner(host) ? ModelRows_Running() : 0; }
 
 /* --- drawing over the picture ------------------------------------------ */
 
@@ -888,6 +1063,14 @@ static int host_text_width(const MemoriesModHost *host, const char *text, int sc
     return owner(host) && overlay.width && text ? overlay.width(text, scale < 1 ? 1 : scale) : 0;
 }
 
+/* The overlay's text sizes travel as one int through the text and width functions the callers hand to
+ * Mods_DrawOverlay: a whole-number scale (13 pixels times it), or MENU_TEXT_PX(pixels) (menu.h). Where a size sets the
+ * room a text can take (the boxes below), a pixel size counts as the whole-number scale that holds it. */
+static int box_scale(int scale)
+{
+    return scale & MENU_TEXT_PX_FLAG ? ((scale & 0xFFFF) + 12) / 13 : scale;
+}
+
 /* Text at `alpha` (255 as draw_text draws it) into the view: drawn as ever,
  * then, below 255, mixed with what was under it, pixel by pixel, over the
  * box it can take. x and middle are the view's. */
@@ -900,9 +1083,9 @@ static void raster_text(int x, int middle, const char *text, uint32_t rgb, int s
         overlay.text(canvas, x, middle, text, rgb & 0xFFFFFFu, scale);
         return;
     }
-    top = middle - 10 * scale;
-    w = overlay.width(text, scale) + 2 * scale;
-    h = 20 * scale;
+    top = middle - 10 * box_scale(scale);
+    w = overlay.width(text, scale) + 2 * box_scale(scale);
+    h = 20 * box_scale(scale);
     x0 = x < 0 ? 0 : x;
     y0 = top < 0 ? 0 : top;
     x1 = x + w > canvas->width ? canvas->width : x + w;
@@ -936,8 +1119,9 @@ static void raster_text(int x, int middle, const char *text, uint32_t rgb, int s
 static void overlay_text(int x, int middle, const char *text, uint32_t rgb, int scale, unsigned alpha)
 {
     int box[4], width = overlay.width(text, scale);
+    const int room = box_scale(scale);
     OverlayCall *call;
-    call_box(box, x - 4 * scale, middle - 14 * scale, width + 12 * scale, 28 * scale);
+    call_box(box, x - 4 * room, middle - 14 * room, width + 12 * room, 28 * room);
     if ((call = list_call(CALL_TEXT, box))) {
         call->x = x;
         call->y = middle;
@@ -951,7 +1135,7 @@ static void overlay_text(int x, int middle, const char *text, uint32_t rgb, int 
     }
     if (alpha) {
         int touched[4];
-        call_box(touched, x, middle - 10 * scale, width + (alpha < 255 ? 2 * scale : 0), 20 * scale);
+        call_box(touched, x, middle - 10 * room, width + (alpha < 255 ? 2 * room : 0), 20 * room);
         overlay_touch(touched);
     }
 }
@@ -967,6 +1151,27 @@ static void host_draw_text_alpha(const MemoriesModHost *host, int x, int middle,
 {
     if (!owner(host) || !overlay.whole || !text) return;
     overlay_text(x, middle, text, rgb, scale < 1 ? 1 : scale, alpha > 255 ? 255 : alpha);
+}
+
+/* draw_text_px and text_width_px (API 30): the same, at a size in canvas pixels. */
+#define TEXT_PX_MIN 4
+#define TEXT_PX_MAX 512
+
+static int text_px(int px)
+{
+    return MENU_TEXT_PX(px < TEXT_PX_MIN ? TEXT_PX_MIN : px > TEXT_PX_MAX ? TEXT_PX_MAX : px);
+}
+
+static void host_draw_text_px(const MemoriesModHost *host, int x, int middle, const char *text, uint32_t rgb, int px,
+                              unsigned alpha)
+{
+    if (!owner(host) || !overlay.whole || !text) return;
+    overlay_text(x, middle, text, rgb, text_px(px), alpha > 255 ? 255 : alpha);
+}
+
+static int host_text_width_px(const MemoriesModHost *host, const char *text, int px)
+{
+    return owner(host) && overlay.width && text ? overlay.width(text, text_px(px)) : 0;
 }
 
 /* x / 255 for x up to 255 * 255, without the division: the overlay is
@@ -1178,8 +1383,8 @@ static const TextStamp *stamp_for(const char *text, uint32_t rgb, int scale,
     }
     if (slot->pixels) stamp_drop(slot);
     /* the box overlay_text gives a call: all a glyph can reach */
-    slot->width = width(text, scale) + 12 * scale;
-    slot->height = 28 * scale;
+    slot->width = width(text, scale) + 12 * box_scale(scale);
+    slot->height = 28 * box_scale(scale);
     slot->text = malloc(strlen(text) + 1);
     slot->pixels = calloc((size_t)slot->width * (size_t)slot->height, sizeof(*slot->pixels));
     if (!slot->text || !slot->pixels) {
@@ -1197,7 +1402,7 @@ static const TextStamp *stamp_for(const char *text, uint32_t rgb, int scale,
     canvas.stride = canvas.width = slot->width;
     canvas.height = slot->height;
     canvas.alpha = 1;
-    draw(&canvas, 4 * scale, 14 * scale, text, rgb, scale);
+    draw(&canvas, 4 * box_scale(scale), 14 * box_scale(scale), text, rgb, scale);
     slot->hash = pixels_hash(slot->pixels, (size_t)slot->width * (size_t)slot->height);
     return slot;
 }
@@ -1220,7 +1425,8 @@ static void overlay_to_sink(void (*draw)(MenuCanvas *, int, int, const char *, u
             const TextStamp *stamp = stamp_for(drawn.chars + call->text, call->rgb, call->w, draw, width);
             if (stamp)
                 overlay_sink->image(call->clip, stamp->pixels, stamp->width, stamp->height, stamp->hash,
-                                    call->x - 4 * call->w, call->y - 14 * call->w, stamp->width, stamp->height,
+                                    call->x - 4 * box_scale(call->w), call->y - 14 * box_scale(call->w), stamp->width,
+                                    stamp->height,
                                     call->alpha);
         }
     }
@@ -2312,6 +2518,10 @@ static void fill_host(Mod *mod)
     mod->host.pointer = host_pointer;
     mod->host.wheel = host_wheel;
     mod->host.take_wheel = host_take_wheel;
+    mod->host.text_capture = host_text_capture;
+    mod->host.text_key = host_text_key;
+    mod->host.draw_text_px = host_draw_text_px;
+    mod->host.text_width_px = host_text_width_px;
     mod->host.api = MEMORIES_MOD_API;
     mod->host.id = mod->id;
     mod->host.directory = mod->directory;
@@ -2328,6 +2538,9 @@ static void fill_host(Mod *mod)
     mod->host.pad = host_pad;
     mod->host.now_us = host_now_us;
     mod->host.map_fixed = host_map_fixed;
+    mod->host.model_module = host_model_module;
+    mod->host.model_module_remove = host_model_module_remove;
+    mod->host.model_module_base = host_model_module_base;
 }
 
 /* --- data overrides -------------------------------------------------- */
@@ -2465,6 +2678,21 @@ static int read_model(int model, int first, int count, unsigned char *out)
 }
 
 int Mods_ModelCount(void) { return model_count; }
+int Mods_ModelBaseCard(int i, int *card)
+{
+    if (i < 0 || i >= model_count || !models[i].base_set) return 0;
+    *card = models[i].base_card;
+    return 1;
+}
+void Mods_ModelsSettle(int (*card)(const struct JsonValue *))
+{
+    for (int i = 0; i < model_count; i++) {
+        if (!models[i].base_set) models[i].base_card = card(models[i].base);
+        models[i].base_set = 1;
+        models[i].base = NULL;
+    }
+    models_settled = 1;
+}
 int Mods_Model(int i, const char **name, const JsonValue **base, int *mod)
 {
     if (i < 0 || i >= model_count || !models[i].path) return -1;
@@ -2765,7 +2993,9 @@ static void drop_overrides(int mod)
         for (int slot = 0; slot < MODEL_WINDOWS; slot++) if (window_model[slot] == i) window_model[slot] = -1;
         free(models[i].path);
         models[i].path = NULL;
+        models[i].base = NULL; /* base_card stays: it loads as that */
         if (disc_layout_frozen) kept++;
+        else free(models[i].name);
     }
     model_count = kept;
     publish_overrides();
@@ -2941,6 +3171,244 @@ static int map_arenas(void)
     return 1;
 }
 
+/* --- a mod's own MIPS in a model's control modules ------------------- */
+
+static int (*modules_mips)(const unsigned char *stages, char *detail, size_t size, int *mod_native,
+                           const char **mod_owner);
+static int (*read_sectors)(int lba, int sectors, void *out);
+
+void Mods_SetModuleCheck(int (*mips)(const unsigned char *stages, char *detail, size_t size, int *mod_native,
+                                     const char **mod_owner),
+                         int (*read)(int lba, int sectors, void *out),
+                         int (*disc_shape)(int primary, int slot, uint32_t identifier, uint32_t span,
+                                           const char *sha256))
+{
+    modules_mips = mips;
+    read_sectors = read;
+    module_disc_shape = disc_shape;
+}
+
+/* A record's module stages (notes/modding.md, "The record"). */
+#define MODEL_MODULES_SECTOR 180
+#define MODEL_MODULES_SECTORS 44
+#define MODEL_MRG "\\DATA\\MODEL.MRG;1"
+#define MIPS_DETAIL 400   /* a module's line in the log, which say() keeps to 512 characters with its prefix */
+
+/* The card whose model a disc record is: the inverse of the record number
+ * notes/modding.md gives (cards 301-350, 651-700 and 721 have none). */
+static int record_card(int record)
+{
+    return record < 300 ? record + 1 : record < 600 ? record + 51 : record < 620 ? record + 101 : record + 102;
+}
+
+/* `count` modules at `where`, for the mod's one warning (mips_warning). */
+static void mips_found(Mod *mod, const char *where, int count)
+{
+    size_t length = strlen(mod->mips_where), more = strlen(where) + (length ? 2 : 0);
+    mod->mips_modules += count;
+    if (length + more < sizeof(mod->mips_where))
+        snprintf(mod->mips_where + length, sizeof(mod->mips_where) - length, "%s%s", length ? ", " : "", where);
+    else mod->mips_more = 1;
+}
+
+/* `count` modules a code mod's C runs, `owner`'s, for the mod's note. */
+static void native_found(Mod *mod, const char *owner, int count)
+{
+    if (!count) return;
+    if (!mod->native_modules) copy_text(mod->native_owner, sizeof(mod->native_owner), owner ? owner : "?");
+    else if (owner && strcmp(owner, mod->native_owner)) mod->native_more = 1;
+    mod->native_modules += count;
+}
+
+/* The mod's module note (Mods_ModuleNote) from what the check found: one
+ * line for all its modules; the log has each module. The MIPS part is also
+ * said on stderr as a warning, once each time it changes. */
+static void module_note(Mod *mod)
+{
+    char mips[STATUS_MAX] = "", text[STATUS_MAX] = "";
+    if (mod->mips_modules)
+        snprintf(mips, sizeof(mips),
+                 "%d attack module%s in %s%s %s MIPS code, which runs on an interpreter that a later version removes "
+                 "(notes/modding.md, \"Attack code: C, not MIPS\")",
+                 mod->mips_modules, mod->mips_modules == 1 ? "" : "s", mod->mips_where,
+                 mod->mips_more ? " and more" : "", mod->mips_modules == 1 ? "is" : "are");
+    if (mod->native_modules) {
+        /* Both parts may not fit: the note is then cut, as the window trims it anyway. */
+        if (snprintf(text, sizeof(text), "%s%s%d attack module%s run%s native C from mod %s%s", mips,
+                     mips[0] ? "; " : "", mod->native_modules, mod->native_modules == 1 ? "" : "s",
+                     mod->native_modules == 1 ? "s" : "", mod->native_owner,
+                     mod->native_more ? " and others" : "") >= (int)sizeof(text))
+            text[sizeof(text) - 1] = '\0';
+    } else
+        snprintf(text, sizeof(text), "%s", mips);
+    Menu_TextTrim(text);
+    if (mips[0] && strcmp(mips, mod->mips_said))
+        fprintf(stderr, "memories-pc: mod %s: warning: %s\n", mod->id, mips);
+    copy_text(mod->mips_said, sizeof(mod->mips_said), mips);
+    copy_text(mod->modules, sizeof(mod->modules), text);
+}
+
+/* A "models" entry's file (its model data `geometry` sectors for a bigger
+ * model, 0 for a record), read again from where add_model found it: its
+ * module stages only. A file gone since is not checked. */
+static void check_model_modules(Mod *mod, const ModModel *model)
+{
+    size_t at = (size_t)((model->geometry ? model->geometry : MODEL_STAGE0_SECTORS) + MODEL_MODULES_SECTOR -
+                         MODEL_STAGE0_SECTORS) * SECTOR,
+           bytes = (size_t)MODEL_MODULES_SECTORS * SECTOR;
+    unsigned char *stages;
+    char detail[MIPS_DETAIL], where[NAME_MAX_ + 8];
+    const char *owner = NULL;
+    int count, native = 0;
+    FILE *file;
+    if (!modules_mips || model->stale || !(file = fopen(model->path, "rb"))) return;
+    if (!(stages = calloc(1, bytes))) {
+        fclose(file);
+        return;
+    }
+    if (fseek(file, (long)at, SEEK_SET) == 0) {
+        size_t got = fread(stages, 1, bytes, file);
+        (void)got; /* a shorter file reads as zeros */
+    }
+    fclose(file);
+    count = modules_mips(stages, detail, sizeof(detail), &native, &owner);
+    free(stages);
+    if (!count && !native) return;
+    say("%s: model %s: %s", mod->id, model->name, detail);
+    native_found(mod, owner, native);
+    if (!count) return;
+    snprintf(where, sizeof(where), "model %s", model->name);
+    mips_found(mod, where, count);
+}
+
+/* The records of MODEL.MRG whose module stages this mod's `data` replaced or
+ * patched, as the game reads them with every applied mod's changes. A named
+ * replacement covers its whole file; a raw sector counts only inside the
+ * disc's MODEL.MRG. */
+static void check_disc_models(Mod *mod, int index)
+{
+    int retail_lba, lba, records, retail_sectors, count = 0, listed = 0, mine = 0;
+    unsigned retail_size, size;
+    unsigned char *stages = NULL, *touched = NULL;
+    char detail[MIPS_DETAIL], where[96];
+    size_t length;
+    if (!modules_mips || !read_sectors) return;
+    for (int i = 0; i < region_count && !mine; i++) mine = regions[i].mod == index;
+    for (int i = 0; i < patch_count && !mine; i++) mine = patches[i].mod == index;
+    if (!mine || Memories_DiscOriginalFileInfo(MODEL_MRG, &retail_lba, &retail_size) ||
+        Memories_DiscFileInfo(MODEL_MRG, &lba, &size))
+        return;
+    records = (int)(size / ((unsigned)MODEL_RECORD_SECTORS * SECTOR));
+    retail_sectors = (int)((retail_size + SECTOR - 1) / SECTOR);
+    if (records <= 0 || !(touched = calloc((size_t)records, 1))) return;
+    for (int i = 0; i < region_count; i++) {
+        const Region *region = &regions[i];
+        long first, last;
+        if (region->mod != index) continue;
+        if (region->file >= 0) {
+            if (disc_files[region->file].retail_lba != retail_lba) continue;
+            first = 0;
+            last = (long)((region->image_size + SECTOR - 1) / SECTOR) - 1;
+        } else {
+            first = (long)region->lba - retail_lba;
+            last = first + region->sectors - 1;
+            if (first < 0) first = 0;
+            if (last >= retail_sectors) last = retail_sectors - 1;
+        }
+        for (int r = 0; r < records; r++) {
+            long low = (long)r * MODEL_RECORD_SECTORS + MODEL_MODULES_SECTOR, high = low + MODEL_MODULES_SECTORS - 1;
+            if (first <= high && last >= low) touched[r] = 1;
+        }
+    }
+    for (int i = 0; i < patch_count; i++) {
+        const Patch *patch = &patches[i];
+        long at;
+        if (patch->mod != index) continue;
+        if (patch->file >= 0) {
+            if (disc_files[patch->file].retail_lba != retail_lba) continue;
+            at = patch->lba;
+        } else if ((at = (long)patch->lba - retail_lba) >= retail_sectors) continue;
+        if (at >= 0 && at / MODEL_RECORD_SECTORS < records && at % MODEL_RECORD_SECTORS >= MODEL_MODULES_SECTOR &&
+            at % MODEL_RECORD_SECTORS < MODEL_MODULES_SECTOR + MODEL_MODULES_SECTORS)
+            touched[at / MODEL_RECORD_SECTORS] = 1;
+    }
+    length = (size_t)snprintf(where, sizeof(where), "MODEL.MRG card");
+    for (int r = 0; r < records; r++) {
+        int found, native = 0;
+        const char *owner = NULL;
+        if (!touched[r]) continue;
+        if (!stages && !(stages = malloc((size_t)MODEL_MODULES_SECTORS * SECTOR))) break;
+        if (read_sectors(lba + r * MODEL_RECORD_SECTORS + MODEL_MODULES_SECTOR, MODEL_MODULES_SECTORS, stages) !=
+            MODEL_MODULES_SECTORS)
+            continue;
+        found = modules_mips(stages, detail, sizeof(detail), &native, &owner);
+        if (!found && !native) continue;
+        say("%s: MODEL.MRG record %d (card %d): %s", mod->id, r, record_card(r), detail);
+        native_found(mod, owner, native);
+        if (!found) continue;
+        count += found;
+        if (listed < 4 && length < sizeof(where))
+            length += (size_t)snprintf(where + length, sizeof(where) - length, "%s %d", listed ? "," : "", record_card(r));
+        else if (listed == 4 && length < sizeof(where))
+            length += (size_t)snprintf(where + length, sizeof(where) - length, " and more");
+        listed++;
+    }
+    free(stages);
+    free(touched);
+    if (count) mips_found(mod, where, count);
+}
+
+/* The module notes of every mod (Mods_ModuleNote), worked out again when
+ * what is applied or the mods' rows changed since the last time: a mod's
+ * models are told with the C any applied mod gives for them, whichever
+ * started first (a model pack and the code mod with its C). Runs once the
+ * mods have started (Mods_Load), and after a live change (activate) or a set
+ * of them (Mods_Apply, Mods_HoldModuleNotes) that could change a note: one
+ * with mods' rows registered, or of a mod with models, data or a note. */
+static int notes_held;          /* Mods_Load or Mods_Apply runs: once, at its end */
+static int notes_done, notes_dirty;
+static unsigned notes_rows;
+
+static void refresh_module_notes(void)
+{
+    if (notes_held || (notes_done && !notes_dirty && notes_rows == ModelRows_Generation())) return;
+    notes_done = 1;
+    notes_dirty = 0;
+    notes_rows = ModelRows_Generation();
+    for (int i = 0; i < mod_count; i++) {
+        Mod *mod = &mods[i];
+        mod->mips_modules = mod->mips_more = mod->native_modules = mod->native_more = 0;
+        mod->mips_where[0] = mod->native_owner[0] = '\0';
+        if (mod->active && modules_mips) {
+            for (int m = 0; m < model_count; m++)
+                if (models[m].mod == i) check_model_modules(mod, &models[m]);
+            check_disc_models(mod, i);
+        }
+        module_note(mod);
+    }
+}
+
+void Mods_HoldModuleNotes(int hold)
+{
+    if (hold) {
+        notes_held++;
+    } else if (notes_held > 0 && !--notes_held) {
+        refresh_module_notes();
+    }
+}
+
+const char *Mods_ModuleNote(int index)
+{
+    refresh_module_notes();
+    return index >= 0 && index < mod_count ? mods[index].modules : "";
+}
+
+int Mods_ModuleMips(int index)
+{
+    refresh_module_notes();
+    return index >= 0 && index < mod_count ? mods[index].mips_modules : 0;
+}
+
 static int add_model(Mod *mod, int index, const JsonValue *entry, int at)
 {
     const char *name = Json_String(Json_Member(entry, "name"), NULL);
@@ -3032,15 +3500,20 @@ static int add_model(Mod *mod, int index, const JsonValue *entry, int at)
             break;
         }
     models[model_count].mod = index;
-    models[model_count].name = name;
-    models[model_count].base = Json_Member(entry, "base");
+    /* After the cards no card can be given this model, so its base asks nothing. */
+    models[model_count].base = models_settled ? NULL : Json_Member(entry, "base");
+    models[model_count].base_card = 0;
+    models[model_count].base_set = models_settled;
     models[model_count].size = (unsigned)info.st_size;
     models[model_count].hash = hash_bytes(2166136261u, image, (size_t)info.st_size);
     models[model_count].stale = 0;
     models[model_count].geometry = geometry;
     models[model_count].pages = (int)pages;
     unmap_file(image, (size_t)info.st_size);
-    if (!(models[model_count].path = strdup(path))) return 0;
+    if (!(models[model_count].name = saved_text(name)) || !(models[model_count].path = saved_text(path))) {
+        free(models[model_count].name);
+        return 0;
+    }
     model_count++;
     if (!layout_disc_files()) {
         note(mod, "virtual disc address space exhausted by the model windows");
@@ -3137,6 +3610,8 @@ static int apply_overrides(Mod *mod, int index)
     for (i = 0; i < Json_Count(mod->models); i++)
         if (!add_model(mod, index, Json_At(mod->models, i), i)) goto failed;
     publish_overrides();
+    /* Its models' control modules are checked once every mod has started
+     * (refresh_module_notes): a code mod may give C for them. */
     if (region_count || patch_count) {
         say("%s: %d replaced regions, %d patched runs, sectors %d to %d",
             mod->id, region_count, patch_count, override_low, override_high);
@@ -3227,11 +3702,31 @@ static int by_name(const void *key, const void *entry)
     return strcmp(key, ((const MemoriesModExport *)entry)->name);
 }
 
+/* Code that has bound SoftGpu_Vram or SoftGpu_StateData, at load
+ * (`resolve`) or later (host->symbol): it may keep VRAM's pointer and use it
+ * whenever, or call SoftGpu_Gp0 itself, which the software GPU's deferred
+ * raster cannot see, so it keeps nothing back while there is any. It is told
+ * as the binding is made (Mods_VramUsersChanged, which libgpu.c sets to
+ * SoftGpu_SetModVramUsers; NULL in the tests that link no software GPU), so
+ * nothing held is left for the pointer to see. A loaded object stays
+ * linked, so this never goes down. */
+static int vram_binders;
+void (*Mods_VramUsersChanged)(int users);
+
+int Mods_VramUsers(void) { return vram_binders; }
+
+static void vram_bound(void)
+{
+    vram_binders++;
+    if (Mods_VramUsersChanged) Mods_VramUsersChanged(vram_binders);
+}
+
 void *Mods_Lookup(const char *name)
 {
     const MemoriesModExport *found;
     union { void (*function)(void); void *pointer; } libc;
     if (!name) return NULL;
+    if (!strcmp(name, "SoftGpu_Vram") || !strcmp(name, "SoftGpu_StateData")) vram_bound();
     libc.function = Mods_LibcLookup(name);
     if (libc.function) return libc.pointer;
     found = bsearch(name, Memories_ModExports, Memories_ModExportCount, sizeof(*Memories_ModExports), by_name);
@@ -3249,10 +3744,37 @@ int Mods_PrintExports(void)
 
 /* --- loading --------------------------------------------------------- */
 
+/* A data name of a model control module's range (D_8013Axxx to D_8013Fxxx,
+ * D_8017Axxx to D_8017Fxxx): the record's own data where the disc loaded it,
+ * which a mod's C for the module reads as the port's own does (mod API 29).
+ * Its address, or 0. Never a func_ name: that is MIPS. */
+static uint32_t module_data_address(const char *name)
+{
+    uint32_t address = 0;
+    if (strncmp(name, "D_801", 5) || (name[5] != '3' && name[5] != '7') || strlen(name) != 10) return 0;
+    for (int i = 2; i < 10; i++) {
+        char c = name[i];
+        if (!((c >= '0' && c <= '9') || (c >= 'A' && c <= 'F'))) return 0;
+        address = address << 4 | (uint32_t)(c <= '9' ? c - '0' : c - 'A' + 10);
+    }
+    if ((address >= 0x8013A000u && address < 0x80140000u) || (address >= 0x8017A000u && address < 0x80180000u))
+        return address;
+    return 0;
+}
+
 static void *resolve(const char *name, void *context)
 {
+    void *found;
     (void)context;
-    return Mods_Lookup(name);
+    found = Mods_Lookup(name);
+#ifndef MEMORIES_TRANSLATED
+    /* Guest memory is at its retail addresses in these games (fixed memory). */
+    if (!found && name) {
+        uint32_t address = module_data_address(name);
+        if (address) found = (void *)(uintptr_t)address;
+    }
+#endif
+    return found;
 }
 
 /* The mod's functions, for crash and hang reports: "3d-monsters:draw_frame". */
@@ -3286,6 +3808,7 @@ static void *load_object(Mod *mod, const char *path)
         note(mod, "%s %s", mod->library, error);
         return NULL;
     }
+    vram_bound(); /* the system's own loader binds it: what it binds is not seen (Mods_VramUsers) */
     mod->code_hash = mod->object.hash;
     return ObjectLoader_Symbol(&mod->object, "MemoriesModInit");
 #else
@@ -3359,6 +3882,52 @@ static int old_android_object(const Mod *mod)
 #endif
 #endif
 
+static void (*replay_data_hook)(const char *id, int opt_out);
+
+/* The mods whose code objects this process loaded, in the order it loaded
+ * them: each registered its globals then (GuestRuntime_ModGlobals), and no
+ * object is unloaded. Mods_CodeAsAtStart compares it with a start's. */
+static char code_loaded[MODS_MAX][ID_MAX];
+static int code_loaded_count;
+/* While Mods_CodeAsAtStart asks Mods_Order: equal load orders go by when each mod went in place, as on a play of a
+ * recording made now (its `F mod-set:` lists the mods in that order, and Mods_ReplayPosition breaks ties by it). */
+static int order_as_played;
+
+int Mods_CodeAsAtStart(char *which, size_t size)
+{
+    int enabled[MODS_MAX], order[MODS_MAX + 1], count, i, at = 0;
+    char error[STATUS_MAX];
+    if (which && size) which[0] = 0;
+    /* Its object loaded (its variables registered), then it failed to start, and it is still on: every start does
+     * the same, and the recording would leave it out. Turned off since, it is an in-place change like any other. */
+    for (at = 0; at < code_loaded_count; at++)
+        for (i = 0; i < mod_count; i++)
+            if (mods[i].broken && mods[i].enabled && !strcmp(mods[i].id, code_loaded[at])) {
+                if (which && size) snprintf(which, size, "%s", mods[i].id);
+                return -1;
+            }
+    at = 0;
+    for (i = 0; i < mod_count; i++) enabled[i] = mods[i].active;
+    order_as_played = 1;
+    count = Mods_Order(enabled, order, error, sizeof(error));
+    order_as_played = 0;
+    if (count < 0) for (count = 0; order[count] >= 0; count++) {}
+    for (i = 0; i < count; i++) {
+        const Mod *mod = &mods[order[i]];
+        if (!mod->library[0]) continue;   /* data only: no code to place */
+        if (at >= code_loaded_count || strcmp(code_loaded[at], mod->id)) {
+            if (which && size) snprintf(which, size, "%s", mod->id);
+            return 0;
+        }
+        at++;
+    }
+    if (at < code_loaded_count) {   /* loaded, and off since */
+        if (which && size) snprintf(which, size, "%s", code_loaded[at]);
+        return 0;
+    }
+    return 1;
+}
+
 static int load_library(Mod *mod)
 {
     char path[PATH_MAX_];
@@ -3369,12 +3938,16 @@ static int load_library(Mod *mod)
     if (snprintf(path, sizeof(path), "%s/%s", mod->directory, mod->library) >= (int)sizeof(path)) return 0;
     symbol.pointer = load_object(mod, path);
     if (!symbol.pointer) return 0;
+    if (code_loaded_count < MODS_MAX) copy_text(code_loaded[code_loaded_count++], ID_MAX, mod->id);
     entry = symbol.function;
     fill_host(mod);
     memset(&mod->hooks, 0, sizeof(mod->hooks));
+    /* The recorder's turn: a recording from boot keeps the mod's folder as it is, a play puts the replay's there. */
+    if (replay_data_hook) replay_data_hook(mod->id, !mod->replay_data);
     if (!entry(&mod->host, &mod->hooks)) {
         memset(&mod->hooks, 0, sizeof(mod->hooks));
         Mods_ClearHooks((int)(mod - mods));
+        ModelRows_Clear((int)(mod - mods));
         note(mod, "refused to start");
         return 0;
     }
@@ -3384,6 +3957,7 @@ static int load_library(Mod *mod)
         else note(mod, "was built for mod API %u; this game has %u", mod->hooks.api, MEMORIES_MOD_API);
         memset(&mod->hooks, 0, sizeof(mod->hooks));
         Mods_ClearHooks((int)(mod - mods));
+        ModelRows_Clear((int)(mod - mods));
         return 0;
     }
     if (mod->hooks.name && *mod->hooks.name && !mod->name[0]) {
@@ -3402,7 +3976,7 @@ static int load_library(Mod *mod)
  * that would leave the mod doing nothing, so it is a warning, not an error. */
 static const char *const manifest_keys[] = {
     "id", "name", "version", "author", "description", "library", "libraries", "enabled", "restart", "legacy_setting",
-    "data", "textures", "assets", "cards", "audio", "min_api", "game", "requires", "after", "conflicts", "priority",
+    "replay_data", "data", "textures", "assets", "cards", "audio", "min_api", "game", "requires", "after", "conflicts", "priority",
     "settings", "fusions", "equips", "rituals", "drops", "decks", "duelists", "text", "font",
     "chest_overflow", "terrain_bonus", "trap_thresholds", "equip_bonus_default", "passwords", "starter",
     "starter_pools", "title", "menu", "limits", "guardian_stars", "attributes", "packs", "pack_shop",
@@ -3432,7 +4006,7 @@ static int distance(const char *a, const char *b)
 
 static void check_keys(Mod *mod, const JsonValue *root)
 {
-    static const char *const booleans[] = {"enabled", "restart"};
+    static const char *const booleans[] = {"enabled", "restart", "replay_data"};
     const JsonValue *member;
     unsigned i;
     for (member = Json_At(root, 0); member; member = Json_Next(member)) {
@@ -3469,7 +4043,30 @@ static int read_manifest(Mod *mod, const char *directory, const char *origin)
     memset(mod, 0, sizeof(*mod));
     copy_text(mod->directory, sizeof(mod->directory), directory);
     mod->origin = origin;
-    mod->manifest = Json_ParseFile(path, error, sizeof(error));
+    {   /* A manifest of megabytes is one blocking parse: the screen has to
+         * be up, with its label, before it starts (loading.h). */
+        struct stat info;
+        if (!stat(path, &info) && info.st_size > 1024 * 1024) {
+            const char *slash = strrchr(directory, '/');
+            char label[160];
+            snprintf(label, sizeof(label), "Reading mod %s", slash ? slash + 1 : directory);
+            Loading_Show(label, 0, 0);
+        }
+    }
+    {
+        struct stat info;
+        if (!stat(path, &info)) {
+            mod->file_size = (long long)info.st_size;
+            mod->file_time = (long long)info.st_mtime;
+        }
+    }
+    {
+        static const char *const lists[] = {"fusions", "cards"};
+        JsonDeferred deferred[2];
+        mod->manifest = Json_ParseFileDeferring(path, lists, 2, deferred, error, sizeof(error));
+        mod->fusions = deferred[0];
+        mod->cards = deferred[1];
+    }
     root = Json_Root(mod->manifest);
     if (!root || Json_TypeOf(root) != JSON_OBJECT) {
         const char *slash = strrchr(directory, '/');
@@ -3533,6 +4130,7 @@ static int read_manifest(Mod *mod, const char *directory, const char *origin)
         }
     }
     mod->restart = Json_Bool(Json_Member(root, "restart"), 0);
+    mod->replay_data = Json_Bool(Json_Member(root, "replay_data"), 1);
     mod->default_enabled = Json_Bool(Json_Member(root, "enabled"), 0);
     text = Json_String(Json_Member(root, "textures"), NULL);
     if (text && *text) {
@@ -3575,10 +4173,17 @@ static int read_manifest(Mod *mod, const char *directory, const char *origin)
         mod->broken = 1;
         note(mod, "\"audio\" is not an object");
     }
-    mod->cards = Json_Member(root, "cards");
-    if (mod->cards && Json_TypeOf(mod->cards) != JSON_ARRAY) {
+    if (Json_Member(root, "cards") && Json_TypeOf(Json_Member(root, "cards")) != JSON_ARRAY) {
         mod->broken = 1;
         note(mod, "\"cards\" is not an array");
+    } else if (mod->cards.found) {
+        /* Refused here, as a mistake anywhere else in the file is. */
+        JsonDocument *cards = Json_ParseDeferred(path, &mod->cards, error, sizeof(error), NULL);
+        if (!cards) {
+            mod->broken = 1;
+            note(mod, "mod.json %s", error);
+        }
+        Json_Free(cards);
     }
     mod->models = Json_Member(root, "models");
     if (mod->models && Json_TypeOf(mod->models) != JSON_ARRAY) {
@@ -3593,7 +4198,7 @@ static int read_manifest(Mod *mod, const char *directory, const char *origin)
         const JsonValue *entry = Json_At(mod->data, i);
         if (Json_Member(entry, "file") && Json_Member(entry, "replace")) mod->restart = 1;
     }
-    if (Json_Count(mod->cards) || Json_Count(mod->models)) mod->restart = 1;
+    if (mod->cards.filled || Json_Count(mod->models)) mod->restart = 1;
     {   /* So are the rule tables (src/pc/cards/tables.c), the starter decks
          * (src/pc/cards/starter.c) and a translation (src/pc/text): all are
          * read once, at startup. */
@@ -3607,6 +4212,7 @@ static int read_manifest(Mod *mod, const char *directory, const char *origin)
             /* "text": "text.txt" is one file named as a string. */
             if (Json_Count(value) || *Json_String(value, "")) mod->restart = 1;
         }
+        if (mod->fusions.filled) mod->restart = 1;   /* not in the document (json.h) */
         if (Json_Member(root, "equip_bonus_default")) mod->restart = 1;   /* a number */
     }
     {   /* A roster need not be in the manifest at all: four folders beside it,
@@ -3676,7 +4282,11 @@ static int scan(const char *root, const char *origin)
         Mod candidate;
         int existing;
         if (snprintf(path, sizeof(path), "%s/%s", root, names[i]) >= (int)sizeof(path)) continue;
+        /* A mod.json of megabytes has no loop inside to step from: the
+         * loading screen is pumped before it and after (loading.h). */
+        Loading_Step("Reading mods", (unsigned)i, (unsigned)count);
         if (!read_manifest(&candidate, path, origin)) continue;
+        Loading_Step("Reading mods", (unsigned)i + 1, (unsigned)count);
         existing = by_id(candidate.id);
         if (existing >= 0 && here[existing]) {
             /* Two folders of one directory with one id: the first, in the
@@ -4201,8 +4811,17 @@ static void activate_once(int index, int on);
 /* Function hooks follow what is applied, however activation ended. */
 static void activate(int index, int on)
 {
+    const Mod *mod = &mods[index];
+    unsigned before = change_count;
     activate_once(index, on);
     Hooks_Relink();
+    /* The notes change only with the mods' rows, a model, data that may
+     * patch MODEL.MRG, or a note to take away. Held while Mods_Load and
+     * Mods_Apply run. */
+    if (change_count != before &&
+        (ModelRows_Count() || Json_Count(mod->models) || Json_Count(mod->data) || mod->modules[0]))
+        notes_dirty = 1;
+    refresh_module_notes();
 }
 
 static void activate_once(int index, int on)
@@ -4213,10 +4832,11 @@ static void activate_once(int index, int on)
     if (on) {
         int option_count = Mods_OptionCount(index);
         if (option_count && !mod->runtime_options) {
-            mod->runtime_options = malloc((size_t)option_count * sizeof(int));
-            if (!mod->runtime_options) {
+            if (option_count > RUNTIME_OPTIONS_MAX - runtime_options_used) {
                 mod->failed = 1; note(mod, "out of memory for settings"); drop_overrides(index); return;
             }
+            mod->runtime_options = runtime_option_pool + runtime_options_used;
+            runtime_options_used += option_count;
         }
 #ifdef MEMORIES_NO_CODE_MODS
         /* A game built without code mods (none is now: the arm64 game links
@@ -4308,9 +4928,576 @@ static void activate_once(int index, int on)
         mod->hud_hidden = 0;
         release_mouse(index);
         release_wheel(index);
+        release_text(index);
         ahead_drop(mod);
         if (mod->hooks.applied) mod->hooks.applied(0);
     }
+}
+
+/* SHA-256 (FIPS 180-4), for a modpack's list of files. */
+typedef struct {
+    uint32_t h[8];
+    unsigned char block[64];
+    uint64_t length;
+    size_t used;
+} Sha256;
+static const uint32_t sha_k[64] = {
+    0x428a2f98, 0x71374491, 0xb5c0fbcf, 0xe9b5dba5, 0x3956c25b, 0x59f111f1, 0x923f82a4, 0xab1c5ed5, 0xd807aa98,
+    0x12835b01, 0x243185be, 0x550c7dc3, 0x72be5d74, 0x80deb1fe, 0x9bdc06a7, 0xc19bf174, 0xe49b69c1, 0xefbe4786,
+    0x0fc19dc6, 0x240ca1cc, 0x2de92c6f, 0x4a7484aa, 0x5cb0a9dc, 0x76f988da, 0x983e5152, 0xa831c66d, 0xb00327c8,
+    0xbf597fc7, 0xc6e00bf3, 0xd5a79147, 0x06ca6351, 0x14292967, 0x27b70a85, 0x2e1b2138, 0x4d2c6dfc, 0x53380d13,
+    0x650a7354, 0x766a0abb, 0x81c2c92e, 0x92722c85, 0xa2bfe8a1, 0xa81a664b, 0xc24b8b70, 0xc76c51a3, 0xd192e819,
+    0xd6990624, 0xf40e3585, 0x106aa070, 0x19a4c116, 0x1e376c08, 0x2748774c, 0x34b0bcb5, 0x391c0cb3, 0x4ed8aa4a,
+    0x5b9cca4f, 0x682e6ff3, 0x748f82ee, 0x78a5636f, 0x84c87814, 0x8cc70208, 0x90befffa, 0xa4506ceb, 0xbef9a3f7,
+    0xc67178f2};
+#define ROR(x, n) (((x) >> (n)) | ((x) << (32 - (n))))
+static void sha_block(Sha256 *s, const unsigned char *p)
+{
+    uint32_t w[64], a, b, c, d, e, f, g, h;
+    for (int i = 0; i < 16; i++)
+        w[i] = (uint32_t)p[i * 4] << 24 | (uint32_t)p[i * 4 + 1] << 16 | (uint32_t)p[i * 4 + 2] << 8 | p[i * 4 + 3];
+    for (int i = 16; i < 64; i++)
+        w[i] = w[i - 16] + (ROR(w[i - 15], 7) ^ ROR(w[i - 15], 18) ^ (w[i - 15] >> 3)) + w[i - 7] +
+               (ROR(w[i - 2], 17) ^ ROR(w[i - 2], 19) ^ (w[i - 2] >> 10));
+    a = s->h[0], b = s->h[1], c = s->h[2], d = s->h[3], e = s->h[4], f = s->h[5], g = s->h[6], h = s->h[7];
+    for (int i = 0; i < 64; i++) {
+        uint32_t t1 = h + (ROR(e, 6) ^ ROR(e, 11) ^ ROR(e, 25)) + ((e & f) ^ (~e & g)) + sha_k[i] + w[i];
+        uint32_t t2 = (ROR(a, 2) ^ ROR(a, 13) ^ ROR(a, 22)) + ((a & b) ^ (a & c) ^ (b & c));
+        h = g, g = f, f = e, e = d + t1, d = c, c = b, b = a, a = t1 + t2;
+    }
+    s->h[0] += a, s->h[1] += b, s->h[2] += c, s->h[3] += d, s->h[4] += e, s->h[5] += f, s->h[6] += g, s->h[7] += h;
+}
+/* *done grows by the bytes read (atomically, for another thread's progress
+ * bar); a nonzero *cancel stops the reading (0). Both may be NULL. */
+static int sha256_file(const char *path, char hex[65], long long *done, const int *cancel)
+{
+    static const uint32_t start[8] = {0x6a09e667, 0xbb67ae85, 0x3c6ef372, 0xa54ff53a,
+                                      0x510e527f, 0x9b05688c, 0x1f83d9ab, 0x5be0cd19};
+    Sha256 s;
+    unsigned char buffer[16384];
+    size_t got;
+    FILE *file = fopen(path, "rb");
+    if (!file)
+        return 0;
+    memcpy(s.h, start, sizeof(start));
+    s.length = 0;
+    s.used = 0;
+    while ((got = fread(buffer, 1, sizeof(buffer), file)) > 0) {
+        if (cancel && __atomic_load_n(cancel, __ATOMIC_RELAXED)) { fclose(file); return 0; }
+        for (size_t i = 0; i < got; i++) {
+            s.block[s.used++] = buffer[i];
+            if (s.used == 64) { sha_block(&s, s.block); s.used = 0; }
+            s.length += 8;
+        }
+        if (done) __atomic_add_fetch(done, (long long)got, __ATOMIC_RELAXED);
+    }
+    if (ferror(file)) { fclose(file); return 0; }
+    fclose(file);
+    {
+        uint64_t bits = s.length;
+        s.block[s.used++] = 0x80;
+        if (s.used > 56) {
+            while (s.used < 64) s.block[s.used++] = 0;
+            sha_block(&s, s.block);
+            s.used = 0;
+        }
+        while (s.used < 56) s.block[s.used++] = 0;
+        for (int i = 7; i >= 0; i--) s.block[s.used++] = (unsigned char)(bits >> (i * 8));
+        sha_block(&s, s.block);
+    }
+    for (int i = 0; i < 8; i++)
+        snprintf(hex + i * 8, 9, "%08x", (unsigned)s.h[i]);
+    return 1;
+}
+int Mods_Sha256File(const char *path, char hex[65]) { return sha256_file(path, hex, NULL, NULL); }
+int Mods_Sha256FileProgress(const char *path, char hex[65], long long *done, const int *cancel)
+{
+    return sha256_file(path, hex, done, cancel);
+}
+
+/* --- Modpacks (mods.h) ----------------------------------------------- */
+static char modpack_launched[128]; /* the modpack this launch read, "" none */
+static char modpack_problem[1024];  /* why the chosen one was not read */
+static int modpack_locked;         /* its author locked its settings */
+static JsonDocument *modpack_info; /* its modpack.json, NULL without */
+int Mods_ModpackDirectory(char *out, size_t size)
+{
+    /* Not made here: a start that reads it (no pack chosen) leaves the user
+     * directory as it was; whoever writes in it makes it (Paths_MakeDirs). */
+    return Paths_User(out, size, "modpacks") ? -1 : 0;
+}
+static int modpack_file(char *out, size_t size)
+{
+    char dir[PATH_MAX_];
+    if (Mods_ModpackDirectory(dir, sizeof(dir))) return -1;
+    return (size_t)snprintf(out, size, "%s/selected.txt", dir) >= size ? -1 : 0;
+}
+int Mods_ModpackNameValid(const char *name)
+{
+    size_t n = name ? strlen(name) : 0;
+    if (!n || n >= sizeof(modpack_launched) || name[0] == '.' || name[0] == ' ' || name[n - 1] == ' ' ||
+        name[n - 1] == '.')
+        return 0;
+    for (; *name; name++)
+        if ((unsigned char)*name < 32 || strchr("/\\:*?\"<>|", *name)) return 0;
+    return 1;
+}
+int Mods_ModpackSelected(char *name, size_t size)
+{
+    char path[PATH_MAX_], line[256];
+    FILE *file;
+    size_t n;
+    if (size) name[0] = '\0';
+    if (modpack_file(path, sizeof(path)) || !(file = fopen(path, "rb"))) return 0;
+    if (!fgets(line, sizeof(line), file)) line[0] = '\0';
+    fclose(file);
+    n = strcspn(line, "\r\n");
+    line[n] = '\0';
+    if (!Mods_ModpackNameValid(line)) return 0;
+    snprintf(name, size, "%s", line);
+    return 1;
+}
+int Mods_ModpackSelect(const char *name)
+{
+    char path[PATH_MAX_], dir[PATH_MAX_];
+    FILE *file;
+    if (modpack_file(path, sizeof(path))) return -1;
+    if (!name || !*name) return remove(path) && errno != ENOENT ? -1 : 0;
+    if (!Mods_ModpackNameValid(name) || Mods_ModpackDirectory(dir, sizeof(dir)) || Paths_MakeDirs(dir) ||
+        !(file = fopen(path, "wb")))
+        return -1;
+    fprintf(file, "%s\n", name);
+    return fclose(file) ? -1 : 0;
+}
+const char *Mods_ModpackLaunched(void) { return modpack_launched; }
+const char *Mods_ModpackProblem(void) { return modpack_problem; }
+int Mods_ModpackLocked(void) { return modpack_locked; }
+/* modpacks/<name>/.verified: one line a file that passed the check, in the
+ * order of modpack.json's "files": its size, its modified time, its SHA-256
+ * and its name. A file whose size, time and listed hash are still those is
+ * not read again at the start (Activate modpack read them all once). */
+typedef struct { long long size, time; char hex[65]; char *name; } Verified;
+static Verified *verified_read(const char *folder, int *count)
+{
+    char path[PATH_MAX_], line[PATH_MAX_ + 128];
+    Verified *list = NULL;
+    int n = 0, cap = 0;
+    FILE *file;
+    *count = 0;
+    if ((size_t)snprintf(path, sizeof(path), "%s/.verified", folder) >= sizeof(path) || !(file = fopen(path, "rb")))
+        return NULL;
+    while (fgets(line, sizeof(line), file)) {
+        Verified v;
+        int at = 0;
+        line[strcspn(line, "\r\n")] = 0;
+        if (sscanf(line, "%lld %lld %64s %n", &v.size, &v.time, v.hex, &at) != 3 || !at || !line[at]) continue;
+        if (n == cap) {
+            Verified *grown = realloc(list, (size_t)(cap = cap ? cap * 2 : 256) * sizeof(*list));
+            if (!grown) break;
+            list = grown;
+        }
+        if (!(v.name = strdup(line + at))) break;
+        list[n++] = v;
+    }
+    fclose(file);
+    *count = n;
+    return list;
+}
+static void verified_free(Verified *list, int count)
+{
+    for (int i = 0; i < count; i++) free(list[i].name);
+    free(list);
+}
+/* The record of `name` (the i-th listed file): looked for at i first. */
+static const Verified *verified_find(const Verified *list, int count, int i, const char *name)
+{
+    if (i < count && !strcmp(list[i].name, name)) return &list[i];
+    for (int j = 0; j < count; j++)
+        if (!strcmp(list[j].name, name)) return &list[j];
+    return NULL;
+}
+/* Files in a pack's folder its list need not name: what the game writes there
+ * (.verified, .settings-applied) and what came beside the mods (modpack.json,
+ * poster.png), at its top only; what the system's file managers leave in any
+ * folder (desktop.ini, Thumbs.db, .DS_Store). */
+static int same_letters(const char *a, const char *b)
+{
+    for (; *a && *b; a++, b++)
+        if (tolower((unsigned char)*a) != tolower((unsigned char)*b)) return 0;
+    return *a == *b;
+}
+static int unlisted_allowed(const char *relative, const char *name)
+{
+    if (relative == name &&
+        (!strcmp(name, "modpack.json") || !strcmp(name, "poster.png") || !strcmp(name, ".verified") ||
+         !strcmp(name, ".settings-applied")))
+        return 1;
+    return same_letters(name, "desktop.ini") || same_letters(name, "Thumbs.db") || !strcmp(name, ".DS_Store");
+}
+static int name_order(const void *a, const void *b) { return strcmp(*(const char *const *)a, *(const char *const *)b); }
+/* A symbolic link, or on Windows any reparse point (a junction too), as
+ * Mods_ImportIsLink tells them (import.c, which this file does not link). */
+static int path_is_link(const char *path)
+{
+#ifdef _WIN32
+    return Memories_IsLink(path);
+#else
+    struct stat info;
+    return !lstat(path, &info) && S_ISLNK(info.st_mode);
+#endif
+}
+/* How many files under `folder` (`relative` from the pack's top, "" there)
+ * the sorted `listed` does not name; the first in `first`. A link is never
+ * followed: an export leaves links out, so one is a file the list does not
+ * name, and entering it could walk anywhere, or loop. */
+static int unlisted_files(const char *folder, const char *relative, const char **listed, int count, char *first,
+                          size_t first_size)
+{
+    DIR *d = opendir(folder);
+    struct dirent *e;
+    int found = 0;
+    if (!d) return 0;
+    while ((e = readdir(d))) {
+        char path[PATH_MAX_], name[PATH_MAX_];
+        const char *key = name;
+        struct stat info;
+        if (!strcmp(e->d_name, ".") || !strcmp(e->d_name, "..")) continue;
+        if ((size_t)snprintf(path, sizeof(path), "%s/%s", folder, e->d_name) >= sizeof(path) ||
+            (size_t)snprintf(name, sizeof(name), "%s%s%s", relative, *relative ? "/" : "", e->d_name) >= sizeof(name) ||
+            stat(path, &info)) {
+            if (!found++) snprintf(first, first_size, "%s", e->d_name);
+            continue;
+        }
+        if (path_is_link(path)) {   /* counted, never entered */
+            if (!found++ && first_size) snprintf(first, first_size, "%s", name);
+            continue;
+        }
+        if (S_ISDIR(info.st_mode)) {
+            found += unlisted_files(path, name, listed, count, first, found ? 0 : first_size);
+            continue;
+        }
+        if (unlisted_allowed(name, name + strlen(name) - strlen(e->d_name)) ||
+            bsearch(&key, listed, (size_t)count, sizeof(*listed), name_order))
+            continue;
+        if (!found++ && first_size) snprintf(first, first_size, "%s", name);
+    }
+    closedir(d);
+    return found;
+}
+/* Every file the export listed must be as it was, and no other file may be
+ * there: a pack changed after it was made (a file changed, missing or
+ * added) is not read (the normal mods are). 1 when it is whole. `all` reads
+ * every file (Activate modpack), else one the record vouches for is skipped;
+ * *done, *total and *cancel as in sha256_file (may be NULL). A whole pack's
+ * record is written again when a file had to be read. */
+static int modpack_check(const char *folder, const JsonValue *files, int all, long long *done, long long *total,
+                         const int *cancel, char *why, size_t why_size)
+{
+    char path[PATH_MAX_], hex[65];
+    int bad = 0, n = 0, read = 0, known = 0;
+    const char *first = NULL;
+    Verified *record;
+    FILE *out = NULL;
+    struct stat info;
+    if (Json_TypeOf(files) != JSON_OBJECT) {
+        snprintf(why, why_size, "Its modpack.json has no list of files, so it was not loaded.");
+        return 0;
+    }
+    {   /* a file the list does not name: refused before any is read */
+        int count = Json_Count(files), extra;
+        const char **listed = calloc((size_t)count + 1, sizeof(*listed));
+        char name[PATH_MAX_] = "";
+        if (!listed) {
+            snprintf(why, why_size, "Out of memory.");
+            return 0;
+        }
+        count = 0;
+        for (const JsonValue *f = Json_At(files, 0); f; f = Json_Next(f))
+            if (Json_Name(f)) listed[count++] = Json_Name(f);
+        qsort(listed, (size_t)count, sizeof(*listed), name_order);
+        extra = unlisted_files(folder, "", listed, count, name, sizeof(name));
+        free(listed);
+        if (extra) {
+            snprintf(why, why_size, "%d file(s) in it are not in its list (%s), so it was not loaded.", extra, name);
+            return 0;
+        }
+    }
+    record = verified_read(folder, &known);
+    if (total) {
+        long long sum = 0;
+        for (const JsonValue *f = Json_At(files, 0); f; f = Json_Next(f)) {
+            const char *name = Json_Name(f);
+            if (name && Paths_Contained(name) && (size_t)snprintf(path, sizeof(path), "%s/%s", folder, name) < sizeof(path) &&
+                !stat(path, &info))
+                sum += (long long)info.st_size;
+        }
+        __atomic_store_n(total, sum, __ATOMIC_RELAXED);
+    }
+    for (const JsonValue *f = Json_At(files, 0); f; f = Json_Next(f), n++) {
+        const char *name = Json_Name(f), *want = Json_String(f, "");
+        const Verified *v;
+        int ok = name && Paths_Contained(name) && (size_t)snprintf(path, sizeof(path), "%s/%s", folder, name) < sizeof(path) &&
+                 !stat(path, &info);
+        if (ok && !all && (v = verified_find(record, known, n, name)) && v->size == (long long)info.st_size &&
+            v->time == (long long)info.st_mtime && !strcmp(v->hex, want)) {
+            if (done) __atomic_add_fetch(done, (long long)info.st_size, __ATOMIC_RELAXED);
+            continue;
+        }
+        read++;
+        if (ok && !sha256_file(path, hex, done, cancel)) {
+            if (cancel && __atomic_load_n(cancel, __ATOMIC_RELAXED)) {
+                snprintf(why, why_size, "Cancelled.");
+                verified_free(record, known);
+                return 0;
+            }
+            ok = 0;
+        }
+        if (!ok || strcmp(hex, want))
+            if (!bad++) first = name;
+    }
+    verified_free(record, known);
+    if (bad) {
+        snprintf(why, why_size, "%d of its %d files were changed or are missing (%s), so it was not loaded.", bad, n,
+                 first ? first : "?");
+        snprintf(path, sizeof(path), "%s/.verified", folder);
+        remove(path);
+        return 0;
+    }
+    if (read && (size_t)snprintf(path, sizeof(path), "%s/.verified", folder) < sizeof(path) && (out = fopen(path, "wb"))) {
+        n = 0;
+        for (const JsonValue *f = Json_At(files, 0); f; f = Json_Next(f), n++) {
+            char file[PATH_MAX_];
+            if ((size_t)snprintf(file, sizeof(file), "%s/%s", folder, Json_Name(f)) < sizeof(file) && !stat(file, &info))
+                fprintf(out, "%lld %lld %s %s\n", (long long)info.st_size, (long long)info.st_mtime, Json_String(f, ""),
+                        Json_Name(f));
+        }
+        if (fclose(out)) remove(path);
+    }
+    return 1;
+}
+int Mods_ModpackPrepare(const char *name, long long *done, long long *total, const int *cancel, char *why,
+                        size_t why_size)
+{
+    char dir[PATH_MAX_], folder[PATH_MAX_], path[PATH_MAX_], error[200];
+    JsonDocument *info;
+    struct stat st;
+    int ok;
+    if (!Mods_ModpackNameValid(name) || Mods_ModpackDirectory(dir, sizeof(dir)) ||
+        (size_t)snprintf(folder, sizeof(folder), "%s/%s", dir, name) >= sizeof(folder) || stat(folder, &st) ||
+        !S_ISDIR(st.st_mode)) {
+        snprintf(why, why_size, "The modpack %s is gone.", name ? name : "?");
+        return 0;
+    }
+    if ((size_t)snprintf(path, sizeof(path), "%s/modpack.json", folder) >= sizeof(path)) {
+        snprintf(why, why_size, "Its folder's path is too long.");
+        return 0;
+    }
+    if (access(path, 0)) return 1; /* a folder made by hand: nothing listed to check */
+    if (!(info = Json_ParseFile(path, error, sizeof(error)))) {
+        snprintf(why, why_size, "Its modpack.json is damaged (%s).", error);
+        return 0;
+    }
+    ok = modpack_check(folder, Json_Member(Json_Root(info), "files"), 1, done, total, cancel, why, why_size);
+    Json_Free(info);
+    return ok;
+}
+/* --- A modpack's settings, apart from the player's own ----------------- *
+ * A pack's mods read and write the same `mod.<id>` and `mod.<id>.<key>`
+ * settings as the normal mods. So before a pack's launch writes any, every
+ * `mod.` setting is saved in modpacks/.normal-settings (first line
+ * "modpack=<name>", then key=value lines), unless that pack's session already
+ * saved them. A launch without that pack (no modpack, or another) puts them
+ * back: each saved value again, every `mod.` key the file lacks gone (its
+ * default again) but for a `mod.<id>=0` (key_collect), saved; then the
+ * packs' .settings-applied markers go, so
+ * the next launch of a pack is its first again, and the file goes. */
+#define NORMAL_SETTINGS ".normal-settings"
+static int normal_settings_path(char *out, size_t size)
+{
+    char dir[PATH_MAX_];
+    if (Mods_ModpackDirectory(dir, sizeof(dir))) return -1;
+    return (size_t)snprintf(out, size, "%s/" NORMAL_SETTINGS, dir) >= size ? -1 : 0;
+}
+static void normal_settings_line(const char *key, int value, void *file)
+{
+    if (!strncmp(key, "mod.", 4)) fprintf(file, "%s=%d\n", key, value);
+}
+/* Saves the player's own `mod.` settings before the pack `pack` writes its
+ * own: 0, or -1 when they could not be (the pack is then not read). A saved
+ * file already there is kept, never replaced: it is there only when putting
+ * it back failed (normal_settings_restore), so the settings now are another
+ * pack's, and the file is still the one place the player's own are. */
+static int normal_settings_save(const char *pack)
+{
+    char dir[PATH_MAX_], path[PATH_MAX_], temporary[PATH_MAX_ + 8];
+    FILE *file;
+    int failed;
+    if (Mods_ModpackDirectory(dir, sizeof(dir)) || Paths_MakeDirs(dir) ||
+        normal_settings_path(path, sizeof(path)))
+        return -1;
+    if (!access(path, 0)) return 0;
+    if ((size_t)snprintf(temporary, sizeof(temporary), "%s.tmp", path) >= sizeof(temporary) ||
+        !(file = fopen(temporary, "wb")))
+        return -1;
+    fprintf(file, "modpack=%s\n", pack);
+    Settings_VisitStoredNamed(normal_settings_line, file);
+    failed = ferror(file);
+    if (fclose(file)) failed = 1;
+    if (failed || rename(temporary, path)) {
+        remove(temporary);
+        return -1;
+    }
+    return 0;
+}
+typedef struct { char **keys; int count, room, failed; } KeyList;
+/* The `mod.` keys the restore removes before it puts the saved ones back. An
+ * enable flag `mod.<id>` that is 0 stays: off is the safe choice, and it is
+ * how a mod imported during the pack's session (Mods_Discover) stays off
+ * until the player turns it on, instead of following its manifest. */
+static void key_collect(const char *key, int value, void *context)
+{
+    KeyList *list = context;
+    if (strncmp(key, "mod.", 4) || list->failed) return;
+    if (!value && !strchr(key + 4, '.')) return;
+    if (list->count == list->room) {
+        int room = list->room ? list->room * 2 : 256;
+        char **grown = realloc(list->keys, (size_t)room * sizeof(*grown));
+        if (!grown) { list->failed = 1; return; }
+        list->keys = grown;
+        list->room = room;
+    }
+    if (!(list->keys[list->count] = strdup(key))) list->failed = 1;
+    else list->count++;
+}
+/* The packs' .settings-applied markers removed: each one's next launch is its first. */
+static void modpack_markers_remove(void)
+{
+    char dir[PATH_MAX_], path[PATH_MAX_];
+    DIR *d;
+    struct dirent *e;
+    if (Mods_ModpackDirectory(dir, sizeof(dir)) || !(d = opendir(dir))) return;
+    while ((e = readdir(d)))
+        if (Mods_ModpackNameValid(e->d_name) &&
+            (size_t)snprintf(path, sizeof(path), "%s/%s/.settings-applied", dir, e->d_name) < sizeof(path))
+            remove(path);
+    closedir(d);
+}
+/* At the start, before the mods' settings are read: when a pack's session
+ * saved the player's own settings and this launch does not read that pack
+ * (`pack`, NULL for none), they are put back. 1 when the session of `pack`
+ * goes on (its saved settings stay saved), else 0. */
+static int normal_settings_restore(const char *pack)
+{
+    char path[PATH_MAX_], line[512], *equals;
+    KeyList current = {0};
+    FILE *file;
+    int value;
+    if (normal_settings_path(path, sizeof(path)) || !(file = fopen(path, "rb"))) return 0;
+    if (!fgets(line, sizeof(line), file) || strncmp(line, "modpack=", 8)) line[0] = '\0';
+    line[strcspn(line, "\r\n")] = '\0';
+    if (pack && line[0] && !strcmp(line + 8, pack)) {
+        fclose(file);
+        return 1;
+    }
+    Settings_VisitStoredNamed(key_collect, &current);
+    if (current.failed) {   /* out of memory: try again at the next launch */
+        fclose(file);
+        for (int i = 0; i < current.count; i++) free(current.keys[i]);
+        free(current.keys);
+        return 0;
+    }
+    for (int i = 0; i < current.count; i++) {
+        Settings_RemoveStoredNamed(current.keys[i]);
+        free(current.keys[i]);
+    }
+    free(current.keys);
+    while (fgets(line, sizeof(line), file)) {
+        line[strcspn(line, "\r\n")] = '\0';
+        if (!strncmp(line, "mod.", 4) && (equals = strchr(line, '=')) && sscanf(equals + 1, "%d", &value) == 1) {
+            *equals = '\0';
+            Settings_SetStoredNamed(line, value);
+        }
+    }
+    fclose(file);
+    if (!Settings_Save()) {
+        fprintf(stderr, "memories-pc: %s\n", Settings_LastError());
+        return 0;   /* the file stays: the next launch puts them back again */
+    }
+    modpack_markers_remove();
+    remove(path);
+    say("the mod settings a modpack's launch had saved aside are back");
+    return 0;
+}
+/* Its mods' settings and load order, as exported: at every launch when it
+ * is locked, else at its first (no .settings-applied yet: Mods_Load turns
+ * all its mods on then, saves, and writes the marker). */
+static int modpack_first;            /* this launch is the unlocked pack's first */
+static char modpack_marker[PATH_MAX_];
+static void modpack_settings(const char *folder)
+{
+    char key[256];
+    const JsonValue *list = Json_Member(Json_Root(modpack_info), "mods");
+    snprintf(modpack_marker, sizeof(modpack_marker), "%s/.settings-applied", folder);
+    modpack_first = !modpack_locked && access(modpack_marker, 0) != 0;
+    if (!modpack_locked && !modpack_first) return;
+    for (int i = 0; i < Json_Count(list); i++) {
+        const JsonValue *mod = Json_At(list, i), *settings = Json_Member(mod, "settings");
+        const char *id = Json_String(Json_Member(mod, "id"), "");
+        if (!*id) continue;
+        if (Json_TypeOf(Json_Member(mod, "order")) == JSON_NUMBER && setting_key(key, sizeof(key), id, "order"))
+            Settings_SetStoredNamed(key, (int)Json_Number(Json_Member(mod, "order"), 0));
+        for (const JsonValue *v = Json_At(settings, 0); v; v = Json_Next(v))
+            if (Json_Name(v) && setting_key(key, sizeof(key), id, Json_Name(v)))
+                Settings_SetStoredNamed(key, (int)Json_Number(v, 0));
+    }
+}
+/* The selected modpack's folder, when there is one that exists: the scan
+ * then reads it alone (the normal mods folders wait for a launch without). */
+static int modpack_folder(char *out, size_t size)
+{
+    char name[128], dir[PATH_MAX_];
+    struct stat info;
+    if (!Mods_ModpackSelected(name, sizeof(name)) || Mods_ModpackDirectory(dir, sizeof(dir))) return 0;
+    if ((size_t)snprintf(out, size, "%s/%s", dir, name) >= size) return 0;
+    if (stat(out, &info) || !S_ISDIR(info.st_mode)) {
+        snprintf(modpack_problem, sizeof(modpack_problem), "The modpack %s is gone, so the normal mods were loaded.",
+                 name);
+        fprintf(stderr, "memories-pc: %s\n", modpack_problem);
+        return 0;
+    }
+    {
+        char path[PATH_MAX_], error[200], why[300];
+        snprintf(path, sizeof(path), "%s/modpack.json", out);
+        if (!access(path, 0)) {
+            if (!(modpack_info = Json_ParseFile(path, error, sizeof(error)))) {
+                snprintf(modpack_problem, sizeof(modpack_problem), "The modpack %s: modpack.json is damaged (%s), so the normal mods were loaded.", name, error);
+                fprintf(stderr, "memories-pc: %s\n", modpack_problem);
+                return 0;
+            }
+            if (!modpack_check(out, Json_Member(Json_Root(modpack_info), "files"), 0, NULL, NULL, NULL, why, sizeof(why))) {
+                snprintf(modpack_problem, sizeof(modpack_problem), "The modpack %s was modified: %s The normal mods were loaded.", name, why);
+                fprintf(stderr, "memories-pc: %s\n", modpack_problem);
+                Json_Free(modpack_info);
+                modpack_info = NULL;
+                return 0;
+            }
+            modpack_locked = Json_Bool(Json_Member(Json_Root(modpack_info), "locked"), 0);
+        }
+    }
+    /* The player's own mod settings aside before the pack writes any. */
+    if (!normal_settings_restore(name) && normal_settings_save(name)) {
+        snprintf(modpack_problem, sizeof(modpack_problem),
+                 "The modpack %s: your own mod settings could not be saved aside, so the normal mods were loaded.",
+                 name);
+        fprintf(stderr, "memories-pc: %s\n", modpack_problem);
+        Json_Free(modpack_info);
+        modpack_info = NULL;
+        modpack_locked = 0;
+        return 0;
+    }
+    modpack_settings(out);
+    snprintf(modpack_launched, sizeof(modpack_launched), "%s", name);
+    return 1;
 }
 
 int Mods_InstallDirectory(char *out, size_t size)
@@ -4394,26 +5581,549 @@ int Mods_Forget(int index)
 }
 int Mods_Removed(int index) { return at(index) && mods[index].removed; }
 
+/* --- a replay's mod set (recorder.c; notes/replays.md, Mods) ----------------
+ *
+ * A replay plays with the mods it was made with. What it says is registered before the mods are read
+ * (Recorder_Prepare: the ids, their hashes and kinds, the options), and what an installed mod does about it is
+ * decided here, when Mods_Load reads its manifest: a rule, replay_choice, and not a list, because whether a mod
+ * is look-only (Mods_LookOnly) is known only once it is parsed, and the mods that are installed are not known
+ * before. The mods the replay names are on; the others are off, except a look-only mod, which a replay from
+ * boot leaves as the player has it. Never undone: the process that played a replay keeps its mods until it
+ * ends (a settings reload runs Mods_Load again, and the rule says the same). */
+typedef struct {
+    char id[ID_MAX];
+    unsigned hash;
+    int has_hash;       /* an older file names the mods, with no hash */
+    int look;           /* recorded as look-only: listed, not compared on a play from boot */
+    int pictures;       /* recorded as a texture pack or named images (`F mod-pictures:`): they move the frames' hashes */
+    char version[64];
+    char target[24];    /* the target its code fingerprint is of, "" for a mod with no code or an older file */
+    unsigned code;
+} ReplayMod;
+typedef struct {
+    char key[256];   /* the settings' own limit (settings.c, MAX_KEY) */
+    int value;
+} ReplayOption;
+#define REPLAY_OPTIONS_MAX 4096
+static ReplayMod replay_mods[MODS_MAX];
+static ReplayOption replay_options[REPLAY_OPTIONS_MAX];
+static int replay_count, replay_held, replay_from_here, replay_changed, replay_option_count, replay_over,
+    replay_dropped;   /* entries of the file the bounds left out */
+
+void Mods_ReplayBegin(int from_here)
+{
+    replay_held = 1;
+    replay_over = 0;
+    replay_from_here = from_here != 0;
+    replay_count = replay_dropped = 0;
+}
+
+void Mods_ReplayOver(void) { replay_over = replay_held; }
+void Mods_ReplayPlaysAgain(void) { replay_over = 0; }
+
+const char *Mods_ReplayLockMessage(void)
+{
+    return replay_over ? "Mods cannot change after a replay: restart the game first (File > Stop replay)"
+                       : "Mods cannot change while a replay plays: File > Stop replay first";
+}
+
+int Mods_ReplayAdd(const char *id, unsigned hash, int has_hash, int look, const char *version, const char *code_target,
+                   unsigned code_hash)
+{
+    ReplayMod *entry;
+    int i;
+    if (!replay_held) return -1;
+    if (replay_count >= MODS_MAX || !id || !*id || strlen(id) >= ID_MAX ||
+        strspn(id, "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_-") != strlen(id)) {
+        replay_dropped++;   /* a mod's id is letters, digits, - and _: nothing a file makes up goes into a line or a key */
+        return -1;
+    }
+    for (i = 0; i < replay_count; i++) {
+        if (!strcmp(replay_mods[i].id, id)) return -1;   /* a file that repeats an id: the first says it */
+    }
+    entry = &replay_mods[replay_count++];
+    memset(entry, 0, sizeof(*entry));
+    copy_text(entry->id, sizeof(entry->id), id);
+    entry->hash = hash;
+    entry->has_hash = has_hash;
+    entry->look = look != 0;
+    copy_text(entry->version, sizeof(entry->version), version ? version : "");
+    if (code_target && *code_target && strlen(code_target) < sizeof(entry->target) &&
+        strspn(code_target, "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_-") == strlen(code_target)) {
+        copy_text(entry->target, sizeof(entry->target), code_target);
+        entry->code = code_hash;
+    }
+    /* The player's options of a mod the replay holds are not seen (a key the replay lacks reads as not set), and
+     * the mod's own writes during the play stay in the replay's copy (settings.h). A look-only mod of a play
+     * from boot stays the player's own. */
+    if (!entry->look || replay_from_here) {
+        char prefix[ID_MAX + 8], key[ID_MAX + 8];
+        snprintf(prefix, sizeof(prefix), "mod.%s.", id);
+        Settings_OverrideNamedPrefix(prefix);
+        snprintf(key, sizeof(key), "mod.%s", id);
+        Settings_OverrideNamed(key, 1);
+    }
+    return 0;
+}
+
+/* One of the replay's mod options (`mod.<id>.<key>` or `mod.<id>.order`), when its mod is one the replay holds. */
+int Mods_ReplaySetting(const char *key, int value)
+{
+    int i;
+    if (!key || strncmp(key, "mod.", 4)) return 0;
+    if (strlen(key) >= sizeof(replay_options[0].key) || replay_option_count >= REPLAY_OPTIONS_MAX) {
+        replay_dropped++;
+        return 0;
+    }
+    for (i = 0; i < replay_count; i++) {
+        size_t length = strlen(replay_mods[i].id);
+        int j;
+        if (strncmp(key + 4, replay_mods[i].id, length) || key[4 + length] != '.') continue;
+        if (replay_mods[i].look && !replay_from_here) return 0;
+        for (j = 0; j < replay_option_count; j++)
+            if (!strcmp(replay_options[j].key, key)) return 0;   /* the first of a repeated key stands */
+        if (!Settings_OverrideNamed(key, value)) {
+            replay_dropped++;   /* the settings' overlay is full */
+            return 0;
+        }
+        snprintf(replay_options[replay_option_count].key, sizeof(replay_options[0].key), "%s", key);
+        replay_options[replay_option_count++].value = value;
+        return 1;
+    }
+    return 0;
+}
+
+/* The recording said (`F mod-pictures:`) that this mod it names is a texture pack or has named images. */
+void Mods_ReplayPictures(const char *id)
+{
+    int i;
+    for (i = 0; replay_held && id && i < replay_count; i++)
+        if (!strcmp(replay_mods[i].id, id)) replay_mods[i].pictures = 1;
+}
+
+/* The file's options of an installed mod, once its manifest is read: one its declaration does not allow (the range,
+ * the choices) is played as the recording had it and said on stderr: the game that was recorded ran with it
+ * (Mods_Setting does not check a stored value either: a hand-edited settings.txt can hold anything, and a code mod
+ * copes with it), so any other value would be another game. An int that declares no range is not checked. */
+static void replay_check_options(int index)
+{
+    char prefix[ID_MAX + 8];
+    int i;
+    snprintf(prefix, sizeof(prefix), "mod.%s.", mods[index].id);
+    for (i = 0; i < replay_option_count; i++) {
+        const char *suffix;
+        int j, count = Mods_OptionCount(index);
+        if (strncmp(replay_options[i].key, prefix, strlen(prefix))) continue;
+        suffix = replay_options[i].key + strlen(prefix);
+        for (j = 0; j < count; j++) {
+            const JsonValue *spec = Mods_Option(index, j);
+            if (strcmp(suffix, Json_String(Json_Member(spec, "key"), ""))) continue;
+            {
+                const char *type = Json_String(Json_Member(spec, "type"), "int");
+                int declared = strcmp(type, "int") || Json_Member(spec, "min") || Json_Member(spec, "max");
+                if (declared && !Mods_OptionValid(index, j, replay_options[i].value))
+                    fprintf(stderr, "memories-pc: replay: mod %s: the option %s was %d, which its manifest does not allow; "
+                                    "played as recorded\n", mods[index].id, suffix, replay_options[i].value);
+            }
+            break;
+        }
+    }
+}
+
+/* --- mods that do not fit (mod_budget.h) ---------------------------------- *
+ *
+ * A refused mod is off for the run and says why, but it is not a failed one: its
+ * setting stays on for the day the refusal lapses, it stops no other change from being
+ * applied, and turning it on again in the window is asking to try again. */
+
+static int (*restart_game)(void);
+static unsigned running_build;
+static int refused_in_place;   /* Mods_RefuseApplying went on without the mod, no restart */
+
+void Mods_SetRestart(int (*restart)(void), unsigned build)
+{
+    restart_game = restart;
+    running_build = build;
+}
+
+static int refused_file(char *path, size_t size)
+{
+    return !Paths_User(path, size, "refused-mods.txt");
+}
+
+static void refuse(Mod *mod, const char *why)
+{
+    mod->refused = 1;
+    mod->restart = 1;   /* whatever turns it on again goes through a start */
+    copy_text(mod->refusal, sizeof(mod->refusal), why);
+    note(mod, "%s", why);
+}
+
+/* What an earlier start could not apply. */
+static void refuse_listed(void)
+{
+    char path[PATH_MAX_], why[512];
+    if (!refused_file(path, sizeof(path))) return;
+    for (int i = 0; i < mod_count; i++)
+        if (ModBudget_Refused(path, mods[i].id, mods[i].file_size, mods[i].file_time, running_build, why, sizeof(why)))
+            refuse(&mods[i], why);
+}
+
+/* In load order, so that what loads first gets in. */
+static void keep_to_budget(int *enabled, const int *order, int count)
+{
+    long long left = ModBudget_Bytes();
+    char error[160], why[160];
+    for (int i = 0; i < count; i++) {
+        Mod *mod = &mods[order[i]];
+        long long need = ModBudget_Need(mod->file_size);
+        if (!enabled[order[i]] || mod->broken) continue;
+        /* It may need one just refused: nothing is set aside for what will not load. */
+        if (!Mods_Compatible(order[i], enabled, error, sizeof(error))) continue;
+        if (need > left) {
+            enabled[order[i]] = 0;
+            mod->enabled = 0;
+            snprintf(why, sizeof(why), "too big for this device's memory: it needs about %lld MB and %lld MB are left for mods",
+                     need >> 20, left >> 20);
+            refuse(mod, why);
+            continue;
+        }
+        left -= need;
+    }
+}
+
+/* A mod that needs a refused one is off with it for the run, its setting left alone:
+ * ticked, it would stop every other change from being applied. Only for that reason:
+ * a mod that lacks anything else stays as it was. */
+static void off_with_refused(void)
+{
+    int wanted[MODS_MAX], with_refused[MODS_MAX], changed = 1;
+    char error[160];
+    while (changed) {
+        changed = 0;
+        for (int i = 0; i < mod_count; i++) {
+            wanted[i] = mods[i].enabled;
+            with_refused[i] = mods[i].enabled || mods[i].refused;
+        }
+        for (int i = 0; i < mod_count; i++) {
+            if (!wanted[i] || Mods_Compatible(i, wanted, error, sizeof(error)) ||
+                !Mods_Compatible(i, with_refused, error, sizeof(error)))
+                continue;
+            Mods_Compatible(i, wanted, error, sizeof(error));
+            if (mods[i].active) activate(i, 0);
+            mods[i].enabled = 0;
+            mods[i].refused = 1;
+            copy_text(mods[i].refusal, sizeof(mods[i].refusal), error);
+            note(&mods[i], "%s", error);
+            changed = 1;
+        }
+    }
+}
+
+int Mods_ReplayPosition(int index)
+{
+    int i;
+    if (order_as_played && index >= 0 && index < mod_count)
+        return mods[index].sequence > INT_MAX ? INT_MAX : (int)mods[index].sequence;
+    if (replay_held && index >= 0 && index < mod_count)
+        for (i = 0; i < replay_count; i++)
+            if (!strcmp(replay_mods[i].id, mods[index].id)) return i;
+    return INT_MAX;
+}
+
+const char *Mods_CodeTarget(void) { return OBJECT_LOADER_TARGET; }
+
+int Mods_ReplayHeld(void) { return replay_held; }
+int Mods_ReplayChanged(void) { return replay_changed; }
+
+/* What a replay says about an installed mod: -1 nothing (the player's own choice stands), else on or off. */
+static int replay_choice(int index)
+{
+    int i, look;
+    if (!replay_held) return -1;
+    look = Mods_LookOnly(index);
+    for (i = 0; i < replay_count; i++) {
+        if (strcmp(replay_mods[i].id, mods[index].id)) continue;
+        return replay_mods[i].look && look && !replay_from_here ? -1 : 1;
+    }
+    return look && !replay_from_here ? -1 : 0;
+}
+
+/* The player's own choice of a mod, as Mods_Load would read it without a replay (an environment variable
+ * aside). */
+static int replay_viewers_choice(int index)
+{
+    char key[256];
+    if (modpack_launched[0]) {
+        if (modpack_locked) return 1;
+        return setting_key(key, sizeof(key), mods[index].id, NULL) ? Settings_GetStoredNamed(key, 1) : 1;
+    }
+    return setting_key(key, sizeof(key), mods[index].id, NULL)
+        ? Settings_GetStoredNamed(key, mods[index].default_enabled) : mods[index].default_enabled;
+}
+
+/* How this game differs from what the replay was made with, a line a difference, one per mod, '\n' between:
+ * a mod it names that is not installed, did not start, or is another version; a mod that is on and the replay
+ * does not name. A look-only mod is not compared on a play from boot. Returns how many; a line that does not
+ * fit in `size` is left out whole. Called once the mods are loaded. */
+int Mods_ReplayDifferences(char *out, size_t size)
+{
+    int i, count = 0, previous;
+    size_t used = 0;
+    if (out && size) out[0] = '\0';
+    if (replay_held && replay_dropped) {
+        char line[160];
+        snprintf(line, sizeof(line), "%d entries of the file were left out (too many, too long, or not a mod's id)",
+                 replay_dropped);
+        count++;
+        if (out && size && strlen(line) + 2 <= size) {
+            snprintf(out, size, "%s", line);
+            used = strlen(line);
+        }
+    }
+    for (i = 0; replay_held && i < replay_count + mod_count; i++) {
+        char line[400];
+        int mod, named = i < replay_count;
+        const ReplayMod *entry = named ? &replay_mods[i] : NULL;
+        line[0] = '\0';
+        if (named) {
+            mod = by_id(entry->id);
+            if (mod < 0) {
+                if (entry->look && !replay_from_here) continue;   /* not compared from boot */
+                snprintf(line, sizeof(line), "mod %s %s: recorded, not installed here", entry->id, entry->version);
+            } else if (entry->look && !replay_from_here && (Mods_LookOnly(mod) || mods[mod].broken)) {
+                continue;   /* a look-only mod is not compared from boot, and one that does not load is not here */
+            } else if (!mods[mod].active && mods[mod].refused) {
+                /* Too big for this device, or it needs one that is (mod_budget.h): not a mod that waits. */
+                snprintf(line, sizeof(line), "mod %s %s: recorded, here it is refused: %s", entry->id, entry->version,
+                         mods[mod].refusal[0] ? mods[mod].refusal : "not enough memory");
+            } else if (!mods[mod].active) {
+                snprintf(line, sizeof(line), "mod %s %s: recorded, here it is %s", entry->id, entry->version,
+                         mods[mod].broken || mods[mod].failed ? "not working"
+                         : mods[mod].restart ? "waiting for a restart" : "off");
+            } else if (entry->has_hash && Mods_ReplayHash(mod) != entry->hash) {
+                snprintf(line, sizeof(line), "mod %s: recorded %08x %s, here %08x %s", entry->id, entry->hash,
+                         entry->version, Mods_ReplayHash(mod), Mods_Metadata(mod, "version"));
+            } else if (entry->target[0] && !strcmp(entry->target, Mods_CodeTarget()) && Mods_CodeHash(mod) != entry->code) {
+                snprintf(line, sizeof(line), "mod %s %s: its code is not the recorded one (%08x, here %08x)", entry->id,
+                         entry->version, entry->code, Mods_CodeHash(mod));
+            }
+        } else {
+            int j;
+            mod = i - replay_count;
+            if (!mods[mod].active || (Mods_LookOnly(mod) && !replay_from_here)) continue;
+            for (j = 0; j < replay_count && strcmp(replay_mods[j].id, mods[mod].id); j++) {}
+            if (j == replay_count) snprintf(line, sizeof(line), "mod %s: on here, not in the recording", mods[mod].id);
+        }
+        if (!line[0]) continue;
+        count++;
+        if (out && size) {
+            size_t length = strlen(line);
+            if (used + length + 2 <= size) {
+                snprintf(out + used, size - used, "%s%s", used ? "\n" : "", line);
+                used += length + (used ? 1 : 0);
+            }
+        }
+    }
+    /* The order the mods were put in place: the replay's, whatever the folders' order here. */
+    for (i = 0, previous = -1; replay_held && i < replay_count; i++) {
+        int mod = by_id(replay_mods[i].id);
+        char line[200];
+        if (mod < 0 || !mods[mod].active || replay_mods[i].look) continue;
+        if (previous >= 0 && mods[mod].sequence < mods[previous].sequence) {
+            snprintf(line, sizeof(line), "mods loaded in another order: %s before %s, recorded the other way round",
+                     mods[mod].id, mods[previous].id);
+            count++;
+            if (out && size && used + strlen(line) + 2 <= size) {
+                snprintf(out + used, size - used, "%s%s", used ? "\n" : "", line);
+                used += strlen(line) + (used ? 1 : 0);
+            }
+        }
+        previous = mod;
+    }
+    return count;
+}
+
+/* Whether the mod paints over the game's pictures: its manifest names `textures` or `assets` (a texture pack, named
+ * images). What they change is in the frames' hashes for the whole play, whatever the game computes. */
+int Mods_HasPictures(int index)
+{
+    const JsonValue *root;
+    const Mod *mod = at(index);
+    if (!mod || !mod->manifest) return 0;
+    root = Json_Root(mod->manifest);
+    return root && Json_TypeOf(root) == JSON_OBJECT && (Json_Member(root, "textures") || Json_Member(root, "assets"));
+}
+
+/* Once the mods are loaded: whether this game's texture packs and named images are not the recording's, which
+ * moves the hash of every frame it paints over (the out-of-step check compares none then: recorder.c). 1 with the
+ * ids of the mods, a space apart, in `out` (cut whole when it does not fit); else 0. A mod the recording names as
+ * one (`F mod-pictures:`) that is not here, or not on, or another hash; a mod of this kind that is on here and not in the
+ * recording. A mod that is not here and a file that does not say (from before the line): not known, so not this. */
+int Mods_ReplayPicturesDiffer(char *out, size_t size)
+{
+    int i, count = 0;
+    size_t used = 0;
+    if (out && size) out[0] = '\0';
+    for (i = 0; replay_held && i < replay_count + mod_count; i++) {
+        int mod, differs = 0;
+        if (i < replay_count) {
+            const ReplayMod *entry = &replay_mods[i];
+            mod = by_id(entry->id);
+            if (mod < 0 || mods[mod].broken) differs = entry->pictures;
+            else if (!entry->pictures && !Mods_HasPictures(mod)) continue;
+            else if (!mods[mod].active) differs = 1;
+            else if (entry->has_hash && Mods_ReplayHash(mod) != entry->hash) differs = 1;
+        } else {
+            int j;
+            mod = i - replay_count;
+            if (!mods[mod].active || !Mods_HasPictures(mod)) continue;
+            for (j = 0; j < replay_count && strcmp(replay_mods[j].id, mods[mod].id); j++) {}
+            differs = j == replay_count;
+        }
+        if (differs) {
+            const char *id = i < replay_count ? replay_mods[i].id : mods[mod].id;
+            size_t length = strlen(id);
+            count++;
+            if (out && size && used + length + 2 <= size) {
+                snprintf(out + used, size - used, "%s%s", used ? " " : "", id);
+                used += length + (used ? 1 : 0);
+            }
+        }
+    }
+    return count != 0;
+}
+
+/* Whether this mod changes nothing a replay's frames show, so that a replay made without it plays the same: no
+ * code, no data, no roster, nothing but metadata and `audio` (the replaced sound is mixed over the game's own,
+ * which keeps running underneath: replace.h). Not `textures` and not `assets`, which `allowed` leaves out: they
+ * count by their frames. A texture pack's colours are what the software GPU draws into VRAM (soft_gpu.c samples
+ * the pack's shadow for a replaced texel), and VRAM is hashed whole: the repo's x64-gate-textures duel replay,
+ * played with and without the pack, has 3114 of 4580 frame hashes apart. A StoreImage of a drawn area would carry
+ * those colours on into guest RAM; that replay shows none, its RAM the same with and without the pack at every
+ * checkpoint (player_replay_test.py, textures_do_not_reach_guest_ram; the 15 bytes once found apart at
+ * 0x801E006C are attributed to host stack bytes in the sound driver's request words, sound.h SD_COMMAND_CLEAR).
+ * Whether a pack should then be look-only is open. `assets` go through the same code (TexturePack_LoadAssets).
+ * An unknown key counts too: a needless "different mods" costs less than a silent divergence. */
+int Mods_LookOnly(int index)
+{
+    static const char *const allowed[] = {"id", "name", "version", "author", "description", "api", "min_api", "restart",
+                                          "enabled", "legacy_setting", "replay_data", "settings", "audio"};
+    static const char *const folders[] = {"duelists", "decks", "drops", "portraits"};
+    const JsonValue *root, *member;
+    const Mod *mod = at(index);
+    size_t i, k;
+    if (!mod || !mod->manifest || Mods_HasCode(index) || mod->library[0] || mod->fusions.found || mod->fusions.filled ||
+        mod->cards.found || mod->cards.filled)
+        return 0;
+    root = Json_Root(mod->manifest);
+    if (!root || Json_TypeOf(root) != JSON_OBJECT) return 0;
+    for (member = Json_At(root, 0); member; member = Json_Next(member)) {
+        const char *name = Json_Name(member);
+        for (k = 0; k < sizeof(allowed) / sizeof(allowed[0]); k++) if (name && !strcmp(name, allowed[k])) break;
+        if (k == sizeof(allowed) / sizeof(allowed[0])) return 0;
+    }
+    /* A roster is four folders beside the manifest, with no key at all (read_manifest). */
+    for (i = 0; i < sizeof(folders) / sizeof(folders[0]); i++) {
+        char folder[PATH_MAX_];
+        if (snprintf(folder, sizeof(folder), "%s/%s", mod->directory, folders[i]) < (int)sizeof(folder) &&
+            !access(folder, R_OK))
+            return 0;
+    }
+    return 1;
+}
+
+/* A hash of what this mod puts on the disc, from what its own files hold (the disc regions' and the models'
+ * content, the patches' bytes): nothing that depends on the other mods, such as where a region lands. Made when
+ * the files were mapped; nothing is read here. */
+unsigned Mods_DataHash(int index)
+{
+    unsigned hash = 2166136261u;
+    int i;
+    for (i = 0; i < region_count; i++) {
+        if (regions[i].mod != index) continue;
+        hash = hash_bytes(hash, &regions[i].hash, sizeof(regions[i].hash));
+        hash = hash_bytes(hash, &regions[i].sectors, sizeof(regions[i].sectors));
+    }
+    for (i = 0; i < patch_count; i++) {
+        if (patches[i].mod != index) continue;
+        hash = hash_bytes(hash, &patches[i].offset, sizeof(patches[i].offset));
+        hash = hash_bytes(hash, patches[i].bytes, (size_t)patches[i].length);
+    }
+    for (i = 0; i < model_count; i++) {
+        if (models[i].mod != index) continue;
+        hash = hash_bytes(hash, &models[i].hash, sizeof(models[i].hash));
+        hash = hash_bytes(hash, &models[i].size, sizeof(models[i].size));
+        hash = hash_bytes(hash, &models[i].geometry, sizeof(models[i].geometry));
+        hash = hash_bytes(hash, &models[i].pages, sizeof(models[i].pages));
+    }
+    return hash;
+}
+void Mods_RefuseApplying(const char *id, const char *why)
+{
+    int index = by_id(id);
+    char path[PATH_MAX_], text[512];
+    if (index < 0) return;
+    say("%s: refused: %s", id, why);
+    snprintf(text, sizeof(text), "%s: turn it on to try again", why);
+    /* Never while a replay is held: Recorder_Prepare has taken the request to play it, so a
+     * restart would come up without the play. It goes on without the mod, and the replay's
+     * differences say so (Mods_ReplayDifferences). Nor is the refusal written down then: the
+     * replay's mods are not the player's, and refused-mods.txt would leave the mod out of the
+     * player's own starts until it is turned on again. A recording from boot runs the player's
+     * own mods, so it writes the line (the restart that records again leaves the mod out). */
+    if (!replay_held && refused_file(path, sizeof(path)) &&
+        ModBudget_Refuse(path, id, mods[index].file_size, mods[index].file_time, running_build, text) &&
+        restart_game && !ModBudget_Restarted(path) && ModBudget_SetRestarted(path, 1) && ModBudget_Restarted(path))
+        restart_game();
+    /* No restart: no room to say so, this is the start after one, a replay plays, or the restart
+     * did not happen. On without it; main.c asks Mods_RefusedInPlace once the cards are built. */
+    refused_in_place++;
+    activate(index, 0);
+    mods[index].enabled = 0;
+    refuse(&mods[index], text);
+    off_with_refused();
+}
+
+void Mods_Applied(void)
+{
+    char path[PATH_MAX_];
+    if (refused_file(path, sizeof(path))) ModBudget_SetRestarted(path, 0);
+}
+
+int Mods_Refused(int index) { return at(index) && mods[index].refused; }
+int Mods_RefusedInPlace(void) { return refused_in_place; }
+
 void Mods_Load(void)
 {
     const char *all = getenv("MEMORIES_MODS");
     char path[PATH_MAX_];
-    int i, enabled[MODS_MAX], order[MODS_MAX], count, first = !scanned;
+    int i, enabled[MODS_MAX], order[MODS_MAX], count, first = !scanned, forced;
     char error[160];
+    replay_changed = 0;
+    Mods_HoldModuleNotes(1);   /* the module notes once every mod has started (refresh_module_notes) */
     if (!scanned) {
         const char *named = getenv("MEMORIES_MODS_DIR");
         scanned = 1;
         if (named && *named) {
+            normal_settings_restore(NULL);
             scan(named, "installed");
             scan_folder(1);
+        } else if (modpack_folder(path, sizeof(path))) {
+            /* A modpack: its mods alone (the Modpack tab; which are on: below). */
+            scan(path, "installed");
+            say("modpack %s: %s", modpack_launched, path);
         } else {
+            normal_settings_restore(NULL);   /* before a mod's setting is read */
             if (!Paths_Program(path, sizeof(path), "mods")) scan(path, "shipped");
             scan_folder(0);
             if (!Paths_User(path, sizeof(path), "mods")) scan(path, "installed");
         }
         for (i = 0; i < mod_count; i++) {
+            Loading_Step("Checking mods", (unsigned)i, (unsigned)mod_count);
             if (!Mods_CheckManifest(i, error, sizeof(error))) { mods[i].broken = 1; note(&mods[i], "%s", error); }
         }
+        refuse_listed();
         say("%d mods found", mod_count);
     }
     for (i = 0; i < mod_count; i++) {
@@ -4423,11 +6133,48 @@ void Mods_Load(void)
         char key[256];
         int want;
         want = mods[i].enabled;
-        if (setting_key(key, sizeof(key), mods[i].id, NULL)) want = Settings_GetNamed(key, want);
+        if (modpack_launched[0]) {
+            /* A locked pack's mods are all on, at every launch; an unlocked
+             * one's at its first launch, written down (a mod.<id> 0 from the
+             * normal settings would else turn it off at the second), and
+             * after that as the player left them, on by default. */
+            if (modpack_locked || (first && modpack_first)) {
+                want = 1;
+                if (setting_key(key, sizeof(key), mods[i].id, NULL)) Settings_SetStoredNamed(key, 1);
+            } else if (setting_key(key, sizeof(key), mods[i].id, NULL))
+                want = Settings_GetNamed(key, 1);
+        } else if (setting_key(key, sizeof(key), mods[i].id, NULL)) want = Settings_GetNamed(key, want);
+        /* A replay playing (Mods_ReplayBegin) says which mods are on, the mods it names and those it does not:
+         * decided here, per mod, once its manifest is read, because whether a mod is look-only is known only
+         * then. A modpack's own choice and the saved setting are what it is compared with. */
+        if ((forced = replay_choice(i)) >= 0) {
+            if (forced != (environment_choice(mods[i].id, replay_viewers_choice(i)) != 0)) replay_changed++;
+            want = forced;
+            if (setting_key(key, sizeof(key), mods[i].id, NULL)) Settings_OverrideNamed(key, forced);
+            if ((environment_choice(mods[i].id, want) != 0) != want)
+                fprintf(stderr, "memories-pc: replay: the variable MEMORIES_MOD_%s beats the replay's choice for it\n",
+                        mods[i].id);
+        }
         want = environment_choice(mods[i].id, want) != 0;
         if (all && (!strcmp(all, "0") || !strcmp(all, "off"))) want = 0;
+        if (mods[i].refused) want = 0;
+        if (replay_held && want && !Mods_LookOnly(i)) {
+            /* Whatever turned it on (the replay's list, a file that called it look-only, a variable): while a replay
+             * is held its options are the replay's and what it writes stays there, never the player's stored ones.
+             * A look-only mod has no code to write, and keeps the player's options. */
+            char prefix[ID_MAX + 8];
+            snprintf(prefix, sizeof(prefix), "mod.%s.", mods[i].id);
+            Settings_OverrideNamedPrefix(prefix);
+            replay_check_options(i);
+        }
         mods[i].enabled = want;
         enabled[i] = want;
+    }
+    if (first && modpack_first) {
+        /* What the pack's first launch wrote is kept before the marker says
+         * it was: a launch that never saves would else lose it. */
+        FILE *marker;
+        if (Settings_Save() && (marker = fopen(modpack_marker, "wb"))) fclose(marker);
     }
     for (i = 0; i < mod_count; i++) if (enabled[i] && !Mods_Compatible(i, enabled, error, sizeof(error))) {
         note(&mods[i], "%s", error); enabled[i] = 0;
@@ -4440,12 +6187,19 @@ void Mods_Load(void)
         for (i = 0; i < mod_count; i++) if (enabled[i] && !placed[i]) { note(&mods[i], "%s", error); enabled[i] = 0; }
     }
     if (first) {
+        keep_to_budget(enabled, order, count);
+        off_with_refused();
+        for (i = 0; i < mod_count; i++) if (mods[i].refused) enabled[i] = 0;
+    }
+    if (first) {
         preparing_data = 1;
         for (i = 0; i < count; i++) {
             int current = order[i];
             if (!enabled[current] || mods[current].broken) continue;
+            Loading_Step("Preparing mods", (unsigned)i, (unsigned)count);
             if (!apply_overrides(&mods[current], current)) mods[current].failed = 1;
             else mods[current].data_prepared = 1;
+            Loading_Step("Preparing mods", (unsigned)i + 1, (unsigned)count);
         }
         preparing_data = 0;
         for (;;) {
@@ -4489,6 +6243,7 @@ void Mods_Load(void)
             note(&mods[current], "waits for a restart: %s, which it requires, is applied at the next launch", mods[j].name);
             continue;
         }
+        Loading_Step("Starting mods", (unsigned)i, (unsigned)count);
         for (j = 0; j < mod_count; j++) active[j] = mods[j].active;
         active[current] = 1;
         if (!Mods_Compatible(current, active, error, sizeof(error))) {
@@ -4521,6 +6276,7 @@ void Mods_Load(void)
         loaded_count = 0;
         for (i = 0; i < count; i++) if (mods[order[i]].active) loaded[loaded_count++] = order[i];
     }
+    Mods_HoldModuleNotes(0);
 }
 
 int Mods_LoadedCount(void) { return loaded_count; }
@@ -4533,7 +6289,10 @@ void Mods_Shutdown(void)
      * frame and reset hooks stop: the process is on its way out, and a hook
      * may free what the callbacks use. The caller stops the clock first. */
     shut_down = 1;
-    for (i = 0; i < mod_count; i++) Mods_ClearHooks(i);
+    for (i = 0; i < mod_count; i++) {
+        Mods_ClearHooks(i);
+        ModelRows_Clear(i);
+    }
     for (i = 0; i < mod_count; i++) {
         if (mods[i].initialized && mods[i].hooks.shutdown) mods[i].hooks.shutdown();
     }
@@ -4550,16 +6309,35 @@ const char *Mods_Id(int mod) { return at(mod) ? mods[mod].id : ""; }
 const char *Mods_Name(int mod) { return at(mod) ? mods[mod].name : ""; }
 const char *Mods_Status(int mod) { return at(mod) ? mods[mod].status : ""; }
 int Mods_Enabled(int mod) { return at(mod) ? mods[mod].enabled : 0; }
+
+size_t Mods_EnabledLine(char *out, size_t size)
+{
+    size_t needed = 0;
+    int mod;
+    if (out && size) out[0] = '\0';
+    for (mod = 0; mod < mod_count; mod++) {
+        int room = out && size > needed;
+        if (!mods[mod].enabled) continue;
+        needed += (size_t)snprintf(room ? out + needed : NULL, room ? size - needed : 0, "%s%s", needed ? " " : "", mods[mod].id);
+    }
+    return needed;
+}
 int Mods_RequiresRestart(int mod) { return at(mod) ? mods[mod].restart : 0; }
 
 void Mods_SetEnabled(int mod, int enabled)
 {
     char key[256];
-    if (!at(mod)) return;
+    if (!at(mod) || replay_held) return;   /* a replay's mods stay on until the game restarts */
     enabled = enabled != 0;
     /* Unchanged, nothing is written: the choice stored stays, even when an
      * environment variable overrides it for this run. */
     if (mods[mod].enabled == enabled) return;
+    if (enabled && mods[mod].refused) {
+        /* The player's way out: the next start tries it. */
+        char path[PATH_MAX_];
+        if (refused_file(path, sizeof(path))) ModBudget_Forget(path, mods[mod].id);
+        mods[mod].refused = 0;
+    }
     if (setting_key(key, sizeof(key), mods[mod].id, NULL)) Settings_SetNamed(key, enabled);
     mods[mod].enabled = enabled;
     /* A mod that could not go in place (a replacement file missing, say) is
@@ -4587,14 +6365,45 @@ void Mods_SetEnabled(int mod, int enabled)
 void Mods_VisitCards(void (*visit)(const char *id, const char *directory, const struct JsonValue *cards, void *context),
                      void *context)
 {
-    int i;
+    int i, no_memory = 0;
     /* In load order, as every other table reads the mods (Mods_Loaded):
      * where two replace one card the later one wins, and the copies take
      * their ids in that order. Cards_Build runs once, after the first load. */
     for (i = 0; i < loaded_count; i++) {
-        const Mod *mod = &mods[loaded[i]];
-        if (mod->active && Json_Count(mod->cards)) visit(mod->id, mod->directory, mod->cards, context);
+        Mod *mod = &mods[loaded[i]];
+        if (!mod->active || !mod->cards.filled) continue;
+        mod->cards_read = Mods_CardsDocument(loaded[i], &no_memory);
+        if (mod->cards_read) {
+            visit(mod->id, mod->directory, Json_Root(mod->cards_read), context);
+            continue;
+        }
+        if (no_memory) {
+            Mods_RefuseApplying(mod->id, "not enough memory for its cards");
+            continue;
+        }
+        /* The file changed or went since the scan. Never active without its cards:
+         * the tables that name them are read after this. */
+        activate(loaded[i], 0);
+        mod->enabled = 0;
+        refuse(mod, "cards: cannot read them from its mod.json");
+        off_with_refused();
     }
+}
+void Mods_CardsRelease(void)
+{
+    for (int i = 0; i < mod_count; i++) {
+        Json_Free(mods[i].cards_read);
+        mods[i].cards_read = NULL;
+    }
+}
+JsonDocument *Mods_CardsDocument(int index, int *no_memory)
+{
+    char path[PATH_MAX_], error[128];
+    if (no_memory) *no_memory = 0;
+    if (!at(index) || !mods[index].cards.found ||
+        snprintf(path, sizeof(path), "%s/mod.json", mods[index].directory) >= (int)sizeof(path))
+        return NULL;
+    return Json_ParseDeferred(path, &mods[index].cards, error, sizeof(error), no_memory);
 }
 
 void Mods_VisitManifests(void (*visit)(const char *id, const char *directory,
@@ -4607,15 +6416,44 @@ void Mods_VisitManifests(void (*visit)(const char *id, const char *directory,
     }
 }
 
+/* The "default" the mod's own "settings" declare for `key`: `fallback` when
+ * the mod declares the key without one (or not at all). This is what the
+ * Mods window shows until the player changes the setting, so it is what the
+ * game must read too. A key declared twice refuses the whole mod
+ * (Mods_CheckManifest); were one to get here, the first entry that gives a
+ * "default" answers for both, as Mods_OptionValue does through here. One
+ * linear walk of the list: Json_At from the start for each entry would be
+ * quadratic, and this runs for every element of a card drawn. */
+static int declared_default(int mod, const char *key, int fallback)
+{
+    const JsonValue *spec;
+    for (spec = Json_At(Json_Member(Mods_Manifest(mod), "settings"), 0); spec; spec = Json_Next(spec)) {
+        const JsonValue *value = Json_Member(spec, "default");
+        if (value && !strcmp(key, Json_String(Json_Member(spec, "key"), ""))) return (int)Json_Number(value, 0);
+    }
+    return fallback;
+}
+
 int Mods_Setting(const char *id, const char *key, int fallback)
 {
     char name[256];
     const char *text;
-    if (by_id(id) < 0 || !key || !*key) return fallback;
+    int mod = by_id(id), stored;
+    if (mod < 0 || !key || !*key) return fallback;
     text = environment_name(name, sizeof(name), id, key) ? getenv(name) : NULL;
     if (text && *text) return (int)strtol(text, NULL, 0);
-    if (!setting_key(name, sizeof(name), id, key)) return fallback;
-    return Settings_GetNamed(name, fallback);
+    /* What the player stored, 0 included. The settings keep no "is it there"
+     * question, so ask twice with fallbacks no stored value equals: both come
+     * back as asked only when nothing is stored. */
+    if (setting_key(name, sizeof(name), id, key)) {
+        stored = Settings_GetNamed(name, INT_MIN);
+        if (stored != INT_MIN || Settings_GetNamed(name, INT_MAX) != INT_MAX) return stored;
+    }
+    /* Nothing stored, nothing in the environment: the "default" the mod
+     * declares for the key, and the caller's fallback for a key it declares
+     * none for (an undeclared knob of a code mod, or a declared one with no
+     * "default" -- a card entry's count_setting then keeps its "count"). */
+    return declared_default(mod, key, fallback);
 }
 
 void Mods_Note(const char *id, const char *format, ...)
@@ -4659,12 +6497,45 @@ void Mods_Reset(void)
     }
 }
 
+long Mods_EachFusion(const char *id, int (*each)(const JsonValue *, long, void *), void *context, char *error,
+                     size_t error_size)
+{
+    int index = by_id(id);
+    char path[PATH_MAX_];
+    if (index < 0 || !mods[index].fusions.found ||
+        snprintf(path, sizeof(path), "%s/mod.json", mods[index].directory) >= (int)sizeof(path))
+        return 0;
+    return Json_EachElement(path, &mods[index].fusions, each, context, error, error_size);
+}
+unsigned Mods_FusionsHash(int index) { return at(index) && mods[index].fusions.filled ? mods[index].fusions.hash : 0; }
+unsigned Mods_CardsHash(int index) { return at(index) && mods[index].cards.filled ? mods[index].cards.hash : 0; }
+long Mods_FusionsSize(int index) { return at(index) && mods[index].fusions.found ? mods[index].fusions.end - mods[index].fusions.start : 0; }
 const JsonValue *Mods_Manifest(int index) { return at(index) ? Json_Root(mods[index].manifest) : NULL; }
 const char *Mods_Metadata(int index, const char *key) { return Json_String(Json_Member(Mods_Manifest(index), key), ""); }
 const char *Mods_Directory(int index) { return at(index) ? mods[index].directory : ""; }
 const char *Mods_Origin(int index) { return at(index) ? mods[index].origin : ""; }
 int Mods_Active(int index) { return at(index) && mods[index].active; }
 int Mods_Failed(int index) { return at(index) && (mods[index].broken || mods[index].failed); }
+/* What a replay needs of a code mod's own data (mods.h): metadata and a clock, never a thing the mod does. */
+int Mods_ReplayDataOptOut(int index) { return at(index) && !mods[index].replay_data; }
+
+unsigned Mods_ReplayDataReadCount(int index) { return at(index) ? mods[index].data_read_count : 0; }
+
+const ModsDataRead *Mods_ReplayDataReadAt(int index, unsigned which)
+{
+    return at(index) && which < mods[index].data_read_count ? &mods[index].data_reads[which] : NULL;
+}
+
+int Mods_ReplayDataReadOverflow(int index) { return at(index) && mods[index].data_read_overflow; }
+
+/* The same for a test, which has no code mod to open a file: what host_open_data tells note_data_open. */
+void Mods_ReplayDataNoteOpen(int index, const char *relative, const char *path, const char *mode, int opened)
+{
+    if (at(index) && relative && path && mode) note_data_open(&mods[index], relative, path, mode, opened);
+}
+
+void Mods_ReplayDataHook(void (*hook)(const char *id, int opt_out)) { replay_data_hook = hook; }
+
 int Mods_HasCode(int index) { return at(index) && Manifest_HasCode(Mods_Manifest(index)); }
 
 unsigned Mods_CodeHash(int index) { return at(index) ? mods[index].code_hash : 0; }

@@ -16,6 +16,8 @@
 #include "pc/debug/profile.h"
 #include "pc/compat/signal.h"
 #include "pc/audio/spu.h"
+#include "pc/audio/fifo.h"
+#include "pc/render/soft_gpu.h"
 #include "controls_runtime.h"
 #include "settings.h"
 #include <pthread.h>
@@ -38,7 +40,8 @@ static void (*tick_handler)(uint64_t, uint64_t);
 static volatile int rate = 100;
 static uint64_t real_prev, virtual_now, next_vblank;
 static unsigned virtual_remainder; /* hundredths of a microsecond a rate other than 100% left over */
-static volatile unsigned vblank_period = 16683;
+#define VBLANK_PERIOD 16683 /* NTSC; a vsynced present re-phases the real-time clock's to the display */
+static volatile unsigned vblank_period = VBLANK_PERIOD;
 static volatile int step_pending;
 static float present_refresh;
 static int present_cap;           /* frames per second; 0 display refresh; -1 every frame */
@@ -64,22 +67,102 @@ static volatile int watchdog_reported;
  * the frames are then shown at the game speed (pace(), which only sleeps),
  * and pause and frame step work; headless runs flat out. */
 static int deterministic_dump, deterministic_asked, deterministic_paced;
+/* Asked for at run time (Platform_SetVirtualClock): a replay records or plays. */
+static int clock_requested;
+static int headless_run;
+static void (*clock_rebase)(uint64_t);
 static volatile uint64_t deterministic_last_wait; /* real time the game last waited for a VBlank */
 static uint64_t pace_next;                         /* real time the next paced VBlank is due */
 static int controlled;                             /* a control client decides (Platform_ControlAttach) */
 
 static int virtual_clock(void)
 {
-    return deterministic_asked || (deterministic_dump && rate == -1);
+    return deterministic_asked || clock_requested || (deterministic_dump && rate == -1);
 }
 #define DETERMINISTIC_STEP 1000
 #define DETERMINISTIC_SPIN 1000000 /* real us outside a wait before the timer steps a spinning game */
+
+static int deterministic_env(void)
+{
+    const char *asked = getenv("MEMORIES_DETERMINISTIC");
+    return asked && *asked && strcmp(asked, "0") != 0;
+}
 
 static uint64_t now_us(void)
 {
     struct timespec now;
     clock_gettime(CLOCK_MONOTONIC, &now);
     return (uint64_t)now.tv_sec * 1000000u + (uint64_t)now.tv_nsec / 1000u;
+}
+
+/* The silent sink under MEMORIES_DETERMINISTIC=1 (Platform_StartSilentAudio):
+ * no mixer thread. A thread paced by the host's clock mixed as much as real
+ * time allowed, while the game ran flat out on virtual time, so the voice
+ * levels the sound driver reads (SpuGetKeyStatus, SpuGetVoiceEnvelope) had
+ * moved a different amount at the same game instant in each run: a voice
+ * finished its release a tick earlier in one, the driver freed and reused
+ * its note records in another order, and two lockstep runs parted in the
+ * driver's memory (0x801E0380.., 0x801E15D8..0x801E1B0F). Here the SPU is
+ * mixed on the game thread as virtual time passes, 44.1 frames for each
+ * 1 ms step, before the step's tick runs the sound driver (a step the
+ * interrupt clock's handler takes only owes its frames, which the next step
+ * on the game thread mixes before its own tick). The fraction of
+ * a frame still owed goes in the save state ("platform-mixer"), since
+ * virtual time itself is the process's. */
+static void (*stepped_mixer)(int16_t *, size_t);
+static FILE *stepped_dump;    /* MEMORIES_DUMP_AUDIO, written as it is mixed */
+static uint32_t mix_fraction; /* ten-thousandths of a frame owed, below one frame */
+static uint32_t mix_owed;     /* whole frames owed: held (a save state), or stepped from the timer */
+
+/* The stepped mixer to a device (Platform_SetSteppedAudio): while a replay
+ * records or plays, the game thread mixes as above and an audio device's
+ * thread (or the silent sink's) plays those frames from a FIFO (fifo.h)
+ * instead of mixing them itself, so what the sound driver reads of the
+ * voices moves with the game's time, not with when the device asks. */
+static void (*thread_mix)(int16_t *, size_t); /* what a device or sink thread mixes (Platform_AudioThreadStarted) */
+static int stepped_wanted;                    /* a replay asked for it */
+static int stepped_by_request;                /* stepped_mixer is thread_mix through the FIFO */
+static AudioFifoGate fifo_gate;               /* the threads play the FIFO, or mix (fifo.h) */
+static AudioFifo audio_fifo;
+static int sink_drains;                       /* the silent sink's thread drains it, not a device */
+static int fast_forward;                      /* a replay's seek runs: the FIFO gets no frames (Platform_SetFastForward) */
+
+static void mix_owe(unsigned us)
+{
+    uint32_t total = mix_fraction + 441u * us; /* 44100 frames a second */
+    mix_owed += total / 10000u;
+    mix_fraction = total % 10000u;
+}
+
+static void mix_owed_frames(void)
+{
+    static int16_t buffer[256 * 2];
+    static unsigned unflushed;
+    if (Spu_Held()) return; /* a save state is being taken or applied: the frames stay owed */
+    while (mix_owed) {
+        size_t count = mix_owed < 256 ? mix_owed : 256;
+        stepped_mixer(buffer, count);
+        mix_owed -= (uint32_t)count;
+        if (stepped_by_request && !fast_forward) AudioFifo_Push(&audio_fifo, buffer, count);
+        if (stepped_dump) {
+            fwrite(buffer, sizeof(int16_t) * 2, count, stepped_dump);
+            unflushed += (unsigned)count;
+            if (unflushed >= 256) { /* as often as the thread flushed, so a killed run loses as little */
+                fflush(stepped_dump);
+                unflushed = 0;
+            }
+        }
+    }
+}
+
+/* One virtual step's mix. `here` is zero where the step runs in the
+ * interrupt clock's handler (MEMORIES_CLOCK=interrupt), which only owes the
+ * frames; the next step on the game thread mixes them. */
+static void mix_step(int here)
+{
+    if (!stepped_mixer) return;
+    mix_owe(DETERMINISTIC_STEP);
+    if (here) mix_owed_frames();
 }
 
 static void deliver_vblank(void)
@@ -121,6 +204,7 @@ static void advance(uint64_t real_now, uintptr_t eip)
             static unsigned reported_count, steps;
             unsigned i;
             virtual_now += DETERMINISTIC_STEP;
+            mix_step(cooperative);
             if (tick_handler) tick_handler(virtual_now, virtual_now);
             steps++;
             for (i = 0; i < reported_count && reported[i] != eip; i++) {}
@@ -177,6 +261,26 @@ static void advance(uint64_t real_now, uintptr_t eip)
     }
 }
 
+/* A clock pass is a few hundred bytes deep (about 300 measured over a duel),
+ * and the game's VBlank handler may go deeper. */
+#define SERVICE_SCRUB_BYTES 8192u
+
+int Platform_DeadStackScrubbable(const void *frame, size_t bytes)
+{
+    uintptr_t here = (uintptr_t)frame;
+    /* Well clear of the stack's guard pages, and inside it. */
+    return cooperative && here >= MEMORIES_GAME_STACK_BASE + 0x20000u + bytes &&
+           here < MEMORIES_GAME_STACK_BASE + MEMORIES_GAME_STACK_SIZE;
+}
+
+void Platform_ScrubGameStackBelow(uintptr_t sp, size_t bytes)
+{
+    uintptr_t floor_ = MEMORIES_GAME_STACK_BASE + 0x20000u, low;
+    if (!cooperative || sp <= floor_ || sp > MEMORIES_GAME_STACK_BASE + MEMORIES_GAME_STACK_SIZE) return;
+    low = sp - floor_ > bytes ? sp - bytes : floor_;
+    memset((void *)low, 0, sp - low);
+}
+
 /* The cooperative clock's service point: the time now, and whatever it owes. */
 static int servicing; /* inside advance(): the handlers it runs are the game's interrupt code */
 static void service(void)
@@ -191,6 +295,13 @@ static void service(void)
     servicing--;
     sigprocmask(SIG_SETMASK, &previous, NULL);
 }
+
+/* The interrupt clock's tick is running (on_tick): the software GPU makes
+ * no frozen copy there (soft_gpu.h, SoftGpu_InTick), and the card art cache
+ * only reads memory there (card_art_cache.h, Platform_InInterrupt). */
+static volatile int ticking;
+
+int Platform_InInterrupt(void) { return ticking != 0; }
 
 static void on_tick(uintptr_t eip, void *context)
 {
@@ -218,7 +329,9 @@ static void on_tick(uintptr_t eip, void *context)
 #else
     (void)context;
 #endif
+    ticking++;
     advance(real_now, eip);
+    ticking--;
 }
 
 #ifndef _WIN32
@@ -237,6 +350,27 @@ static void on_alarm(int number, siginfo_t *info, void *context)
  * backend has finished creating its own with the signal masked. With the
  * game's interrupt code running on a driver thread the main thread stalls
  * on that driver's locks. The process-wide timer is only a fallback. */
+/* The software GPU's deferred raster holds the tick off while it works on
+ * what it keeps back (soft_gpu.h, SoftGpu_HoldClock); it nests the calls
+ * itself, so the mask it found is put back as it was. */
+static sigset_t gpu_mask;
+
+static unsigned long long gpu_clock(void) { return now_us(); }
+
+static int gpu_in_tick(void) { return ticking != 0; }
+
+static void hold_clock_for_gpu(int hold)
+{
+    sigset_t set;
+    if (hold) {
+        sigemptyset(&set);
+        sigaddset(&set, SIGALRM);
+        sigprocmask(SIG_BLOCK, &set, &gpu_mask);
+    } else {
+        sigprocmask(SIG_SETMASK, &gpu_mask, NULL);
+    }
+}
+
 int Platform_StartTimers(void (*tick)(uint64_t, uint64_t), void (*vblank)(void))
 {
 #ifndef _WIN32
@@ -249,15 +383,14 @@ int Platform_StartTimers(void (*tick)(uint64_t, uint64_t), void (*vblank)(void))
 #endif
     tick_handler = tick;
     vblank_handler = vblank;
+    SoftGpu_Clock = gpu_clock; /* the deferred raster's settles, timed (SoftGpuDeferredStats) */
     /* The virtual clock (above). The frame-dump combination is kept as it
      * was; MEMORIES_DETERMINISTIC=1 alone needs neither a dump nor speed -1. */
     deterministic_dump = (getenv("MEMORIES_HEADLESS") != NULL || getenv("MEMORIES_DETERMINISTIC") != NULL) &&
                          (getenv("MEMORIES_DUMP_FRAME") != NULL || getenv("MEMORIES_DUMP_FRAMES") != NULL);
-    {
-        const char *asked = getenv("MEMORIES_DETERMINISTIC");
-        deterministic_asked = asked && *asked && strcmp(asked, "0") != 0;
-        deterministic_paced = deterministic_asked && getenv("MEMORIES_HEADLESS") == NULL;
-    }
+    deterministic_asked = deterministic_env();
+    headless_run = getenv("MEMORIES_HEADLESS") != NULL;
+    deterministic_paced = (deterministic_asked || clock_requested) && !headless_run;
     last_vsync_real = now_us();
     {
         const char *watchdog = getenv("MEMORIES_WATCHDOG");
@@ -277,6 +410,8 @@ int Platform_StartTimers(void (*tick)(uint64_t, uint64_t), void (*vblank)(void))
         if (!cooperative) {
             fprintf(stderr, "memories-pc: interrupt clock%s\n",
                     clock && *clock ? " (MEMORIES_CLOCK=interrupt)" : ", which MEMORIES_PROFILE samples from");
+            SoftGpu_HoldClock = hold_clock_for_gpu;
+            SoftGpu_InTick = gpu_in_tick;
         }
     }
 #ifdef _WIN32
@@ -365,6 +500,49 @@ int Platform_VirtualClock(void)
     return virtual_clock();
 }
 
+void Platform_OnClockRebase(void (*rebase)(uint64_t))
+{
+    clock_rebase = rebase;
+}
+
+/* From the game thread at a VSync. Going virtual, what a state carries of
+ * the clock is brought into the range a load takes back (Platform_State):
+ * the VBlank owed or due within four periods, at the console's period (a
+ * vsynced present had put the display's), and the tick handler's own
+ * schedule, which ran on the host's time, moved to virtual time
+ * (Platform_OnClockRebase); going back, the other way. */
+void Platform_SetVirtualClock(int on)
+{
+    sigset_t set, previous;
+    int was;
+    sigemptyset(&set);
+    sigaddset(&set, SIGALRM);
+    sigprocmask(SIG_BLOCK, &set, &previous);
+    was = virtual_clock();
+    clock_requested = on != 0;
+    deterministic_paced = (deterministic_asked || clock_requested) && !headless_run;
+    if (tick_handler && was != virtual_clock()) {
+        uint64_t now = now_us();
+        if (virtual_clock()) {
+            vblank_period = VBLANK_PERIOD;
+            if (next_vblank && next_vblank <= virtual_now) next_vblank = virtual_now + 1;
+            if (next_vblank > virtual_now + vblank_period) next_vblank = virtual_now + vblank_period;
+            deterministic_last_wait = now;
+            pace_next = 0;
+            if (clock_rebase) clock_rebase(virtual_now);
+        } else {
+            real_prev = now;
+            /* Virtual time stood on while this clock ran: when the last VBlank
+             * was due and came are stale, and a vsynced present would take
+             * them for a VBlank long past (Platform_NotifyPresent). The last
+             * one is now. */
+            vblank_due_at = vblank_came_at = virtual_now;
+            if (clock_rebase) clock_rebase(now);
+        }
+    }
+    sigprocmask(SIG_SETMASK, &previous, NULL);
+}
+
 void Platform_ControlIdle(void)
 {
     /* Waiting on purpose, not frozen: every watch sees a heartbeat. */
@@ -376,6 +554,34 @@ void Platform_ControlIdle(void)
 #ifdef _WIN32
     Win32_Heartbeat();
 #endif
+}
+
+static void (*paused_serve)(void);
+
+void Platform_OnPaused(void (*serve)(void))
+{
+    paused_serve = serve;
+}
+
+void Platform_SetFastForward(int on)
+{
+    sigset_t set, previous;
+    uint64_t now;
+    if (on) {
+        fast_forward = 1;
+        if (stepped_by_request) AudioFifo_Drop(&audio_fifo);
+        return;
+    }
+    fast_forward = 0;
+    sigemptyset(&set);
+    sigaddset(&set, SIGALRM);
+    sigprocmask(SIG_BLOCK, &set, &previous);
+    now = now_us();
+    real_prev = now;
+    last_vsync_real = now;
+    if (deterministic_last_wait) deterministic_last_wait = now;
+    pace_next = 0;
+    sigprocmask(SIG_SETMASK, &previous, NULL);
 }
 
 void Platform_ControlHold(int held)
@@ -587,24 +793,56 @@ static void nap_before_due(void)
 }
 #endif
 
+/* Whether the FIFO's fill paces the game (fifo.h, AudioFifo_PacePeriod):
+ * while a device plays the stepped mixer's frames, at 100 %. Not the silent
+ * sink's thread (no device: MEMORIES_NO_AUDIO, none found), whose nanosleep
+ * drains slower than real time and would only slow a game nobody hears. */
+static int fifo_paces(void)
+{
+    return stepped_by_request && !sink_drains && rate == 100;
+}
+
 /* The virtual clock in a window (MEMORIES_DETERMINISTIC=1 without
  * MEMORIES_HEADLESS), before a VBlank: paused, nothing moves until the pause
  * ends or a frame step lets one VBlank through; running, the VBlank waits
  * for its real time at the game speed. It only sleeps and pumps the
- * window's events, so the game sees the same as uncapped. */
+ * window's events, so the game sees the same as uncapped.
+ *
+ * While a replay records or plays, a device plays the frames the game mixed
+ * from the FIFO, and at 100 % its fill moves the grid (fifo_paces): each
+ * period is nudged by at most 1/128 toward AUDIO_FIFO_TARGET, and a VBlank
+ * late after a stall does not catch up while the fill is above it, so the
+ * latency stays near 70 ms instead of growing by each stall's silence, and a
+ * device clock a little off real time sets the pace instead of drifting the
+ * fill into skips or underruns. It reads the FIFO's two counts and writes
+ * only pace_next: when the host sleeps, never what the game sees. Under it:
+ * - Turbo (400 %) and any other speed keep the plain grid: the game mixes
+ *   faster or slower than the device plays, and the device skips past
+ *   AUDIO_FIFO_MOST or runs dry, as before.
+ * - Paused (0 %), nothing is mixed: the device fades out and plays silence
+ *   until AUDIO_FIFO_PRIME frames are queued again.
+ * - A frame step lets one VBlank's frames (about 735) through; every third
+ *   step or so primes the device for a short burst. Neither reaches the rule
+ *   (the rate is 0) and the grid starts again after either.
+ * - A control client steps the game itself: pace() does nothing then (and
+ *   headless, nothing is paced), so the rule is off with it; the silent
+ *   sink's thread, the one draining a headless client's FIFO, never paces. */
 static void pace(void)
 {
 #ifndef _WIN32
     struct timespec nap = {0, 500000};
 #endif
-    uint64_t now;
+    uint64_t now, period, wake;
     if (!deterministic_paced || controlled) return;
     while (rate == 0 && !step_pending && !Platform_ShouldQuit()) {
         deterministic_last_wait = now_us(); /* waiting, not spinning (advance) */
         Platform_PumpEvents();
+        /* The channel's turn, not the game's: a frame step still ends this
+         * loop (above) and its one VBlank runs as without a client. */
+        if (paused_serve) paused_serve();
 #ifdef _WIN32
         Win32_Heartbeat(); /* paused, not hung */
-        Win32_Sleep(500);
+        Win32_Sleep(500); /* microseconds: a client waits half a millisecond at most */
 #else
         nanosleep(&nap, NULL);
 #endif
@@ -614,18 +852,50 @@ static void pace(void)
         pace_next = 0;
         return;
     }
+    period = (uint64_t)vblank_period * 100u / (unsigned)rate;
     now = now_us();
-    if (!pace_next || now > pace_next + 100000u) pace_next = now; /* a stall: start the grid again */
-    while (now < pace_next) {
+    /* The grid, a stall's restart and the FIFO's nudge: fifo.h, which the
+     * tests run too. */
+    wake = AudioFifo_PaceGrid(&pace_next, now, period, fifo_paces(), AudioFifo_Queued(&audio_fifo), AudioFifo_Burst(&audio_fifo));
+    while (now < wake) {
 #ifdef _WIN32
-        sleep_toward(now, pace_next, ~0u);
+        sleep_toward(now, wake, ~0u);
 #else
-        struct timespec rest = {0, (long)(pace_next - now) * 1000};
+        struct timespec rest = {0, (long)(wake - now) * 1000};
         nanosleep(&rest, NULL);
 #endif
         now = now_us();
     }
-    pace_next += (uint64_t)vblank_period * 100u / (unsigned)rate;
+}
+
+/* A poll at rate 0 on the real clock: the pause's wait, for a game that polls
+ * VSync(-1) or VSync(1) (a movie waiting for its sectors) instead of waiting
+ * for a VBlank, which pace()'s loop and wait_vblank never see. Without it such
+ * a pause spun the game's thread at full speed, pumped no window events (no
+ * close, no frame-step key, no repaint) and answered no control client. It does
+ * what those waits do, in their order: events, the paused hook, a short nap.
+ * Only here, at rate 0, after service() has taken a frame step's VBlank: the
+ * clock, the VBlank count and what the guest reads are those of every other
+ * rate, and the pause already froze time. Not under the virtual clock, whose
+ * polls reach pace() and its loop (serving twice would nap twice); not from a
+ * poll inside the game's own interrupt code (servicing under the cooperative
+ * clock, ticking under the interrupt clock's tick handler), where the hook's
+ * reads would meet the guest in the middle of a handler. A quit is left to
+ * the caller (vsync: LibEtc_ExitIfQuit, which ends the process). */
+static void serve_paused_poll(void)
+{
+#ifndef _WIN32
+    struct timespec nap = {0, 500000};
+#endif
+    if (rate != 0 || servicing || ticking || Platform_ShouldQuit()) return;
+    Platform_PumpEvents();
+    if (paused_serve) paused_serve();
+    if (step_pending) return; /* the next poll's service() lets its VBlank through: no nap in its way */
+#ifdef _WIN32
+    Win32_Sleep(500); /* microseconds, as pace()'s pause loop: a client waits half a millisecond at most */
+#else
+    nanosleep(&nap, NULL);
+#endif
 }
 
 void Platform_PollTime(void)
@@ -633,6 +903,7 @@ void Platform_PollTime(void)
     sigset_t set, previous;
     if (!virtual_clock()) {
         service();
+        serve_paused_poll();
         return;
     }
     if (next_vblank && virtual_now + DETERMINISTIC_STEP >= next_vblank) pace();
@@ -641,6 +912,7 @@ void Platform_PollTime(void)
     sigprocmask(SIG_BLOCK, &set, &previous);
     if (!next_vblank) next_vblank = virtual_now + vblank_period;
     virtual_now += DETERMINISTIC_STEP;
+    mix_step(1);
     if (tick_handler) tick_handler(virtual_now, virtual_now);
     if (virtual_now >= next_vblank) {
         next_vblank += vblank_period;
@@ -664,10 +936,18 @@ void Platform_PollTime(void)
  * calls DrawSync(0) just before its read, after the frame's drawing is
  * rasterized, so the VBlanks the frame overran are delivered here, where the
  * console would have delivered them. */
+__attribute__((noinline)) static int service_clock(void)
+{
+    if (servicing) return 0; /* DrawSync from the game's own interrupt code */
+    service();
+    return 1;
+}
+
 void Platform_ServiceClock(void)
 {
-    if (servicing) return; /* DrawSync from the game's own interrupt code */
-    service();
+    if (service_clock()) {
+        PLATFORM_SCRUB_DEAD_STACK(SERVICE_SCRUB_BYTES);
+    }
 }
 
 /* VSync(0) on the console returns at the first VBlank after its entry, with
@@ -689,7 +969,7 @@ void Platform_SetTickDue(uint64_t real_us)
     tick_due = real_us;
 }
 
-void Platform_WaitVBlank(unsigned count_at_entry)
+__attribute__((noinline)) static void wait_vblank(unsigned count_at_entry)
 {
     struct timespec nap = {0, 500000};
     /* Spent, and still no VBlank since the caller's count: a wait nested in
@@ -706,6 +986,7 @@ void Platform_WaitVBlank(unsigned count_at_entry)
             if (!next_vblank) next_vblank = virtual_now + vblank_period;
             while (virtual_now < next_vblank) {
                 virtual_now += DETERMINISTIC_STEP;
+                mix_step(1);
                 if (tick_handler) tick_handler(virtual_now, virtual_now);
             }
             next_vblank += vblank_period;
@@ -734,7 +1015,10 @@ void Platform_WaitVBlank(unsigned count_at_entry)
         } else {
             service();
             if (vblank_count != count_at_entry) break;
-            if (rate == 0) Platform_PumpEvents();
+            if (rate == 0) {
+                Platform_PumpEvents();
+                if (paused_serve) paused_serve(); /* a frame step ended this wait above, with its VBlank */
+            }
 #ifdef _WIN32
             if (rate == 0) Win32_Heartbeat(); /* paused, not hung */
             Win32_ServiceInterrupt();
@@ -747,6 +1031,14 @@ void Platform_WaitVBlank(unsigned count_at_entry)
             nanosleep(&nap, NULL); /* on Windows (interrupt clock), returns at once */
         }
     }
+}
+
+/* The game's wait for a VBlank: the clock's passes and the VBlank handlers it
+ * runs are all below this frame. */
+void Platform_WaitVBlank(unsigned count_at_entry)
+{
+    wait_vblank(count_at_entry);
+    PLATFORM_SCRUB_DEAD_STACK(SERVICE_SCRUB_BYTES);
 }
 
 /* The VBlank count is what the game sees through VSync(-1). The clock's
@@ -767,6 +1059,22 @@ void Platform_State(MemoriesState *state)
     if (Memories_StateChunk(state, "platform-clock", &clock, 1) && phase > 0 &&
         phase <= 4 * (int64_t)vblank_period) {
         next_vblank = virtual_now + (uint64_t)phase;
+    }
+    if (stepped_mixer) {
+        /* The stepped mixer's phase (above): the steps after a load mix as
+         * many frames as they did in the game that saved. A state without
+         * it starts from a whole frame, whatever the loading game owed
+         * (unlike the loader's "keeps its current state" for a missing
+         * chunk: what this game owed has nothing to do with the state's
+         * game). Values no game saves (more than a second owed) are a
+         * damaged state: clamped, so a step never mixes for seconds. */
+        const MemoriesStateField mixer[] = {{&mix_fraction, sizeof(mix_fraction)}, {&mix_owed, sizeof(mix_owed)}};
+        if (Memories_StateChunk(state, "platform-mixer", mixer, 2)) {
+            if (mix_fraction >= 10000u) mix_fraction = 0;
+            if (mix_owed > 44100u) mix_owed = 44100u;
+        } else if (Memories_StateLoading(state)) {
+            mix_fraction = mix_owed = 0;
+        }
     }
 }
 
@@ -813,17 +1121,18 @@ int Platform_ScriptedPad2(void)
 
 /* MEMORIES_DUMP_AUDIO=path: no device; mix in real time into raw s16le
  * stereo 44.1 kHz so output can be inspected without speakers. With no path
- * this is the silent sink: the SPU still has to run, because the game polls
- * envelopes and the disc service waits for CD input room. */
-static void (*silent_mixer)(int16_t *, size_t);
-
+ * this is the silent sink: the SPU still has to run, because the sound
+ * driver reads voice status and envelopes, and the CD/XA input is only
+ * drained by the mixer. Under MEMORIES_DETERMINISTIC=1 neither has a thread:
+ * the game thread mixes as virtual time passes (mix_step, above), and the
+ * dump is written from there, as long as the game's virtual time. */
 static void *run_silent(void *path)
 {
     static int16_t buffer[256 * 2];
     FILE *file = path ? fopen(path, "wb") : NULL;
     struct timespec nap = {0, 256 * 1000000000ll / 44100};
     for (;;) {
-        silent_mixer(buffer, 256);
+        Platform_ThreadMix(buffer, 256);
         if (file) {
             fwrite(buffer, sizeof(buffer), 1, file);
             fflush(file);
@@ -838,11 +1147,85 @@ int Platform_StartSilentAudio(void (*mix)(int16_t *, size_t), const char *dump_p
     pthread_t thread;
     sigset_t all, previous;
     int error;
-    silent_mixer = mix;
+#ifndef __ANDROID__ /* the phone keeps its mixer thread: Spu_Mix on its game thread is untried */
+    if (deterministic_env()) {
+        stepped_dump = dump_path ? fopen(dump_path, "wb") : NULL;
+        stepped_mixer = mix;
+        return 0;
+    }
+#endif
+    sink_drains = 1; /* no device's clock for the pacer to follow (fifo_paces) */
+    Platform_AudioThreadStarted(mix);
     /* The timer signal is the game's interrupt and must stay on the main thread. */
     sigfillset(&all);
     pthread_sigmask(SIG_BLOCK, &all, &previous);
     error = pthread_create(&thread, NULL, run_silent, (void *)dump_path);
     pthread_sigmask(SIG_SETMASK, &previous, NULL);
     return error ? -1 : 0;
+}
+
+/* The device thread's own mix in the 256-frame steps it always took (key-ons land on mix periods), however much its
+ * device pulls at once: only the FIFO sees the whole pull (AudioFifo_Burst). */
+static void thread_mix_steps(int16_t *out, size_t frames)
+{
+    while (frames) {
+        const size_t step = frames < 256 ? frames : 256;
+        thread_mix(out, step);
+        out += step * 2;
+        frames -= step;
+    }
+}
+
+void Platform_ThreadMix(int16_t *out, size_t frames)
+{
+    AudioFifoGate_Call(&fifo_gate, &audio_fifo, out, frames, thread_mix_steps);
+}
+
+static void stepped_audio(int on)
+{
+    if (on) {
+        /* No thread to take over (headless under MEMORIES_DETERMINISTIC,
+         * which already steps, or no sound started yet), or done. */
+        if (stepped_by_request || !thread_mix || stepped_mixer) return;
+        AudioFifo_Reset(&audio_fifo);
+        mix_fraction = mix_owed = 0;
+        AudioFifoGate_Switch(&fifo_gate, 1);
+        stepped_mixer = thread_mix;
+        stepped_by_request = 1;
+        fprintf(stderr, "memories-pc: audio: the game thread mixes as the virtual clock steps; the device plays it "
+                        "from a FIFO\n");
+    } else if (stepped_by_request) {
+        if (!sink_drains)
+            fprintf(stderr, "memories-pc: audio: the device's last pull was %u frames (the pacer's band is that, from %u to %u)\n",
+                    (unsigned)AudioFifo_Burst(&audio_fifo), AUDIO_FIFO_BAND, AUDIO_FIFO_BAND_MOST);
+        stepped_mixer = NULL;
+        stepped_by_request = 0;
+        mix_fraction = mix_owed = 0;
+        /* A thread that read the gate as on may still be inside AudioFifo_Pop,
+         * and the next start resets the FIFO: the switch waits until it has left. */
+        AudioFifoGate_Switch(&fifo_gate, 0);
+        fprintf(stderr, "memories-pc: audio: the device mixes again\n");
+    }
+}
+
+void Platform_AudioThreadStarted(void (*mix)(int16_t *, size_t))
+{
+    thread_mix = mix;
+    if (stepped_wanted) stepped_audio(1);
+}
+
+void Platform_SetSteppedAudio(int on)
+{
+    stepped_wanted = on != 0;
+    stepped_audio(stepped_wanted);
+}
+
+int Platform_AudioFifoStats(unsigned *queued_frames, unsigned *dropped, unsigned *underruns, unsigned *skipped)
+{
+    if (!stepped_by_request) return 0;
+    if (queued_frames) *queued_frames = AudioFifo_Queued(&audio_fifo);
+    if (dropped) *dropped = audio_fifo.dropped;
+    if (underruns) *underruns = AudioFifo_Underruns(&audio_fifo);
+    if (skipped) *skipped = AudioFifo_Skipped(&audio_fifo);
+    return 1;
 }

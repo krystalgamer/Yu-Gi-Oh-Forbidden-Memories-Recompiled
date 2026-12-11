@@ -40,6 +40,27 @@ char *Memories_WideToUtf8(const wchar_t *wide)
     return text;
 }
 
+int Memories_FileTimes(const char *path, long long *size, long long *written, long long *changed)
+{
+    FILE_BASIC_INFO basic;
+    LARGE_INTEGER length;
+    wchar_t *wide = Memories_Utf8ToWide(path);
+    HANDLE file;
+    BOOL ok;
+    if (!wide) return -1;
+    file = CreateFileW(wide, FILE_READ_ATTRIBUTES, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, NULL,
+                       OPEN_EXISTING, 0, NULL);
+    free(wide);
+    if (file == INVALID_HANDLE_VALUE) return -1;
+    ok = GetFileInformationByHandleEx(file, FileBasicInfo, &basic, sizeof(basic)) && GetFileSizeEx(file, &length);
+    CloseHandle(file);
+    if (!ok) return -1;
+    *size = length.QuadPart;
+    *written = basic.LastWriteTime.QuadPart;
+    *changed = basic.ChangeTime.QuadPart;
+    return 0;
+}
+
 FILE *Memories_Fopen(const char *path, const char *mode)
 {
     wchar_t *wide = Memories_Utf8ToWide(path), *wide_mode;
@@ -63,6 +84,25 @@ int Memories_Open(const char *path, int flags, ...)
     result = _wopen(wide, flags, mode);
     free(wide);
     return result;
+}
+
+/* A symbolic link or a junction (mount point): not every reparse point. OneDrive's files-on-demand placeholders,
+ * deduplicated and WOF-compressed files carry the attribute too, and they are ordinary files to read. The tag
+ * comes from FindFirstFileW, which reports it in dwReserved0 for a reparse point. */
+int Memories_IsLink(const char *path)
+{
+    wchar_t *wide = Memories_Utf8ToWide(path);
+    WIN32_FIND_DATAW found;
+    HANDLE find;
+    int link = 0;
+    if (!wide) return 0;
+    find = FindFirstFileW(wide, &found);
+    free(wide);
+    if (find == INVALID_HANDLE_VALUE) return 0;
+    FindClose(find);
+    if (found.dwFileAttributes & FILE_ATTRIBUTE_REPARSE_POINT)
+        link = found.dwReserved0 == IO_REPARSE_TAG_SYMLINK || found.dwReserved0 == IO_REPARSE_TAG_MOUNT_POINT;
+    return link;
 }
 
 int Memories_Access(const char *path, int mode)
@@ -265,6 +305,18 @@ char **Memories_Argv(int *argc)
     }
     LocalFree(wide);
     return args;
+}
+
+int Memories_ParentConsole(void)
+{
+    HANDLE out = GetStdHandle(STD_OUTPUT_HANDLE);
+    /* Sent to a file or a pipe (`> file`, `| findstr`, a script reading it):
+     * stdout already reaches it, and the console must not take its place. */
+    if (out && out != INVALID_HANDLE_VALUE && GetFileType(out) != FILE_TYPE_UNKNOWN) return 0;
+    if (!AttachConsole(ATTACH_PARENT_PROCESS)) return 0; /* started from no console: nowhere to show it */
+    if (freopen("CONOUT$", "w", stdout)) return 0;
+    FreeConsole();
+    return -1; /* freopen closed stdout */
 }
 #else
 typedef int memories_fs_uses_host_libc;

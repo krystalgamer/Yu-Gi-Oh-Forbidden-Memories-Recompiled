@@ -3,6 +3,7 @@
 #include "pc/guest/state_io.h"
 #include <assert.h>
 #include <errno.h>
+#include <stdlib.h>
 #include <string.h>
 
 /* Windows tmpfile() uses the drive root, which CI cannot write. Use the
@@ -95,6 +96,79 @@ int main(void)
             assert(size == 0);
         }
     }
-    puts("State chunks: round trip, field ordering, truncation, layout mismatch and overflow passed");
+    {
+        /* The memory sink writes what the file sink does, byte for byte, the
+         * seal included, through a buffer that has to grow (4 MiB). */
+        size_t big = 4u << 20, i, total;
+        uint8_t *payload = malloc(big), *from_file, *kept;
+        MemoriesState file_sink = {0, state_file(), NULL, 0};
+        MemoriesStateMemory memory_sink;
+        MemoriesStateField parts[] = {{&number, sizeof(number)}, {payload, 0}, {flags, sizeof(flags)}};
+        assert(payload && file_sink.file);
+        for (i = 0; i < big; i++) payload[i] = (uint8_t)(i * 31 + i / 509);
+        parts[1].size = big;
+        Memories_StateMemoryOpen(&memory_sink, NULL, 0);
+
+        for (i = 0; i < 2; i++) {
+            MemoriesState *sink = i ? &memory_sink.state : &file_sink;
+            Memories_StateWrite(sink, "YFMSTATE", 8);
+            Memories_StateWrite(sink, zero, 8);
+            assert(!Memories_StateChunk(sink, "first", parts, 3));
+            assert(!Memories_StateChunk(sink, "second", parts + 1, 1));
+            assert(!Memories_StateChunk(sink, "empty", NULL, 0));
+            assert(!Memories_StateSeal(sink));
+        }
+        total = (size_t)ftell(file_sink.file);
+        assert(!memory_sink.failed && memory_sink.used == total && memory_sink.capacity >= total);
+        assert(!Memories_StateMemoryFailed(&memory_sink.state) && !Memories_StateMemoryFailed(&file_sink));
+        from_file = malloc(total);
+        assert(from_file);
+        rewind(file_sink.file);
+        assert(fread(from_file, 1, total, file_sink.file) == total);
+        fclose(file_sink.file);
+        assert(!memcmp(from_file, memory_sink.buffer, total));
+        {
+            MemoriesState reader = {1, NULL, memory_sink.buffer, memory_sink.used};
+            assert(Memories_StateIntegrity(&reader));
+            assert(Memories_StateFindChunk(&reader, "second", &size) && size == big);
+        }
+        /* A sink is reused through its buffer: the same bytes again. */
+        kept = memory_sink.buffer;
+        Memories_StateMemoryOpen(&memory_sink, kept, memory_sink.capacity);
+        Memories_StateWrite(&memory_sink.state, "YFMSTATE", 8);
+        assert(memory_sink.buffer == kept && memory_sink.used == 8 && !memcmp(kept, from_file, 8));
+        /* Running out of memory: the writes after it are dropped and it says so. */
+        Memories_StateWrite(&memory_sink.state, zero, SIZE_MAX - 4);   /* more than there is address space */
+        assert(memory_sink.failed && Memories_StateMemoryFailed(&memory_sink.state) && memory_sink.used == 8);
+        Memories_StateWrite(&memory_sink.state, zero, 8);
+        assert(memory_sink.used == 8);
+        assert(Memories_StateSeal(&memory_sink.state) == -1);
+        {
+            MemoriesStateImage image = {memory_sink.buffer, memory_sink.used, memory_sink.capacity};
+            Memories_StateImageFree(&image);
+            assert(!image.data && !image.size && !image.capacity);
+            Memories_StateImageFree(&image);
+            Memories_StateImageFree(NULL);
+        }
+        {
+            /* a write whose end is past the address space: refused before any allocation (a real
+             * one of half the address space would abort under AddressSanitizer, CI's sanitizers job) */
+            MemoriesStateMemory small;
+            Memories_StateMemoryOpen(&small, NULL, 0);
+            Memories_StateWrite(&small.state, zero, 4);
+            Memories_StateWrite(&small.state, zero, SIZE_MAX - 2);
+            assert(small.failed && small.used == 4);
+            free(small.buffer);
+        }
+        {
+            /* neither a file nor a sink: refused as before */
+            MemoriesState none = {0, NULL, NULL, 0};
+            assert(!Memories_StateChunk(&none, "x", NULL, 0) && errno == EINVAL);
+            assert(!Memories_StateMemoryFailed(&none) && !Memories_StateMemoryFailed(NULL));
+        }
+        free(from_file);
+        free(payload);
+    }
+    puts("State chunks: round trip, field ordering, truncation, layout mismatch, overflow and the memory sink passed");
     return 0;
 }

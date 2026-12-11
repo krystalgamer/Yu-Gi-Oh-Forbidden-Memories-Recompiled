@@ -8,12 +8,12 @@
 #include "pc/platform/platform.h"
 #include "pc/sdk/display.h"
 #include "pc/platform/paths.h"
+#ifdef MEMORIES_TRANSLATED
+#include "pc/guest/translated_runtime.h"
+#include "pc/guest/translated_state_backend.h"
+#endif
 #ifdef __APPLE__
 #include "pc/platform/darwin_image.h"
-#ifdef MEMORIES_TRANSLATED
-#include "pc/guest/translated_state_backend.h"
-#include "pc/guest/translated_runtime.h"
-#endif
 #endif
 #include <sys/stat.h>
 #include <fcntl.h>
@@ -109,9 +109,11 @@ static void symbol_line(int index, uintptr_t address)
     const char *name = Symbols_Lookup(address, &offset);
     char text[256];
     int length;
+    char module[96];
 #ifdef _WIN32
-    char module[64];
     if (!name && Win32_ModuleName(address, module, sizeof(module), &offset)) name = module;
+#else
+    if (!name && Symbols_Module(address, module, sizeof(module), &offset)) name = module;
 #endif
 #if defined(_WIN32) && defined(__x86_64__)
     if (name) length = snprintf(text, sizeof(text), "  #%d 0x" ADDRESS " %s+0x%" PRIxPTR "\n", index, address, name,
@@ -155,6 +157,11 @@ static void walk(uintptr_t eip, uintptr_t ebp)
     int crossed = 0;
 #endif
     symbol_line(depth++, eip);
+#if defined(__aarch64__)
+    /* A call through a null pointer leaves PC at 0 and its caller in LR
+     * only (the callee never ran to push a frame record): name the caller. */
+    if (!eip && fault_lr) symbol_line(depth++, fault_lr);
+#endif
     while (depth < 32 && valid_frame(ebp)) {
         const uintptr_t *frame = (const uintptr_t *)ebp;
         uintptr_t next = frame[0], return_address = frame[1];
@@ -251,12 +258,8 @@ static void report_fatal(const char *what, unsigned long number, uintptr_t fault
 #ifdef MEMORIES_TRANSLATED
     extern const char Memories_BuildIdentity[];
     line("build: %s\n", (uintptr_t)Memories_BuildIdentity, 0, 0);
-    const char *detail = GuestRuntime_FatalDetail();
-    if (*detail) {
-        output("translated runtime: ", 20);
-        output(detail, strnlen(detail, 512));
-        output("\n", 1);
-    }
+    GuestRuntime_WriteFatalDetail(2);
+    if (report_fd >= 0) GuestRuntime_WriteFatalDetail(report_fd);
 #endif
     context();
     if (report_fd >= 0) close(report_fd);

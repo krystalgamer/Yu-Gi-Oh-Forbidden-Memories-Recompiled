@@ -44,6 +44,21 @@ typedef struct MemoriesStateField {
 int Memories_StateChunk(MemoriesState *state, const char *tag, const MemoriesStateField *fields, size_t count);
 int Memories_StateLoading(const MemoriesState *state);
 
+/* A whole state in memory (the sink of Memories_StateSaveToMemory, the source
+ * of Memories_StateLoadFromMemory): the bytes a state file holds. The holder
+ * owns `data`, but only the save, StatePages_AssembleInto and
+ * Memories_StateImageFree allocate, grow or free it: on arm64 those units use
+ * the host's heap and every other one the guest's, so a buffer from another
+ * malloc, or one passed to another free, would be the wrong heap's. An image
+ * passed to a save again keeps its buffer, which saves the allocation of the
+ * next one. */
+typedef struct MemoriesStateImage {
+    uint8_t *data;
+    size_t size;     /* the state's bytes */
+    size_t capacity; /* the bytes allocated at data */
+} MemoriesStateImage;
+void Memories_StateImageFree(MemoriesStateImage *image);
+
 /* Before restoring the game image, rebase pointers into a native allocation
  * recreated by a subsystem. Only the saved game memory, variables, stack
  * and entry registers are scanned; native chunks keep their own formats. */
@@ -117,8 +132,26 @@ void Memories_StateRequest(int what, int slot);
  * game resumes in the state's own VSync caller. */
 int Memories_StateSaveHere(const char *path);
 int Memories_StateLoadHere(const char *path, char *why, size_t why_size);
+/* The same two into and out of memory, for the seek of a replay (replays.md)
+ * and the control channel's savemem and loadmem: no file, no tower guard (a
+ * state in memory is never the player's: no hotkey reaches it), and the same
+ * checks as a file's load. Only here too (-2 from native code). A save that
+ * runs out of memory returns -1 (errno ENOMEM) and leaves `out` empty (its
+ * buffer is kept). A load copies the image: `in` is not touched. */
+int Memories_StateSaveToMemory(MemoriesStateImage *out);
+int Memories_StateLoadFromMemory(const MemoriesStateImage *in, char *why, size_t why_size);
+/* Nonzero when a load could happen here (the VSync came from the game's own code): where a load from memory gives -2,
+ * this gives 0. A caller with work to do before a load (a replay's jump puts its files back) asks first. */
+int Memories_StateAtBoundary(void);
+/* The microseconds the last SaveToMemory spent in the serializer, and the last
+ * load in its checks and its apply (up to the jump back into the game); 0 for
+ * a time not taken yet. */
+void Memories_StateLastTimes(unsigned *serialize_us, unsigned *checks_us, unsigned *apply_us);
 /* The boot's MEMORIES_LOAD_STATE has been acted on (from presented frame 30). */
 int Memories_StateStartupDone(void);
+/* MEMORIES_LOAD_STATE's load at startup was tried and refused (the reason
+ * is in the log): what a replay's start state needs to know. */
+int Memories_StateStartupFailed(void);
 /* The running build's id (the `buildid` file beside the executable). */
 uint32_t Memories_StateBuildId(void);
 /* Locate the running build's symbol table beside the executable. */
@@ -127,8 +160,11 @@ int Memories_LastStateSlot(void);
 
 /* Each subsystem's chunk. */
 void Spu_State(MemoriesState *state);
+void Spu_ReverbState(MemoriesState *state);
 void LibSpu_State(MemoriesState *state);
 void LibDs_State(MemoriesState *state);
+/* 1 while a movie's stream runs (the opening's MOVIE.STR, the only one): a replay's checkpoints are not taken then. */
+int LibDs_MovieStreaming(void);
 void LibEtc_State(MemoriesState *state);
 /* The rest of the VSync(0) a loaded state resumes in; its return value. */
 int LibEtc_StateResumed(void);
@@ -136,6 +172,11 @@ void LibGpu_State(MemoriesState *state);
 void LibGte_State(MemoriesState *state);
 void LibPress_State(MemoriesState *state);
 void LibMcrd_State(MemoriesState *state);
+/* What libmcrd keeps of the cards outside a state: which card's "new card" was acknowledged (a bit per card; the image
+ * itself is read from its file at every access). A replay's checkpoint keeps it, and a seek that put the play's progress
+ * files back as a checkpoint had them gives it back (LibMcrd_ProgressChanged), as it was then. */
+unsigned LibMcrd_Announced(void);
+void LibMcrd_ProgressChanged(unsigned announced);
 void SaveMenu_State(MemoriesState *state);
 void DeckMenu_ShopState(MemoriesState *state);
 void TitleJump_State(MemoriesState *state);

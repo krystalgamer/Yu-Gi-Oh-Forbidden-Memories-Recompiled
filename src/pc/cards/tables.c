@@ -16,6 +16,7 @@
  * so a data mod's patch of the same pool comes first and the edits here go
  * on top of it. */
 #include "tables.h"
+#include "fusion_table.h"
 #include "cards.h"
 #include "fields.h"
 #include "pc/free_duel/duelists.h"
@@ -23,6 +24,7 @@
 #include "pc/mods/json.h"
 #include "pc/debug/log.h"
 #include "pc/platform/paths.h"
+#include "pc/platform/loading.h"
 #include "pc/compat/fs.h"
 #include "game/card_constants.h"
 #include "game/duel_rank.h"
@@ -163,12 +165,6 @@ static const char *const pool_long_names[TABLES_POOL_COUNT] = {"deck", "sa-pow",
 #define POOL_TOTAL DUEL_DROP_WEIGHT_TOTAL
 #define DECK_POOL_MIN_CARDS ((DECK_SIZE + DECK_CARD_COPY_LIMIT - 1) / DECK_CARD_COPY_LIMIT)
 
-typedef struct {
-    unsigned short low, high;   /* the two cards, low <= high */
-    int result;                 /* 0: the fusion is forbidden */
-    unsigned order;             /* later rules win */
-} FusionRule;
-
 enum { TARGET_ANY, TARGET_TYPE, TARGET_CARD };
 typedef struct {
     unsigned short equip;
@@ -197,13 +193,13 @@ typedef struct {
     unsigned short *cards, *weights;
 } PoolEdit;
 
-static FusionRule *fusions;
-static int fusion_count, fusion_room;
 static unsigned char *removed_results;   /* by card id: no retail recipe makes it */
 static int removed_room;
 static int removed_all;                  /* {"remove": "all"}: no retail recipe makes anything */
 static EquipRule *equips;
 static int equip_count, equip_room;
+static unsigned equip_changes;          /* each rule added and each clear: Tables_Equip's index is made again */
+static unsigned tables_generation;      /* each clear and each mod's tables added (Tables_Generation) */
 /* An equip's bonus: for any monster, or one of a type or an attribute. */
 enum { BONUS_ANY, BONUS_TYPE, BONUS_ATTRIBUTE };
 typedef struct {
@@ -270,7 +266,6 @@ static int is_edited(int duelist, int pool)
     return edited[(size_t)duelist * TABLES_POOL_COUNT + pool];
 }
 static unsigned order_counter;
-static int fusions_sorted;
 
 /* Grow an array by one; NULL when memory runs out. */
 static void *grow(void *array, int *room, int count, size_t size)
@@ -323,16 +318,28 @@ static int target(const char *mod, const char *where, const JsonValue *value, Eq
 
 /* --- fusions --------------------------------------------------------- */
 
-static void add_fusion(int a, int b, int result)
+static int fusions_refused;
+/* What each mod's "fusions" did, until the table is sealed, for one that has to go:
+ * its rows in the order added, and its removals in removal_log (a card, or -1 for
+ * {"remove": "all"}), which only take effect once its list has been read whole. */
+#define FUSION_SPANS 256
+static struct { const char *mod; int first, rows, first_removal, removals; } fusion_spans[FUSION_SPANS];
+static int fusion_span_count;
+static int *removal_log;
+static int removal_count, removal_room;
+static void add_fusion(const char *mod, int a, int b, int result)
 {
-    FusionRule *rule = grow(&fusions, &fusion_room, fusion_count, sizeof(*fusions));
-    if (!rule) return;
-    rule->low = (unsigned short)(a < b ? a : b);
-    rule->high = (unsigned short)(a < b ? b : a);
-    rule->result = result;
-    rule->order = ++order_counter;
-    fusion_count++;
-    fusions_sorted = 0;
+    (void)mod;
+    if (!FusionTable_Add(a, b, result, ++order_counter)) fusions_refused = 1;
+}
+
+static void read_rows_limit(void)
+{
+    const char *named = getenv("MEMORIES_FUSION_ROWS_MAX");
+    char *end;
+    long rows = named && *named ? strtol(named, &end, 10) : 0;
+    /* A value that makes no sense limits nothing. */
+    if (rows > 0 && !*end) FusionTable_LimitRows(rows);
 }
 
 static int removes_all(const JsonValue *removed)
@@ -341,115 +348,147 @@ static int removes_all(const JsonValue *removed)
            Cards_Reference(removed) <= 0;
 }
 
+static void read_fusion(const char *mod, const JsonValue *rule, long i);
+
+static void log_removal(int id)
+{
+    int *log = grow(&removal_log, &removal_room, removal_count, sizeof(*removal_log));
+    if (log) log[0] = id, removal_count++;
+    else fusions_refused = 1;
+}
+
+/* The removals of one mod's list: 0 when there was no memory for them. */
+static int apply_removals(int first, int count)
+{
+    for (int i = first; i < first + count; i++) {
+        int id = removal_log[i];
+        if (id < 0) {
+            removed_all = 1;
+            continue;
+        }
+        if (id >= removed_room) {
+            int room = gCard_nCount + 1 > id + 1 ? gCard_nCount + 1 : id + 1;
+            unsigned char *bigger = realloc(removed_results, (size_t)room);
+            if (!bigger) return 0;
+            memset(bigger + removed_room, 0, (size_t)(room - removed_room));
+            removed_results = bigger;
+            removed_room = room;
+        }
+        removed_results[id] = 1;
+    }
+    return 1;
+}
+
+/* Back to what the mods still in fusion_spans removed. */
+static void reapply_removals(void)
+{
+    if (removed_results) memset(removed_results, 0, (size_t)removed_room);
+    removed_all = 0;
+    for (int i = 0; i < fusion_span_count; i++) apply_removals(fusion_spans[i].first_removal, fusion_spans[i].removals);
+}
+
+/* All that span `index`'s mod did to the fusions. */
+static void drop_fusion_span(int index)
+{
+    FusionTable_Remove(fusion_spans[index].first, fusion_spans[index].rows);
+    for (int i = index + 1; i < fusion_span_count; i++) fusion_spans[i].first -= fusion_spans[index].rows;
+    fusion_span_count--;
+    memmove(&fusion_spans[index], &fusion_spans[index + 1], (size_t)(fusion_span_count - index) * sizeof(*fusion_spans));
+    reapply_removals();
+}
+
 static void read_fusions(const char *mod, const JsonValue *list)
 {
-    int i;
+    long i;
+    unsigned total;
     const JsonValue *rule;
-    char where[64];
     if (list && Json_TypeOf(list) != JSON_ARRAY) {
         Mods_Note(mod, "\"fusions\" is not an array");
         return;
     }
     /* One pass down the list: Json_Count and Json_At each walk it from the
      * start, which made a mod of every pair (261,003 rules, the editor's
-     * bulk fusions) take minutes to read. */
-    for (i = 0, rule = Json_At(list, 0); rule; i++, rule = Json_Next(rule)) {
-        const JsonValue *with = Json_Member(rule, "with");
-        const JsonValue *result = Json_Member(rule, "result");
-        const JsonValue *removed = Json_Member(rule, "remove");
-        int a, b, made = 0;
-        snprintf(where, sizeof(where), "fusions[%d]", i);
-        if (!Mods_EntryUsed(mod, rule, where)) continue;
-        if (removed) {
-            /* { "remove": card }: no recipe on the disc makes it any more;
-             * { "remove": "all" }: none makes anything (a card of that
-             * name first, as a type name for an equip's target). */
-            int id;
-            if (removes_all(removed)) {
-                removed_all = 1;
-                continue;
-            }
-            id = card(mod, where, removed);
-            if (!id) continue;
-            if (id >= removed_room) {
-                int room = gCard_nCount + 1 > id + 1 ? gCard_nCount + 1 : id + 1;
-                unsigned char *bigger = realloc(removed_results, (size_t)room);
-                if (!bigger) continue;
-                memset(bigger + removed_room, 0, (size_t)(room - removed_room));
-                removed_results = bigger;
-                removed_room = room;
-            }
-            removed_results[id] = 1;
-            continue;
-        }
-        if (Json_Count(with) != 2) {
-            Mods_Note(mod, "%s: \"with\" names two cards", where);
-            continue;
-        }
-        a = card(mod, where, Json_At(with, 0));
-        b = card(mod, where, Json_At(with, 1));
-        if (!a || !b) continue;
-        if (!result) {
-            Mods_Note(mod, "%s: \"result\" is a card, or null to forbid the fusion", where);
-            continue;
-        }
-        if (Json_TypeOf(result) != JSON_NULL && !(Json_TypeOf(result) == JSON_NUMBER && Json_Number(result, 0) == 0)) {
-            made = card(mod, where, result);
-            if (!made) continue;
-        }
-        add_fusion(a, b, made);
+     * bulk fusions) take minutes to read. One Json_Count is one walk, kept
+     * for the loading screen's bar. */
+    total = (unsigned)Json_Count(list);
+    for (i = 0, rule = Json_At(list, 0); rule && !fusions_refused; i++, rule = Json_Next(rule)) {
+        Loading_Step("Fusions", (unsigned)i, total);
+        read_fusion(mod, rule, i);
     }
 }
 
-static int by_pair(const void *left, const void *right)
+/* One entry of "fusions", from the manifest or from the file (Mods_EachFusion). */
+static void read_fusion(const char *mod, const JsonValue *rule, long i)
 {
-    const FusionRule *a = left, *b = right;
-    if (a->low != b->low) return a->low < b->low ? -1 : 1;
-    if (a->high != b->high) return a->high < b->high ? -1 : 1;
-    return a->order > b->order ? -1 : a->order < b->order;   /* the latest first */
+    char where[64];
+    const JsonValue *with = Json_Member(rule, "with");
+    const JsonValue *result = Json_Member(rule, "result");
+    const JsonValue *removed = Json_Member(rule, "remove");
+    int a, b, made = 0;
+    snprintf(where, sizeof(where), "fusions[%ld]", i);
+    if (!Mods_EntryUsed(mod, rule, where)) return;
+    if (removed) {
+        /* { "remove": card }: no recipe on the disc makes it any more;
+         * { "remove": "all" }: none makes anything (a card of that
+         * name first, as a type name for an equip's target). */
+        int id;
+        id = removes_all(removed) ? -1 : card(mod, where, removed);
+        if (id) log_removal(id);
+        return;
+    }
+    if (Json_Count(with) != 2) {
+        Mods_Note(mod, "%s: \"with\" names two cards", where);
+        return;
+    }
+    a = card(mod, where, Json_At(with, 0));
+    b = card(mod, where, Json_At(with, 1));
+    if (!a || !b) return;
+    if (!result) {
+        Mods_Note(mod, "%s: \"result\" is a card, or null to forbid the fusion", where);
+        return;
+    }
+    if (Json_TypeOf(result) != JSON_NULL && !(Json_TypeOf(result) == JSON_NUMBER && Json_Number(result, 0) == 0)) {
+        made = card(mod, where, result);
+        if (!made) return;
+    }
+    add_fusion(mod, a, b, made);
 }
 
-static const FusionRule *find_fusion(int a, int b)
+static int read_streamed_fusion(const JsonValue *rule, long index, void *mod)
 {
-    int low = 0, high = fusion_count;
-    FusionRule key;
-    key.low = (unsigned short)(a < b ? a : b);
-    key.high = (unsigned short)(a < b ? b : a);
-    while (low < high) {   /* the first rule for the pair: the latest */
-        int middle = (low + high) / 2;
-        const FusionRule *rule = &fusions[middle];
-        if (rule->low < key.low || (rule->low == key.low && rule->high < key.high)) low = middle + 1;
-        else high = middle;
-    }
-    if (low < fusion_count && fusions[low].low == key.low && fusions[low].high == key.high) return &fusions[low];
-    return NULL;
+    /* No total: the file is read an entry at a time, never counted. */
+    Loading_Step("Fusions", (unsigned)index, 0);
+    read_fusion(mod, rule, index);
+    return !fusions_refused;
 }
 
 int Tables_Fusion(int a, int b, int *result)
 {
-    const FusionRule *rule;
-    int base_a, base_b;
-    if (!fusion_count || !Cards_Valid(a) || !Cards_Valid(b)) return 0;
-    if (!fusions_sorted) {
-        qsort(fusions, (size_t)fusion_count, sizeof(*fusions), by_pair);
-        fusions_sorted = 1;
-    }
-    rule = find_fusion(a, b);
+    int base_a, base_b, found;
+    unsigned order;
+    if (!FusionTable_Count() || !Cards_Valid(a) || !Cards_Valid(b)) return 0;
+    found = FusionTable_Find(a, b, result, &order);
     base_a = Cards_BaseId(a);
     base_b = Cards_BaseId(b);
     /* A copy fuses as its base, as it does in the disc's table; a rule
      * naming a copy itself is surer, so one that names both cards as they
      * are comes first, then one that names one of them (a copy with its
      * partner's base; of two such, the later), then the bases' own. */
-    if (!rule) {
-        const FusionRule *one = base_b != b ? find_fusion(a, base_b) : NULL;
-        const FusionRule *other = base_a != a ? find_fusion(base_a, b) : NULL;
-        rule = one && (!other || one->order > other->order) ? one : other;
+    if (!found) {
+        int one_result = 0, other_result = 0;
+        unsigned one_order = 0, other_order = 0;
+        int one = base_b != b && FusionTable_Find(a, base_b, &one_result, &one_order);
+        int other = base_a != a && FusionTable_Find(base_a, b, &other_result, &other_order);
+        if (one && (!other || one_order > other_order)) {
+            *result = one_result;
+            found = 1;
+        } else if (other) {
+            *result = other_result;
+            found = 1;
+        }
     }
-    if (!rule && base_a != a && base_b != b) rule = find_fusion(base_a, base_b);
-    if (!rule) return 0;
-    *result = rule->result;
-    return 1;
+    if (!found && base_a != a && base_b != b) found = FusionTable_Find(base_a, base_b, result, &order);
+    return found;
 }
 
 int Tables_FilterFusion(int result)
@@ -468,6 +507,7 @@ static void add_equip(int equip, EquipRule rule, unsigned order)
     rule.order = order;
     *slot = rule;
     equip_count++;
+    equip_changes++;
 }
 
 static void add_bonus(int equip, int kind, int value, int stats, long attack, long defense, unsigned order,
@@ -567,16 +607,18 @@ static void read_equip_default(const char *mod, const JsonValue *value)
 
 static void read_equips(const char *mod, const JsonValue *list)
 {
-    int i, j, pass;
+    int i, j, pass, total;
     char where[80];
     if (list && Json_TypeOf(list) != JSON_ARRAY) {
         Mods_Note(mod, "\"equips\" is not an array");
         return;
     }
-    for (i = 0; i < Json_Count(list); i++) {
+    total = Json_Count(list);
+    for (i = 0; i < total; i++) {
         const JsonValue *entry = Json_At(list, i);
         unsigned order = ++order_counter;
         int equip;
+        Loading_Step("Equips", (unsigned)i, (unsigned)total);
         snprintf(where, sizeof(where), "equips[%d]", i);
         if (!Mods_EntryUsed(mod, entry, where)) continue;
         equip = card(mod, where, Json_Member(entry, "card"));
@@ -604,6 +646,59 @@ static void read_equips(const char *mod, const JsonValue *list)
     }
 }
 
+/* Tables_Equip's index: the rules' places by equip card, each card's in the
+ * order they came, so a question reads that card's rules only. A mod with
+ * thousands of them (More Cards 1.7: 10,056) is asked hundreds of times a
+ * frame by the fusion helper's search, which went through every rule each
+ * time: 58 ms a frame in the hand on a Helio G80. Made again at the first
+ * question after a change; without memory for it, every rule is read. */
+static int *equip_places, *equip_starts;
+static int equip_highest = -1;
+static unsigned equip_indexed = ~0u;
+
+static void index_equips(void)
+{
+    int i, *next;
+    if (equip_indexed == equip_changes) return;
+    equip_indexed = equip_changes;
+    free(equip_places);
+    free(equip_starts);
+    equip_places = equip_starts = NULL;
+    equip_highest = -1;
+    for (i = 0; i < equip_count; i++)
+        if (equips[i].equip > equip_highest) equip_highest = equips[i].equip;
+    if (equip_highest < 0) return;
+    equip_places = malloc((size_t)equip_count * sizeof(*equip_places));
+    equip_starts = calloc((size_t)equip_highest + 2, sizeof(*equip_starts));
+    next = malloc(((size_t)equip_highest + 1) * sizeof(*next));
+    if (!equip_places || !equip_starts || !next) {
+        free(equip_places);
+        free(equip_starts);
+        free(next);
+        equip_places = equip_starts = NULL;
+        equip_highest = -1;
+        return;
+    }
+    for (i = 0; i < equip_count; i++) equip_starts[equips[i].equip + 1]++;
+    for (i = 0; i <= equip_highest; i++) equip_starts[i + 1] += equip_starts[i];
+    memcpy(next, equip_starts, ((size_t)equip_highest + 1) * sizeof(*next));
+    for (i = 0; i < equip_count; i++) equip_places[next[equips[i].equip]++] = i;
+    free(next);
+}
+
+/* The latest entry that says anything decides; within it a card is surer
+ * than a type, and a type than "replace". An entry's rules are all of one
+ * equip card, so two rules of one entry are read in the order they came
+ * whether the index or the whole list is read. */
+static void equip_rule(const EquipRule *rule, int monster, int base_monster, int type, const EquipRule **best)
+{
+    int match = rule->kind == TARGET_ANY || (rule->kind == TARGET_TYPE && rule->target == type) ||
+                (rule->kind == TARGET_CARD && (rule->target == monster || rule->target == base_monster));
+    if (!match) return;
+    if (!*best || rule->order > (*best)->order || (rule->order == (*best)->order && rule->kind >= (*best)->kind))
+        *best = rule;
+}
+
 int Tables_Equip(int equip, int monster)
 {
     const EquipRule *best = NULL;
@@ -613,16 +708,22 @@ int Tables_Equip(int equip, int monster)
     effect_equip = Cards_EffectId(equip);       /* a rule for the equip it plays as holds for it */
     base_monster = Cards_BaseId(monster);
     type = Cards_Type(monster);
-    /* The latest entry that says anything decides; within it a card is
-     * surer than a type, and a type than "replace". */
-    for (i = 0; i < equip_count; i++) {
-        const EquipRule *rule = &equips[i];
-        int match;
-        if (rule->equip != equip && rule->equip != base_equip && rule->equip != effect_equip) continue;
-        match = rule->kind == TARGET_ANY || (rule->kind == TARGET_TYPE && rule->target == type) ||
-                (rule->kind == TARGET_CARD && (rule->target == monster || rule->target == base_monster));
-        if (!match) continue;
-        if (!best || rule->order > best->order || (rule->order == best->order && rule->kind >= best->kind)) best = rule;
+    index_equips();
+    if (equip_places) {
+        int cards[3] = {equip, base_equip, effect_equip}, k;
+        for (k = 0; k < 3; k++) {
+            int card = cards[k];
+            if (card < 0 || card > equip_highest || (k >= 1 && card == cards[0]) || (k == 2 && card == cards[1]))
+                continue;
+            for (i = equip_starts[card]; i < equip_starts[card + 1]; i++)
+                equip_rule(&equips[equip_places[i]], monster, base_monster, type, &best);
+        }
+    } else {
+        for (i = 0; i < equip_count; i++) {
+            const EquipRule *rule = &equips[i];
+            if (rule->equip != equip && rule->equip != base_equip && rule->equip != effect_equip) continue;
+            equip_rule(rule, monster, base_monster, type, &best);
+        }
     }
     return best ? best->allow : -1;
 }
@@ -1334,6 +1435,7 @@ static void read_pool_folder(const char *mod, const char *directory, int decks)
         const JsonValue *root;
         char identity[192];
         int duelist;
+        Loading_Step(decks ? "Duelist decks" : "Duelist drops", (unsigned)i, (unsigned)count);
         /* The file's name is the id the mod's own duelists/<id>.json gave it,
          * so the four folders are keyed alike; failing that, a name as any
          * other entry names an opponent, which is how a stock duelist or
@@ -2395,15 +2497,47 @@ static void forget_pools(void)
 
 void Tables_AddFrom(const char *mod, const char *directory, const JsonValue *manifest)
 {
+    tables_generation++;
     Fields_Build();
     forget_pools();
     pool_directory = directory;
-    read_fusions(mod, Json_Member(manifest, "fusions"));
+    Loading_Step("Fusions and equips", 0, 0);
+    {
+        char why[128];
+        int first = FusionTable_Count(), first_removal = removal_count;
+        fusions_refused = 0;
+        read_fusions(mod, Json_Member(manifest, "fusions"));
+        if (!fusions_refused) {
+            long read = Mods_EachFusion(mod, read_streamed_fusion, (void *)mod, why, sizeof(why));
+            if (read == JSON_NO_MEMORY) fusions_refused = 1;
+            else if (read < 0) Mods_Note(mod, "\"fusions\": %s", why);
+        }
+        if (!fusions_refused && !apply_removals(first_removal, removal_count - first_removal)) fusions_refused = 1;
+        /* Memory ran out: nothing of this mod's, and on with the next. */
+        if (fusions_refused) {
+            FusionTable_Remove(first, FusionTable_Count() - first);
+            removal_count = first_removal;
+            reapply_removals();
+            Mods_RefuseApplying(mod, "not enough memory for its fusions");
+            pool_directory = NULL;
+            return;
+        }
+        if (fusion_span_count < FUSION_SPANS) {
+            fusion_spans[fusion_span_count].mod = mod;
+            fusion_spans[fusion_span_count].first = first;
+            fusion_spans[fusion_span_count].rows = FusionTable_Count() - first;
+            fusion_spans[fusion_span_count].first_removal = first_removal;
+            fusion_spans[fusion_span_count++].removals = removal_count - first_removal;
+        }
+    }
     read_equips(mod, Json_Member(manifest, "equips"));
     read_equip_default(mod, Json_Member(manifest, "equip_bonus_default"));
+    Loading_Step("Rituals", 0, 0);
     read_rituals(mod, Json_Member(manifest, "rituals"));
+    Loading_Step("Drops and decks", 0, 0);
     read_pools(mod, Json_Member(manifest, "drops"), 0);
     read_pools(mod, Json_Member(manifest, "decks"), 1);
+    Loading_Step("Limits and passwords", 0, 0);
     read_chest_overflow(mod, Json_Member(manifest, "chest_overflow"));
     read_terrain_bonus(mod, Json_Member(manifest, "terrain_bonus"));
     read_trap_thresholds(mod, Json_Member(manifest, "trap_thresholds"));
@@ -2422,9 +2556,12 @@ void Tables_Add(const char *mod, const JsonValue *manifest)
     Tables_AddFrom(mod, NULL, manifest);
 }
 
+unsigned Tables_Generation(void) { return tables_generation; }
+
 void Tables_Clear(void)
 {
     int i;
+    tables_generation++;
     /* Edits of "all" share their lists: free each list once. */
     for (i = 0; i < edit_count; i++) {
         int shared = 0, j;
@@ -2434,7 +2571,9 @@ void Tables_Clear(void)
             free(edits[i].weights);
         }
     }
-    fusion_count = equip_count = ritual_count = edit_count = fixed_count = bonus_count = 0;
+    FusionTable_Clear();
+    equip_count = ritual_count = edit_count = fixed_count = bonus_count = 0;
+    equip_changes++;
     overflow_starchips = chest_limit = 0;
     memset(shop_set, 0, sizeof(shop_set));
     memset(shop_from, 0, sizeof(shop_from));
@@ -2454,6 +2593,7 @@ void Tables_Clear(void)
     memset(trap_from, 0, sizeof(trap_from));
     if (removed_results) memset(removed_results, 0, (size_t)removed_room);
     removed_all = 0;
+    removal_count = fusion_span_count = 0;
     if (edited) memset(edited, 0, (size_t)edited_room * TABLES_POOL_COUNT);
     if (rank_given) memset(rank_given, 0, (size_t)rank_room * TABLES_RANK_RULE_COUNT);
     forget_pools();
@@ -2461,6 +2601,7 @@ void Tables_Clear(void)
 
 void Tables_Build(void)
 {
+    read_rows_limit();
     static int built;
     int i;
     if (built) return;
@@ -2475,9 +2616,9 @@ void Tables_Build(void)
         read_pool_folder("user", Paths_UserDir(), 0);
         read_pool_folder("user", Paths_UserDir(), 1);
     }
-    if (fusion_count || equip_count || bonus_count || equip_default_set || ritual_count || edit_count || fixed_count || overflow_starchips || chest_limit)
+    if (FusionTable_Count() || equip_count || bonus_count || equip_default_set || ritual_count || edit_count || fixed_count || overflow_starchips || chest_limit)
         LOG(LOG_MODS, "tables: %d fusion rules, %d equip rules, %d equip bonuses, %d rituals, %d pool edits, "
-            "%d fixed decks, a chest of %d with %ld starchips a card past it", fusion_count, equip_count,
+            "%d fixed decks, a chest of %d with %ld starchips a card past it", FusionTable_Count(), equip_count,
             bonus_count, ritual_count, edit_count, fixed_count, Tables_ChestLimit(), overflow_starchips);
     if (removed_all) LOG(LOG_MODS, "tables: every disc fusion removed");
     if (shop_count) LOG(LOG_MODS, "tables: %d Password screen entries", shop_count);
@@ -2495,4 +2636,27 @@ void Tables_Build(void)
         for (i = 0; i < TABLES_VALUE_COUNT; i++)
             if (value_given[i]) LOG(LOG_MODS, "tables: value %s %ld", value_keys[i].key, value_set[i]);
     }
+    /* Before any duel asks: sorting millions of rules takes seconds. */
+    if (!FusionTable_Seal()) {
+        /* No room to sort them: the mod with the most of them goes, with what needed
+         * it, and the memory that wants. If even so there is none, no rules beat a
+         * table that is walked at every fusion. */
+        int most = 0;
+        for (int i = 1; i < fusion_span_count; i++)
+            if (fusion_spans[i].rows > fusion_spans[most].rows) most = i;
+        if (fusion_span_count) {
+            Mods_RefuseApplying(fusion_spans[most].mod, "not enough memory for its fusions");
+            drop_fusion_span(most);
+            for (int i = fusion_span_count - 1; i >= 0; i--)
+                for (int m = 0; m < Mods_LoadedCount(); m++)
+                    if (!strcmp(Mods_Id(Mods_Loaded(m)), fusion_spans[i].mod) && !Mods_Active(Mods_Loaded(m))) {
+                        drop_fusion_span(i);
+                        break;
+                    }
+        }
+        if (!FusionTable_Seal()) FusionTable_Clear();
+    }
+    free(removal_log);
+    removal_log = NULL;
+    removal_count = removal_room = fusion_span_count = 0;
 }

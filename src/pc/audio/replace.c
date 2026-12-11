@@ -633,7 +633,7 @@ void AudioReplace_Reset(int id)
     music_sound = xa_sound = NULL;
     music_muted = 0;
     xa_mute_on = 0;
-    if (id >= 0) music_start(id & 0xFFFF, 0);
+    if (id >= 0) music_start(id & 0xFFFF, 1); /* traced: a load's restart shows in MEMORIES_TRACE=mods */
     block_clock(0, &previous);
 }
 

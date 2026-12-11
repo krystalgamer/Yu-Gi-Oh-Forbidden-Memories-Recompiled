@@ -64,6 +64,10 @@ unsigned long ImportJob_Total(void);       /* and all of them, 0 when not known 
 void ImportJob_Cancel(void);               /* asked for by the game thread */
 int ImportJob_StopAsked(void);             /* a Stop came, in any state */
 int ImportJob_Cancelled(void);             /* the job ended in IMPORT_JOB_FAILED because of it */
+/* The reading ended in IMPORT_JOB_FAILED ("This .zip has no mod in it.") on a player's replay (replay.json and
+ * recording.txt at the .zip's top): its copy is kept, at the caller's `zip`, for the caller to hand over to the
+ * replays or to remove (Mods_ImportRemoveTree). */
+int ImportJob_Replay(void);
 const char *ImportJob_Why(void);           /* the reason of IMPORT_JOB_FAILED */
 /* Tests: called by the unpacking's thread after each chunk it wrote
  * (Mods_ImportStepped). */

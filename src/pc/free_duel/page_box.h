@@ -15,10 +15,9 @@
  */
 #include "types.h"
 
-/* The composed string ids are handed out from the top down, one per screen
- * that makes a line of its own: 0xFFFF the results screen's added pages
- * (cards/drops.h), 0xFFFE the Password screen's label (cards/passwords.h),
- * and this. */
+/* The port's own string ids are 0xFFF0-0xFFFF, one per screen that makes a
+ * line of its own; translation.c lists them and refuses to build when two
+ * share one. */
 #define FREE_DUEL_PAGE_TEXT_ID 0xFFFD
 #define FREE_DUEL_PAGE_TEXT_SIZE 96
 

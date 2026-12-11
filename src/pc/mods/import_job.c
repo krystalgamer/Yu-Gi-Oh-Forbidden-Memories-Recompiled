@@ -16,6 +16,7 @@ static struct {
     unsigned done;  /* atomic: the step's bytes so far */
     unsigned total; /* atomic: all of them, when known */
     int cancelled;
+    int replay;     /* the failed reading's .zip is a replay, kept (ImportJob_Replay) */
     int threaded;   /* a thread was started and not joined */
     pthread_t thread;
     ImportJobFetch fetch;
@@ -54,6 +55,7 @@ unsigned long ImportJob_Total(void) { return __atomic_load_n(&job.total, __ATOMI
 void ImportJob_Cancel(void) { __atomic_store_n(&job.cancel, 1, __ATOMIC_RELEASE); }
 int ImportJob_StopAsked(void) { return load(&job.cancel); }
 int ImportJob_Cancelled(void) { return job.cancelled; }
+int ImportJob_Replay(void) { return load(&job.state) == IMPORT_JOB_FAILED && job.replay; }
 const char *ImportJob_Why(void) { return job.why; }
 void ImportJob_SetStepHook(void (*hook)(void)) { job.hook = hook; }
 
@@ -73,6 +75,18 @@ static void fail(const char *format, ...)
 
 /* --- the copy and the reading ----------------------------------------- */
 
+/* A player's replay (src/pc/debug/replay_file.h): replay.json and recording.txt at the top of the .zip. */
+static int is_replay(const ModsImport *import)
+{
+    const char *name;
+    int i, json = 0, recording = 0;
+    for (i = 0; (name = Mods_ImportFile(import, i)) != NULL; i++) {
+        json |= !strcmp(name, "replay.json");
+        recording |= !strcmp(name, "recording.txt");
+    }
+    return json && recording;
+}
+
 static void *read_zip(void *unused)
 {
     char why[400];
@@ -87,10 +101,14 @@ static void *read_zip(void *unused)
         return NULL;
     }
     if (!Mods_ImportCount(job.import) || load(&job.cancel)) {
-        int none = !Mods_ImportCount(job.import);
+        int none = !Mods_ImportCount(job.import), replay = none && !load(&job.cancel) && is_replay(job.import);
         Mods_ImportClose(job.import);
         job.import = NULL;
-        Mods_ImportRemoveTree(job.zip);
+        /* A replay is the caller's to hand over (ImportJob_Replay): its copy stays. */
+        if (replay)
+            job.replay = 1;
+        else
+            Mods_ImportRemoveTree(job.zip);
         fail("%s", none ? "This .zip has no mod in it." : "Cancelled.");
         return NULL;
     }
@@ -133,6 +151,7 @@ static int start(int state, void *(*step)(void *), unsigned long total)
     __atomic_store_n(&job.done, 0, __ATOMIC_RELEASE);
     __atomic_store_n(&job.total, (unsigned)total, __ATOMIC_RELEASE);
     job.cancelled = 0;
+    job.replay = 0;
     job.why[0] = 0;
     publish(state);
     if (pthread_create(&job.thread, NULL, step, NULL)) {
@@ -194,6 +213,7 @@ void ImportJob_Reset(void)
     job.import = NULL; /* the caller's */
     job.why[0] = 0;
     job.cancelled = 0;
+    job.replay = 0;
     __atomic_store_n(&job.cancel, 0, __ATOMIC_RELEASE);
     publish(IMPORT_JOB_IDLE);
 }

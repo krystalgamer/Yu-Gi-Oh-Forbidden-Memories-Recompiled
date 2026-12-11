@@ -36,15 +36,34 @@ from typing import Callable, Iterable
 import weakref
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from smoke import launcher  # noqa: E402  (Wine for a Windows build off Windows)
+import model_layout as layout  # noqa: E402  (the repository's, or an SDK's: model_layout.py)
 
-ROOT = Path(__file__).resolve().parents[2]
-EXECUTABLE = ROOT / "tmp/pc/game32" / ("memories-pc.exe" if sys.platform == "win32" else "memories-pc")
-OUTPUT = ROOT / "tmp/pc/control"   # a run-XXXXXXXX folder each, as smoke.py does
+try:
+    from smoke import launcher  # noqa: E402  (Wine for a Windows build off Windows)
+except ImportError:   # the SDK does not ship smoke.py: a release's game is run as it is
+    def launcher(executable: Path) -> tuple[list[str], dict[str, str]]:
+        if executable.suffix != ".exe" or sys.platform == "win32":
+            return [str(executable)], {}
+        return ["wine", str(executable)], {"WINEDLLOVERRIDES": "mscoree,mshtml=", "WINEDEBUG": "-all"}
+
+EXE = "memories-pc.exe" if sys.platform == "win32" else "memories-pc"
+if layout.SHIPPED:
+    # An SDK is the folder `sdk` of a release, beside the game it was made for.
+    ROOT = layout.ROOT.parent
+    EXECUTABLE = ROOT / EXE
+    OUTPUT = Path(tempfile.gettempdir()) / "memories-control"   # the SDK is not a place to write to
+else:
+    ROOT = layout.ROOT
+    EXECUTABLE = ROOT / "tmp/pc/game32" / EXE
+    OUTPUT = ROOT / "tmp/pc/control"   # a run-XXXXXXXX folder each, as smoke.py does
 # Variables every game this client starts gets, before a Game's own env:
 # replay.py play/run --env sets them for a scripted replay's games.
 EXTRA_ENV: dict[str, str] = {}
-ADDRESSES = ROOT / "config/pc/guest_addresses.txt"
+# Game.save and Game.load keep the state in the game's memory (savemem and
+# loadmem, eight slots, one a name) instead of a file: replay.py play/run
+# --memory sets it, to run a scenario's saves and loads through that path.
+MEMORY_STATES = False
+ADDRESSES = layout.path("config/pc/guest_addresses.txt")
 
 # PS1 digital pad bits, active high (src/pc/platform/platform.h, Platform_Pad).
 BUTTONS = {"select": 0x0001, "l3": 0x0002, "r3": 0x0004, "start": 0x0008, "up": 0x0010, "right": 0x0020,
@@ -157,6 +176,99 @@ def guest_addresses(path: Path = ADDRESSES) -> dict[str, int]:
     return table
 
 
+def process_table() -> dict[int, tuple[int, str]]:
+    """{pid: (parent pid, executable name)} of the running processes. Windows only: elsewhere a restart
+    execs the same process, which is the one the client started."""
+    if os.name != "nt":
+        return {}
+    import ctypes
+    from ctypes import wintypes
+
+    class Entry(ctypes.Structure):
+        _fields_ = [("size", wintypes.DWORD), ("usage", wintypes.DWORD), ("pid", wintypes.DWORD),
+                    ("heap", ctypes.c_size_t), ("module", wintypes.DWORD), ("threads", wintypes.DWORD),
+                    ("parent", wintypes.DWORD), ("priority", wintypes.LONG), ("flags", wintypes.DWORD),
+                    ("exe", ctypes.c_char * 260)]
+
+    kernel = ctypes.WinDLL("kernel32")
+    kernel.CreateToolhelp32Snapshot.restype = wintypes.HANDLE
+    kernel.CreateToolhelp32Snapshot.argtypes = [wintypes.DWORD, wintypes.DWORD]
+    kernel.Process32First.argtypes = kernel.Process32Next.argtypes = [wintypes.HANDLE, ctypes.POINTER(Entry)]
+    kernel.CloseHandle.argtypes = [wintypes.HANDLE]
+    snapshot = kernel.CreateToolhelp32Snapshot(2, 0)   # TH32CS_SNAPPROCESS
+    table: dict[int, tuple[int, str]] = {}
+    entry = Entry()
+    entry.size = ctypes.sizeof(Entry)
+    ok = kernel.Process32First(snapshot, ctypes.byref(entry))
+    while ok:
+        table[entry.pid] = (entry.parent, entry.exe.decode("mbcs", "replace").lower())
+        ok = kernel.Process32Next(snapshot, ctypes.byref(entry))
+    kernel.CloseHandle(snapshot)
+    return table
+
+
+def descendants(root: int, name: str) -> set[int]:
+    """The processes named `name` (the game's executable) that descend from `root`, `root` included, and are still running
+    (Windows; elsewhere nothing): a Windows restart is the crash monitor starting the game again (a child of the monitor) or,
+    with no monitor, a new process started by the one that ends (its parent id is that dead process's)."""
+    table = process_table()
+    family = {root}
+    grown = True
+    while grown:
+        grown = False
+        for pid, (parent, executable) in table.items():
+            if parent in family and pid not in family and executable == name.lower():
+                family.add(pid)
+                grown = True
+    # `root` only while it is still the game's executable: a pid the system gave again to another program is not it.
+    return {pid for pid in family if pid in table and table[pid][1] == name.lower()}
+
+
+class _Adopted:
+    """A game process this client did not start but owns (Windows without the crash monitor: a restart is a new process
+    that the one Game started began before it ended): as much of Popen as Game uses, by a handle on its pid."""
+
+    def __init__(self, pid: int):
+        import ctypes
+        from ctypes import wintypes
+        self._kernel = ctypes.WinDLL("kernel32")
+        self._kernel.OpenProcess.restype = wintypes.HANDLE
+        self._kernel.OpenProcess.argtypes = [wintypes.DWORD, wintypes.BOOL, wintypes.DWORD]
+        self._kernel.WaitForSingleObject.argtypes = [wintypes.HANDLE, wintypes.DWORD]
+        self._kernel.GetExitCodeProcess.argtypes = [wintypes.HANDLE, ctypes.POINTER(wintypes.DWORD)]
+        self._kernel.TerminateProcess.argtypes = [wintypes.HANDLE, wintypes.UINT]
+        self._wintypes, self._ctypes = wintypes, ctypes
+        # SYNCHRONIZE | PROCESS_TERMINATE | PROCESS_QUERY_LIMITED_INFORMATION
+        self._handle = self._kernel.OpenProcess(0x00100000 | 0x0001 | 0x1000, False, pid)
+        if not self._handle:
+            raise OSError(f"the restarted game (pid {pid}) cannot be opened")
+        self.pid = pid
+        self.returncode = None
+
+    def poll(self):
+        if self.returncode is None and self._kernel.WaitForSingleObject(self._handle, 0) == 0:
+            code = self._wintypes.DWORD()
+            self._kernel.GetExitCodeProcess(self._handle, self._ctypes.byref(code))
+            self.returncode = code.value
+        return self.returncode
+
+    def wait(self, timeout: float | None = None):
+        wait_ms = 0xFFFFFFFF if timeout is None else int(timeout * 1000)
+        if self._kernel.WaitForSingleObject(self._handle, wait_ms) != 0:
+            raise subprocess.TimeoutExpired("memories-pc", timeout)
+        return self.poll()
+
+    def kill(self):
+        if self.poll() is None:
+            self._kernel.TerminateProcess(self._handle, 1)
+
+    def __del__(self):
+        handle, self._handle = getattr(self, "_handle", None), None
+        if handle:
+            self._kernel.CloseHandle.argtypes = [self._wintypes.HANDLE]
+            self._kernel.CloseHandle(handle)
+
+
 def _end(process: subprocess.Popen) -> None:
     if process.poll() is None:
         process.kill()
@@ -236,6 +348,9 @@ class Game:
             self.close()
         else:
             raise RuntimeError(f"the game never opened its control channel; see {self.log_path}")
+        # Which process a restart's game will be (follow_restart), known now, before any restart: on Windows the process
+        # started is the game itself unless the crash monitor started it as its child.
+        self._game_itself = os.name == "nt" and not (descendants(self.process.pid, self.executable.name) - {self.process.pid})
         self.info()
 
     def _connect(self, timeout: float) -> socket.socket | None:
@@ -262,8 +377,11 @@ class Game:
             self.connection.sendall(line.encode() + b"\n")
             while b"\n" not in self._buffer:
                 chunk = self.connection.recv(1 << 20)
-                if not chunk:
-                    raise ControlError(f"the game closed the channel after {line!r}; see {self.log_path}")
+                if not chunk:   # the game dropped this client, or it is ending: its log says which
+                    ended = self.process.poll()
+                    raise ControlError(f"the game closed the channel after {line!r} (the game "
+                                       f"{'still runs' if ended is None else f'ended with {ended}'}); "
+                                       f"{self.log_path} ends:\n{self._log_tail()}")
                 self._buffer += chunk
         except socket.timeout:   # a game that never answers is hung
             _end(self.process)
@@ -287,9 +405,16 @@ class Game:
 
     def _stopped(self, reply: str) -> dict[str, object]:
         fields = reply.split()
-        values = {}
-        for key, value in zip(fields[0::2], fields[1::2]):
+        values: dict[str, object] = {}
+        at = 0
+        while at + 1 < len(fields):
+            key, value = fields[at], fields[at + 1]
+            at += 2
             values[key] = int(value, 16) if key == "build" else int(value) if value.isdigit() else value
+            # `replay parted <frame>` is the one field with two words: where the play parted from its recording.
+            if key == "replay" and value == "parted" and at < len(fields) and fields[at].isdigit():
+                values["replay_frame"] = int(fields[at])
+                at += 1
         self.frame, self.vblank = values["frame"], values["vblank"]
         return values
 
@@ -301,8 +426,169 @@ class Game:
         return self._stopped(self.command(f"step {int(vblanks)}"))
 
     def info(self) -> dict[str, int]:
-        """{"frame", "vblank", "mode" (the raw byte), "build"}."""
+        """{"frame", "vblank", "mode" (the raw byte), "build", "jumps", "clock", and "replay": "none", "playing" or
+        "parted" (with "replay_frame", the frame it parted at: a replay playing against its recording)}."""
         return self._stopped(self.command("info"))
+
+    def checkpoints(self) -> dict[str, int]:
+        """A player's replay in play (replay_seek.h): {"checkpoints" (how many are kept), "unique" (the bytes of their
+        pages), "every" (VBlanks between two; 0 is off) and, with one kept, "newest" (its frame) and "vblank"}."""
+        fields = self.command("checkpoints").split()
+        return {fields[at]: int(fields[at + 1]) for at in range(0, len(fields) - 1, 2)}
+
+    def seek(self, frame: int, timeout: float = 300.0) -> dict[str, int]:
+        """A player's replay in play jumps to `frame` of its own numbering, the H lines' (notes/replays.md, "Jumping in a
+        replay"): {"frame", "vblank"} where it landed, the first point at or after `frame`, in that numbering, and
+        "files_not_put_back" when its load left some of the play's files as they were. Not the process's counts that step
+        and info give, which go on from where they were (and are left as they are here). ControlError with the reason when
+        the game refuses it.
+
+        A frame before the first checkpoint of a play from boot restarts the play (`ok restart frame F`, notes/agent-control.md):
+        this client closes its end, connects again to the new game (the same port; on Windows without the crash monitor a new
+        process, which this Game then owns), asks `seek F` once more and returns where that lands, with "restarted": 1."""
+        # Which process a restart's game is, known before the game is asked: once it answers `ok restart` it waits only a
+        # moment for this client to close, then starts the new game (Windows without the crash monitor: its child).
+        game_itself = os.name == "nt" and not (descendants(self.process.pid, self.executable.name) - {self.process.pid})
+        fields = self.command(f"seek {int(frame)}").split()
+        if fields[:1] == ["restart"]:
+            target = int(fields[2])
+            self._follow_restart(timeout, game_itself)
+            fields = self.command(f"seek {target}").split()
+            if fields[:1] == ["restart"]:
+                raise ControlError(f"seek {target}: the game restarted again instead of jumping; see {self.log_path}")
+            fields += ["restarted", "1"]
+        return {fields[at]: int(fields[at + 1]) for at in range(0, len(fields) - 1, 2)}
+
+    def follow_restart(self, timeout: float = 60.0, reconnect_only: bool = False) -> dict[str, int]:
+        """A restart of a player's replay this client did not ask for: the replay remote's L2 (to the start), or its jump
+        before the first checkpoint of a play from boot (notes/replays.md, "Jumping in a replay"). The game kept its port
+        for the new game and let this client go, which sees the connection end (a command in flight then raises
+        ControlError, or OSError on Windows): connect again to the new game as seek's own restart does (on Windows without
+        the crash monitor the new game is a new process, which this Game then owns) and return its `info`. A restart that
+        failed leaves the same game listening again: this connects to it after a while, as seek does.
+
+        `reconnect_only`: a game this client did not start, reached through `adb forward` on an Android phone (its
+        MEMORIES_CONTROL comes from environment.txt, so the new process listens on the same port, and the forward stays): a
+        restart this client asked for (`record_boot`) or not. No process is looked at: this waits for the old game's end
+        (the connection's EOF), then connects again until the new game answers."""
+        if reconnect_only:
+            self._reconnect(timeout)
+        else:
+            self._follow_restart(timeout, getattr(self, "_game_itself", False))
+        return self.info()
+
+    def _reconnect(self, timeout: float) -> None:
+        """follow_restart(reconnect_only=True). The old game answers nothing once its restart has begun, and its end
+        closes the connection; after that, whatever answers on the port is the new game. Through `adb forward` a connect
+        succeeds even when nothing listens on the phone yet, and is closed at once: so a connection counts only once an
+        `info` has come back on it."""
+        deadline = time.monotonic() + timeout
+        ended = self.connection is None
+        if self.connection is not None:
+            try:
+                self.connection.settimeout(max(0.1, deadline - time.monotonic()))
+                while self.connection.recv(1 << 16):
+                    pass
+                ended = True
+            except socket.timeout:
+                pass
+            except OSError:
+                ended = True   # reset: the game went
+            self.connection.close()
+        if not ended:
+            raise ControlError(f"the restart was not seen: the game kept the connection open for {timeout} s")
+        self.connection = None
+        self._buffer = b""
+        while time.monotonic() < deadline:
+            connection = None
+            try:
+                connection = socket.create_connection(("127.0.0.1", self.port), timeout=5)
+                connection.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
+                # A new game may still be starting (MEMORIES_CONTROL_WAIT holds it at its first frame for a client).
+                connection.settimeout(max(0.1, deadline - time.monotonic()))
+                connection.sendall(b"info\n")
+                reply = b""
+                while b"\n" not in reply:
+                    chunk = connection.recv(1 << 16)
+                    if not chunk:
+                        raise OSError("closed before it answered")
+                    reply += chunk
+            except OSError:
+                if connection is not None:
+                    connection.close()
+                time.sleep(0.5)
+                continue
+            first, rest = reply.split(b"\n", 1)
+            if not first.startswith(b"ok"):
+                connection.close()
+                raise ControlError(f"info after a restart: {first.decode(errors='replace')}")
+            connection.settimeout(self.command_timeout)
+            self.connection = connection
+            self._buffer = rest
+            return
+        raise ControlError(f"the old game went, but no game answered on port {self.port} within {timeout} s of the restart")
+
+    def _follow_restart(self, timeout: float, game_itself: bool) -> None:
+        """The game restarts after its `ok restart`: it listens no more, and lets this client go once it has closed its end
+        (so the port is free at once for the new game). Connect again, the new game being this Game's from then on.
+
+        Which process that is: on Linux the restart execs the same one; on Windows under the crash monitor the process this
+        Game started is the monitor (the game is its child), which starts the new game itself; on Windows with no monitor
+        the process this Game started is the game, which starts the new one and ends: this Game waits for it to end and
+        adopts its child before connecting (a connect made while it ends could reach the new game first, Windows retrying
+        a refused connect for about two seconds, and leave the new process unowned)."""
+        name = self.executable.name
+        if self.connection is not None:
+            self.connection.close()
+        self.connection = None
+        self._buffer = b""
+        deadline = time.monotonic() + timeout
+        began = time.monotonic()
+        while game_itself and time.monotonic() < deadline:
+            ended = self.process
+            if ended.poll() is None:
+                # A restart that failed: the game runs on and listens again on the port (its answer to the `seek` once more
+                # says why). Tried only once it has had time to end, and only while it has no new game of its own.
+                if time.monotonic() - began > 10 and not (descendants(ended.pid, name) - {ended.pid}):
+                    try:
+                        connection = socket.create_connection(("127.0.0.1", self.port), timeout=1)
+                    except OSError:
+                        connection = None
+                    if connection is not None:
+                        found = descendants(ended.pid, name) - {ended.pid}
+                        if found:   # its new game after all, started meanwhile: owned, as below
+                            self._finalizer.detach()
+                            self.process = _Adopted(min(found))
+                            self._finalizer = weakref.finalize(self, _end, self.process)
+                        connection.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
+                        connection.settimeout(self.command_timeout)
+                        self.connection = connection
+                        return
+                time.sleep(0.05)
+                continue
+            if ended.returncode != 0:
+                raise RuntimeError(f"the game ended with {ended.returncode} instead of restarting; see {self.log_path}")
+            found = descendants(ended.pid, name) - {ended.pid}
+            if not found:
+                time.sleep(0.05)
+                continue
+            self._finalizer.detach()
+            self.process = _Adopted(min(found))
+            self._finalizer = weakref.finalize(self, _end, self.process)
+            break
+        while time.monotonic() < deadline and self.process.poll() is None:
+            try:
+                connection = socket.create_connection(("127.0.0.1", self.port), timeout=5)
+            except OSError:
+                time.sleep(0.05)
+                continue
+            connection.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
+            connection.settimeout(self.command_timeout)
+            self.connection = connection
+            return
+        raise RuntimeError(f"the game never listened again after its restart for a seek (the process "
+                           f"{'ended with %s' % self.process.returncode if self.process.poll() is not None else 'runs'}); "
+                           f"see {self.log_path}")
 
     def mode(self) -> int:
         """The active main mode (MODE), without its flags."""
@@ -684,8 +970,23 @@ class Game:
     def u32(self, where: int | str, offset: int = 0) -> int:
         return struct.unpack("<I", self.peek(where, 4, offset))[0]
 
+    def memory_slot(self, path: Path | str) -> int:
+        """The memory slot (0 to 7) a state's name keeps it in, in memory mode."""
+        slots = self.__dict__.setdefault("_memory_slots", {})
+        name = str(path)
+        if name not in slots:
+            if len(slots) >= 8:
+                raise ControlError(f"memory states: more than 8 names ({name!r} after {', '.join(slots)})")
+            slots[name] = len(slots)
+        return slots[name]
+
     def save(self, path: Path | str) -> Path:
-        """A save state, here (relative paths go in the run's folder)."""
+        """A save state, here (relative paths go in the run's folder). In
+        memory mode (MEMORY_STATES) it is kept in the game's memory, in the slot
+        the name has."""
+        if MEMORY_STATES:
+            self.command(f"savemem {self.memory_slot(path)}")
+            return self.out / path
         path = self.out / path
         path.parent.mkdir(parents=True, exist_ok=True)
         self.command(f"save {path}")
@@ -693,6 +994,8 @@ class Game:
 
     def load(self, path: Path | str) -> dict[str, int]:
         """Resume a save state; the game stops again one frame into it."""
+        if MEMORY_STATES:
+            return self._stopped(self.command(f"loadmem {self.memory_slot(path)}"))
         return self._stopped(self.command(f"load {self.out / path}"))
 
     # The game's state, as data.

@@ -311,18 +311,28 @@ int main(void)
         free(big);
         free(code);
     }
-    /* A mod.json that says it unpacks to more than the importer reads (128 MB)
+    /* An installed mod is named without reading its fusions: a mistake among them
+     * does not lose its id, as parsing the whole file would. */
+    reset();
+    {
+        char id[64], path[2048];
+        make("mods/folder");
+        file_write("mods/folder/mod.json", "{\"id\": \"named\", \"fusions\": [{\"with\" 1}]}");
+        snprintf(path, sizeof(path), "%s/folder", mods);
+        CHECK(Mods_ImportFolderId(path, id, sizeof(id)) && !strcmp(id, "named"));
+    }
+    /* A mod.json that says it unpacks to more than the importer reads (1536 MB)
      * is refused, before a byte of it is allocated: the loader would read the
      * whole file at every launch. A deflated one that says more than deflate
      * can make of its packed bytes is a damaged .zip. */
     reset();
     {
-        ZipItem stored[] = {{"mod.json", "{\"id\": \"huge\"}", 0, 0, 0, 0, 0, 200L << 20}};
-        ZipItem packed[] = {{"mod.json", "{\"id\": \"huge\"}", 1, 0, 0, 0, 0, 200L << 20}};
+        ZipItem stored[] = {{"mod.json", "{\"id\": \"huge\"}", 0, 0, 0, 0, 0, 1600L << 20}};
+        ZipItem packed[] = {{"mod.json", "{\"id\": \"huge\"}", 1, 0, 0, 0, 0, 1600L << 20}};
         ModsImport *imp;
         write_zip(zip, stored, 1);
         imp = Mods_ImportOpen(zip, why, sizeof(why));
-        CHECK(!imp && strstr(why, "mod.json in the .zip is too large (more than 128 MB)") && strstr(why, "Nothing was imported"));
+        CHECK(!imp && strstr(why, "mod.json in the .zip is too large (more than 1536 MB)") && strstr(why, "Nothing was imported"));
         if (imp)
             Mods_ImportClose(imp);
         write_zip(zip, packed, 1);
@@ -439,7 +449,8 @@ int main(void)
             {{"alpha/./x.txt", "x", 0, 0, 0, 0, 0, 0}, {"alpha/mod.json", "{}", 0, 0, 0, 0, 0, 0}},
             {{"alpha//x.txt", "x", 0, 0, 0, 0, 0, 0}, {"alpha/mod.json", "{}", 0, 0, 0, 0, 0, 0}},
             {{"alpha/\x01x.txt", "x", 0, 0, 0, 0, 0, 0}, {"alpha/mod.json", "{}", 0, 0, 0, 0, 0, 0}},
-            {{"alpha/\xff.txt", "x", 0, 0, 0, 0, 0, 0}, {"alpha/mod.json", "{}", 0, 0, 0, 0, 0, 0}},
+            {{"alpha/\xff.txt", "x", 0, 0, 0x800, 0, 0, 0}, {"alpha/mod.json", "{}", 0, 0, 0, 0, 0, 0}},
+            {{"alpha/caf\xC3\xA9.txt", "x", 0, 0, 0, 0, 0, 0}, {"alpha/caf\x82.txt", "y", 0, 0, 0, 0, 0, 0}},
             {{"alpha/link", "../../evil", 0, 0120777, 0, 0, 0, 0}, {"alpha/mod.json", "{}", 0, 0, 0, 0, 0, 0}},
             {{"alpha/fifo", "", 0, 0010644, 0, 0, 0, 0}, {"alpha/mod.json", "{}", 0, 0, 0, 0, 0, 0}},
             {{"alpha/x.txt", "x", 0, 0, 1, 0, 0, 0}, {"alpha/mod.json", "{}", 0, 0, 0, 0, 0, 0}},
@@ -462,6 +473,33 @@ int main(void)
             CHECK(!exists("evil.txt") && !exists("mods/evil.txt"));
         }
         CHECK(!strcmp(listing(""), "in.zip mods"));
+    }
+    /* A name with no UTF-8 flag that is not UTF-8 is code page 850, as Windows'
+     * tools write it; UTF-8 with no flag stays UTF-8 (Info-ZIP's). */
+    {
+        static const ZipItem legacy[] = {
+            {"alpha/mod.json", MANIFEST_A, 0, 0, 0, 0, 0, 0},
+            {"alpha/read me - me l\x88 carai.txt", "x", 0, 0, 0, 0, 0, 0},
+            {"alpha/cora\x87\xC6o/\xE4.txt", "x", 0, 0, 0, 0, 0, 0},
+            {"alpha/caf\xC3\xA9.txt", "x", 0, 0, 0, 0, 0, 0},
+            {"alpha/\xffx.txt", "x", 0, 0, 0, 0, 0, 0},
+        };
+        char too_long[520];
+        ZipItem wide[2] = {{"alpha/mod.json", MANIFEST_A, 0, 0, 0, 0, 0, 0}, {too_long, "x", 0, 0, 0, 0, 0, 0}};
+        reset();
+        CHECK(import(legacy, 5, &count, why, sizeof(why)));
+        CHECK(count == 1);
+        CHECK(exists("mods/alpha/read me - me l\xC3\xAA carai.txt"));
+        CHECK(exists("mods/alpha/cora\xC3\xA7\xC3\xA3o/\xC3\xB5.txt"));
+        CHECK(exists("mods/alpha/caf\xC3\xA9.txt"));
+        CHECK(exists("mods/alpha/\xC2\xA0x.txt"));
+        /* One that grows past a name's limit is refused, as a long one is. */
+        memset(too_long, 'a', sizeof(too_long) - 2);
+        too_long[0] = '\x88';
+        too_long[sizeof(too_long) - 2] = 0;
+        reset();
+        write_zip(zip, wide, 2);
+        CHECK(Mods_ImportOpen(zip, why, sizeof(why)) == NULL);
     }
     /* Damage found while unpacking: a wrong CRC, a size the data does not
      * keep to. Nothing is left in the mods folder. */
@@ -592,6 +630,35 @@ int main(void)
             CHECK(!Mods_ImportInstall(imp, mods, why, sizeof(why)));
             CHECK(!strcmp(why, "Cancelled.") && step_calls == 4 && done == strlen(MANIFEST_A) + 3 * 65536);
             CHECK(!strcmp(listing("mods"), ""));
+            Mods_ImportClose(imp);
+        }
+    }
+    /* A modpack's modpack.json (Mods_ImportExtract): over the size it is
+     * given it is refused before a byte is written; a set cancel (Stop)
+     * refuses it too; a name the .zip lacks is 0. */
+    reset();
+    {
+        ZipItem items[] = {{"alpha/mod.json", MANIFEST_A, 1, 0, 0, 0, 0, 0},
+                           {"modpack.json", "{\"name\": \"A pack\", \"files\": {}}", 1, 0, 0, 0, 0, 0}};
+        char out[1200];
+        unsigned done = 0;
+        int cancel = 0;
+        ModsImport *imp;
+        FILE *f;
+        write_zip(zip, items, 2);
+        snprintf(out, sizeof(out), "%s/extracted.json", root);
+        imp = Mods_ImportOpen(zip, why, sizeof(why));
+        CHECK(imp != NULL);
+        if (imp) {
+            CHECK(Mods_ImportExtract(imp, "modpack.json", out, 16, why, sizeof(why)) == -1);
+            CHECK(strstr(why, "too large") != NULL && !(f = fopen(out, "rb")));
+            CHECK(Mods_ImportExtract(imp, "nothing.json", out, 0, why, sizeof(why)) == 0);
+            CHECK(Mods_ImportExtract(imp, "modpack.json", out, MODS_MODPACK_JSON_MAX, why, sizeof(why)) == 1);
+            remove(out);
+            cancel = 1;
+            Mods_ImportWatch(imp, &done, &cancel);
+            CHECK(Mods_ImportExtract(imp, "modpack.json", out, MODS_MODPACK_JSON_MAX, why, sizeof(why)) == -1);
+            CHECK(!strcmp(why, "Cancelled.") && !(f = fopen(out, "rb")) && done == 0);
             Mods_ImportClose(imp);
         }
     }
@@ -758,6 +825,35 @@ int main(void)
         CHECK(!import(items, MODS_IMPORT_MAX + 1, &count, why, sizeof(why)) && count == -1);
         CHECK(strstr(why, "more than 256 mods") != NULL);
         CHECK(!exists("mods/m000"));
+    }
+    /* Mods_ImportIsLink (a modpack's export leaves links out): a folder is
+     * not one; a link to it is, a junction on Windows. */
+    {
+        char target[2048], link[2048];
+        int made;
+        snprintf(target, sizeof(target), "%s/link-target", root);
+        snprintf(link, sizeof(link), "%s/link", root);
+        CHECK(!mkdir(target, 0777) && !Mods_ImportIsLink(target) && !Mods_ImportIsLink(zip));
+#ifdef _WIN32
+        {
+            wchar_t line[5000], *a = Memories_Utf8ToWide(link), *b = Memories_Utf8ToWide(target);
+            for (wchar_t *at = a; at && *at; at++) if (*at == L'/') *at = L'\\';
+            for (wchar_t *at = b; at && *at; at++) if (*at == L'/') *at = L'\\';
+            _snwprintf(line, sizeof(line) / sizeof(line[0]), L"mklink /J \"%ls\" \"%ls\" >nul", a, b);
+            line[sizeof(line) / sizeof(line[0]) - 1] = 0;
+            made = a && b && !_wsystem(line);
+            free(a);
+            free(b);
+        }
+#else
+        made = !symlink(target, link);
+#endif
+        CHECK(made && Mods_ImportIsLink(link));
+#ifdef _WIN32
+        rmdir(link); /* the junction alone, not what it points at */
+#else
+        unlink(link);
+#endif
     }
     Mods_ImportRemoveTree(root);
     if (failures)

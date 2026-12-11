@@ -136,6 +136,28 @@ def main():
             [None],
         ),
         (
+            "translated-race",
+            [
+                "tests/pc/translated_race_test.c",
+                "src/pc/guest/translated_runtime.c",
+                "src/pc/guest/translated_alloc.c",
+                "src/pc/memory.c",
+            ],
+            [],
+            [None],
+        ),
+        (
+            "translated-arena",
+            [
+                "tests/pc/translated_arena_test.c",
+                "src/pc/guest/translated_runtime.c",
+                "src/pc/guest/translated_alloc.c",
+                "src/pc/memory.c",
+            ],
+            [],
+            [None],
+        ),
+        (
             "translated-runtime",
             [
                 "tests/pc/translated_runtime_test.c",
@@ -171,9 +193,58 @@ def main():
             [None],
         ),
         (
+            # A code mod's variables keep their tokens from one process to the
+            # next, whatever the heap held when it loaded (issue #567).
+            "state-mod-globals",
+            [
+                "tests/pc/state_mod_globals_test.c",
+                "src/pc/guest/translated_state_memory.c",
+                "src/pc/guest/translated_state_symbols.c",
+                "src/pc/guest/translated_runtime.c",
+                "src/pc/guest/state_io.c",
+                "src/pc/memory.c",
+            ],
+            [],
+            [None],
+        ),
+        (
+            # A start state from another process frees no block only a static
+            # holds, once those blocks are on the host heap (issue #573).
+            "state-host-heap",
+            [
+                "tests/pc/state_host_heap_test.c",
+                "src/pc/guest/translated_state_memory.c",
+                "src/pc/guest/translated_state_symbols.c",
+                "src/pc/guest/translated_runtime.c",
+                "src/pc/guest/state_io.c",
+                "src/pc/memory.c",
+            ],
+            [],
+            [None],
+        ),
+        (
             "state-io",
             ["tests/pc/state_io_test.c", "src/pc/guest/state_io.c"],
             [],
+            [None],
+        ),
+        (
+            "state-pages",
+            ["tests/pc/state_pages_test.c", "src/pc/guest/state_pages.c"],
+            [],
+            [None],
+        ),
+        (
+            "replay-seek",
+            ["tests/pc/replay_seek_test.c", "src/pc/debug/replay_seek.c", "src/pc/debug/replay_folders.c",
+             "src/pc/guest/state_pages.c"],
+            [],
+            [None],
+        ),
+        (
+            "replay-remote",
+            ["tests/pc/replay_remote_test.c", "src/pc/debug/replay_remote.c", "src/pc/debug/replay_strip.c"],
+            ["-DMEMORIES_REPLAY_REMOTE_PURE"],
             [None],
         ),
         (
@@ -259,6 +330,14 @@ def main():
                 "src/pc/render/texture_dump.c",
             ],
             ["-DMEMORIES_TRANSLATED", "-Wno-strict-prototypes"],
+            [None],
+        ),
+        (
+            # The mixer's golden stream (CMakeLists.txt pc_spu_mix): the
+            # same digests on Apple Clang for arm64, with the game's -fwrapv.
+            "spu-mix",
+            ["tests/pc/spu_mix_test.c", "src/pc/audio/spu.c", "src/pc/audio/spu_reverb.c"],
+            ["-O2", "-fwrapv"],
             [None],
         ),
         (

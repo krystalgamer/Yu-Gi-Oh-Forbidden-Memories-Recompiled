@@ -42,6 +42,25 @@ game's placement code is changed too. Zero printed stats receive bonuses.
 ATK/DEF include terrain and existing card modifiers, clamped to 0–9999.
 Guardian-star matchup bonuses and later spell/trap effects are not predicted.
 
+The search asks `CardRules_Equip` twice for each step, a few hundred steps
+for a five-card hand. Two things keep it cheap with a big mod:
+- The mods' equip rules are indexed by equip card (`Tables_Equip`). A
+  question reads only that card's rules, and none for a card that is not an
+  equip. Before, it read every rule.
+- The answer is kept while what the search reads is the same (`update` in
+  `fusion_helper.c`): the hand's cards and the picks, the ATK and DEF caps,
+  the field and its terrain bonuses (every card type, a mod's too), the
+  tower floor's rules, and the mods' tables (`Tables_Generation`). It used to run three searches for every frame shown,
+  twice.
+
+Measured with More Cards 1.7 (10,056 equip rules) on a Helio G80 phone at
+Game speed 400%, with a hand of four of its biggest equips (1,627 rules
+each) and a monster:
+- before: 15 game frames a second, about 60 ms a frame in the helper;
+- with the index only: 48;
+- with both: about 145.
+With the helper off the hand ran at about 105 frames a second.
+
 Previewing must not emit gameplay events, consume random numbers or modify
 the duel. If an applied code mod subscribes to fusion/equip events or hooks
 the corresponding lookups, placement or stat/terrain calculation, the helper

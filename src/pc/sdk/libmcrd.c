@@ -120,7 +120,7 @@ static Card *open_card(PSXLONG channel)
 {
     int slot = channel >> 4 ? 1 : 0;
     Card *card = &cards[slot];
-    const char *named = getenv(slot ? "MEMORIES_MEMCARD2" : "MEMORIES_MEMCARD1");
+    const char *named = Paths_ProgressDir() ? NULL : getenv(slot ? "MEMORIES_MEMCARD2" : "MEMORIES_MEMCARD1");
     FILE *file;
     if ((channel & 0xf) != 0) {
         return NULL; /* no multitap */
@@ -289,6 +289,7 @@ PSXLONG MemCardSync(PSXLONG mode, PSXLONG *command, PSXLONG *result)
             return 0;
         }
         Platform_WaitVBlank(Platform_VBlankCount());
+        LibEtc_ExitIfQuit(); /* a quit brings no VBlank: this would spin (VSync, libetc.c) */
     }
     pending = 0;
     if (command) {
@@ -414,6 +415,17 @@ PSXLONG MemCardGetDirentry(PSXLONG channel, char *name, struct DIRENTRY *directo
         }
     }
     return McErrNone;
+}
+
+unsigned LibMcrd_Announced(void) { return (unsigned)(cards[0].announced != 0) | (unsigned)(cards[1].announced != 0) << 1; }
+
+/* The play's progress files were put back as a checkpoint had them (a seek in a replay): nothing of the cards is kept
+ * here but `announced` (open_card reads the image at every access), which goes back to what it was then. */
+void LibMcrd_ProgressChanged(unsigned announced)
+{
+    cards[0].announced = (int)(announced & 1u);
+    cards[1].announced = (int)(announced >> 1 & 1u);
+    cards[0].present = cards[1].present = 0;   /* read again at the next access */
 }
 
 /* The card itself is a file; only the command in flight belongs to a state. */

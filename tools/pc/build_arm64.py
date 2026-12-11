@@ -23,6 +23,7 @@ import subprocess
 from pathlib import Path
 
 from build_config import (
+    NOT_LENT_TO_MODS,
     GATED_MODULES,
     MODULE_CONFIG,
     MODULES,
@@ -32,6 +33,7 @@ from build_config import (
     native_sources,
 )
 from direct_overlay_bridges import ENTRIES as DIRECT_OVERLAY_ENTRIES
+import model_gate_port
 from direct_overlay_bridges import emit_bridge, validate_signature
 from guest_build import (
     CHECKED_LIBC,
@@ -47,7 +49,77 @@ SOFT_GPU = "src/pc/render/soft_gpu.c"
 # Renderer caches and decoded PNGs never enter 32-bit guest storage.
 # Keep their LP64 pointers and lifetimes on the host, outside the token arena.
 # State restoration may replace guest heaps, but must not free live GL buffers.
-HOST_HEAP_UNITS = {"src/pc/render/texture_pack.c", "src/pc/render/gl_picture.c"}
+# So does a parsed manifest, and the overlap report, which points into manifests:
+# only src/pc reads them, a manifest can be hundreds of megabytes, and neither goes
+# in a save state. So no block that does (any other src/pc allocation) may point
+# into them: such a pointer is stale once a state loads in another session.
+HOST_HEAP_UNITS = {
+    "src/pc/render/texture_pack.c",
+    "src/pc/render/gl_picture.c",
+    "src/pc/mods/json.c",
+    "src/pc/mods/overlap.c",
+    "src/pc/cards/fusion_table.c",
+    # States kept in memory (a replay's checkpoints): the sink a state is
+    # written into and the pages cut from it. They are the player's own copies
+    # of what a state holds, and a block of the guest heap would be in every
+    # state itself.
+    "src/pc/guest/state_io.c",
+    "src/pc/guest/state_pages.c",
+    # The checkpoints of a replay in play: their store, their records and the
+    # lists of them. A load that goes back to one must not roll the list of
+    # checkpoints back with it, which a block of the guest heap would be.
+    # The recorder keeps pointers to these blocks in statics only.
+    "src/pc/debug/replay_seek.c",
+    # ...and the play's files as each checkpoint had them (D4): the listings and
+    # the bytes of the files, which a seek that loads a checkpoint writes back.
+    "src/pc/debug/replay_folders.c",
+    # ...and the pictures the HUD cuts off the disc once and draws every later frame (disc_art.c's DiscArt_Cut: the
+    # font's digits of the replay strip and the out-of-step mark, the rank's plate; box_art.c's replay strip box): a
+    # jump's load must not take them back with the guest heap it restores, and a play from here's first load, its start
+    # state, brings a guest heap from another session. Only this unit and box_art.c allocate and free them.
+    "src/pc/cards/disc_art.c",
+    "src/pc/cards/box_art.c",
+    # A replay's own blocks, which a play from here must keep across its first
+    # load, the start state, saved in another session whose heap tokens meet
+    # them (that load frees or overwrites a block whose token a saved one
+    # meets): the recorder's script, its C and A lines and the header it plays
+    # with (recorder.c), and the pack thread's buffers, which a load on the
+    # game's thread (a recording from here started as the last pack runs, F7,
+    # the start state of a play while a leftover recording is salvaged) could
+    # take from under it: the header it writes (replay_file.c) and the zip
+    # writer's (import.c, whose readers serve Import mod..., the HD pack and a
+    # play's unpacking too). Each unit frees only blocks it allocated, and
+    # hands none to another to free. None allocates as an ordinary session
+    # starts (only for a replay, an import, the HD pack or what one of those
+    # left behind), so the tokens of the blocks every session makes do not
+    # move: no REGIONS_FORMAT change (a state saved before this was not tried).
+    "src/pc/debug/recorder.c",
+    "src/pc/debug/replay_file.c",
+    "src/pc/mods/import.c",
+    # Everything the thread of card_art_cache.c reaches: it runs while the game saves
+    # and loads states, so no block of its may be a region. art.c decodes, resamples
+    # and quantizes there; libpng and zlib are native libraries, not translated.
+    "src/pc/cards/art.c",
+    "src/pc/cards/card_art_cache.c",
+    # Blocks of the session, not of the game, that only this unit's statics point at
+    # (issue #573). A static of src/pc is not in a state, so a load leaves it as it
+    # was; a block of the guest heap is, so a load in another process (a play from
+    # here's start state) freed the block under it whenever a saved block's token met
+    # it. The window's menu layer (overlay_pixels, 1600x720x4 on a phone), the game's
+    # picture, the Mods and controls canvases and the loading screen (sdl.c), which
+    # GL kept reading and the frame kept writing once freed; the menu font's glyphs
+    # (menu.c; Menu_TextBitmap, lent to mods, still takes the guest heap) and the
+    # overlays' (overlay_text.c); the settings and a replay's hold on them
+    # (settings.c: its first block was what moved every later token of a play); the
+    # crash report's text (android_report.c). Each frees only blocks it allocated and
+    # hands none to another to free. They allocate as every session starts, so the
+    # later tokens moved: REGIONS_FORMAT 4.
+    "src/pc/platform/sdl.c",
+    "src/pc/platform/menu.c",
+    "src/pc/text/overlay_text.c",
+    "src/pc/platform/settings.c",
+    "src/pc/platform/android_report.c",
+}
 
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -74,6 +146,29 @@ ORDINARY = {
     # The crash-report table: host memory of its own, never a registered
     # heap region, so a save state neither holds nor replaces it.
     "src/pc/debug/symbols.c",
+}
+
+# Ordinary code that keeps its guest tokens: the unit goes through the guest
+# pass with "lower": false (guest_ir.cpp keepUnlowered), so its accesses are
+# plain host loads and stores at O2, as an ORDINARY unit's, while its globals
+# are registered just as a lowered unit's are, in the same place in the
+# registration order. Every token handed out after it, and the region table
+# an Android save state records (translated_state_memory.c), stay as they
+# were, so states saved before a unit moved here still load. Its exports and
+# their signatures for mods are unchanged too (though their pointer
+# arguments are now host pointers only, as an ordinary unit's are). Both
+# arm64 translated builds, Android and macOS. A unit belongs here when it
+# holds nothing the pass would have lowered (the pass refuses it: guest
+# pointers and addresses, pointers narrowed to 32 bits, inttoptr, indirect
+# calls, hooks) and every pointer it is handed is a host one
+# (notes/pc-build.md, "Unlowered units").
+UNLOWERED = {
+    # The audio thread's mixer, Spu_Mix: on a Galaxy A22, 7.6% of the app's
+    # cycles on the duel field and 20% in a 3D battle when every access went
+    # through GuestRuntime_ResolveData; 2.9% and 7.4% unlowered.
+    "src/pc/audio/spu.c",
+    # Its reverb, which the mixer runs for every frame.
+    "src/pc/audio/spu_reverb.c",
 }
 
 
@@ -262,6 +357,11 @@ def prepare_guest_units(jobs, groups, natives, ordinary, path_for, address_table
                     for k, v in address_tables.get(group, {}).items()
                 }
             )
+        if group in SOURCE_ADDRESSED_MODULES:
+            # Upstream's names for resident functions the ported C calls
+            # (model_gate_names.txt): aliases to the port's name below.
+            for symbol, address in model_gate_port.read_names().items():
+                pins.setdefault(symbol, address)
         pin_maps[group] = pins
     pin_maps["native"] = {
         **address_tables["SLUS_014.11"],
@@ -386,6 +486,7 @@ def compile_guest_units(jobs, ordinary, raw_text, pin_maps, path_for, cc, sdk, a
                 routine,
                 game_unit=group != "native",
                 hooks=group != "native" or "/overrides/" in source,
+                lower=source not in UNLOWERED,
             )
         except TranslationError as error:
             path_for("logs", source, ".transform.log").write_text(str(error))
@@ -553,7 +654,7 @@ def generate_mod_exports(
     exports = {
         name: name
         for name in public_symbols
-        if not name.startswith(("GuestRuntime_RegisterUnit_", "Memories_Unhooked_"))
+        if not name.startswith(("GuestRuntime_RegisterUnit_", "Memories_Unhooked_")) and name not in NOT_LENT_TO_MODS
     }
     exports.update(
         {alias: target for alias, target in aliases.items() if target in linked_defs}
@@ -802,6 +903,15 @@ def main():
         ordinary.add("src/pc/compat/gte.c")
         # This adapter already resolves complete guest OT spans explicitly.
         ordinary.add("src/pc/compat/libgs_ot.c")
+    # A misspelt or moved UNLOWERED entry would leave its unit lowered without
+    # a word, and one that is also ordinary would lose its tokens.
+    for source in sorted(UNLOWERED):
+        if not (ROOT / source).is_file():
+            raise SystemExit(f"UNLOWERED: {source} does not exist")
+        if source not in natives:
+            raise SystemExit(f"UNLOWERED: {source} is not one of this target's native units")
+        if source in ordinary or source in ORDINARY:
+            raise SystemExit(f"UNLOWERED: {source} is ordinary too; a unit is one or the other")
     # Local independent runtime helpers must never resolve their own accesses.
     flags = [
         *guest_frontend_flags(sdk),

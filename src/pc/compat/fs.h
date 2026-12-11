@@ -23,6 +23,9 @@ char *Memories_WideToUtf8(const wchar_t *text);
 FILE *Memories_Fopen(const char *path, const char *mode);
 int Memories_Open(const char *path, int flags, ...);
 int Memories_Access(const char *path, int mode);
+/* 1 when `path` is a reparse point (a symbolic link, a junction...), which
+ * stat follows on Windows; 0 otherwise or when it cannot be read. */
+int Memories_IsLink(const char *path);
 int Memories_Mkdir(const char *path);
 int Memories_Rmdir(const char *path);
 int Memories_Remove(const char *path);
@@ -32,10 +35,18 @@ long Memories_Readlink(const char *path, char *out, size_t size);
 char *Memories_Getenv(const char *name);
 int Memories_Setenv(const char *name, const char *value, int overwrite);
 int Memories_Unsetenv(const char *name);
+/* A file's size and the times it was last written and last changed in any way, in
+ * 100 ns; stat gives whole seconds and no change time. 0, or -1 when it cannot be read. */
+int Memories_FileTimes(const char *path, long long *size, long long *written, long long *changed);
 int Memories_Mkstemp(char *pattern);
 char *Memories_Mkdtemp(char *pattern);
 /* UTF-8 argv from the original Unicode command line, owned for process life. */
 char **Memories_Argv(int *argc);
+/* stdout on the console of the program that started this one, when there is
+ * one and stdout goes nowhere else (the release is a window program, which
+ * has no console of its own; a redirect to a file or a pipe is kept). 0, or
+ * -1 when stdout could not be reopened and must not be used. */
+int Memories_ParentConsole(void);
 
 /* stat's layout depends on _FILE_OFFSET_BITS in the caller. Keep this
  * adapter inline so large-disc callers retain their 64-bit file sizes. */

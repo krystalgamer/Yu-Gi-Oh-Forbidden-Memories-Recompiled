@@ -6,6 +6,7 @@
    field_0002=a1's low byte, field_0001=a2's low byte. */
 s32 func_80044FFC(s32 a0, s32 a1, s32 a2) {
     SDCommand s;
+    SD_COMMAND_CLEAR(s);
     s.command = 41;
     s.field_0008 = (s16) a0;
     s.field_0002 = (s16) (u8) a1;

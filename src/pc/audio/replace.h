@@ -16,7 +16,8 @@
  *    the Music/Xa/Sfx calls below. They read the tables, post requests into
  *    fixed channel slots and log with Log_Signal; nothing allocates, locks
  *    or prints;
- *  - the mixer (audio thread, inside Spu_Mix): MixBegin/MixFrame/MixEnd.
+ *  - the mixer (the audio thread, or the game thread under the virtual
+ *    clock with no device; inside Spu_Mix): MixBegin/MixFrame/MixEnd.
  *    It takes posted requests through a sequence word per slot and mixes.
  *
  * The game's own sound keeps running underneath: a replaced song's
@@ -109,7 +110,8 @@ void AudioReplace_XaStop(void);
  * replaced clip and should not reach the mix. */
 int AudioReplace_XaSectorMuted(int lba);
 /* A save state was loaded: every replacement channel stops. `music_id` is
- * the song the loaded game is playing, or -1; it starts again from its top. */
+ * the song the loaded game is playing, or -1; it starts again from its top
+ * (logged as the game's own start is). */
 void AudioReplace_Reset(int music_id);
 /* The same, with the song and level read from the loaded game's driver:
  * defined beside SD_ResetMusicState (src/game/func_80049010.c). */

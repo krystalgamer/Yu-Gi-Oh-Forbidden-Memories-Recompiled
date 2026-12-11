@@ -67,6 +67,11 @@ void ModsWindow_SetImport(int (*pick)(char *why, size_t why_size), int (*picked)
  * panel on it, or ask. */
 int ModsWindow_ImportBusy(int shown);
 int ModsWindow_ImportOpened(const char *refusal);
+/* A player's replay that reaches the import (replay.json and recording.txt at the .zip's top; a provider that gave
+ * Android's "Open with" no name to route it by): `hand_over` takes the import's copy of it, `zip`, to be played (1,
+ * and the copy is its own from then on), or refuses it (0 with why, shown; the copy is removed). Without it (NULL,
+ * the default: every desktop) such a .zip is refused as one with no mod, as any other. */
+void ModsWindow_SetReplayHandOver(int (*hand_over)(const char *zip, char *why, size_t why_size));
 /* Mods folder...: `pick` opens the system's folder picker and returns at
  * once (0, or -1 with the reason); `picked`, asked once per ModsWindow_Tick
  * while it is open, says 0 while it is, 1 once a folder was chosen (its full
@@ -100,6 +105,27 @@ void ModsWindow_RefreshAccess(void);
 /* Once per pump while the panel shows: an import's next step. 1 when the
  * window must be drawn again. */
 int ModsWindow_Tick(void);
+/* The Modpack tab's file dialogs (desktops): `pick` opens the system's
+ * dialog for `kind` (0 a modpack .zip to open, 1 a poster .png to open, 2
+ * where to save an exported .zip) and returns at once (0, or -1 with why);
+ * `picked`, asked once per ModsWindow_Tick, is 0 while it is open, 1 with
+ * the file's path, -1 when none was chosen, -2 on a failure (why). */
+void ModsWindow_SetModpackPicker(int (*pick)(int kind, char *why, size_t why_size),
+                                 int (*picked)(char *path, size_t size, char *why, size_t why_size));
+/* A modpack import's job stops and its thread is joined when the window
+ * closes (ModsWindow_RequestClose or ModsWindow_Event saying so) and when
+ * the game exits; so do an export's and Activate's. For the tests: `stepped`
+ * is called after each chunk an import unpacks (Mods_ImportStepped). */
+void ModsWindow_SetModpackStepped(void (*stepped)(void));
+/* The Modpack tab's jobs stopped now, as when the window closes: each is
+ * cancelled, its thread joined and its partial file removed. Platform_RestartGame
+ * calls it first: a restart replaces the process without running atexit. */
+void ModsWindow_StopJobs(void);
+/* Suggested export path, held in a static buffer until the next call. */
+const char *ModsWindow_ExportSuggestion(void);
+/* UTF-8 clipboard callbacks: 1 on success, 0 on failure/insufficient room.
+ * The caller retains buffer ownership. */
+void ModsWindow_SetClipboard(int (*read)(char *text, size_t capacity), int (*write)(const char *text));
 int ModsWindow_Grabs(int x, int y);
 void ModsWindow_Drag(int x, int y, int dy);
 #endif

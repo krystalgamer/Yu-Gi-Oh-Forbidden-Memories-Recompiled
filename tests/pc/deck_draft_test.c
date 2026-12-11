@@ -19,6 +19,25 @@ uint16_t Platform_PadFixedBits(int port) { (void)port; return pad_fixed; }
 void SD_SEPlayFull(u32 id) { (void)id; }
 void Menu_SetItemEnabled(int id, int enabled) { (void)id; (void)enabled; }
 int Menu_Scale(void) { return 1; }
+static int pointer_reads, pointer_click;
+int OverlayPointer_Read(int *x, int *y, int *moved, int *clicked)
+{
+    pointer_reads++;
+    *x = *y = *moved = 0;
+    *clicked = pointer_click;
+    return pointer_click;
+}
+/* The recorder (recorder.h): while a replay is recorded or played, the pads the game was given. */
+static int recording;
+static uint16_t recorded_pad, recorded_fixed;
+int Recorder_DeckScreenPad(uint16_t *bits, uint16_t *fixed)
+{
+    if (!recording) return 0;
+    *bits = recorded_pad;
+    *fixed = recorded_fixed;
+    return 1;
+}
+void Recorder_DeckSlots(void) { DeckMenu_Request(); } /* nothing records or plays here */
 int Menu_Height(void) { return 26; }
 void Menu_OverlayArea(const MenuCanvas *canvas, int *left, int *right, int *top)
 {
@@ -157,6 +176,60 @@ int main(void)
     pad_fixed = 0x4000;
     assert(pad_bits() == 0x4000);
     jp_buttons = 0;
+    pad = pad_fixed = 0;
+    /* While a replay is recorded or played the screen reads the recorder's pad (what the I lines hold), in the
+     * same layout, and neither the controller now nor the pointer. */
+    recording = 1;
+    pad = 0x2000; pad_fixed = 0x2000; /* the viewer's keys: not the screen's */
+    recorded_pad = 0x4000; recorded_fixed = 0;
+    assert(pad_bits() == 0x4000);
+    jp_buttons = 1;
+    assert(pad_bits() == 0x2000);
+    recorded_fixed = 0x4000;
+    assert(pad_bits() == 0x4000);
+    jp_buttons = 0;
+    recorded_pad = recorded_fixed = 0;
+    assert(pad_bits() == 0);
+    {
+        static BuildDeckTransitionState screen;
+        int moves_before;
+        enabled = 1; gBuildDeck_pState = &screen; D_8009B26C = 0x47; screen.state = 2;
+        workspace()->state.player_deck[0] = 1; /* a loaded game */
+        menu.view = VIEW_LIST; menu.cursor = 0; menu.top = 0; hit.valid = 0; allowed = 1;
+        pointer_click = 1; pointer_reads = 0; moves_before = menu.changes;
+        DeckMenu_Poll(DECK_MENU_MAIN_LOOP);
+        assert(menu.view == VIEW_LIST && allowed);
+        assert(pointer_reads == 0 && menu.changes == moves_before); /* a click is no pad in the file */
+        recording = 0;
+        pad = pad_fixed = 0; /* the viewer's Circle would have backed out of the list outside a recording */
+        DeckMenu_Poll(DECK_MENU_MAIN_LOOP);
+        assert(pointer_reads == 1); /* outside a recording nothing changes */
+        pointer_click = 0;
+        /* Esc and Back close the list, but not while a replay is recorded or played. */
+        recording = 1;
+        DeckMenu_HostClose();
+        assert(menu.view == VIEW_LIST);
+        recording = 0;
+        DeckMenu_HostClose();
+        assert(menu.view == VIEW_CLOSED);
+        /* A recorded press goes through DeckMenu_Poll: Down in the file moves the cursor, the viewer's Up does not. */
+        recording = 1;
+        menu.view = VIEW_LIST; menu.cursor = 0; hit.valid = 0; pointer_click = 0;
+        pad = pad_fixed = 0x0010;
+        recorded_pad = 0x0040; recorded_fixed = 0;
+        DeckMenu_Poll(DECK_MENU_MAIN_LOOP);
+        assert(menu.view == VIEW_LIST && menu.cursor == 1);
+        recorded_pad = 0; /* released, then the viewer's key alone: nothing moves */
+        DeckMenu_Poll(DECK_MENU_MAIN_LOOP);
+        DeckMenu_Poll(DECK_MENU_MAIN_LOOP);
+        assert(menu.cursor == 1);
+        recorded_pad = 0x2000; /* Circle in the file closes the list; the viewer's keys do not */
+        pad = pad_fixed = 0;
+        DeckMenu_Poll(DECK_MENU_MAIN_LOOP);
+        assert(menu.view == VIEW_CLOSED);
+        recorded_pad = recorded_fixed = 0;
+    }
+    recording = 0;
     pad = pad_fixed = 0;
     return 0;
 }

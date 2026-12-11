@@ -22,8 +22,10 @@
 #include "panel.h"
 #include "quit_prompt.h"
 #include "host_actions.h"
+#include "loading.h"
 #include "settings.h"
 #include "pc/audio/spu.h"
+#include "pc/audio/late_callback.h"
 #include "pc/debug/cheats.h"
 #include "pc/cards/cards.h"
 #include "pc/tower/tower.h"
@@ -31,10 +33,13 @@
 #include "pc/cards/fusion_helper.h"
 #include "update_check.h"
 #include "pc/debug/log.h"
+#include "pc/sdk/display.h"
 #include "pc/debug/monitor.h"
 #include "pc/debug/crash_test.h"
 #include "pc/debug/control.h"
 #include "pc/debug/hud.h"
+#include "pc/debug/recorder.h"
+#include "pc/debug/replay_remote.h"
 #include "pc/guest/state.h"
 #include "save_icon.h"
 #include "touch_pad.h"
@@ -158,6 +163,12 @@ static int escape_claimed, escape_pressed;
  * which then makes no D-pad press. */
 static volatile int wheel_notches;
 static volatile int wheel_taken;
+/* The keys typed for a mod that has a text field (mod API 28, Mods_SetText): kept in a ring while it has the
+ * keyboard (text_taken); none of those keys reaches the game's controls. */
+static volatile int text_taken;
+static int text_queue[64];
+static int text_head, text_count;
+static int text_event(const SDL_Event *event);
 /* The pointer's place is a mouse's (it hovers): the mouse events SDL makes
  * of a touch move it only while the finger is down, and leave it where the
  * finger lifted, so they never reveal the bar by hovering. */
@@ -175,6 +186,9 @@ static int background_clock_rate, background_paused;
  * the app comes back (repaint_menu, below). */
 static uint64_t foreground_repaint_until;
 static float known_refresh; /* what the wayland driver reported before a fallback to x11 */
+
+/* The loading screen's (below): set by app_event while it is watching. */
+static int loading_watch, loading_quit, loading_reset;
 
 static void show(void);
 static void repaint_menu(void);
@@ -391,14 +405,134 @@ static int picked_folder(char *path, size_t size, char *why, size_t why_size)
     snprintf(path, size, "%s", folder_pick.path);
     return 1;
 }
+/* The Modpack tab's Import modpack .zip... (ModsWindow_SetModpackPicker): the
+ * system's file dialog, answered on its own thread as the folder one is. */
+static struct {
+    SDL_AtomicInt done;
+    int result;
+    char path[1024], error[256];
+} zip_pick;
+static int zip_picking;
+static void SDLCALL zip_selected(void *userdata, const char *const *list, int filter)
+{
+    (void)userdata;
+    (void)filter;
+    if (!list) {
+        snprintf(zip_pick.error, sizeof(zip_pick.error), "%s", SDL_GetError());
+        zip_pick.result = -1;
+    } else if (list[0] && strlen(list[0]) < sizeof(zip_pick.path)) {
+        snprintf(zip_pick.path, sizeof(zip_pick.path), "%s", list[0]);
+        zip_pick.result = 1;
+    } else if (list[0]) {
+        snprintf(zip_pick.error, sizeof(zip_pick.error), "That file's name is too long.");
+        zip_pick.result = -1;
+    }
+    SDL_SetAtomicInt(&zip_pick.done, 1);
+}
+static int pick_zip(int kind, char *why, size_t why_size)
+{
+    static const SDL_DialogFileFilter zips[] = {{"Modpack (.zip)", "zip"}}, pngs[] = {{"Poster (.png)", "png"}};
+    SDL_Window *parent = mods_window ? mods_window : window;
+    (void)why;
+    (void)why_size;
+    if (zip_picking) return 0;
+    memset(&zip_pick, 0, sizeof(zip_pick));
+    zip_picking = 1;
+    if (kind == 2)
+        SDL_ShowSaveFileDialog(zip_selected, NULL, parent, zips, 1, ModsWindow_ExportSuggestion());
+    else
+        SDL_ShowOpenFileDialog(zip_selected, NULL, parent, kind == 1 ? pngs : zips, 1, NULL, false);
+    return 0;
+}
+static int picked_zip(char *path, size_t size, char *why, size_t why_size)
+{
+    if (!zip_picking || !SDL_GetAtomicInt(&zip_pick.done)) return 0;
+    zip_picking = 0;
+    if (zip_pick.result < 0) {
+        snprintf(why, why_size, "Could not open the file picker: %s", zip_pick.error);
+        return -2;
+    }
+    if (!zip_pick.result) return -1;
+    snprintf(path, size, "%s", zip_pick.path);
+    return 1;
+}
 #endif
+#ifndef SDL_PLATFORM_ANDROID
+/* File > Play replay... (menu.c): the system's file dialog, from the
+ * user folder's replays/, answered on its own thread as the zip one is. */
+static struct {
+    SDL_AtomicInt done;
+    int result;
+    char path[1024], error[256];
+} replay_pick;
+static int replay_picking;
+static void SDLCALL replay_selected(void *userdata, const char *const *list, int filter)
+{
+    (void)userdata;
+    (void)filter;
+    if (!list) {
+        snprintf(replay_pick.error, sizeof(replay_pick.error), "%s", SDL_GetError());
+        replay_pick.result = -1;
+    } else if (list[0] && strlen(list[0]) < sizeof(replay_pick.path)) {
+        snprintf(replay_pick.path, sizeof(replay_pick.path), "%s", list[0]);
+        replay_pick.result = 1;
+    } else if (list[0]) {
+        snprintf(replay_pick.error, sizeof(replay_pick.error), "That file's name is too long.");
+        replay_pick.result = -1;
+    }
+    SDL_SetAtomicInt(&replay_pick.done, 1);
+}
+void Platform_ChooseReplay(void)
+{
+    static const SDL_DialogFileFilter replays[] = {{"Replay (.yfmreplay)", "yfmreplay"}};
+    static char folder[1024];
+    if (replay_picking) return;
+    memset(&replay_pick, 0, sizeof(replay_pick));
+    replay_picking = 1;
+    if (Paths_User(folder, sizeof(folder), "replays/.folder") == 0) {
+        char *slash = strrchr(folder, '/');
+        if (slash) *slash = '\0'; /* replays/, made if it was not there */
+    } else {
+        folder[0] = '\0';
+    }
+    SDL_ShowOpenFileDialog(replay_selected, NULL, window, replays, 1, folder[0] ? folder : NULL, false);
+}
+int Platform_ChosenReplay(char *path, size_t size, char *why, size_t why_size)
+{
+    if (!replay_picking || !SDL_GetAtomicInt(&replay_pick.done)) return 0;
+    replay_picking = 0;
+    if (replay_pick.result < 0) {
+        snprintf(why, why_size, "Could not open the file picker: %s", replay_pick.error);
+        return -2;
+    }
+    if (!replay_pick.result) return -1;
+    snprintf(path, size, "%s", replay_pick.path);
+    return 1;
+}
+#endif /* Android's are android.c's: the system's picker, the document copied into replays/received/ */
 static int panel_overlay(void);
 static void open_panel(int kind);
+#ifdef SDL_PLATFORM_ANDROID
+static int replay_hand_over(const char *zip, char *why, size_t why_size);
+#endif
+static int mods_read_clipboard(char *out, size_t capacity)
+{
+    char *text = SDL_GetClipboardText();
+    if (!text) return 0;
+    size_t n = strlen(text);
+    int ok = n < capacity;
+    if (ok) memcpy(out, text, n + 1);
+    SDL_free(text);
+    return ok;
+}
+static int mods_write_clipboard(const char *text) { return SDL_SetClipboardText(text); }
 void HERE(Platform_OpenMods)(void)
 {
     sigset_t previous;
+    ModsWindow_SetClipboard(mods_read_clipboard, mods_write_clipboard);
 #ifndef SDL_PLATFORM_ANDROID
     ModsWindow_SetFolderPicker(pick_folder, picked_folder);
+    ModsWindow_SetModpackPicker(pick_zip, picked_zip);
 #endif
     if (panel_overlay()) { open_panel(PANEL_MODS); return; }
     if (mods_window) { SDL_RaiseWindow(mods_window); return; }
@@ -564,6 +698,7 @@ static void open_panel(int kind)
         /* and HD pack... downloads the release's HD pack into it */
         HdPack_SetNet(Platform_HdNet());
         ModsWindow_SetImport(Platform_PickModZip, Platform_PickedModZip, Platform_FetchModZip);
+        ModsWindow_SetReplayHandOver(replay_hand_over); /* a replay that reaches it is played */
         /* and Mods folder... takes a folder of the phone's storage */
         ModsWindow_SetFolderPicker(Platform_PickModsFolder, Platform_PickedModsFolder);
         ModsWindow_SetFolderAccess(Platform_ModsFolderAccess, Platform_AskModsFolderAccess,
@@ -597,7 +732,10 @@ static void panel_after(int tapped)
 {
     int typing = Panel_TextFocus();
     if (typing && (!panel_typing || tapped)) SDL_StartTextInput(window); /* a tap on the field shows it again */
-    else if (!typing && panel_typing) SDL_StopTextInput(window);
+    else if (!typing && panel_typing) {
+        if (text_taken) SDL_StartTextInput(window);   /* a mod's field still has the keyboard: back to it */
+        else SDL_StopTextInput(window);
+    }
     panel_typing = typing;
     if (Panel_Shown()) return;
     if (panel_paused) {
@@ -616,6 +754,16 @@ static void panel_after(int tapped)
 static void pump(void);
 
 #ifdef SDL_PLATFORM_ANDROID
+/* A replay that reached the Mods import (ModsWindow_SetReplayHandOver): copied into replays/received/ as one opened
+ * with the game is, and the panel closes at the end of its tick, for the Play question (menu.c). */
+static int replay_handed_over;
+static int replay_hand_over(const char *zip, char *why, size_t why_size)
+{
+    if (!Platform_ReceiveReplayFile(zip, why, why_size)) return 0;
+    replay_handed_over = 1;
+    return 1;
+}
+
 /* A .zip opened with the game from another app (OpenWith.java; "Open with"
  * or Share): twice a second, whether it left its record, and then the Mods
  * panel opens on the import of that file, which asks before it imports. The
@@ -634,7 +782,19 @@ static void open_with(void)
     int taken, shown = Panel_Shown();
     if (now - checked < 500) return;
     checked = now;
-    if (current_frame < 60 || !Platform_OpenedModWaiting()) return;
+    if (current_frame < 60) return;
+    /* A .yfmreplay opened with the game (OpenWith.java routes it by its name to open-replay.txt): copied into
+     * replays/received/, then the Play question (menu.c), when nothing else is up. */
+    if (Platform_OpenedReplayWaiting()) {
+        if (Menu_NoticeShown() || Menu_IsOpen() || shown) return;
+        if (!Platform_TakeOpenedReplay(why, sizeof(why))) {
+            static const char *const ok[] = {"OK"};
+            Menu_ShowNotice("Replay not played", why, ok, 1, 0, NULL);
+        }
+        menu_dirty = 1;
+        return;
+    }
+    if (!Platform_OpenedModWaiting()) return;
     if (Menu_NoticeShown() || Menu_IsOpen() || shown == PANEL_CONTROLS || ModsWindow_ImportBusy(shown == PANEL_MODS))
         return;
     if (shown != PANEL_MODS) open_panel(PANEL_MODS);
@@ -1317,38 +1477,59 @@ int Gamepad_Connected(int p){return ControlsRuntime_Connected(p);}
 
 /* --- audio ------------------------------------------------------------ */
 
-static void (*mixer)(int16_t *, size_t);
 static SDL_AudioStream *stream;
-static volatile unsigned audio_underruns;
+/* Late device callbacks (the HUD's "late callbacks"; late_callback.h says why
+ * not "the stream is empty at entry", which counted 15177 in 15178
+ * requests). A backend that prebuffers several periods can tolerate a longer
+ * gap without a dropout, so this errs on the high side there. */
+static SDL_AtomicInt audio_underruns; /* the audio thread adds, the HUD reads */
 
 static void SDLCALL feed(void *userdata, SDL_AudioStream *to, int additional, int total)
 {
-    static int16_t buffer[256 * 2];
+    static int16_t buffer[4096 * 2];
+    static uint64_t previous_ns;
+    static int previous_bytes; /* what the previous callback put: the time the gap since it should be */
+    uint64_t now_ns = SDL_GetTicksNS();
+    /* Whole 256-frame steps, as many as cover what was asked (the mixer's own steps: platform_common.c). */
+    size_t frames = additional > 0 ? ((size_t)additional + 256u * sizeof(int16_t) * 2 - 1) / (256u * sizeof(int16_t) * 2) * 256u : 0;
+    int put = 0;
     (void)userdata;
     (void)total;
-    if (SDL_GetAudioStreamQueued(to) == 0) audio_underruns++;
-    while (additional > 0) {
-        mixer(buffer, 256);
-        SDL_PutAudioStreamData(to, buffer, (int)sizeof(buffer));
-        additional -= (int)sizeof(buffer);
+    if (AudioLate_Is(previous_ns, now_ns, previous_bytes)) SDL_AddAtomicInt(&audio_underruns, 1);
+    previous_ns = now_ns;
+    while (frames) {
+        /* The pull whole, so the stepped mixer's FIFO knows the device's period (fifo.h, AudioFifo_Burst). */
+        const size_t pull = frames < 4096 ? frames : 4096;
+        Platform_ThreadMix(buffer, pull); /* the mix, or the stepped mixer's frames (platform.h) */
+        SDL_PutAudioStreamData(to, buffer, (int)(pull * sizeof(int16_t) * 2));
+        frames -= pull;
+        put += (int)(pull * sizeof(int16_t) * 2);
     }
+    previous_bytes = put;
 }
 
 void Platform_AudioStats(int *queued_frames, unsigned *underruns)
 {
     if (queued_frames) *queued_frames = stream ? SDL_GetAudioStreamQueued(stream) / (int)(sizeof(int16_t) * 2) : 0;
-    if (underruns) *underruns = audio_underruns;
+    if (underruns) *underruns = (unsigned)SDL_GetAtomicInt(&audio_underruns);
 }
 
 int HERE(Platform_StartAudio)(void (*mix)(int16_t *, size_t))
 {
-    const char *dump = getenv("MEMORIES_DUMP_AUDIO");
+    const char *dump = getenv("MEMORIES_DUMP_AUDIO"), *reverb = getenv("MEMORIES_DUMP_REVERB");
     SDL_AudioSpec spec = {SDL_AUDIO_S16, 2, 44100};
     sigset_t previous;
+    if (reverb && *reverb) {
+        char events[1024];
+        FILE *frames = fopen(reverb, "wb"), *changes;
+        snprintf(events, sizeof(events), "%s.txt", reverb);
+        changes = frames ? fopen(events, "w") : NULL;
+        if (changes) Spu_SetReverbDump(frames, changes);
+        else if (frames) fclose(frames);
+    }
     if (dump || getenv("MEMORIES_NO_AUDIO") || getenv("MEMORIES_HEADLESS") || !window) {
         return Platform_StartSilentAudio(mix, dump);
     }
-    mixer = mix;
 #ifdef __ANDROID__
     /* 256 frames starved AAudio on a phone (Xiaomi 11T Pro, Android 14): its
      * track got 5 s of sound every 6.3 s, crackling and gaps; 1024 (23 ms)
@@ -1368,6 +1549,7 @@ int HERE(Platform_StartAudio)(void (*mix)(int16_t *, size_t))
     block_signals(&previous);
     stream = SDL_OpenAudioDeviceStream(SDL_AUDIO_DEVICE_DEFAULT_PLAYBACK, &spec, feed, NULL);
     if (stream) {
+        Platform_AudioThreadStarted(mix); /* opened paused: before its first feed */
         SDL_ResumeAudioStreamDevice(stream);
     }
     restore_signals(&previous);
@@ -2004,6 +2186,15 @@ static MenuKey menu_key(SDL_Keycode key)
     case SDLK_F10: return MENU_KEY_F10;
     case SDLK_TAB: return MENU_KEY_TAB;
     case SDLK_BACKSPACE: return MENU_KEY_BACKSPACE;
+    case SDLK_DELETE: return MENU_KEY_DELETE;
+    case SDLK_HOME: return MENU_KEY_HOME;
+    case SDLK_END: return MENU_KEY_END;
+    case SDLK_PAGEUP: return MENU_KEY_PAGE_UP;
+    case SDLK_PAGEDOWN: return MENU_KEY_PAGE_DOWN;
+    case SDLK_A: return MENU_KEY_A;
+    case SDLK_C: return MENU_KEY_C;
+    case SDLK_V: return MENU_KEY_V;
+    case SDLK_X: return MENU_KEY_X;
     case SDLK_LEFT: return MENU_KEY_LEFT;
     case SDLK_RIGHT: return MENU_KEY_RIGHT;
     case SDLK_UP: return MENU_KEY_UP;
@@ -2016,6 +2207,10 @@ static MenuKey menu_key(SDL_Keycode key)
 static void translate(const SDL_Event *event, MenuEvent *out)
 {
     memset(out, 0, sizeof(*out));
+    SDL_Keymod modifiers = (event->type == SDL_EVENT_KEY_DOWN || event->type == SDL_EVENT_KEY_UP)
+                          ? event->key.mod : SDL_GetModState();
+    out->modifiers = (modifiers & SDL_KMOD_SHIFT ? MENU_MOD_SHIFT : 0) |
+                     (modifiers & (SDL_KMOD_CTRL | SDL_KMOD_GUI) ? MENU_MOD_CTRL : 0);
     switch (event->type) {
     case SDL_EVENT_MOUSE_BUTTON_DOWN: case SDL_EVENT_MOUSE_BUTTON_UP:
         out->type = event->type == SDL_EVENT_MOUSE_BUTTON_DOWN ? MENU_EVENT_BUTTON_DOWN : MENU_EVENT_BUTTON_UP;
@@ -2044,6 +2239,8 @@ static void translate(const SDL_Event *event, MenuEvent *out)
     case SDL_EVENT_KEY_DOWN: case SDL_EVENT_KEY_UP:
         out->type = event->type == SDL_EVENT_KEY_DOWN ? MENU_EVENT_KEY_DOWN : MENU_EVENT_KEY_UP;
         out->key = menu_key(event->key.key);
+        /* Space is Enter to the menus; a text field tells them apart by this */
+        if (event->key.key == SDLK_SPACE) out->button = ' ';
         break;
     default: break;
     }
@@ -2143,6 +2340,13 @@ static int dispatch_panel(const SDL_Event *event, const MenuEvent *menu_event)
 static bool SDLCALL app_event(void *userdata, SDL_Event *event)
 {
     (void)userdata;
+    if (loading_watch) { /* the loading screen's: every event comes by here */
+        if (event->type == SDL_EVENT_QUIT || event->type == SDL_EVENT_WINDOW_CLOSE_REQUESTED ||
+            (event->type == SDL_EVENT_KEY_DOWN && event->key.key == SDLK_AC_BACK))
+            loading_quit = 1;
+        else if (event->type == SDL_EVENT_RENDER_DEVICE_RESET)
+            loading_reset = 1;
+    }
     switch (event->type) {
     case SDL_EVENT_WILL_ENTER_BACKGROUND: case SDL_EVENT_DID_ENTER_BACKGROUND:
         if (!background_paused) {
@@ -2275,11 +2479,19 @@ static void pump(void)
             }
         }
         if (Panel_Shown() && dispatch_panel(&event, &menu_event)) continue;
-        /* A tap at the top of the screen shows the hidden bar under it, so
-         * the press lands on the bar's menu there. */
+        if (text_taken && !Menu_IsOpen() && !Menu_NoticeShown() && !Panel_Shown() && !controls_window &&
+            window && SDL_GetWindowFromEvent(&event) == window) {
+            if (text_event(&event)) continue;
+        }
+        /* A tap on a menu's title at the top of the screen shows the hidden
+         * bar under it, so the press lands on that menu. A tap on the bar's
+         * empty part opens nothing: it shows nothing either, and goes to the
+         * game. Before, the bar showed for two frames and hid again, and the
+         * picture flickered (issue #556). */
         if (event.type == SDL_EVENT_MOUSE_BUTTON_DOWN && event.button.which == SDL_TOUCH_MOUSEID) {
             pointer_is_mouse = 0;
-            if (covers_screen() && event.button.y < Menu_Height() && menu_reveal_frames < 2) menu_reveal_frames = 2;
+            if (covers_screen() && Menu_BarItemAt(menu_event.x, menu_event.y) >= 0 && menu_reveal_frames < 2)
+                menu_reveal_frames = 2;
         }
         if ((event.type == SDL_EVENT_KEY_DOWN || event.type == SDL_EVENT_KEY_UP) && !event.key.repeat)
             LOG(LOG_INPUT, "key %s %s (scancode %d), input %s", SDL_GetScancodeName(event.key.scancode),
@@ -2444,13 +2656,13 @@ static void pump(void)
              * the game asks before it quits, as closing a window does. An
              * open menu or a notice took it above, as Esc. */
             if (key == SDLK_AC_BACK) {
-                if (down && DeckMenu_Active()) DeckMenu_Close();
+                if (down && DeckMenu_Active()) DeckMenu_HostClose();
                 else if (down) QuitPrompt_Back(&quit);
                 break;
             }
 #endif
             if (down && key == SDLK_ESCAPE && DeckMenu_Active()) {
-                DeckMenu_Close(); /* the deck slot screen, not the game */
+                DeckMenu_HostClose(); /* the deck slot screen, not the game */
                 break;
             }
             /* Esc leaves fullscreen first, then borderless; in a window it is
@@ -2508,6 +2720,8 @@ static void pump(void)
     }
     Gamepad_Poll(current_frame);
     if (HostActions_Run(&quit)) menu_dirty = 1;
+    /* While a player's replay plays, the pad is its remote (replay_remote.h), unless a menu, a notice or a panel has it. */
+    if (ReplayRemote_Poll(Menu_IsOpen() || Menu_NoticeShown() || Panel_Shown())) menu_dirty = 1;
     /* A notice answers a controller and keeps the game's input at rest. */
     ControlsRuntime_Hold(Menu_NoticeShown());
     if (Menu_NoticePad(ControlsRuntime_TakePadPresses() | TouchPad_TakePresses(), &quit)) menu_dirty = 1;
@@ -2516,6 +2730,12 @@ static void pump(void)
 #endif
     if (Panel_Shown()) {
         if (Panel_Tick()) menu_dirty = 1;
+#ifdef SDL_PLATFORM_ANDROID
+        /* A replay the Mods import handed over (replay_hand_over): its question is the game's notice, over the
+         * picture, so the panel goes. */
+        if (replay_handed_over && Panel_Shown() == PANEL_MODS) Panel_Close();
+        replay_handed_over = 0;
+#endif
         if (!Panel_Shown()) panel_after(0);
     }
     if(controls_window) {
@@ -2652,6 +2872,9 @@ static void create_window(const char *title)
         }
         if (!window) window = SDL_CreateWindow(title, 320 * fitted, 240 * fitted + Menu_Height(), flags);
     }
+#ifdef SDL_PLATFORM_ANDROID
+    if (window) Android_ClearSystemBars();
+#endif
 }
 
 /* The renderer's context is OpenGL ES 3: the pass in it, when start_pass. */
@@ -2907,6 +3130,81 @@ static int pointer_read(int *x, int *y, unsigned *buttons)
     return 1;
 }
 
+int Platform_WindowPointer(int *x, int *y, unsigned *buttons)
+{
+    if (!window || !(SDL_GetWindowFlags(window) & SDL_WINDOW_INPUT_FOCUS) || !pointer_inside || !pointer_is_mouse ||
+        mouse_relative)
+        return 0;
+    if (Menu_IsOpen() || Menu_NoticeShown() || Panel_Shown() || pointer_y < Menu_Height()) return 0;
+    *x = pointer_x;
+    *y = pointer_y;
+    *buttons = mouse_held;
+    return 1;
+}
+
+/* host->text_capture and host->text_key (mod API 28). */
+static void text_push(int key)
+{
+    if (text_count >= (int)(sizeof text_queue / sizeof *text_queue)) return;
+    text_queue[(text_head + text_count++) % (int)(sizeof text_queue / sizeof *text_queue)] = key;
+}
+
+/* A key or text the mod keeps: 1 when this event is taken (the game does not see it). */
+static int text_event(const SDL_Event *event)
+{
+    if (event->type == SDL_EVENT_TEXT_INPUT) {
+        const unsigned char *c = (const unsigned char *)event->text.text;
+        for (; *c; c++) {
+            if (*c >= 32 && *c <= 126) text_push(*c);
+        }
+        return 1;
+    }
+    if (event->type == SDL_EVENT_KEY_DOWN) {
+        const SDL_Keycode key = event->key.key;
+        /* Ctrl+V (Command+V, Shift+Insert): the clipboard's text, as if typed: its printable ASCII, up to what the
+         * queue holds (a field takes what it wants of it). */
+        if ((key == SDLK_V && (event->key.mod & (SDL_KMOD_CTRL | SDL_KMOD_GUI))) ||
+            (key == SDLK_INSERT && (event->key.mod & SDL_KMOD_SHIFT))) {
+            char *clip = SDL_GetClipboardText();
+            if (clip) {
+                const unsigned char *c = (const unsigned char *)clip;
+                for (; *c; c++) {
+                    if (*c >= 32 && *c <= 126) text_push(*c);
+                }
+                SDL_free(clip);
+            }
+            return 1;
+        }
+        if (key == SDLK_BACKSPACE) text_push(8);
+        else if ((key == SDLK_RETURN || key == SDLK_KP_ENTER) && !event->key.repeat) text_push(13);
+        else if (key == SDLK_ESCAPE && !event->key.repeat) text_push(27);
+        return 1;   /* every key down is the field's: not Start, not a button */
+    }
+    return 0;   /* a release goes on to end what it began (above this) */
+}
+
+static int text_next(void)
+{
+    int key = Control_TextKey();   /* the control channel's (`key`) first */
+    if (key) return key;
+    if (text_count <= 0) return 0;
+    key = text_queue[text_head];
+    text_head = (text_head + 1) % (int)(sizeof text_queue / sizeof *text_queue);
+    text_count--;
+    return key;
+}
+
+static void text_take(int on)
+{
+    if (on == text_taken) return;
+    text_taken = on;
+    text_head = text_count = 0;
+    if (window) {
+        if (on) SDL_StartTextInput(window);
+        else if (!panel_typing) SDL_StopTextInput(window);
+    }
+}
+
 /* host->wheel and host->take_wheel: the notches (and the control channel's
  * `wheel`) since the last read. */
 static int wheel_read(void)
@@ -2948,19 +3246,234 @@ static int claim_exit(void)
     return 1;
 }
 
-int Platform_Open(const char *title)
+/* The loading screen (loading.h): drawn straight to the window with a
+ * texture of its own, apart from the picture, the overlay and the layout,
+ * none of which exist before the first frame; a start that never shows it
+ * creates nothing of this. The window's events are pumped and left in the
+ * queue for the game's own pump; app_event, which sees every one as it comes,
+ * notes a quit (the close button, SDL_EVENT_QUIT, a phone's Back) and a render
+ * device reset while it is watching (loading_watch), and the mouse's motion
+ * is dropped, as it would pile up for minutes. The picture is a fixed small
+ * one, LOADING_PIXELS in all whatever the window, stretched to it: a draw
+ * costs the same on a 4K window as on a phone. */
+enum { LOADING_PIXELS = 960 * 540 };
+static uint32_t *loading_pixels;
+static SDL_Texture *loading_texture;
+static GLuint gl_loading;
+static int loading_w, loading_h;
+static int loading_shown; /* a draw happened: the events of the wait are the wait's */
+static int loading_first = 1; /* the next draw is the first */
+
+/* Android: the window's surface comes a moment after the window, and after the
+ * mode change before it (immersive fullscreen) it is made again; a frame
+ * presented before that never reaches the display, and a long parse follows
+ * the first draw at once. Events are pumped until the window is shown and its
+ * size has held for a few checks, at most half a second. */
+static void loading_wait_for_surface(void)
 {
-    sigset_t previous;
-    ControlsRuntime_Init();
-    Menu_LoadSettings(); /* the volume and scale apply with or without a window */
+#ifdef SDL_PLATFORM_ANDROID
+    const uint64_t until = real_now_us() + 500000;
+    int w0 = 0, h0 = 0, stable = 0;
+    while (real_now_us() < until && !loading_quit) {
+        int w, h;
+        SDL_PumpEvents();
+        if (!(SDL_GetWindowFlags(window) & SDL_WINDOW_HIDDEN) && SDL_GetWindowSizeInPixels(window, &w, &h) &&
+            w > 0 && h > 0) {
+            if (w == w0 && h == h0) {
+                if (++stable >= 3) break;
+            } else {
+                w0 = w;
+                h0 = h;
+                stable = 0;
+            }
+        }
+        SDL_Delay(15);
+    }
+#endif
+}
+
+static void loading_fill(int x, int y, int w, int h, uint32_t color)
+{
+    int row, column;
+    if (x < 0) { w += x; x = 0; }
+    if (y < 0) { h += y; y = 0; }
+    if (x + w > loading_w) w = loading_w - x;
+    if (y + h > loading_h) h = loading_h - y;
+    for (row = y; row < y + h; row++)
+        for (column = x; column < x + w; column++) loading_pixels[(size_t)row * (size_t)loading_w + (size_t)column] = color;
+}
+
+/* The Mods window's colors (mods_window.c) and its font. */
+static void loading_paint(const char *line, unsigned done, unsigned total)
+{
+    static const uint32_t BACKGROUND = 0xFF181b20u, EDGE = 0xFF363d49u, TEXT = 0xFFe9edf3u, ACCENT = 0xFF356dd1u;
+    MenuCanvas c = {loading_pixels, loading_w, loading_w, loading_h, 0};
+    int unit = loading_h >= 400 ? 2 : 1, middle = loading_h * 2 / 5, width;
+    loading_fill(0, 0, loading_w, loading_h, BACKGROUND);
+    while (unit > 1 && Menu_TextWidthScaled(line, unit) > loading_w - 32) unit--;
+    width = Menu_TextWidthScaled(line, unit);
+    Menu_DrawTextScaled(&c, (loading_w - width) / 2, middle, line, TEXT, unit);
+    if (total) {
+        int bar_w = loading_w * 6 / 10, bar_h = 6 * unit, x = (loading_w - bar_w) / 2, y = middle + 18 * unit;
+        long long filled = (long long)bar_w * (done > total ? total : done) / total;
+        loading_fill(x - 1, y - 1, bar_w + 2, bar_h + 2, EDGE);
+        loading_fill(x, y, bar_w, bar_h, BACKGROUND);
+        loading_fill(x, y, (int)filled, bar_h, ACCENT);
+    }
+}
+
+int Platform_ShowLoading(const char *line, unsigned done, unsigned total)
+{
+    int w, h, output_w = 0, output_h = 0, cw, ch;
+    int pass, passes;
+    if (!window || (!renderer && !use_gl)) return -1;
+    /* Away: the surface may be gone until the app is back, and waiting for it
+     * would only stall. (Pumping first lets the system's events in.) */
+    if (background_paused) { SDL_PumpEvents(); return loading_quit ? 1 : 0; }
+    if (loading_first) loading_wait_for_surface();
+    passes = loading_first ? 2 : 1; /* the first frame twice: one swap alone may not reach the screen */
+    SDL_PumpEvents(); /* the window answers the system, and Android its input */
+    SDL_FlushEvent(SDL_EVENT_MOUSE_MOTION);
+    if (loading_quit) return 1;
+    /* The render device was reset (Android): what was made on the old one
+     * is gone with it, not to be destroyed; the game's own pump makes its
+     * renderer again (the event stays queued for it), this one draws on. */
+    if (loading_reset) {
+        loading_reset = 0;
+        loading_texture = NULL;
+        gl_loading = 0;
+    }
+    /* Away: the surface may be gone until the app is back. */
+    if (background_paused) return 0;
+    if (!SDL_GetWindowSize(window, &w, &h) || w <= 0 || h <= 0) return 0;
+    if (use_gl && !SDL_GetWindowSizeInPixels(window, &output_w, &output_h)) return 0;
+    /* The window's shape in LOADING_PIXELS: 960x540 for 16:9. */
+    cw = (int)SDL_sqrt((double)LOADING_PIXELS * (double)w / (double)h);
+    ch = (int)((long long)cw * h / w);
+    if (cw < 16) cw = 16;
+    if (ch < 16) ch = 16;
+    if (cw != loading_w || ch != loading_h) {
+        if (gl_loading) glDeleteTextures(1, &gl_loading);
+        gl_loading = 0;
+        if (loading_texture) SDL_DestroyTexture(loading_texture);
+        loading_texture = NULL;
+        free(loading_pixels);
+        loading_pixels = malloc((size_t)cw * (size_t)ch * 4);
+        if (!loading_pixels) { loading_w = loading_h = 0; return 0; }
+        loading_w = cw;
+        loading_h = ch;
+    }
+    loading_paint(line, done, total);
+    loading_shown = 1;
+    if (loading_first) {
+        loading_first = 0;
+        fprintf(stderr, "memories-pc: loading screen: first draw, %dx%d (window %dx%d): \"%s\"\n", loading_w, loading_h, w, h, line);
+    }
+    for (pass = 0; pass < passes; pass++) if (use_gl) {
+        const int win_w = layout.win_w, win_h = layout.win_h;
+        if (!gl_loading) {
+            glGenTextures(1, &gl_loading);
+            glBindTexture(GL_TEXTURE_2D, gl_loading);
+            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+            glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, loading_w, loading_h, 0, GL_BGRA, GL_UNSIGNED_BYTE, NULL);
+        }
+        glBindTexture(GL_TEXTURE_2D, gl_loading);
+        glPixelStorei(GL_UNPACK_ROW_LENGTH, 0);
+        glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, loading_w, loading_h, GL_BGRA, GL_UNSIGNED_BYTE, loading_pixels);
+        layout.win_w = w; /* gl_quad's, on macOS */
+        layout.win_h = h;
+        glViewport(0, 0, output_w, output_h);
+#ifndef __APPLE__
+        glMatrixMode(GL_PROJECTION);
+        glLoadIdentity();
+        glOrtho(0, w, h, 0, -1, 1);
+        glMatrixMode(GL_MODELVIEW);
+        glLoadIdentity();
+#endif
+        glClearColor(0, 0, 0, 1);
+        glClear(GL_COLOR_BUFFER_BIT);
+#ifndef __APPLE__
+        glEnable(GL_TEXTURE_2D);
+        glColor4f(1, 1, 1, 1);
+#endif
+        glDisable(GL_BLEND);
+        gl_quad(gl_loading, 0, 0, (float)w, (float)h);
+        SDL_GL_SwapWindow(window);
+        layout.win_w = win_w;
+        layout.win_h = win_h;
+    } else {
+        if (!loading_texture) {
+            loading_texture = SDL_CreateTexture(renderer, SDL_PIXELFORMAT_ARGB8888, SDL_TEXTUREACCESS_STREAMING,
+                                                loading_w, loading_h);
+            if (!loading_texture) return 0;
+            SDL_SetTextureScaleMode(loading_texture, SDL_SCALEMODE_LINEAR);
+        }
+        SDL_UpdateTexture(loading_texture, NULL, loading_pixels, loading_w * 4);
+        SDL_SetRenderDrawColor(renderer, 0, 0, 0, 255);
+        SDL_RenderClear(renderer);
+        SDL_RenderTexture(renderer, loading_texture, NULL, NULL);
+        SDL_RenderPresent(renderer);
+    }
+    return 0;
+}
+
+void Platform_EndLoading(void)
+{
+    loading_watch = 0;
+    if (gl_loading) glDeleteTextures(1, &gl_loading);
+    gl_loading = 0;
+    if (loading_texture) SDL_DestroyTexture(loading_texture);
+    loading_texture = NULL;
+    free(loading_pixels);
+    loading_pixels = NULL;
+    loading_w = loading_h = 0;
+    loading_first = 1;
+    if (loading_shown) {
+        /* What the player did while the screen was up is not for the first
+         * frame (a tap, a stick's drift); the window's own events, a quit and
+         * the devices coming and going stay for the game's pump. */
+        SDL_FlushEvent(SDL_EVENT_KEY_DOWN);
+        SDL_FlushEvent(SDL_EVENT_KEY_UP);
+        SDL_FlushEvent(SDL_EVENT_TEXT_EDITING);
+        SDL_FlushEvent(SDL_EVENT_TEXT_INPUT);
+        SDL_FlushEvents(SDL_EVENT_MOUSE_MOTION, SDL_EVENT_MOUSE_WHEEL);
+        SDL_FlushEvents(SDL_EVENT_FINGER_DOWN, SDL_EVENT_FINGER_CANCELED);
+        SDL_FlushEvents(SDL_EVENT_JOYSTICK_AXIS_MOTION, SDL_EVENT_JOYSTICK_BUTTON_UP);
+        SDL_FlushEvents(SDL_EVENT_GAMEPAD_AXIS_MOTION, SDL_EVENT_GAMEPAD_BUTTON_UP);
+        SDL_FlushEvents(SDL_EVENT_GAMEPAD_TOUCHPAD_DOWN, SDL_EVENT_GAMEPAD_SENSOR_UPDATE);
+        loading_shown = 0;
+    }
+}
+
+/* The mods the settings say are applied (menu.h), and what the start has
+ * to know of them. Platform_Open reads them once the window is open. */
+static void open_mods(void)
+{
+    Menu_LoadMods();
 #ifdef SDL_PLATFORM_ANDROID
     /* What the mods folder could be read with at this start, for the panel's
      * Apply & restart: noted now that the mods are scanned. */
     ModsWindow_SetFolderAccess(Platform_ModsFolderAccess, Platform_AskModsFolderAccess, Platform_AskedModsFolderAccess,
                                Platform_ModsFolderCanAsk, Platform_ModsFolderRight);
 #endif
+}
+
+static const LoadingSink loading_sink = {Platform_ShowLoading, Platform_EndLoading, NULL};
+
+int Platform_Open(const char *title)
+{
+    sigset_t previous;
+    ControlsRuntime_Init();
+    Menu_LoadSettingsWithoutMods(); /* the volume and scale apply with or without a window */
+    /* Without a window the mods are read at once, as ever. With one they wait
+     * for it, so that the loading screen shows what a big mod takes. */
+    if (getenv("MEMORIES_HEADLESS")) open_mods();
     /* Before the headless return: the control channel's pointer and wheel (tests) reach a mod without a window. */
     Mods_SetPointer(pointer_read, wheel_read, wheel_take);
+    Mods_SetText(text_take, text_next);
     if (getenv("MEMORIES_HEADLESS")) {
         return 0;
     }
@@ -3024,6 +3537,23 @@ int Platform_Open(const char *title)
         LOG(LOG_WINDOW, "SDL fallback renderer %s, video %s", SDL_GetRendererName(renderer), SDL_GetCurrentVideoDriver());
     }
     Menu_SetPresentPass(use_gl); /* present_pass.c: the desktop presenter's alone */
+    /* The mods, now there is a window to show them on: a big one takes
+     * minutes on a phone (loading.h). Nothing Menu_Init or the picture pass
+     * set up above reads them; the window's pointer, mouse and overlay hooks
+     * are in place, which a mod only calls once the game runs. */
+    Menu_PrepareFont();
+    /* The window's mode first, so the screen is not drawn in bars and then
+     * moves: a phone's is the whole screen, in immersive mode, from the start.
+     * (Where the window is a plain one the mode waits for Menu_Init, below.)
+     * The screen takes the window's size each time it draws. */
+#ifdef SDL_PLATFORM_ANDROID
+    apply_display_settings();
+#else
+    if (covers_screen()) apply_display_settings();
+#endif
+    loading_watch = 1;
+    Loading_Begin(&loading_sink);
+    open_mods();
     Menu_Init();
 #ifdef SDL_PLATFORM_ANDROID
     /* One window, always the whole screen, no update check (android.c):
@@ -3051,6 +3581,16 @@ static int replay(void)
     drawn = GlPicture_Replay();
     es_leave();
     return drawn;
+}
+
+/* After a replay on the way to a frame being shown: a picture the pass could
+ * not make (video memory, a size limit) goes down a scale for the session,
+ * from the end of this frame (libgpu.c). The frame itself is shown from VRAM
+ * meanwhile, as when the scales differ. */
+static void take_refused_scale(void)
+{
+    int why = 0, refused = GlPicture_TakeRefusedScale(&why);
+    if (refused) Memories_ScaleRefused(refused, why);
 }
 
 /* Before a frame: input and the menu, then any window change. */
@@ -3108,13 +3648,15 @@ static void finish_present(int w, int h)
 
 int HERE(Platform_PresentPicture)(const uint32_t *pixels, int stride, int x, int y, int w, int h, int at_scale)
 {
-    int j;
+    int j, drawn_ok;
     if ((!renderer && !use_gl) || w <= 0 || h <= 0 || at_scale < 1) return 0;
     if (!pixels) {
         /* The OpenGL pass's picture: replayed now, shown from its texture. */
         if (!gl_pass()) return 0;
         begin_present(w, h, at_scale);
-        if (!replay() || GlPicture_Scale() != at_scale) {
+        drawn_ok = replay();
+        take_refused_scale();
+        if (!drawn_ok || GlPicture_Scale() != at_scale) {
             pumped = 1; /* the caller shows VRAM instead: one pump a frame */
             return 0;
         }
@@ -3140,7 +3682,10 @@ int HERE(Platform_PresentPicture)(const uint32_t *pixels, int stride, int x, int
         return 1;
     }
     if (x < 0 || x + w > stride) return 0;
-    if (gl_pass()) replay(); /* keep the normal picture current during widescreen */
+    if (gl_pass()) { /* keep the normal picture current during widescreen */
+        replay();
+        take_refused_scale();
+    }
     begin_present(w, h, at_scale);
     for (j = 0; j < h; j++) { /* the picture wraps at the bottom of VRAM, as VRAM does */
         memcpy(picture_pixels + (size_t)j * (size_t)w,
@@ -3156,7 +3701,10 @@ void HERE(Platform_Present)(const uint16_t *vram, int stride, int x, int y, int 
     if ((!renderer && !use_gl) || w <= 0 || h <= 0) {
         return;
     }
-    if (gl_pass()) replay(); /* a frame shown from VRAM (a movie, a widescreen frame) still keeps the pass in step */
+    if (gl_pass()) { /* a frame shown from VRAM (a movie, a widescreen frame) still keeps the pass in step */
+        replay();
+        take_refused_scale();
+    }
     begin_present(w, h, 1);
     for (j = 0; j < h; j++) {
         const uint16_t *row = vram + ((y + j) & 511) * stride;
@@ -3194,6 +3742,7 @@ int HERE(Platform_PresentWidePicture)(int x, int y, int w, int h, int wide_w, in
     begin_present(wide_w * at_scale, h * at_scale, at_scale);
     es_enter();
     replayed = GlPicture_Replay() && GlPicture_Scale() == at_scale;
+    take_refused_scale();
     if (replayed) texture = (GLuint)GlPicture_WideTexture(x, y, w, h, &pw, &ph);
     es_leave();
     if (!texture) {
@@ -3277,6 +3826,12 @@ uint16_t Platform_Pad(int port)
 uint16_t Platform_PadFixedBits(int port)
 {
     return port == 0 ? (uint16_t)((ControlsRuntime_Blocked()?0:(mouse_bits | wheel_now | touch_bits)) | scripted_bits) : scripted_bits2;
+}
+
+uint16_t Platform_DevicePad(void)
+{
+    /* Not the mouse's bits: a click in a paused window would step it (Cross), a wheel jump about. */
+    return (uint16_t)(ControlsRuntime_Keyboard() | (ControlsRuntime_Blocked() ? 0 : touch_bits) | Gamepad_Bits(0));
 }
 
 int Platform_PadConnected(int port) { return port == 0 || Gamepad_Connected(port) || Platform_ScriptedPad2(); }
@@ -3492,6 +4047,13 @@ void HERE(Platform_Frame)(unsigned frame)
     Tower_Frame();
     Update_Frame();
     if (Menu_TakeChanged()) menu_dirty = 1;
+#ifdef __ANDROID__
+    /* The menu takes the recorder's notices where it is drawn, which is only when something asks for it: on a phone
+     * nobody touches (a recording stopped by a control client, one recovered at startup) nothing else would. */
+    if (window && !Menu_NoticeShown() && Recorder_NoticeWaiting()) menu_dirty = 1;
+    /* ...and a replay taken in (android.c): the picker's answer, the copy's progress and its end. */
+    if (window && Platform_ReplayPending()) menu_dirty = 1;
+#endif
     if (window) {
         run_event_script(frame);
     }

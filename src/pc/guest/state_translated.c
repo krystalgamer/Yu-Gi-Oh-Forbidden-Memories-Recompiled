@@ -209,6 +209,57 @@ int Memories_StateLoadHere(const char *path, char *why, size_t why_size)
     return -1;
 }
 
+int Memories_StateSaveToMemory(MemoriesStateImage *out)
+{
+#ifdef MEMORIES_TRANSLATED
+    return Memories_NativeStateSaveToMemory(out);
+#endif
+    (void)out;
+    unsupported("save states are unsupported on macOS ARM64; use the game's normal saves");
+    return -1;
+}
+
+int Memories_StateLoadFromMemory(const MemoriesStateImage *in, char *why, size_t why_size)
+{
+#ifdef MEMORIES_TRANSLATED
+    return Memories_NativeStateLoadFromMemory(in, why, why_size);
+#endif
+    (void)in;
+    if (why && why_size)
+        snprintf(why, why_size, "save states are unsupported on macOS ARM64; use the game's normal saves");
+    unsupported("state load rejected: i386 saved stacks cannot be restored on arm64");
+    return -1;
+}
+
+int Memories_StateAtBoundary(void)
+{
+#ifdef MEMORIES_TRANSLATED
+    return Memories_NativeStateAtBoundary();
+#else
+    return 0;
+#endif
+}
+
+void Memories_StateLastTimes(unsigned *serialize_us, unsigned *checks_us, unsigned *apply_us)
+{
+#ifdef MEMORIES_TRANSLATED
+    Memories_NativeStateLastTimes(serialize_us, checks_us, apply_us);
+    return;
+#endif
+    if (serialize_us) *serialize_us = 0;
+    if (checks_us) *checks_us = 0;
+    if (apply_us) *apply_us = 0;
+}
+
+int Memories_StateStartupFailed(void)
+{
+#ifdef MEMORIES_TRANSLATED
+    return Memories_NativeStateStartupFailed();
+#else
+    return 0; /* no state loads on macOS ARM64 */
+#endif
+}
+
 int Memories_StateStartupDone(void)
 {
 #ifdef MEMORIES_TRANSLATED

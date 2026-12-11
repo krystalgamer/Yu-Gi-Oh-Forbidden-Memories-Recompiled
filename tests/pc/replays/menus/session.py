@@ -4,7 +4,9 @@ tests/pc/replays/menus --session tests/pc/replays/menus/session.py
 title and its menu, then each screen of the main menu through Debug > Jump
 to's path, moved around in: Options, Build Deck (with the deck a duel's
 jump put in the save), the Library, Password, the campaign map and Free
-Duel's list of duelists. Kept to record it again;
+Duel's list of duelists. Build Deck opens the deck slot list (deck_slots is
+on), which this session's pads answer: the first Cross closes it and the
+walk goes on in Build Deck. Kept to record it again;
 playing the replay does not run it."""
 
 

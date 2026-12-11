@@ -1,5 +1,6 @@
 #define _POSIX_C_SOURCE 200809L
 #include "pc/saves/save_slots.h"
+#include "pc/platform/paths.h"
 #include <assert.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -299,6 +300,118 @@ int main(void)
         assert(access(partial, F_OK) == -1);
         assert(!SaveSlots_ReadState(4, state, sound));
         assert(state[0x10] == 0xEE && state[0x50] == 3);
+    }
+#endif
+
+#ifndef _WIN32 /* the folders are mended on POSIX only (save_slots.c) */
+    /* A saves folder, or a file in it, that a file manager or a backup tool
+     * made and the app cannot write (Android: "Could not save to slot 1 ...
+     * slot01.sav: Permission denied"). Saving must work without anyone
+     * touching the folder, and the old save must survive. */
+    {
+        static unsigned char fresh[SAVE_SLOT_FILE_SIZE], old[SAVE_SLOT_FILE_SIZE], kept[SAVE_SLOT_FILE_SIZE];
+        char folder[1024], user[1024], aside[1100], second[1110], other[1200], partial[1100];
+        struct stat info;
+        FILE *file;
+        int neighbour;
+        make_image(fresh, 0x7777, 7);
+        fresh[SAVE_SLOT_HEADER_SIZE + 0x10] = fresh[SAVE_SLOT_DUPLICATE_OFFSET + 0x10] = 0x77;
+        assert(!SaveSlots_Path(4, path, sizeof(path)));
+        snprintf(folder, sizeof(folder), "%s/saves", Paths_UserDir());
+        snprintf(user, sizeof(user), "%s", Paths_UserDir());
+        snprintf(aside, sizeof(aside), "%s.unwritable", folder);
+        snprintf(second, sizeof(second), "%s-2", aside);
+        snprintf(partial, sizeof(partial), "%s.partial", path);
+        assert(stat(aside, &info) != 0);
+        file = fopen(path, "rb");
+        assert(file && fread(old, 1, sizeof(old), file) > 0 && !fclose(file));
+        /* Another slot's file, to see it come through. */
+        for (neighbour = 0; neighbour < SAVE_SLOT_COUNT; neighbour++) {
+            if (neighbour == 4 || SaveSlots_Path(neighbour, other, sizeof(other))) continue;
+            file = fopen(other, "rb");
+            if (file) break;
+        }
+        assert(neighbour < SAVE_SLOT_COUNT && fread(kept, 1, sizeof(kept), file) > 0 && !fclose(file));
+        if (geteuid() != 0) { /* root writes anywhere, so there is nothing to refuse */
+            unsigned char again[SAVE_SLOT_FILE_SIZE];
+
+            /* A folder that cannot be renewed (its folder cannot be written
+             * to either) changes nothing, and the message names the call. */
+            assert(!chmod(folder, 0555) && !chmod(user, 0555));
+            assert(SaveSlots_WriteFile(4, fresh, sizeof(fresh)) == -1);
+            assert(strstr(SaveSlots_LastError(), "slot05.sav.partial") && strstr(SaveSlots_LastError(), "ermission"));
+            assert(stat(aside, &info) != 0);
+            assert(!chmod(user, 0755));
+            file = fopen(path, "rb");
+            assert(file && fread(again, 1, sizeof(again), file) > 0 && !fclose(file) && !memcmp(again, old, sizeof(old)));
+
+            /* A saves folder that is not the app's to write: renewed, the old
+             * one kept whole, the slot written in the new one. */
+            assert(SaveSlots_WriteFile(4, fresh, sizeof(fresh)) == 0);
+            assert(!*SaveSlots_LastError());
+            assert(!SaveSlots_ReadState(4, state, sound) && state[0x10] == 0x77);
+            assert(!stat(aside, &info) && S_ISDIR(info.st_mode) && !access(folder, W_OK));
+            snprintf(other, sizeof(other), "%s/slot05.sav", aside);
+            file = fopen(other, "rb");
+            assert(file && fread(again, 1, sizeof(again), file) > 0 && !fclose(file) && !memcmp(again, old, sizeof(old)));
+            assert(!SaveSlots_Path(neighbour, other, sizeof(other)));
+            file = fopen(other, "rb");
+            assert(file && fread(again, 1, sizeof(again), file) > 0 && !fclose(file) && !memcmp(again, kept, sizeof(kept)));
+            snprintf(other, sizeof(other), "%s.renewing", folder);
+            assert(stat(other, &info) != 0);
+            assert(!chmod(aside, 0755));
+
+            /* A folder that cannot even be read (an owner's 0770 under Android's
+             * FUSE): moved aside whole, the new one starts empty and takes the
+             * save, and every old file is still in the one set aside. */
+            assert(!chmod(folder, 0755));
+            assert(!SaveSlots_Path(neighbour, other, sizeof(other)));
+            assert(!chmod(folder, 0000));
+            assert(SaveSlots_WriteFile(4, fresh, sizeof(fresh)) == 0);
+            assert(!*SaveSlots_LastError());
+            assert(!SaveSlots_ReadState(4, state, sound) && state[0x10] == 0x77);
+            assert(access(other, F_OK) != 0); /* what could not be read is not in the new folder */
+            assert(!stat(second, &info) && S_ISDIR(info.st_mode));
+            assert(!chmod(second, 0755));
+            snprintf(other, sizeof(other), "%s/slot05.sav", second);
+            file = fopen(other, "rb");
+            assert(file && fread(again, 1, sizeof(again), file) > 0 && !fclose(file));
+            assert(again[SAVE_SLOT_HEADER_SIZE + 0x10] == 0x77); /* the save the folder renewed before */
+
+            /* The same with a partial file nobody can write or remove. */
+            assert(!chmod(folder, 0755));
+            file = fopen(partial, "wb");
+            assert(file && fputs("someone else's", file) >= 0 && !fclose(file) && !chmod(partial, 0444));
+            fresh[SAVE_SLOT_HEADER_SIZE + 0x10] = fresh[SAVE_SLOT_DUPLICATE_OFFSET + 0x10] = 0x78;
+            assert(SaveSlots_WriteFile(4, fresh, sizeof(fresh)) == 0);
+            assert(!SaveSlots_ReadState(4, state, sound) && state[0x10] == 0x78 && access(partial, F_OK) != 0);
+            snprintf(other, sizeof(other), "%s-3", aside);
+            assert(stat(other, &info) != 0); /* a partial file alone needs no new folder */
+        }
+        /* A renewal cut short between its two moves (the app killed): no saves
+         * folder, its whole copy beside it. The next look at a slot puts the
+         * copy in place instead of making an empty folder. */
+        snprintf(other, sizeof(other), "%s.renewing", folder);
+        assert(!rename(folder, other));
+        assert(!SaveSlots_Path(4, path, sizeof(path)));
+        assert(!stat(folder, &info) && S_ISDIR(info.st_mode) && access(other, F_OK) != 0);
+        file = fopen(path, "rb");
+        assert(file && !fclose(file));
+        assert(!SaveSlots_WriteFile(4, old, SAVE_SLOT_TAG_OFFSET)); /* as it was, for what follows */
+        /* The other slots as they were, for what follows (they were copied to
+         * the folders set aside, the first of which holds them all). */
+        for (neighbour = 0; neighbour < SAVE_SLOT_COUNT; neighbour++) {
+            FILE *to;
+            size_t got;
+            snprintf(other, sizeof(other), "%s/slot%02d.sav", aside, neighbour + 1);
+            if (neighbour == 4 || !(file = fopen(other, "rb"))) continue;
+            got = fread(fresh, 1, sizeof(fresh), file);
+            assert(!fclose(file) && !SaveSlots_Path(neighbour, other, sizeof(other)));
+            to = fopen(other, "wb");
+            assert(to && fwrite(fresh, 1, got, to) == got && !fclose(to));
+        }
+        scratch_remove(aside, 0);
+        scratch_remove(second, 0);
     }
 #endif
 

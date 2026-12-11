@@ -27,6 +27,7 @@ void SD_QueueValueLinkTransfer(s32 index)
                   step + entry->sector_offset, entry->field_0004,
                   SD_VALUE_LINK_BLOCK_SIZE, 0x10);
     b = g_SDValue;
+    SD_COMMAND_CLEAR(req);
     req.command = 0x51;
     req.field_0004 = b->field_0438;
     req.field_000C = 0x801E6800;

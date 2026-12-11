@@ -4,7 +4,9 @@
 /* Game > Deck slots (F6): keep up to ten decks beside a save and switch to
  * one in a step (deck_slots.h has the rules and the file). The screen is
  * drawn in the port's overlay, like the save slot menu, and read with the
- * pad or the keys mapped to it; while it is open the game gets no buttons.
+ * pad or the keys mapped to it, or the mouse (hover a slot, left click for Cross,
+ * right click for Circle, the wheel for Up and Down); while it is open the game
+ * gets no buttons.
  * It opens with a game loaded, on the main menu (the one with Campaign), the
  * campaign map, a card shop's menu or Free Duel's opponent select, where
  * nothing holds a copy of the deck; the setting `deck_slots` (Game menu)
@@ -16,9 +18,15 @@ void DeckMenu_Request(void);
 /* Esc while it is open closes it instead of the game. */
 int DeckMenu_Active(void);
 void DeckMenu_Close(void);
+/* The window's Esc and Android's Back: Close, except while a replay is recorded or played, when the list
+ * is left with the pad's Circle (a recording holds pad bits, not keys). */
+void DeckMenu_HostClose(void);
 /* Whether the game's pads read as released: while the screen is open, and
  * until the buttons that closed it are let go. */
 int DeckMenu_HoldsPads(void);
+/* Asked for (the menu item, F6, a replay's A line) and not open yet: it opens at a later frame. A state does not
+ * keep the request, so a replay's checkpoint is not taken meanwhile. */
+int DeckMenu_Pending(void);
 /* Every presented frame (libetc.c): the menu item's state, and
  * MEMORIES_DECKS_AT=N[,N...] requests at frames, for checks. */
 void DeckMenu_Frame(unsigned frame);

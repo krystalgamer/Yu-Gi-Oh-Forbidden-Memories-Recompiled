@@ -37,7 +37,7 @@ accept v0.1.2 function RotAverageNclip3_nom returns long (the flag word) where i
 # PR #105 (the burning card keeps its HD pack image): the recorder gained
 # `capture` at its end. Only the port's own OpenGL picture installs a
 # recorder; none of v0.1.2's mods calls SoftGpu_SetRecorder.
-accept v0.1.2 record SoftGpuRecorder grew by one callback at its end
+accept v0.1.2 record SoftGpuRecorder grew by callbacks at its end (capture; patch, below)
 # The Game list (host actions: Exit game, save states, the other shortcuts):
 # every controls profile gained its host bindings at its end, which moves
 # what follows a profile. No v0.1.2 mod imports a Controls or
@@ -167,3 +167,58 @@ accept v0.3.0 function ModsWindow_SetImport takes a fetch callback with the prog
 accept v0.3.0 record TitleBackground holds an animation's frames
 accept v0.3.0 record TitleConfig gained fade, smooth_slide and the larger TitleBackground and TitleItem
 accept v0.3.0 record TitleItem gained font_game before action
+
+# The upstream decomp's names for the model modules it ports
+# (tools/pc/model_gate_port.py). ModelTintColor names each byte twice, in an
+# anonymous union (b0/r, b1/g, b2/b, b3/blend_mode): same size, offsets and
+# bytes, and a mod's .b0 still compiles. Model_GetViewMetricsBuffer returns
+# the same address as ModelViewMetrics * where it returned void *: no mod's
+# object changes, but a 64-bit mod's source that assigns it to another
+# pointer type without a cast now needs one (build_mod.py's
+# -Werror=incompatible-pointer-types). No mod in use calls it.
+accept v0.1.2 record ModelTintColor names each byte twice (b0/r, b1/g, b2/b, b3/blend_mode); layout unchanged
+accept v0.1.2 record ModelTintRequest holds ModelTintColor, whose bytes have two names; layout unchanged
+accept v0.1.2 function Model_GetViewMetricsBuffer returns ModelViewMetrics * (the same address) where it returned void *
+accept v0.2.0 record ModelTintColor names each byte twice (b0/r, b1/g, b2/b, b3/blend_mode); layout unchanged
+accept v0.2.0 record ModelTintRequest holds ModelTintColor, whose bytes have two names; layout unchanged
+accept v0.2.0 function Model_GetViewMetricsBuffer returns ModelViewMetrics * (the same address) where it returned void *
+accept v0.3.0 record ModelTintColor names each byte twice (b0/r, b1/g, b2/b, b3/blend_mode); layout unchanged
+accept v0.3.0 record ModelTintRequest holds ModelTintColor, whose bytes have two names; layout unchanged
+accept v0.3.0 function Model_GetViewMetricsBuffer returns ModelViewMetrics * (the same address) where it returned void *
+
+# The deferred raster at 2x and above with the OpenGL picture: the recorder
+# gained `patch` at its end (the words its copy of VRAM missed).
+# SoftGpu_SetRecorder is lent to mods, so a mod's recorder, made with an
+# older header, can end before `patch`. soft_gpu.c never reads that far into
+# it: `patch` is read only once a recorder has named itself to
+# SoftGpu_CopyTaken (not lent; only the OpenGL picture's upload calls it,
+# with its own recorder), copy_on() checks that first, and a translated
+# build resolves a recorder only as far as `capture`. A mod's recorder works
+# as before; the deferred raster just holds nothing while it is set.
+accept v0.2.0 record SoftGpuRecorder grew by the patch callback at its end
+accept v0.3.0 record SoftGpuRecorder grew by the patch callback at its end
+# The Mods window's Modpack tab (PR #488): every MenuEvent gained `modifiers`
+# (Shift, Ctrl, Alt held) at its end. The port fills MenuEvents itself
+# (sdl.c, from SDL's events) and only its own windows read them
+# (mods_window.c's text fields); no released mod includes menu.h or makes a
+# MenuEvent, and none calls Menu_Event or a window's *_Event with one.
+accept v0.1.2 record MenuEvent grew by modifiers at its end
+accept v0.2.0 record MenuEvent grew by modifiers at its end
+accept v0.3.0 record MenuEvent grew by modifiers at its end
+# Record replay (#523): the Game list gained its F8 row at its end, so every
+# controls profile's host bindings grew by one, which moves what follows a
+# profile. As for v0.1.2's above: no released mod imports a Controls or
+# ControlsRuntime name, and controls.txt names the actions by token.
+accept v0.2.0 record ControlsProfile grew by the Record replay binding at its end
+accept v0.2.0 record ControlsDeviceProfile holds the larger ControlsProfile
+accept v0.2.0 record ControlsConfig holds the larger ControlsProfile
+accept v0.3.0 record ControlsProfile grew by the Record replay binding at its end
+accept v0.3.0 record ControlsDeviceProfile holds the larger ControlsProfile
+accept v0.3.0 record ControlsConfig holds the larger ControlsProfile
+accept v0.2.0 variable Controls_HostActions grew by the Record replay row at its end
+accept v0.3.0 variable Controls_HostActions grew by the Record replay row at its end
+# A replay's jump before its first checkpoint restarts the game keeping the control channel (PR S2c of #523): the
+# monitor's shared block grew by restart_control_port at its end, the game's and the monitor's own (the same exe).
+accept v0.1.2 record MonitorShared grew by restart_control_port at its end
+accept v0.2.0 record MonitorShared grew by restart_control_port at its end
+accept v0.3.0 record MonitorShared grew by restart_control_port at its end

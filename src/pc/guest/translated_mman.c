@@ -21,6 +21,10 @@ void *Memories_TranslatedMmap(void *address, size_t length, int prot, int flags,
         errno = ENOTSUP;
         return MAP_FAILED;
     }
+    /* A mapping a state load made here, at this address and length, is this
+     * one (GuestRuntime_OfferMapping): its maker's variables, which held it,
+     * are not in a state. Only as the arenas are mapped: readable, writable. */
+    if (prot == (PROT_READ | PROT_WRITE) && GuestRuntime_ClaimMapping((u32)(uintptr_t)address, length)) return address;
     host = mmap(NULL, length, prot, flags & ~MAP_FIXED_NOREPLACE, fd, offset);
     if (host == MAP_FAILED) return host;
     if (GuestRuntime_RegisterMapping(host, length, (u32)(uintptr_t)address)) {

@@ -21,6 +21,7 @@
 #include "pc/mods/json.h"
 #include "pc/debug/log.h"
 #include "pc/platform/paths.h"
+#include "pc/platform/loading.h"
 #include "pc/compat/fs.h"
 #include "pc/cards/art.h"
 #include "pc/render/texture_pack.h"
@@ -236,8 +237,8 @@ int Duelists_ReplacesBust(int duelist)
 #define DUELIST_NAME_TEXT_BASE 0x8328
 /* An added duelist's, which nothing on the disc answers for: one id each from
  * 0xFF00 up, clear of the disc's strings, of the port's own block
- * (TEXT_OWN_FIRST to TEXT_OWN_LAST, text.h) and of the composed ids handed out
- * from 0xFFFF down (cards/drops.h, cards/passwords.h, page_box.h). The last
+ * (TEXT_OWN_FIRST to TEXT_OWN_LAST, text.h) and of the composed ids at
+ * 0xFFF0-0xFFFF (translation.c lists them). The last
  * duelist an id can name, 127, lands at 0xFF57. */
 #define DUELIST_NAME_TEXT_ADDED 0xFF00
 
@@ -1067,6 +1068,7 @@ static void read_duelist_folder(const char *mod, const char *directory)
     for (i = 0; i < count; i++) {
         char file[1200], error[256];
         JsonDocument *document;
+        Loading_Step("Duelists", (unsigned)i, (unsigned)count);
         if (snprintf(file, sizeof file, "%s/%s.json", path, names[i].name) >= (int)sizeof file) continue;
         document = Json_ParseFile(file, error, sizeof error);
         if (!document) {

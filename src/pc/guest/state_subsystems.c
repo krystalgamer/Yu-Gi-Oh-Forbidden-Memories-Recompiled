@@ -9,6 +9,7 @@
 #include "pc/platform/paths.h"
 #include "pc/mods/mods.h"
 #include "pc/mods/events.h"
+#include "pc/mods/model_rows.h"
 #include "image.h"
 #include "retail_image.h"
 #include "mips.h"
@@ -20,6 +21,7 @@
 #include "pc/render/texture_dump.h"
 #include "pc/saves/deck_menu.h"
 #include "pc/cards/pack_shop.h"
+#include "pc/cards/cards.h"
 #include "pc/cards/battle_models.h"
 #include "pc/text/language.h"
 #include "pc/text/text.h"
@@ -192,6 +194,26 @@ static void texture_tags(MemoriesState *state)
     free(runs);
 }
 
+/* The mod cards whose art went out last (cards.h, Cards_ArtShown): their records are
+ * made when first seen, so a load in another run makes them again before the next
+ * frame, and the pack finds them in VRAM by their bytes (texture_pack.c, rediscover).
+ * An older state has no such chunk: nothing is made, and those cards are drawn at the
+ * console's size until read again. */
+static void card_art_shown(MemoriesState *state)
+{
+    unsigned short ids[CARDS_ART_SHOWN];
+    uint32_t count = 0;
+    MemoriesStateField fields[2] = {{&count, sizeof(count)}, {ids, sizeof(ids)}};
+    memset(ids, 0, sizeof(ids));
+    if (!Memories_StateLoading(state)) {
+        count = (uint32_t)Cards_ArtShown(ids, CARDS_ART_SHOWN);
+        Memories_StateChunk(state, "card-art-shown", fields, 2);
+        return;
+    }
+    if (Memories_StateChunk(state, "card-art-shown", fields, 2) && count <= CARDS_ART_SHOWN)
+        Cards_ArtShownLoaded(ids, (int)count);
+}
+
 void Memories_StateSubsystems(MemoriesState *state)
 {
 #ifdef MEMORIES_TRANSLATED
@@ -202,6 +224,9 @@ void Memories_StateSubsystems(MemoriesState *state)
 #endif
     unsigned signature = Mods_Signature();
     MemoriesStateField mod_set = {&signature, sizeof(signature)};
+    /* An attack a model module's C set up is not the loaded state's
+     * (model_modules.c): both backends' loads come through here. */
+    if (Memories_StateLoading(state)) ModelRows_StateLoaded();
     MemoriesStateField gpu[2], gte[1];
     LanguageChunk language;
     MemoriesStateField language_field = {&language, sizeof(language)};
@@ -226,6 +251,7 @@ void Memories_StateSubsystems(MemoriesState *state)
         texture_tags(state);
         if (Memories_StateLoading(state)) SoftGpu_PictureFromVram();
     }
+    card_art_shown(state);   /* after the tags: the made pictures are found again among the rest */
     Memories_StateChunk(state, "gte", gte, 1);
     {
         /* The game's random seed (src/pc/rng.c, which `rand` and `srand`
@@ -268,7 +294,8 @@ void Memories_StateSubsystems(MemoriesState *state)
     Memories_MipsStackState(state);
 #endif
     Spu_State(state);
-    LibSpu_State(state);
+    Spu_ReverbState(state);
+    LibSpu_State(state); /* after: a state from before the reverb gets it from the sound driver */
     LibDs_State(state);
     LibEtc_State(state);
     LibGpu_State(state);

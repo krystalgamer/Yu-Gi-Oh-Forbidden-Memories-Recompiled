@@ -34,6 +34,7 @@
 #include "pc/debug/monitor.h"
 #include "pc/debug/control.h"
 #include "pc/debug/recorder.h"
+#include "pc/debug/replay_remote.h"
 #include "pc/mods/mods.h"
 #ifdef _WIN32
 #include "pc/platform/win32.h"
@@ -133,6 +134,18 @@ static void run_vblank(void)
     }
 }
 
+/* The clock changed between the host's time and virtual time
+ * (Platform_SetVirtualClock): the sequencer's next tick keeps its distance. */
+static void rebase_clock(uint64_t real_now)
+{
+    if (counter_next_us) {
+        uint64_t phase = counter_next_us > last_real_us ? counter_next_us - last_real_us : 1;
+        counter_next_us = real_now + (phase < counter_period_us ? phase : counter_period_us);
+    }
+    last_real_us = real_now;
+    Platform_SetTickDue(counter_next_us);
+}
+
 static void on_tick(uint64_t game_now, uint64_t real_now)
 {
     last_game_us = game_now;
@@ -184,6 +197,7 @@ int ResetCallback(void)
 {
     if (!started) {
         started = 1;
+        Platform_OnClockRebase(rebase_clock);
         Recorder_Init(); /* before the first VBlank */
         Mods_PadSource = mods_pad;
         if (Platform_StartTimers(on_tick, on_vblank) != 0) {
@@ -246,8 +260,46 @@ int VSyncCallback(void (*callback)(void))
  * a counter that is still -1 afterwards as a lag frame and publishes every
  * press a second time on the next frame (doubled inputs at 300%). */
 /* Entered through the assembly VSync, which records the caller's registers
- * for save states (src/pc/guest/state_i386.S). */
+ * for save states (src/pc/guest/state_i386.S). The present, the clock's
+ * passes and the callbacks they run are all in vsync() below this frame, and
+ * what they leave on the stack is cleared before the game gets it back
+ * (platform.h, PLATFORM_SCRUB_DEAD_STACK). */
+#define VSYNC_SCRUB_BYTES (256u * 1024u)
+#define VSYNC_POLL_SCRUB_BYTES (8u * 1024u)
+static int vsync(int mode, void *caller);
+
+/* The process's way out once the window is closed or a control client said
+ * `quit` (Platform_ShouldQuit): VSync's, and the one every wait that quit
+ * cuts short goes to. Platform_WaitVBlank returns at once from then on and
+ * brings no VBlank, so a loop that waits for the count to move (VSync(n),
+ * MemCardSync, Graphics_SyncFrame) would spin at full speed for ever; each
+ * calls this after the wait instead. The shutdown is what VSync always did,
+ * not shortened: timers first, then the mods' hooks. Nothing the guest
+ * does before a quit changes; the clock does not run on to bring the
+ * VBlanks, as a paused game's would not either (rate 0). */
+void LibEtc_ExitIfQuit(void)
+{
+    if (!Platform_ShouldQuit()) return;
+    Monitor_Shared()->exiting = 1; /* a slow shutdown is not a freeze */
+    /* The clock first: VBlank can hand a mod an INPUT event, and after
+     * its shutdown hook the memory that callback uses may be gone. */
+    Platform_StopTimers();
+    Mods_Shutdown(); /* mods get a word in before the process goes */
+    exit(0);
+}
+
 int Memories_VSync(int mode)
+{
+    int result = vsync(mode, __builtin_return_address(0));
+    if (mode == 0) {
+        PLATFORM_SCRUB_DEAD_STACK(VSYNC_SCRUB_BYTES); /* the one that presents */
+    } else {
+        PLATFORM_SCRUB_DEAD_STACK(VSYNC_POLL_SCRUB_BYTES); /* a poll: the games spin on it */
+    }
+    return result;
+}
+
+__attribute__((noinline)) static int vsync(int mode, void *caller)
 {
     unsigned now, elapsed;
     /* The game's time between two calls here, whatever the mode: the
@@ -273,6 +325,12 @@ int Memories_VSync(int mode)
     now = Platform_VBlankCount();
     Platform_VSyncHeartbeat();
     if (mode < 0) {
+        /* A paused game (rate 0) that polls this brings no VBlank for a
+         * wait to cut short, so a `quit` or a closed window would only be
+         * seen at the next VSync(0), which a paused game never reaches:
+         * it ends here, as VSync(1) and the waits do. Only at rate 0: at
+         * the others the poll returns as before (Platform_PollTime). */
+        if (Platform_ClockRate() == 0) LibEtc_ExitIfQuit();
         clock_gettime(CLOCK_MONOTONIC, &service_left);
         return (int)now;
     }
@@ -291,6 +349,7 @@ int Memories_VSync(int mode)
         Memories_PresentDisplay();
         TitleJump_Frame(Memories_PresentedFrames());
         DeckMenu_Frame(Memories_PresentedFrames());
+        Recorder_Frame(Memories_PresentedFrames()); /* MEMORIES_REPLAY_HOLD_AT (tests) */
         clock_gettime(CLOCK_MONOTONIC, &t1);
         {
             unsigned p = (unsigned)((t1.tv_sec - t0.tv_sec) * 1000000 + (t1.tv_nsec - t0.tv_nsec) / 1000), g = 0;
@@ -336,6 +395,14 @@ int Memories_VSync(int mode)
                     LOG(LOG_FRAMES, "frame interval over %u frames: mean %.0f us, deviation %.0f us, min %u us, max %u us",
                         intervals, mean, spread > 0 ? sqrt(spread) : 0.0, interval_min, interval_max);
                 }
+                {
+                    /* The HUD's audio line while a replay records or plays (the stepped mixer's FIFO), for a run
+                     * nobody watches: the counts are the totals since the FIFO started. */
+                    unsigned queued, dropped, underruns, skipped;
+                    if (Platform_AudioFifoStats(&queued, &dropped, &underruns, &skipped))
+                        LOG(LOG_FRAMES, "audio FIFO %u ms queued, underruns %u, skipped %u frames, dropped %u", queued * 1000u / 44100u,
+                            underruns, skipped, dropped);
+                }
 #ifdef _WIN32
                 {
                     unsigned lost, undone, skipped;
@@ -373,8 +440,16 @@ int Memories_VSync(int mode)
         Memories_StatePoint(Memories_PresentedFrames());
         Recorder_Point(Memories_PresentedFrames()); /* MEMORIES_RECORD, MEMORIES_PLAY */
         Control_Point(); /* MEMORIES_CONTROL: the client's turn, at the same point */
+        /* The replay remote's presses, at the same point (a jump may load: does not return then). After the channel: a
+         * client's jump that landed at this point is answered first, before a press waiting for it starts another. */
+        ReplayRemote_Point();
     } else if (mode > 1) {
-        while (Platform_VBlankCount() - last_vsync < (unsigned)mode) {
+        /* A wait that quit cuts short brings no VBlank: without the second
+         * test this spun at full speed from the quit on, never reaching the
+         * exit below (a pause outside VSync(0)'s own wait, then `quit` or a
+         * closed window). Platform_WaitVBlank's other callers end the same
+         * way, through LibEtc_ExitIfQuit. */
+        while (Platform_VBlankCount() - last_vsync < (unsigned)mode && !Platform_ShouldQuit()) {
             Platform_WaitVBlank(Platform_VBlankCount());
         }
     }
@@ -382,16 +457,9 @@ int Memories_VSync(int mode)
     if (mode != 1) {
         last_vsync = Platform_VBlankCount();
     }
-    if (Platform_ShouldQuit()) {
-        Monitor_Shared()->exiting = 1; /* a slow shutdown is not a freeze */
-        /* The clock first: VBlank can hand a mod an INPUT event, and after
-         * its shutdown hook the memory that callback uses may be gone. */
-        Platform_StopTimers();
-        Mods_Shutdown(); /* mods get a word in before the process goes */
-        exit(0);
-    }
+    LibEtc_ExitIfQuit();
     clock_gettime(CLOCK_MONOTONIC, &service_left);
-    if (mode == 1) return AiTrace_VSync1((int)(elapsed * 263u), __builtin_return_address(0));
+    if (mode == 1) return AiTrace_VSync1((int)(elapsed * 263u), caller);
     return (int)(elapsed * 263u);
 }
 

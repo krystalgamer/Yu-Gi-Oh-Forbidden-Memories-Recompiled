@@ -40,11 +40,28 @@ rule: it records restart-only mods without putting them in place or taking them
 out. A mod that failed to go in place (a missing replacement file, say) is
 tried again after it is removed and applied again.
 
+**While a replay plays** (File > Play replay...: [Replays](replays.md)) the mods are the replay's, and the window
+cannot change them: **Apply changes** says "Mods cannot change while a replay plays: File > Stop replay first" (after
+the play has stopped with the game going on: "Mods cannot change after a replay: restart the game first (File > Stop
+replay)") and writes nothing (the same refusal comes from `Mods_Apply`, `Mods_SetEnabled`, `Mods_OptionSet` and the profile save,
+for whatever else asks). The window still shows what is on, which is the replay's set and its options, and the
+lock stays after the replay ends or is stopped by a host action, because the game goes on in the same
+process with the replay's mods; **File > Stop replay** restarts into the player's own settings, which a
+replay never changes. The Modpack tab's **Export** is refused the same way (what it writes is each mod's order and
+options, which are the replay's while it is held), and so are **Import mod...**, **Remove** and the **HD pack**'s download (what they
+change is lost into the replay's copy, and a download replaces a texture pack that is on).
+
 A warning is text beside a mod that is still applied: manifest keys the game
 does not know (with the key it most likely meant), `enabled`/`restart` that are
 not booleans, another folder with the same id, a replacement larger than the
 file it replaces, and texture pack entries that were left out, counted, with
 the first file named.
+Under the status, an applied mod's module note says how many of its models'
+control modules are MIPS code (a warning: [Attack code: C, not
+MIPS](modding.md#attack-code-c-not-mips)) and how many a code mod's own C runs
+(mod API 29, not a warning). The note is worked out once every mod has started
+and again after each change to what is applied. A MIPS note counts as a
+warning for the "with warnings" filter and the row's Warning label.
 **Open mods folder** shows the folder new mods go in (`MEMORIES_MODS_DIR`, else
 the user `mods` folder, created if missing) in the system file manager. A mods
 folder the player chose (`mods-folder.txt`, [Mods](modding.md#your-own-mods-folder))
@@ -191,6 +208,18 @@ that file; open it from a file manager or the Downloads app."), since the
 game cannot read another app's files and it would let any app aim the game
 at its own private ones.
 
+**A replay opened with the game** goes to the replays instead (notes/replays.md, "Android"). `OpenWith.java` routes
+by the document's **display name** (`OpenableColumns.DISPLAY_NAME`, which it asks the provider for; it still reads
+nothing of the document): a name ending in `.yfmreplay` writes `open-replay.txt` instead of `open-with.txt`, which the
+game takes the same way (renamed, read, only a `content://` URI), copies into `replays/received/` and asks about as
+File > Play replay... does. The manifest's filters are unchanged (no `application/octet-stream`): the game's own Share
+sends a replay as `application/zip`, so it arrives through them; a replay typed `application/octet-stream` (Save to
+Downloads, or an app that retypes it) is not offered the game, and File > Play replay... takes it instead. A provider that gives no name sends a replay down the
+Mods import: a `.zip` that holds no mod but `replay.json` and `recording.txt` at its top is handed over to the replay
+path (`ImportJob_Replay` keeps its copy; `ModsWindow_SetReplayHandOver`, which sdl.c sets on Android, takes it, and the
+panel closes for the Play question) instead of being refused as "This .zip has no mod in it.", which a desktop still
+says.
+
 `OpenWith.java` (in the manifest of `tools/pc/package_android.py`) runs in a
 process of its own (`:open`, as `Restart`), everything it does caught, so an
 intent from any app, however malformed, cannot take the running game down.
@@ -274,7 +303,7 @@ file that is no mod gets the usual refusal ("That file is not a .zip.",
   the storage itself takes for one, such as `É.png` and `é.png` on
   Android's shared storage, are found as the second is written: "Two files
   in the .zip are one file on this storage..."), two mods with
-  one folder or one `id`, names that are not UTF-8, ZIP64 or split
+  one folder or one `id`, names marked UTF-8 that are not, ZIP64 or split
   archives (the plain form holds 65,534 entries and 4 GB, which is what
   the importer takes), more than 4 GB unpacked or more than the free space
   holds, a `.zip` over 4 GB (2 GB where a `long` has 32 bits, where `ftell`
@@ -282,8 +311,15 @@ file that is no mod gets the usual refusal ("That file is not a .zip.",
   a file that is not a `.zip`, or more mods than the game takes (256, in
   one `.zip` or with those installed). A mod at the `.zip`'s root without an `id` goes in `imported-mod`.
   The `id`, the name and whether it carries code come from its `mod.json`, as
-  the loader reads them; one over 128 MB (a card mod's is tens of MB) is
-  refused, as the game would read the whole file at every launch.
+  the loader reads them: unpacked to `<zip>.mod-json` beside the `.zip` for that
+  moment, its `fusions` skipped, so a mod with millions of them takes no more
+  memory to name than one without. One over 1536 MB (More Cards is 42 MB, a mod
+  of 25 times its fusions 1 GB) is refused.
+  A file's name with no UTF-8 flag that is not UTF-8 either is read as code
+  page 850, which Windows' tools write (the format says 437; 850 keeps 437's
+  accented letters and adds the ones it lacks, like `ã`). A name from another
+  system's code page (Cyrillic, Shift-JIS) comes out odd rather than refused,
+  and still has to pass the same checks.
   Unpacking goes into a hidden `mods/.import-XXXXXX` folder (the scan skips
   names starting with a dot), checking each file's size and CRC; only then
   is each mod renamed into place, and any failure puts back what was moved
@@ -479,6 +515,98 @@ installs a `.zip`. Nothing is contacted until it is tapped.
   Update, in use, the clean-up at panel open); `pc_mod_import` checks the
   importer's progress and cancel (`Mods_ImportWatch`).
 
+**Modpack** (the tab beside the mods list; `Mods_Modpack*` in
+`src/pc/mods/mods.h`): a modpack is a folder of mods in the user directory's
+`modpacks/`, made from a `.zip` by Import... (its `modpack.json` names it,
+lists its mods with their load order and option values, says whether it is
+`"locked"`, and gives every file's SHA-256 under `"files"`; Export... writes
+such a `.zip` from mods of the normal folders). Activate modpack chooses one
+(`modpacks/selected.txt`) for the next launch, which reads only that folder,
+instead of every other mods folder; "No modpack" goes back to the normal mods.
+A folder put in `modpacks/` by hand, without a `modpack.json`, is a modpack
+too. `modpacks/` is made only when something is written in it (an import,
+an export's suggested place, Open folder, a choice of pack, the player's
+settings saved aside): a start without a pack leaves the user directory as
+it was.
+
+- **Code mods** in a pack are marked in its detail before Activate: a "Code
+  mod" tag on its card and a line naming them, read from the pack's mod
+  folders as the scan will load them (`Mods_ImportFolderCode`, the same
+  "library"/"libraries" test as the loader and Import mod...); the Export
+  form's preview marks them too. Information only: no question is asked.
+- **The check.** A pack with a `modpack.json` is read only when it is as it
+  was made: every file its `"files"` list names is there with that SHA-256,
+  and no other file is in its folder, except `modpack.json` and `poster.png`
+  at its top, what the game writes there (`.verified`, `.settings-applied`)
+  and what file managers leave in any folder (`desktop.ini`, `Thumbs.db`,
+  `.DS_Store`). A `modpack.json` without a `"files"` list is refused. A
+  changed, missing or added file, from an edit or damage after it was made,
+  keeps the pack out at the start (the normal mods are read, and the window
+  says why) and fails Activate modpack, which reads every file once
+  (`Mods_ModpackPrepare`); the start reads only the files whose size and
+  time changed since (`.verified`), but looks for added files every time.
+  A link in it (a symbolic link, or on Windows a junction) counts as such a
+  file and is never entered: export leaves links out, so the list never
+  names one.
+  It is not a signature: the list travels in the same `.zip` as the files,
+  so it says nothing about who made the pack. A folder without
+  `modpack.json` (made by hand) is read unchecked.
+- **Export** packs each ticked mod's folder as it is on disk, but leaves out
+  symbolic links and (Windows) junctions or any other reparse point
+  (`Mods_ImportIsLink`): followed, one could loop or pack files from
+  outside the mod's folder.
+- **Import** unpacks into a hidden `modpacks/.importing-*` folder, which
+  takes the pack's name only once everything, `modpack.json` included, is
+  in it; a failed or stopped import removes it, and the next import sweeps
+  any that a killed process left. So a cut-off import never looks like a
+  folder made by hand.
+- **Its jobs** (Import..., Export..., Activate modpack's reading) run on
+  threads of their own with a bar and Stop. Restart, and an Apply on the
+  Mods tab that restarts, are refused while one runs (the status line says
+  to wait or stop it). Closing the window, the game quitting (`exit`,
+  through `atexit`), or any restart (`Platform_RestartGame` calls
+  `ModsWindow_StopJobs` first, since the restart replaces the process
+  without `atexit`: Language and every other caller) stops a running
+  one and joins its thread, which removes what it had made (the import's
+  hidden folder, the export's `.zip`). A killed process leaves an import's
+  hidden folder, which the next import sweeps.
+- **Its settings are its own.** A pack's mods use the same `mod.<id>` and
+  `mod.<id>.<key>` settings as the normal mods, so before a pack's launch
+  writes any, every `mod.` setting the player has is saved in
+  `modpacks/.normal-settings` (written whole or not at all; first line
+  `modpack=<name>`). A launch without that pack (no modpack, another one, or
+  `MEMORIES_MODS_DIR`) puts them back before any mod's setting is read: each
+  saved value again, every `mod.` key the file lacks gone (its default
+  again), saved, and the file removed. One kind stays: a mod's on/off
+  `mod.<id>` that is 0, since off is the safe choice; a mod imported during
+  the pack's session (written off by the import) so stays off until the
+  player turns it on, instead of following its manifest's `"enabled"`.
+  The saved file is never replaced: one already there when a pack's launch
+  would save means putting it back failed (out of memory, or the settings
+  could not be saved), so it is kept, still the player's own, and the next
+  launch tries again. So what a pack wrote, and what the
+  player changed while it ran, never reaches the normal mods. When the
+  settings cannot be saved aside, the pack is not read (the normal mods are,
+  and the window says why).
+- **When its values are applied:** a locked pack's at every launch; an
+  unlocked pack's at its first launch, which saves them and then writes
+  `.settings-applied` in its folder. Putting the player's own settings back
+  also removes the packs' `.settings-applied`, so the next launch of a pack
+  is its first again: a pack's session is kept while it is the one chosen,
+  not after the normal mods ran.
+- **Which of its mods are on:** a locked pack's all, at every launch. An
+  unlocked pack's all at its first launch (written as `mod.<id>` 1, so an
+  old 0 of the player's does not turn one off later), then as the player
+  left them in the Mods window (`mod.<id>`, on when there is none): a mod
+  turned off stays off.
+- `pc_modpack` runs a pack's launches one process each (as `Mods_Load` scans
+  once): first, again, normal, the pack again.
+- `pc_mods_window`'s round trip exports two mods (a data mod, a code mod
+  with a binary object) with the tab's own Export job, imports the .zip
+  with its Import job, and checks the result: Activate's check passes, and
+  two start-ups of the pack (a process each) read it with no problem. The
+  export's "files" list and the import's files must be the same names.
+
 Implementation: `src/pc/platform/mods_window.c`, `src/pc/mods/manager.c`
 (`src/pc/mods/overlap.c` for the overlaps, `src/pc/mods/import.c` for Import
 mod..., `src/pc/mods/hd_pack.c` for HD pack...), and
@@ -489,3 +617,78 @@ checks actual SDL/OpenGL context ownership during secondary-window operations.
 repository's `mods/` to `tmp/pc/mods-*.ppm` for review (`PREVIEW_SCALE=2` for
 the doubled UI); `tools/pc/preview_panels.sh` renders the window at both
 scales and, with `PREVIEW_TOUCH=1`, the panel on six phones and tablets.
+
+## Mods too big for the machine
+
+`src/pc/mods/mod_budget.c`. At the scan a mod costs a quarter of its `mod.json`, and the
+mods may take 60% of the machine's memory less the 200 MB the game takes, in load order:
+one past that stays off for the run, its row says Warning and its Compatibility tab
+says why. If memory runs out while a mod is applied (`Mods_RefuseApplying`) it goes in
+`refused-mods.txt` in the user folder, with its `mod.json`'s size and time and the
+build, and the game restarts once, if that file could be written; if not, or on a
+second time, it goes on without the mod. Turning the mod on again in the window clears
+its line, so the next start tries it; so does a change to one of those three. A refused
+mod is off, not failed: it stops no other change from being applied. An out-of-memory
+kill by the system leaves no line: the next start tries again.
+
+A start that took a replay to play never restarts for a refusal, and writes no line
+(`Mods_RefuseApplying` does neither while a replay is held; `Recorder_RestartForMods`
+refuses a start that plays): the marker that asked for the play was taken as the game
+started (`Recorder_Prepare`), so a restart would come up without it, and the replay's mods
+are not the player's, whose own starts the line would change. The mod goes off there and
+then, and a replay that names it says so among its differences ("mod X 1: recorded, here
+it is refused: ...", `Mods_ReplayDifferences`), as it does for a replay whose mod is too
+big for the device at the scan.
+
+A start that took a recording from boot does restart: nothing of the recording is on the
+disk yet (`Recorder_Init` begins it after the cards are built), so `Recorder_RestartForMods`
+writes `replays/next-record.txt` again first and the restarted game records from its first
+frame with the mod left out at the scan. When the mod goes off in place instead (no line
+could be written, the restart failed, or this is the start after one), what it added before
+the refusal stays, its cards included, while the recording's mod list would not name it: a
+play could not add those cards back. So no recording is made (`Mods_RefusedInPlace`,
+`Recorder_ModsRefusedInPlace`, main.c) and a notice says so; Game > Record replay from
+boot... asks again.
+
+## A card's art
+
+A card a mod adds has its picture made from its PNGs when the game first reads it
+(`src/pc/cards/card_art_cache.c`), not while the game starts; an `art_transparent` entry's
+with its see-through parts, a record of its own. A thread makes them ahead
+of the game, a duel's decks first as soon as they are known, then on from the last card
+seen, and keeps them in `cache/card-art` in the user folder; the mods' folders are never
+written to. A file is named by the PNGs' paths, sizes and times (the time of the last
+change too, which a tool that keeps a file's dates cannot keep; FAT and exFAT have no
+such time) and the build. It holds a length and a hash: one that does not check out counts
+as not there and is replaced.
+What an earlier build left goes as the thread starts, as does a write a killed run left
+half done; another game's write on its way from the same user folder (its
+`<key>-<build>.<pid>.tmp`, another process id, not an hour old) is left for that game
+to rename.
+
+`MEMORIES_ART_CACHE_MB` sets how much the folder may hold, 512 by default, counted as
+files of 16 KB each, what a file takes on a disk of 4 KB blocks (larger clusters take
+more); anything but a whole number up to 1048576 is ignored and 0 keeps nothing. Once it
+is full of the run's cards the thread stops, so no start decodes what it would throw away,
+and a card the game reads takes the place of the oldest file, which can be one of the
+deck in use if the size is set lower than the decks need.
+If a write fails (a full or read-only folder) the thread stops for that run and records
+are made as the game reads them. A file that is not a PNG gets its note at the start,
+one that fails later when it is read, in every run: such a record is never kept. A
+card whose PNG `stat` cannot read is not kept either: its name would say nothing of
+the file.
+
+The thread and everything it reaches is on the host heap (`HOST_HEAP_UNITS`,
+`tools/pc/build_arm64.py`), so states can be saved and loaded while it works; builds with
+the test hooks abort if it reaches the guest heap (`translated_alloc.c`). With
+`MEMORIES_CLOCK=interrupt` or `MEMORIES_PROFILE` the disc delivers inside the clock's
+interrupt, where nothing here may lock, allocate or read a file: `Cards_PrepareArt` makes
+the record before the disc read is asked for, and the delivery takes it from memory.
+
+A record is the bytes the PNG has always made, read from the folder or made again, so a
+replay sees the same pictures with the cache cold, warm or off, and the thread touches
+nothing a state or the game's RAM holds. What a run knows only from first sight is which
+records are drawn from their PNGs above the console's size (`more-cards.md`, HD pictures);
+a state keeps the last cards shown (`card-art-shown`) and its load makes them again, so a
+replay from a start state draws them as its recording did, from its first frame
+([replays.md](replays.md), Mods).

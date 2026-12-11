@@ -144,6 +144,12 @@ int ControlProtocol_Parse(char *line, ControlCommand *command, uint8_t *data, ch
             return fail(error, error_size, "usage: pointer X Y [BTN] (BTN is hex, up to 7)");
         command->pointer_buttons = argument ? value : 0;
         if (!at_end(&cursor)) return fail(error, error_size, "usage: pointer X Y [BTN]");
+    } else if (!strcmp(name, "key")) {
+        command->kind = CONTROL_KEY;
+        if (signed_number(word(&cursor), &command->pointer_x) || !at_end(&cursor) ||
+            !(command->pointer_x == 8 || command->pointer_x == 13 || command->pointer_x == 27 ||
+              (command->pointer_x >= 32 && command->pointer_x <= 126)))
+            return fail(error, error_size, "usage: key N (N is 8, 13, 27 or an ASCII code from 32 to 126, decimal)");
     } else if (!strcmp(name, "wheel")) {
         command->kind = CONTROL_WHEEL;
         if (signed_number(word(&cursor), &command->pointer_x) || !at_end(&cursor))
@@ -155,6 +161,28 @@ int ControlProtocol_Parse(char *line, ControlCommand *command, uint8_t *data, ch
             snprintf(error, error_size, "usage: %s PATH", name);
             return -1;
         }
+    } else if (!strcmp(name, "savemem") || !strcmp(name, "loadmem")) {
+        command->kind = name[0] == 's' ? CONTROL_SAVEMEM : CONTROL_LOADMEM;
+        if (number(word(&cursor), 0, &command->count) || command->count >= CONTROL_MEMORY_SLOTS || !at_end(&cursor)) {
+            snprintf(error, error_size, "usage: %s SLOT (SLOT is decimal, 0 to %u)", name, CONTROL_MEMORY_SLOTS - 1);
+            return -1;
+        }
+    } else if (!strcmp(name, "record")) {
+        command->kind = CONTROL_RECORD;
+        command->path = rest(&cursor);
+        if (!*command->path) return fail(error, error_size, "usage: record PATH | record stop");
+        if (!strcmp(command->path, "stop")) command->path = NULL;
+    } else if (!strcmp(name, "record_boot")) {
+        command->kind = CONTROL_RECORD_BOOT;
+        command->path = rest(&cursor);
+        if (!*command->path) return fail(error, error_size, "usage: record_boot PATH");
+    } else if (!strcmp(name, "checkpoints")) {
+        command->kind = CONTROL_CHECKPOINTS;
+        if (!at_end(&cursor)) return fail(error, error_size, "usage: checkpoints");
+    } else if (!strcmp(name, "seek")) {
+        command->kind = CONTROL_SEEK;
+        if (number(word(&cursor), 0, &command->count) || !at_end(&cursor))
+            return fail(error, error_size, "usage: seek F (F is a frame of the replay, decimal)");
     } else if (!strcmp(name, "hash") || !strcmp(name, "info") || !strcmp(name, "quit")) {
         command->kind = name[0] == 'h' ? CONTROL_HASH : name[0] == 'i' ? CONTROL_INFO : CONTROL_QUIT;
         if (!at_end(&cursor)) {

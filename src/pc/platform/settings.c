@@ -37,6 +37,13 @@ static const SettingInfo info[SET_COUNT] = {
     /* 1: the Library lays out every card never seen as a seen one, while it
      * is open; nothing is given or saved (Cards_LibraryPlaceholder, cards.h). */
     [SET_LIBRARY_ALL_CARDS] = {"library_all_cards", NULL, "MEMORIES_LIBRARY_ALL_CARDS", NULL, 0, 0, 1},
+    /* 1: a card and its variants (notes/more-cards.md) are one entry of the Library, the variants
+     * browsed with L3 and R3 in its card view (Cards_LibraryBegin, cards.h). Nothing differs
+     * while no mod adds a variant. */
+    [SET_LIBRARY_FOLD_VARIANTS] = {"library_fold_variants", NULL, "MEMORIES_LIBRARY_FOLD_VARIANTS", NULL, 1, 0, 1},
+    /* 1: the Build Deck's chest has one row for a card and its variants, L3 and R3 stepping through them
+     * (build_deck_fold.h). Nothing differs while no mod adds a variant. */
+    [SET_BUILD_DECK_FOLD_VARIANTS] = {"build_deck_fold_variants", NULL, "MEMORIES_BUILD_DECK_FOLD_VARIANTS", NULL, 1, 0, 1},
     /* Help > updates (update_check.h): look for a newer release at start
      * (on unless the player turns it off: it only tells, never installs)
      * and count pre-releases as newer. */
@@ -89,6 +96,9 @@ static const SettingInfo info[SET_COUNT] = {
      * 1 Simple, a handheld's layout in grey with MENU, STATES and SPEED along
      * the top (touch_pad.h). */
     [SET_TOUCH_STYLE] = {"touch_style", NULL, "MEMORIES_TOUCH_STYLE", NULL, 0, 0, 1},
+    /* 1: with View > Aspect 16:9, the duel's life-point panel and FIELD box sit at the right and left edges of the
+     * wider picture instead of where a 4:3 one has them (src/pc/cards/duel_ui.c). Read when a duel starts. */
+    [SET_DUEL_HUD_EDGES] = {"duel_hud_edges", NULL, "MEMORIES_DUEL_HUD_EDGES", NULL, 0, 0, 1},
     [SET_MASTER_VOLUME] = {"master_volume", "volume", "MEMORIES_MASTER_VOLUME", "MEMORIES_VOLUME", 100, 0, 100},
     [SET_MUSIC_VOLUME] = {"music_volume", NULL, "MEMORIES_MUSIC_VOLUME", NULL, 100, 0, 100},
     [SET_SFX_VOLUME] = {"sfx_volume", NULL, "MEMORIES_SFX_VOLUME", NULL, 100, 0, 100},
@@ -116,6 +126,9 @@ static const SettingInfo info[SET_COUNT] = {
     [SET_WINDOW_Y] = {"window_y", NULL, "MEMORIES_WINDOW_Y", NULL, -1, -16384, 16384},
     /* 0 the console's Gaussian filter, 1 a sharper cubic (SpuInterpolation). */
     [SET_AUDIO_INTERPOLATION] = {"audio_interpolation", NULL, "MEMORIES_AUDIO_INTERPOLATION", NULL, 0, 0, 1},
+    /* Audio > Reverb: 1 the console's reverb on the music (spu_reverb.h), 0
+     * the dry mix the port had before it. */
+    [SET_AUDIO_REVERB] = {"audio_reverb", NULL, "MEMORIES_AUDIO_REVERB", NULL, 1, 0, 1},
     /* Pixels drawn per VRAM word each way (soft_gpu.h, SoftGpu_SetScale): 1 is the console's. */
     [SET_INTERNAL_SCALE] = {"internal_scale", NULL, "MEMORIES_INTERNAL_SCALE", NULL, 1, 1, 8},
     /* 1: Game > Deck slots and F6 keep and switch decks (src/pc/saves/deck_menu.c). */
@@ -149,10 +162,27 @@ typedef struct { char key[MAX_KEY]; int value; } Named;
 
 static int values[SET_COUNT];
 static int stored[SET_COUNT];
+/* A replay's hold (settings.h, Settings_Override): while overridden[id] is set, values[id] is the replay's
+ * and base[id] is what the player's own value is under it (the file's, or the environment's, or what the
+ * player set since): the one values[id] goes back to. stored[] is never touched by an override, which is
+ * why a save writes the player's file as it was. said[id]: the environment variable it beat is told once. */
+static int base[SET_COUNT];
+static int override_value[SET_COUNT];
+static unsigned char overridden[SET_COUNT];
+static int pending_set[SET_COUNT], pending_value[SET_COUNT];   /* a change a recording's hold keeps back (Settings_Hold), and what it is */
+static unsigned char said[SET_COUNT];
 static char unknown[MAX_UNKNOWN][MAX_LINE];
 static int unknown_count;
 static Named *named;
 static int named_count, named_capacity, named_error;
+#define OVERLAY_MAX 8192   /* a replay's named values: 256 mods at 32 options each, and the order and the choice */
+#define MASK_MAX 1024
+/* A replay's hold on the named settings (settings.h, Settings_OverrideNamed): its values and the prefixes under
+ * which the player's own are not seen. Never saved; named[] is the player's alone. */
+static Named *overlay;
+static int overlay_count, overlay_capacity;
+static char (*masks)[MAX_KEY];
+static int mask_count, mask_capacity;
 static void (*observers[MAX_OBSERVERS])(SettingId, int);
 static int observer_count;
 /* Why the last save failed ("" after one succeeded), and whether that is
@@ -234,6 +264,68 @@ static void set_named(const char *key, int value)
     if (entry) entry->value = value;
 }
 
+static Named *find_overlay(const char *key)
+{
+    int i;
+    for (i = 0; i < overlay_count; i++) {
+        if (!strcmp(overlay[i].key, key)) return &overlay[i];
+    }
+    return NULL;
+}
+
+/* Whether the player's own value of `key` is hidden: a replay holds the settings of the mod it belongs to. */
+static int masked(const char *key)
+{
+    int i;
+    for (i = 0; i < mask_count; i++) {
+        if (!strncmp(key, masks[i], strlen(masks[i]))) return 1;
+    }
+    return 0;
+}
+
+/* The replay's own value, made if it is missing. A key that is too long or cannot read back as itself is
+ * left out (as set_named leaves it out). */
+static Named *make_overlay(const char *key)
+{
+    Named *entry = find_overlay(key);
+    if (entry) return entry;
+    if (!key || !*key || strlen(key) >= MAX_KEY || strpbrk(key, "=\r\n")) return NULL;
+    /* A file is someone's: the 256 mods' options and the fixed ones, and no more (the scan above is linear). */
+    if (overlay_count >= OVERLAY_MAX) return NULL;
+    if (overlay_count == overlay_capacity) {
+        int capacity = overlay_capacity ? overlay_capacity * 2 : 64;
+        Named *grown = realloc(overlay, (size_t)capacity * sizeof(*overlay));
+        if (!grown) return NULL;
+        overlay = grown;
+        overlay_capacity = capacity;
+    }
+    snprintf(overlay[overlay_count].key, MAX_KEY, "%s", key);
+    overlay[overlay_count].value = 0;
+    return &overlay[overlay_count++];
+}
+
+/* The environment's value for a setting (MEMORIES_<KEY>, or its legacy name), 1 when it is set and a number. */
+static int env_value(int id, int *value)
+{
+    const char *text = info[id].env ? getenv(info[id].env) : NULL;
+    if ((!text || !*text) && info[id].legacy_env) text = getenv(info[id].legacy_env);
+    return text && *text && parse_value(text, value);
+}
+
+/* The replay's value over whatever values[id] holds now (which is the player's, base[id]). The replay beats an
+ * environment variable too: told once, on stderr, when there was one that said otherwise. */
+static void apply_override(int id)
+{
+    int env;
+    base[id] = values[id];
+    if (!said[id] && env_value(id, &env) && clamp((SettingId)id, env) != override_value[id]) {
+        said[id] = 1;
+        fprintf(stderr, "memories-pc: settings: the replay's %s=%d wins over the variable %s=%d\n", info[id].key,
+                override_value[id], info[id].env, clamp((SettingId)id, env));
+    }
+    values[id] = override_value[id];
+}
+
 void Settings_Load(void)
 {
     FILE *file;
@@ -241,6 +333,7 @@ void Settings_Load(void)
     int id;
     unknown_count = named_count = named_error = 0;
     for (id = 0; id < SET_COUNT; id++) values[id] = stored[id] = info[id].def;
+    memset(pending_set, 0, sizeof(pending_set));   /* what a hold kept back is gone with the values it was to change */
     file = fopen(settings_path(), "r");
     if (file) {
         while (fgets(line, sizeof(line), file)) {
@@ -274,10 +367,13 @@ void Settings_Load(void)
         fclose(file);
     }
     for (id = 0; id < SET_COUNT; id++) {
-        const char *text = info[id].env ? getenv(info[id].env) : NULL;
         int value;
-        if ((!text || !*text) && info[id].legacy_env) text = getenv(info[id].legacy_env);
-        if (text && *text && parse_value(text, &value)) values[id] = clamp((SettingId)id, value);
+        if (env_value(id, &value)) values[id] = clamp((SettingId)id, value);
+        base[id] = values[id];
+    }
+    /* A replay's values stay over a reload: a Game > Reload settings must not give the player's back. */
+    for (id = 0; id < SET_COUNT; id++) {
+        if (overridden[id]) apply_override(id);
     }
 }
 
@@ -354,31 +450,213 @@ int Settings_Get(SettingId id)
     return id >= 0 && id < SET_COUNT ? values[id] : 0;
 }
 
-void Settings_Set(SettingId id, int value)
+static int (*holder)(SettingId id, int value);
+
+void Settings_Hold(int (*hold)(SettingId id, int value)) { holder = hold; }
+
+int Settings_GetPending(SettingId id)
+{
+    if (id < 0 || id >= SET_COUNT) return 0;
+    return pending_set[id] ? pending_value[id] : values[id];
+}
+
+static void set_now(SettingId id, int value)
 {
     int i;
-    if (id < 0 || id >= SET_COUNT) return;
-    value = clamp(id, value);
-    stored[id] = value;
+    pending_set[id] = 0;
     if (values[id] == value) return;
     values[id] = value;
     for (i = 0; i < observer_count; i++) observers[i](id, value);
 }
 
+void Settings_Set(SettingId id, int value)
+{
+    if (id < 0 || id >= SET_COUNT) return;
+    value = clamp(id, value);
+    stored[id] = value;
+    if (overridden[id]) {
+        /* Under a replay: the player's choice is kept for later (the save, and the value the setting goes back
+         * to), and the replay's is not changed. */
+        base[id] = value;
+        return;
+    }
+    /* A recording holds the change until its next safe point: the save already has the player's choice. */
+    if (holder && holder(id, value)) {
+        pending_set[id] = 1;
+        pending_value[id] = value;
+        return;
+    }
+    set_now(id, value);
+}
+
+void Settings_SetNow(SettingId id, int value)
+{
+    if (id < 0 || id >= SET_COUNT) return;
+    value = clamp(id, value);
+    stored[id] = value;
+    if (overridden[id]) {
+        base[id] = value;
+        pending_set[id] = 0;
+        return;
+    }
+    set_now(id, value);
+}
+
+int Settings_InReplay(SettingId id)
+{
+    switch (id) {
+    /* Class G, what the guest computes or reads, and class P, what is in guest RAM or VRAM
+     * (notes/replays.md, "What is not in a replay"). */
+    case SET_CARD_DROPS: case SET_DECK_SLOTS: case SET_CHEAT_LIFE_POINTS: case SET_CHEAT_SHOW_HAND:
+    case SET_CHEAT_FREE_SPENDING: case SET_CARD_BROWSE: case SET_JP_BUTTONS: case SET_LANGUAGE:
+    case SET_LIBRARY_ALL_CARDS: case SET_LIBRARY_FOLD_VARIANTS: case SET_BUILD_DECK_FOLD_VARIANTS:
+    case SET_CARD_PASSWORDS: case SET_OPPONENT_NAME:
+    case SET_ASPECT: case SET_DUEL_HUD_EDGES: case SET_HD_TEXT:
+        return 1;
+    default:
+        return 0;
+    }
+}
+
+int Settings_IdForKey(const char *key)
+{
+    return key ? find_key(key) : -1;
+}
+
+void Settings_Override(SettingId id, int value)
+{
+    int i;
+    if (id < 0 || id >= SET_COUNT || !info[id].key) return;
+    value = clamp(id, value);
+    pending_set[id] = 0;
+    override_value[id] = value;
+    if (overridden[id]) {
+        if (values[id] == value) return;
+        values[id] = value;
+    } else {
+        overridden[id] = 1;
+        apply_override(id);
+        if (base[id] == value) return;
+    }
+    for (i = 0; i < observer_count; i++) observers[i](id, value);
+}
+
+int Settings_Overridden(SettingId id) { return id >= 0 && id < SET_COUNT && overridden[id]; }
+
+int Settings_DropOverrides(void)
+{
+    int id, i, count = 0;
+    for (id = 0; id < SET_COUNT; id++) {
+        if (!overridden[id]) continue;
+        overridden[id] = 0;
+        count++;
+        if (values[id] == base[id]) continue;
+        values[id] = base[id];
+        for (i = 0; i < observer_count; i++) observers[i]((SettingId)id, values[id]);
+    }
+    return count;
+}
+
 const char *Settings_Key(SettingId id) { return id >= 0 && id < SET_COUNT ? info[id].key : NULL; }
+size_t Settings_Line(char *out, size_t size)
+{
+    size_t needed = 0;
+    int id;
+    if (out && size) out[0] = '\0';
+    for (id = 0; id < SET_COUNT; id++) {
+        const char *key = info[id].key;
+        int room = out && size > needed;
+        if (!key) continue; /* a retired setting: no key, not saved */
+        needed += (size_t)snprintf(room ? out + needed : NULL, room ? size - needed : 0, "%s%s=%d", needed ? " " : "", key,
+                                   values[id]);
+    }
+    return needed;
+}
 int Settings_Min(SettingId id) { return id >= 0 && id < SET_COUNT ? info[id].min : 0; }
 int Settings_Max(SettingId id) { return id >= 0 && id < SET_COUNT ? info[id].max : 0; }
 
 int Settings_GetNamed(const char *key, int fallback)
 {
-    Named *entry = key ? find_named(key, 0) : NULL;
+    Named *entry;
+    if (!key) return fallback;
+    if ((entry = find_overlay(key)) != NULL) return entry->value;
+    if (masked(key)) return fallback;
+    entry = find_named(key, 0);
     return entry ? entry->value : fallback;
 }
 
 void Settings_SetNamed(const char *key, int value)
 {
+    if (!key || !*key) return;
+    /* Under a replay's hold the write is the replay's, and goes nowhere: a mod's set_setting during a play must
+     * not reach the player's settings.txt. */
+    if (find_overlay(key) || masked(key)) {
+        Named *entry = make_overlay(key);
+        if (entry) entry->value = value;
+        return;
+    }
+    set_named(key, value);
+}
+
+static void remove_stored(const char *key)
+{
+    Named *entry = key ? find_named(key, 0) : NULL;
+    if (!entry) return;
+    memmove(entry, entry + 1, (size_t)(named + named_count - (entry + 1)) * sizeof(*entry));
+    named_count--;
+}
+
+void Settings_RemoveNamed(const char *key)
+{
+    Named *entry;
+    if (!key) return;
+    if ((entry = find_overlay(key)) != NULL) {
+        memmove(entry, entry + 1, (size_t)(overlay + overlay_count - (entry + 1)) * sizeof(*entry));
+        overlay_count--;
+        return;
+    }
+    if (masked(key)) return;
+    remove_stored(key);
+}
+
+int Settings_GetStoredNamed(const char *key, int fallback)
+{
+    Named *entry = key ? find_named(key, 0) : NULL;
+    return entry ? entry->value : fallback;
+}
+
+void Settings_SetStoredNamed(const char *key, int value)
+{
     if (key && *key) set_named(key, value);
 }
+
+void Settings_RemoveStoredNamed(const char *key) { remove_stored(key); }
+
+int Settings_OverrideNamed(const char *key, int value)
+{
+    Named *entry = make_overlay(key);
+    if (entry) entry->value = value;
+    return entry != NULL;
+}
+
+void Settings_OverrideNamedPrefix(const char *prefix)
+{
+    int i;
+    if (!prefix || !*prefix || strlen(prefix) >= MAX_KEY || mask_count >= MASK_MAX) return;
+    for (i = 0; i < mask_count; i++) {
+        if (!strcmp(masks[i], prefix)) return;
+    }
+    if (mask_count == mask_capacity) {
+        int capacity = mask_capacity ? mask_capacity * 2 : 32;
+        char (*grown)[MAX_KEY] = realloc(masks, (size_t)capacity * sizeof(*masks));
+        if (!grown) return;
+        masks = grown;
+        mask_capacity = capacity;
+    }
+    snprintf(masks[mask_count++], MAX_KEY, "%s", prefix);
+}
+
+int Settings_NamedOverridden(void) { return overlay_count || mask_count; }
 
 void Settings_Observe(void (*changed)(SettingId id, int value))
 {
@@ -388,8 +666,17 @@ void Settings_Observe(void (*changed)(SettingId id, int value))
     if (observer_count < MAX_OBSERVERS) observers[observer_count++] = changed;
 }
 
-void Settings_VisitNamed(void (*visit)(const char *, int, void *), void *context)
+void Settings_VisitStoredNamed(void (*visit)(const char *, int, void *), void *context)
 {
     int i;
     for (i = 0; i < named_count; i++) visit(named[i].key, named[i].value, context);
+}
+
+void Settings_VisitNamed(void (*visit)(const char *, int, void *), void *context)
+{
+    int i;
+    for (i = 0; i < named_count; i++) {
+        if (!find_overlay(named[i].key) && !masked(named[i].key)) visit(named[i].key, named[i].value, context);
+    }
+    for (i = 0; i < overlay_count; i++) visit(overlay[i].key, overlay[i].value, context);
 }

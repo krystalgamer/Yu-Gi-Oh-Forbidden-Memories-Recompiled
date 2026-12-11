@@ -129,6 +129,7 @@ void func_800470B0(s32 first, s32 second, s32 third, s32 fourth)
 
     func_8004503C(-32, 0, 1);
     g_SDValue->flags_0040 |= 2;
+    SD_COMMAND_CLEAR(command);
     command.command = 32;
     command.field_0010 = fourth;
     command.field_0014 = second;
@@ -145,6 +146,7 @@ void func_80047140(s32 first, s32 second, s32 third, s32 fourth)
 
     func_8004503C(-32, 0, 1);
     g_SDValue->flags_0040 |= 2;
+    SD_COMMAND_CLEAR(command);
     command.command = 32;
     command.field_0010 = fourth;
     command.field_0014 = second;
@@ -168,6 +170,7 @@ void func_800471D0(
 
     func_8004503C(-32, 0, 1);
     g_SDValue->flags_0040 |= 2;
+    SD_COMMAND_CLEAR(command);
     command.command = 32;
     command.field_0010 = a5;
     command.field_0014 = a2;

@@ -25,6 +25,7 @@ void SD_RequestBgmPlayback(s32 value, s32 data)
     }
     if (*g_SDValue->music_track != (small >> 4))
         SD_RequestMusicPackageLoad(small, 1);
+    SD_COMMAND_CLEAR(command);
     command.command = 0x48;
     command.field_0002 = value;
     command.field_0008 = (s16)data;

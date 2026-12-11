@@ -60,8 +60,6 @@
 extern u8 D_8009B26C, D_8009B26D, D_8009B268, D_8009B368, D_8009B362, gDuel_bTerrain;
 extern u16 gDuel_awPlayerDeck[];
 
-/* The box's string id: past the port's own (text.h), clear of the disc's. */
-#define TOWER_TEXT_ID 0xFFF8
 #define TEXT_START 16                   /* gTower.text[0] is the {end} a choice jumps to */
 #define LETTER 8                        /* a letter's width in a box */
 #define DIALOG_LINES 3                  /* a page of the dialogue box */

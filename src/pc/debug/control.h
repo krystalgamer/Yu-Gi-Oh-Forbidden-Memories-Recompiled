@@ -13,6 +13,7 @@
  * (`step N`: until N VBlanks have passed, then to the next such point), and
  * the freeze watchdog is off. When the client goes, the game runs on by
  * itself, and a new client stops it at the next point. */
+#include <stddef.h>
 #include <stdint.h>
 
 /* End of VSync(0), on the game's thread. */
@@ -30,9 +31,18 @@ int Control_Pointer(int *x, int *y, unsigned *buttons);
 /* The notches the client turned (`wheel`) since the last call, which
  * host->wheel adds to the real wheel's. Signal-safe. */
 int Control_PointerWheel(void);
+/* The next key the client typed (`key`), which host->text_key gives a mod ahead
+ * of the real keyboard's; 0 when none. Signal-safe. */
+int Control_TextKey(void);
 /* A `poke` or `jump` line a recording kept (recorder.h, C lines), done
  * again as the channel did it: 0 done, -1 not (a line of another kind, or
  * one the game refuses now). The line is modified in place. */
 int Control_Apply(char *text);
+/* A restart of a player's replay the client did not ask for (the replay remote's L2, or its jump before the first
+ * checkpoint of a play from boot; replay_remote.h): Recorder_SeekRestart(`frame`, ...), -1 for "to the start". With the
+ * channel up (MEMORIES_CONTROL) its port is kept for the new game and the client is let go (it sees the connection end);
+ * with none, the new game has no channel and waits for nobody. Never returns when the game restarts; -1 with why, the
+ * channel listening again on its port. Main thread, at a state point. */
+int Control_RestartPlay(long long frame, char *why, size_t why_size);
 
 #endif

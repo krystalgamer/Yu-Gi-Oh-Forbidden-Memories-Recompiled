@@ -62,6 +62,14 @@ int Cards_Reference(const JsonValue *value)
     if (Json_TypeOf(value) == JSON_NUMBER) return Cards_Valid((int)Json_Number(value, 0)) ? (int)Json_Number(value, 0) : -1;
     return Cards_Named(Json_String(value, ""));
 }
+long Mods_EachFusion(const char *id, int (*each)(const JsonValue *, long, void *), void *context, char *error,
+                     size_t error_size)
+{
+    (void)id; (void)each; (void)context; (void)error; (void)error_size;
+    return 0;
+}
+static int refusals;
+void Mods_RefuseApplying(const char *id, const char *why) { (void)id; (void)why; refusals++; }
 void Mods_Note(const char *id, const char *format, ...)
 {
     va_list arguments;
@@ -127,6 +135,68 @@ static unsigned total(const unsigned short *weights)
     int id;
     for (id = 1; id <= gCard_nCount; id++) sum += weights[id];
     return sum;
+}
+
+/* Memory runs out while a mod's fusions are read, then a mod goes after they all were:
+ * nothing of it stays, its {"remove": "all"} least of all, and the others are as they
+ * were. */
+static void refused_fusions(void)
+{
+    char error[128];
+    int result = -1;
+    JsonDocument *a = Json_Parse("{\"fusions\":[{\"with\":[1,2],\"result\":3}]}", error, sizeof(error));
+    JsonDocument *b = Json_Parse("{\"fusions\":[{\"remove\":\"all\"},{\"remove\":5},{\"with\":[3,4],\"result\":6},"
+                                 "{\"with\":[4,5],\"result\":7},{\"with\":[5,6],\"result\":8}]}", error, sizeof(error));
+    JsonDocument *c = Json_Parse("{\"fusions\":[{\"with\":[7,8],\"result\":9}]}", error, sizeof(error));
+    assert(a && b && c);
+    Tables_Clear();
+    refusals = 0;
+    Tables_AddFrom("a", NULL, Json_Root(a));
+    FusionTable_LimitRows(3);
+    Tables_AddFrom("b", NULL, Json_Root(b));
+    FusionTable_LimitRows(-1);
+    assert(refusals == 1 && FusionTable_Count() == 1);
+    assert(Tables_FilterFusion(50) == 50 && Tables_FilterFusion(5) == 5);
+    Tables_AddFrom("c", NULL, Json_Root(c));
+    assert(refusals == 1);
+    assert(Tables_Fusion(1, 2, &result) && result == 3);
+    assert(!Tables_Fusion(3, 4, &result));
+    assert(Tables_Fusion(7, 8, &result) && result == 9);
+    /* The same mod read whole, and dropped after: as if it had never been. */
+    Tables_Clear();
+    Tables_AddFrom("a", NULL, Json_Root(a));
+    Tables_AddFrom("b", NULL, Json_Root(b));
+    Tables_AddFrom("c", NULL, Json_Root(c));
+    assert(Tables_FilterFusion(50) == 0 && Tables_FilterFusion(5) == 0);
+    assert(fusion_span_count == 3);
+    drop_fusion_span(1);
+    assert(fusion_span_count == 2 && FusionTable_Count() == 2);
+    assert(Tables_FilterFusion(50) == 50 && Tables_FilterFusion(5) == 5);
+    assert(Tables_Fusion(1, 2, &result) && result == 3);
+    assert(!Tables_Fusion(3, 4, &result));
+    assert(Tables_Fusion(7, 8, &result) && result == 9);
+    Tables_Clear();
+    Json_Free(a);
+    Json_Free(b);
+    Json_Free(c);
+}
+
+/* Tables_Equip as it was before its index: every rule read. */
+static int every_rule(int equip, int monster)
+{
+    const EquipRule *best = NULL;
+    int i, base_equip = Cards_BaseId(equip), effect_equip = Cards_EffectId(equip);
+    if (!equip_count || !Cards_Valid(equip) || !Cards_Valid(monster)) return -1;
+    for (i = 0; i < equip_count; i++) {
+        const EquipRule *rule = &equips[i];
+        int match;
+        if (rule->equip != equip && rule->equip != base_equip && rule->equip != effect_equip) continue;
+        match = rule->kind == TARGET_ANY || (rule->kind == TARGET_TYPE && rule->target == Cards_Type(monster)) ||
+                (rule->kind == TARGET_CARD && (rule->target == monster || rule->target == Cards_BaseId(monster)));
+        if (!match) continue;
+        if (!best || rule->order > best->order || (rule->order == best->order && rule->kind >= best->kind)) best = rule;
+    }
+    return best ? best->allow : -1;
 }
 
 int main(void)
@@ -229,6 +299,19 @@ int main(void)
     assert(Tables_Equip(20, 6) == -1 && Tables_Equip(CARD_COUNT + 20, 12) == 1);
     add("b", "{\"equips\": [{\"card\": 20, \"replace\": true, \"add\": [6]}]}");
     assert(Tables_Equip(20, 6) == 1 && Tables_Equip(20, 12) == 0 && Tables_Equip(20, 7) == 0);
+    /* The index answers as reading every rule does: entries of an equip and
+     * of its copy (whose questions read both) interleaved, asked between
+     * mods, so the index is made again after each. */
+    add("c", "{\"equips\": [{\"card\": 742, \"add\": [12, \"Warrior\"], \"remove\": [5]},"
+             "{\"card\": 20, \"add\": [5, 13], \"remove\": [\"Dragon\"]},"
+             "{\"card\": 742, \"replace\": true, \"add\": [13, 9]}]}");
+    for (int equip = 20; equip <= 742; equip += 722)
+        for (int monster = 1; monster <= gCard_nCount; monster++) assert(Tables_Equip(equip, monster) == every_rule(equip, monster));
+    assert(Tables_Equip(742, 13) == 1 && Tables_Equip(742, 12) == 0 && Tables_Equip(20, 13) == 1 && Tables_Equip(20, 5) == 1);
+    add("d", "{\"equips\": [{\"card\": 20, \"add\": [\"Dragon\"]}]}");
+    assert(Tables_Equip(20, 13) == 1 && Tables_Equip(742, 12) == 1 && Tables_Equip(742, 9) == 1);
+    for (int equip = 20; equip <= 742; equip += 722)
+        for (int monster = 1; monster <= gCard_nCount; monster++) assert(Tables_Equip(equip, monster) == every_rule(equip, monster));
 
     /* Rituals: a new recipe, then removed by a later mod. */
     add("a", "{\"rituals\": [{\"card\": \"Black Luster Ritual\", \"tributes\": [1, 2, \"test:copy:1\"], \"result\": 12}]}");
@@ -793,5 +876,6 @@ int main(void)
     }
     while (document_count) Json_Free(documents[--document_count]);
     puts("tables: ok");
+    refused_fusions();
     return 0;
 }

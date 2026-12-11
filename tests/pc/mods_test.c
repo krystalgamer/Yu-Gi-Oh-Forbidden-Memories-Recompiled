@@ -11,6 +11,7 @@
 #include "pc/platform/paths.h"
 #include "pc/platform/settings.h"
 #include <assert.h>
+#include <limits.h>
 #include <stdarg.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -24,6 +25,8 @@
 #define CARD_SIZE 5000u
 #define XA_LBA 9000
 #define XA_SIZE (3u * 2048u)
+#define MODEL_LBA 8000                    /* three records (mods.c, check_disc_models) */
+#define MODEL_SIZE (3u * 276u * 2048u)
 
 /* --- the port around the mod system ---------------------------------- */
 
@@ -42,10 +45,10 @@ int Memories_DiscReadSectors(int lba, int sectors, void *out)
 int Memories_DiscSectorCount(void) { return 10000; }
 int Memories_DiscOriginalFileInfo(const char *path, int *lba, unsigned *size)
 {
-    int xa = !strcmp(path, "\\DATA\\MASTER.XA;1");
-    if (!xa && strcmp(path, "\\DATA\\CARD.MRG;1")) return -1;
-    if (lba) *lba = xa ? XA_LBA : CARD_LBA;
-    if (size) *size = xa ? XA_SIZE : CARD_SIZE;
+    int xa = !strcmp(path, "\\DATA\\MASTER.XA;1"), model = !strcmp(path, "\\DATA\\MODEL.MRG;1");
+    if (!xa && !model && strcmp(path, "\\DATA\\CARD.MRG;1")) return -1;
+    if (lba) *lba = xa ? XA_LBA : model ? MODEL_LBA : CARD_LBA;
+    if (size) *size = xa ? XA_SIZE : model ? MODEL_SIZE : CARD_SIZE;
     return 0;
 }
 int Memories_DiscFileInfo(const char *path, int *lba, unsigned *size)
@@ -127,6 +130,37 @@ static int find(const char *id)
 
 static void preview_probe(MemoriesModEvent *event) { (void)event; }
 
+/* The software GPU's side of a VRAM binding (libgpu.c sets it). */
+static int vram_users_told = -1;
+static void vram_users_changed(int users) { vram_users_told = users; }
+
+/* The game's check of a mod's model modules (Mods_SetModuleCheck), as the
+ * stubbed disc reads: a module counts when any of its bytes is not zero, and
+ * the sectors are read as the game would, with the mods' changes in. */
+static int module_check_mips(const unsigned char *stages, char *detail, size_t size, int *mod_native,
+                             const char **mod_owner)
+{
+    static const int first[6] = {0, 10, 20, 30, 40, 42}, sectors[6] = {10, 10, 10, 10, 2, 2};
+    int count = 0;
+    *mod_native = 0;
+    *mod_owner = NULL;
+    for (int i = 0; i < 6; i++)
+        for (size_t at = 0; at < (size_t)sectors[i] * 2048; at++)
+            if (stages[(size_t)first[i] * 2048 + at]) {
+                count++;
+                break;
+            }
+    snprintf(detail, size, "%d", count);
+    return count;
+}
+
+static int module_check_read(int lba, int sectors, void *out)
+{
+    memset(out, 0, (size_t)sectors * 2048);
+    for (int i = 0; i < sectors; i++) Mods_DiscSector(lba + i, (unsigned char *)out + (size_t)i * 2048);
+    return sectors;
+}
+
 int main(void)
 {
     unsigned char sector[2048], replacement[3000];
@@ -150,6 +184,15 @@ int main(void)
     assert(Mods_LibcLookup("memcpy") == (void (*)(void))memcpy);
     assert(Mods_Lookup("vsnprintf") && Mods_Lookup("strtol"));
     assert(!Mods_Lookup("fopen") && !Mods_Lookup("system") && !Mods_Lookup("getenv"));
+    /* Binding VRAM is told as it happens, not at the next drawing: a mod
+     * keeps the pointer, or calls SoftGpu_Gp0, before then. */
+    assert(Mods_VramUsers() == 0);
+    Mods_Lookup("SoftGpu_Vram"); /* not in this table: counted all the same */
+    assert(Mods_VramUsers() == 1 && vram_users_told == -1);
+    Mods_VramUsersChanged = vram_users_changed;
+    Mods_Lookup("SoftGpu_StateData");
+    assert(Mods_VramUsers() == 2 && vram_users_told == 2);
+    Mods_VramUsersChanged = NULL;
 
     assert(scratch_dir(root, sizeof(root), "memories-mods"));
     make_dir("mods");
@@ -226,7 +269,8 @@ int main(void)
     write_text("mods/people/mod.json",
                "{ \"id\": \"people\","
                "  \"settings\": [ { \"key\": \"names\", \"type\": \"choice\", \"default\": 0,"
-               "                    \"choices\": [ \"US\", \"JP\", \"BR\" ] } ],"
+               "                    \"choices\": [ \"US\", \"JP\", \"BR\" ] },"
+               "                  { \"key\": \"limit\", \"type\": \"int\", \"max\": 1000 } ],"
                "  \"text\": [ { \"file\": \"us.txt\", \"setting\": \"names\", \"value\": 0 },"
                "            { \"file\": \"jp.txt\", \"setting\": \"names\", \"value\": 1 },"
                "            { \"file\": \"br.txt\", \"setting\": \"names\", \"value\": 2 },"
@@ -234,6 +278,15 @@ int main(void)
                "  \"font\": [ { \"file\": \"jp.png\", \"setting\": \"names\", \"value\": 1 } ] }");
     make_dir("mods/plain");
     write_text("mods/plain/mod.json", "{ \"id\": \"plain\", \"enabled\": true, \"text\": \"text.txt\" }");
+    /* A data mod over MODEL.MRG: a byte in card 2's control modules (record
+     * 1, sector 185) and one in card 3's model data (record 2, sector 10). */
+    make_dir("mods/modeler");
+    write_text("mods/modeler/mod.json",
+               "{ \"id\": \"modeler\", \"name\": \"Modeler\", \"enabled\": true, \"restart\": false,"
+               "  \"data\": [ { \"file\": \"\\\\DATA\\\\MODEL.MRG;1\","
+               "               \"patch\": [ { \"at\": \"0xE6800\", \"bytes\": \"01\" },"
+               "                            { \"at\": \"0x119000\", \"bytes\": \"01\" } ] } ] }");
+    Mods_SetModuleCheck(module_check_mips, module_check_read, NULL);
 
     snprintf(settings, sizeof(settings), "%s/settings.txt", root);
     write_text("settings.txt", "hand_camera=1\nmod.replacer=1\n");
@@ -249,7 +302,14 @@ int main(void)
     assert(patcher >= 0 && replacer >= 0 && broken >= 0 && camera >= 0);
     assert(find("not-a-mod") < 0);          /* no manifest, no mod */
     sounds = find("sounds");
-    assert(Mods_Count() == 12);
+    assert(Mods_Count() == 13);
+    /* Only the record whose modules the mod patched is the mod's MIPS, said
+     * once in its module note (never its status); a mod that does not touch
+     * MODEL.MRG has none. */
+    assert(Mods_Active(find("modeler")) &&
+           strstr(Mods_ModuleNote(find("modeler")), "1 attack module in MODEL.MRG card 2 is MIPS code") &&
+           Mods_ModuleMips(find("modeler")) == 1 && !strstr(Mods_Status(find("modeler")), "attack module"));
+    assert(!Mods_ModuleNote(patcher)[0] && !Mods_ModuleNote(replacer)[0] && !Mods_ModuleMips(patcher));
     assert(!Mods_Active(find("xa-named")) && strstr(Mods_Status(find("xa-named")), "MASTER.XA") &&
            strstr(Mods_Status(find("xa-named")), "\"audio\""));
     assert(!Mods_Active(find("xa-raw")) && strstr(Mods_Status(find("xa-raw")), "MASTER.XA"));
@@ -291,6 +351,37 @@ int main(void)
                strstr(path, "/plain/text.txt") && !Mods_Status(plain)[0]);
         assert(!Mods_File(plain, "text", 1, path, sizeof(path), &name));
         assert(!Mods_File(plain, "font", 0, path, sizeof(path), &name));
+        /* A setting the player has not touched reads as the "default" its
+         * manifest declares -- the value the Mods window shows -- whatever
+         * the caller's fallback, so a card_layout's "full_bleed" declared on
+         * is on at the first run. Only a key the mod does not declare (or
+         * a mod that is not there) answers with the caller's fallback. */
+        assert(Mods_Setting("wording", "names", 0) == 1 && Mods_Setting("wording", "names", 5) == 1);
+        assert(Mods_Setting("wording", "menus", 1) == 0 && Mods_Setting("wording", "menus", 0) == 0);
+        assert(Mods_Setting("people", "names", 9) == 0);
+        assert(Mods_Setting("wording", "undeclared", 7) == 7 && Mods_Setting("nosuch", "names", 5) == 5);
+        assert(Mods_Setting("plain", "names", 3) == 3);
+        /* A key declared with no "default" is not given one: the caller's
+         * fallback stands (a card entry's count_setting keeps its "count"),
+         * until a value is stored. Any stored number, the extremes of an int
+         * included, is what was stored. */
+        assert(Mods_Setting("people", "limit", 100) == 100 && Mods_Setting("people", "limit", -7) == -7);
+        Settings_SetNamed("mod.people.limit", 0);
+        assert(Mods_Setting("people", "limit", 100) == 0);
+        Settings_SetNamed("mod.people.limit", INT_MIN);
+        assert(Mods_Setting("people", "limit", 100) == INT_MIN);
+        Settings_SetNamed("mod.people.limit", INT_MAX);
+        assert(Mods_Setting("people", "limit", 100) == INT_MAX);
+        Settings_SetNamed("mod.people.limit", 250);
+        assert(Mods_Setting("people", "limit", 100) == 250);
+        assert(Mods_OptionValue(wording, 0) == 1 && Mods_OptionValue(wording, 1) == 0);
+        /* What the player chose beats the default, 0 as much as any other
+         * number; and the environment beats both. */
+        Settings_SetNamed("mod.wording.names", 0);
+        Settings_SetNamed("mod.wording.menus", 1);
+        assert(Mods_Setting("wording", "names", 1) == 0 && Mods_Setting("wording", "menus", 0) == 1);
+        assert(!setenv("MEMORIES_MOD_WORDING_NAMES", "1", 1) && Mods_Setting("wording", "names", 0) == 1);
+        assert(!unsetenv("MEMORIES_MOD_WORDING_NAMES"));
         assert(!setenv("MEMORIES_MOD_WORDING_NAMES", "0", 1) && !setenv("MEMORIES_MOD_WORDING_MENUS", "1", 1));
         assert(Mods_OptionValue(wording, 0) == 0 && Mods_OptionValue(wording, 1) == 1);
         assert(Mods_File(wording, "text", 1, path, sizeof(path), &name) && path[0]);

@@ -19,7 +19,7 @@ from pathlib import Path
 from .gamedata import FRAME_COLOR_NAMES, TYPE_MAGIC
 from .model import type_named
 
-HOST_API = 24
+HOST_API = 30
 
 # The release each mod API first shipped in, for the hints. An API past the
 # last listed is newer than every release.
@@ -248,6 +248,40 @@ def features(manifest: dict, project=None) -> list:
     menu = manifest.get("menu")
     if isinstance(menu, dict) and "slide" in menu:
         add(23, "the menu's slide (\"slide\")")
+    # --- API 24 is the code mods' pointer and wheel ------------------------
+    # --- API 25 ---------------------------------------------------------------
+    for what in _retail_frame_captions(manifest.get("card_layout")):
+        add(25, what)
+    # --- API 26 ---------------------------------------------------------------
+    for entry in _entries(manifest.get("cards")):
+        if "variant_permille" in entry or "variant_label" in entry:
+            add(26, "a card that is a variant of another (\"variant_permille\")")
+    # --- API 27 ---------------------------------------------------------------
+    for entry in _entries(manifest.get("cards")):
+        if "art_transparent" in entry:
+            add(27, "a card's see-through picture (\"art_transparent\")")
+    layout = manifest.get("card_layout")
+    styles = layout.get("frame_styles") if isinstance(layout, dict) else None
+    for node, where in [(layout, "")] + [(style, "a frame style's ") for style in
+                                          (styles.values() if isinstance(styles, dict) else ())]:
+        if not isinstance(node, dict):
+            continue
+        for key in ("game_frame", "parts_over_art"):
+            if where and key in node:
+                add(27, "a frame style's \"%s\"" % key)
+        if isinstance(node.get("stars"), dict) and node["stars"].get("image"):
+            add(27, where + "level stars from a picture (\"stars\" \"image\")")
+        for key in ("atk_label", "dfd_label"):
+            if isinstance(node.get(key), dict) and "color" in node[key]:
+                add(27, "a \"color\" on %s\"%s\"" % (where, key))
+        # A digit strip's numbers take the color of `atk`/`def` (in `digits` or beside it, as
+        # card_layout.c's digit_stat_part reads them); an older game drew the strip untinted.
+        digits = node.get("digits")
+        if isinstance(digits, dict) and digits.get("image"):
+            for key in ("atk", "def"):
+                part = digits.get(key) if isinstance(digits.get(key), dict) else node.get(key)
+                if isinstance(part, dict) and "color" in part:
+                    add(27, "a \"color\" on %sdigit strip's \"%s\"" % (where, key))
     return out
 
 
@@ -276,6 +310,43 @@ def _frame_features(layout) -> list:
     if isinstance(digits, dict) and ("atk" in digits or "def" in digits):
         found.append("the digits' own \"atk\" and \"def\" places")
     found += [f"a card part's \"{key}\"" for key in _PART_KEYS_18 if _has_key(layout, key)]
+    return list(dict.fromkeys(found))
+
+
+def keeps_retail_frame(style) -> bool:
+    """Whether a frame style leaves retail's own card frame on screen: it has
+    no "image" of its own, or says "full_bleed": false (card_layout.c
+    resolve_style: a style with a picture is full-bleed unless it says not).
+    The game reads the flag with Json_Bool, so a number counts too (0 is
+    false, any other is true); another kind of value says nothing."""
+    if not isinstance(style, dict):
+        return False
+    flag = style.get("full_bleed")
+    if isinstance(flag, (bool, int, float)):
+        return not bool(flag)
+    image = style.get("image")
+    return not (isinstance(image, str) and image)
+
+
+def _retail_frame_captions(layout) -> list:
+    """The ATK/DFD caption pictures a style that keeps retail's frame brings
+    (mod API 25). A game of API 24 or older draws a caption picture only on a
+    full-bleed frame: on retail's it leaves retail's own "ATK"/"DFD" and
+    ignores the picture, a half-working mod. The same for a "digits" strip,
+    the style's own or the layout's (card_layout.c layout_part: the style's
+    "digits" when it has one, else the layout's)."""
+    styles = layout.get("frame_styles") if isinstance(layout, dict) else None
+    found = []
+    for style in (styles.values() if isinstance(styles, dict) else ()):
+        if not keeps_retail_frame(style):
+            continue
+        for key in ("atk_label", "dfd_label"):
+            label = style.get(key)
+            if isinstance(label, dict) and isinstance(label.get("image"), str) and label["image"]:
+                found.append(f"a frame style that keeps retail's frame with a \"{key}\" picture")
+        digits = style["digits"] if "digits" in style else layout.get("digits")
+        if isinstance(digits, dict) and isinstance(digits.get("image"), str) and digits["image"]:
+            found.append("a frame style that keeps retail's frame with a \"digits\" strip")
     return list(dict.fromkeys(found))
 
 
