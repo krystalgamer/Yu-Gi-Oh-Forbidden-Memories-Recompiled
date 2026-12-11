@@ -274,7 +274,7 @@ void CampaignMap_SetLocation(s32 index)
     DisplayObject *marker;
     DisplayObject *panel;
     u16 flags;
-    s32 color[3];
+    s32 colour[3];
 
     gCampaignMap_Location = index;
     D_80169619 = 0;

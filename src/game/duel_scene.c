@@ -183,8 +183,8 @@
 #ifdef MEMORIES_PC
 #include "pc/mods/mods.h"
 #include "pc/cards/tables.h"
-#endif
 #include <string.h>
+#endif
 #ifdef MEMORIES_PC
 #include "../psyq/libgs.h"
 #include "pc/cards/cards.h"

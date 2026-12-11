@@ -3234,13 +3234,13 @@ s32 ModelDebug_UpdateController(void)
 u32 gModel_dwLitColorCacheBase;
 u8 gModel_bCurrentDrawMode;
 
-/* Stamps a color into the ten primitive templates and derives the blend
- * words from the fade mode byte. Both color blocks share it; a plain braced
+/* Stamps a colour into the ten primitive templates and derives the blend
+ * words from the fade mode byte. Both colour blocks share it; a plain braced
  * block rather than do/while (0), because a loop note is a cse boundary. */
-#define MODEL_STAMP_TEMPLATES(color, red, green, blue, fl, mode) \
+#define MODEL_STAMP_TEMPLATES(colour, red, green, blue, fl, mode) \
     { \
     if ((fl) != 0) { \
-        (color) |= 0x02000000; \
+        (colour) |= 0x02000000; \
     } \
     gModel_dwPolyFt3Template = (colour) | 0x24000000; \
     gModel_dwPolyFt4Template = (colour) | 0x2C000000; \
