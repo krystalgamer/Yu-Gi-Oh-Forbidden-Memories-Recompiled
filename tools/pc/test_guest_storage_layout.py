@@ -25,16 +25,16 @@ SOURCE = r"""
 #define GLOBAL_POINTER_SIZE 4
 #endif
 #include "game/main_modes.h"
-#include "game/display_object_list_renderer_table.h"
+#include "game/display_object_system.h"
 #include "game/duel_effect_tables.h"
-#include "game/display_effect_step_table.h"
+#include "game/display_effect.h"
 #include "game/file_transfer.h"
-#include "game/model_graphics_state.h"
+#include "game/model_slot_getters.h"
 #include "game/main_services.h"
-#define ORDERING_TABLE_SLOT2_ARRAY
 #include "game/ordering_tables.h"
+#include "pc/mods/released_names.h"
 _Static_assert(sizeof(gGraphics_apOrderingTables) == 16, "retail ordering-table pointer slots");
-_Static_assert(sizeof(D_800E9D98[0]) == 4, "retail ordering-table slot alias");
+_Static_assert(sizeof(D_800E9D98) == 4, "retail ordering-table slot alias");
 _Static_assert(sizeof(gMain_apFrameServiceCallbacks) == 16, "retail frame-service callback slots");
 _Static_assert(sizeof(gMain_pfnExtraFrameService) == 4, "retail extra frame-service callback");
 _Static_assert(sizeof(GsOT) == 20, "retail ordering-table descriptor");
@@ -45,7 +45,7 @@ _Static_assert(sizeof(gDuelEffect_apfnStateHandler) == 5 * GLOBAL_POINTER_SIZE, 
 _Static_assert(sizeof(gDisplayEffect_apfnSteps[0]) == GLOBAL_POINTER_SIZE, "display callback slot");
 _Static_assert(sizeof(gFile_ReadyTransferDescriptor) == GLOBAL_POINTER_SIZE, "transfer descriptor token");
 _Static_assert(sizeof(gModel_pBackgroundRecord) == GLOBAL_POINTER_SIZE, "model token");
-_Static_assert(sizeof(((TextStreamOwner *)0)->streams[0]) == 4, "stream token");
+_Static_assert(sizeof(((DuelEffectChannel *)0)->streams[0]) == 4, "stream token");
 void *native_pointer;
 _Static_assert(sizeof(native_pointer) == sizeof(void *), "native pointer preserved");
 """
@@ -55,7 +55,7 @@ _Static_assert(sizeof(native_pointer) == sizeof(void *), "native pointer preserv
 # accept ordinary 64-bit function pointers rather than guest-width pointers.
 NATIVE_CALLBACK_SOURCE = r"""
 #include "game/main_modes.h"
-#include "game/display_object_list_renderer_table.h"
+#include "game/display_object_system.h"
 _Static_assert(sizeof(gMain_apfnModeRunner[0]) == sizeof(void (*)(void)),
                "native mode callback width");
 _Static_assert(sizeof(gDisplayObject_ListRenderers[0]) == sizeof(void (*)(void)),

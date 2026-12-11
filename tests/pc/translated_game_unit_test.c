@@ -14,9 +14,8 @@
 
 static MemoriesMemory *memory;
 extern void Text_OpenCampaignMap(DuelEffectChannel *object);
-_Static_assert(sizeof(((TextStreamOwner *)0)->streams[0]) == 4, "stored pointer width");
-_Static_assert(offsetof(TextStreamOwner, stream_index) == 0x58, "stream layout");
-_Static_assert(offsetof(DuelEffectChannel, stream_58) == 0x58, "channel layout");
+_Static_assert(sizeof(((DuelEffectChannel *)0)->streams[0]) == 4, "stored pointer width");
+_Static_assert(offsetof(DuelEffectChannel, stream_index) == 0x58, "channel layout");
 
 u8 *TranslatedUnit_Resolve(u32 address, unsigned length)
 {
@@ -31,7 +30,6 @@ int main(void)
     const u32 aliases[] = {0x00012000u, 0x80012000u, 0xa0012000u};
     const u32 channel_address = 0x80014000u;
     DuelEffectChannel *channel;
-    TextStreamOwner *owner;
     size_t i;
     memory = calloc(1, sizeof(*memory));
     assert(memory != NULL);
@@ -40,23 +38,22 @@ int main(void)
 #endif
     channel = Memories_Resolve(memory, channel_address, sizeof(*channel), 4);
     assert(channel != NULL && (uintptr_t)channel > UINT32_MAX);
-    owner = (TextStreamOwner *)channel;
     for (i = 0; i < sizeof(aliases) / sizeof(aliases[0]); ++i) {
         u32 original_address = aliases[i];
-        channel->stream_58 = 3;
-        owner->streams[3] = (u8 *G32)(uintptr_t)original_address;
-        owner->streams[2] = (u8 *G32)(uintptr_t)0x80019900u;
+        channel->stream_index = 3;
+        channel->streams[3] = (u8 *G32)(uintptr_t)original_address;
+        channel->streams[2] = (u8 *G32)(uintptr_t)0x80019900u;
         TranslatedUnit_Resolve(original_address, 2)[0] = (u8)(0x20 + i);
         TranslatedUnit_Resolve(original_address, 2)[1] = (u8)(0x70 + i);
         TranslatedUnit_Resolve(0x8009B26Cu, 1)[0] = 0xff;
         TranslatedUnit_Resolve(0x8009B363u, 1)[0] = 0xff;
         Text_OpenCampaignMap(channel);
-        assert((uintptr_t)owner->streams[3] == original_address + 1u);
-        assert((uintptr_t)owner->streams[2] == 0x80019900u);
+        assert((uintptr_t)channel->streams[3] == original_address + 1u);
+        assert((uintptr_t)channel->streams[2] == 0x80019900u);
         assert(TranslatedUnit_Resolve(0x0009B26Cu, 1)[0] == 5);
         assert(TranslatedUnit_Resolve(0xa009B363u, 1)[0] == 0x20 + i);
         Text_OpenCampaignMap(channel);
-        assert((uintptr_t)owner->streams[3] == original_address + 2u);
+        assert((uintptr_t)channel->streams[3] == original_address + 2u);
         assert(TranslatedUnit_Resolve(0x8009B363u, 1)[0] == 0x70 + i);
     }
 #ifdef TRANSLATED_GAME_IR
