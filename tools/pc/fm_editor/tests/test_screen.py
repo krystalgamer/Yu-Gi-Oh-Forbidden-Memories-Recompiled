@@ -76,5 +76,52 @@ class WindowTest(unittest.TestCase):
         self.assertEqual(screen.work_area(self.root), found)
 
 
+class _Dialog:
+    """What fit asks of a Tk window, without a display."""
+
+    def __init__(self, req, minimum):
+        self.req, self.minimum, self.placed = req, minimum, None
+
+    def update_idletasks(self):
+        pass
+
+    def winfo_reqwidth(self):
+        return self.req[0]
+
+    def winfo_reqheight(self):
+        return self.req[1]
+
+    def minsize(self, *size):
+        if size:
+            self.minimum = size
+        return self.minimum
+
+    def geometry(self, text):
+        self.placed = text
+
+
+class FitTest(unittest.TestCase):
+    def fit(self, req, minimum, area):
+        dialog = _Dialog(req, minimum)
+        with mock.patch.object(screen, "work_area", return_value=area):
+            screen.fit(dialog)
+        return dialog
+
+    def test_a_tall_dialog_is_held_to_nine_tenths_and_centred(self):
+        dialog = self.fit((1000, 1213), (900, 560), (0, 0, 1920, 1040))
+        self.assertEqual(dialog.placed, "1000x936+460+52")
+        self.assertEqual(dialog.minimum, (900, 560))
+
+    def test_a_minimum_past_the_cap_is_held_to_it(self):
+        # 1366x768 at 125%: a 700 px minimum on a 728 px work area.
+        dialog = self.fit((1125, 1000), (1125, 700), (0, 0, 1366, 728))
+        self.assertEqual(dialog.minimum, (1125, 655))
+        self.assertEqual(dialog.placed, "1125x655+120+36")
+
+    def test_a_small_dialog_keeps_its_size_on_the_monitor_it_opens_on(self):
+        dialog = self.fit((600, 400), (500, 300), (-1920, 200, 1920, 1080))
+        self.assertEqual(dialog.placed, "600x400+-1260+540")
+
+
 if __name__ == "__main__":
     unittest.main()

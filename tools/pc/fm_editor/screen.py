@@ -48,8 +48,15 @@ def fit(window):
     1080p screen, buttons and all."""
     window.update_idletasks()
     x, y, width, height = work_area(window)
-    w = min(window.winfo_reqwidth(), width * 9 // 10)
-    h = min(window.winfo_reqheight(), height * 9 // 10)
+    cap_w, cap_h = width * 9 // 10, height * 9 // 10
+    # A minimum size past the cap would grow the window back over it (and
+    # off-centre, down past the work area), as at 125% on a 1366x768 laptop:
+    # the minimum is held to the cap too, as the main window's is (app.py).
+    min_w, min_h = window.minsize()
+    min_w, min_h = min(min_w, cap_w), min(min_h, cap_h)
+    window.minsize(min_w, min_h)
+    w = max(min(window.winfo_reqwidth(), cap_w), min_w)
+    h = max(min(window.winfo_reqheight(), cap_h), min_h)
     window.geometry(f"{w}x{h}+{x + (width - w) // 2}+{y + (height - h) // 2}")
 
 
