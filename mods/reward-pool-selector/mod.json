@@ -1,0 +1,12 @@
+{
+  "id": "reward-pool-selector",
+  "name": "Reward Pool Selector",
+  "version": "1.0",
+  "author": "Lycan326beta",
+  "description": "Choose which card reward pool is used after a duel.",
+  "min_api": 4,
+  "game": "slus_01411",
+  "library": "reward-pool-selector",
+  "enabled": false,
+  "restart": false
+}
