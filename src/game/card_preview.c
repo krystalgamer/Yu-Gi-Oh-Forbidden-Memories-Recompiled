@@ -124,7 +124,7 @@ static void CardLayout_DrawArt(SpritePrim *src, s32 x, s32 y, s32 w, s32 h,
     setXY4(&art, (short)x0, (short)y0, (short)x1, (short)y0,
            (short)x0, (short)y1, (short)x1, (short)y1);
 
-    DisplayObject_SubmitPacket((SpritePrim *)packet_attr, &art,
+    DisplayObject_SubmitPacket((SpritePrim *G32)packet_attr, &art,
                                ot, art_mode, origin);
 }
 
@@ -182,7 +182,7 @@ static void CardLayout_DrawCell(s32 x, s32 y, s32 w, s32 h, s32 tpage, s32 u, s3
     art.v2 = art.v3 = (u8)(v + cell_h - 1);
     setXY4(&art, (short)x, (short)y, (short)(x + w), (short)y,
            (short)x, (short)(y + h), (short)(x + w), (short)(y + h));
-    DisplayObject_SubmitPacket((SpritePrim *)attribute, &art,
+    DisplayObject_SubmitPacket((SpritePrim *G32)attribute, &art,
                                ot, art_mode, origin);
 }
 

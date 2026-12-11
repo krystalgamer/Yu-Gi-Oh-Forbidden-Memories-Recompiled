@@ -160,7 +160,7 @@ void Model_InitSlot(s32 slot_index, u8 *hmd, s32 hmd_size, s32 render_flags)
             /* A one-pass block: its loop weight lifts the HMD cursor above
                slot_index, so the cursor keeps $s5 and slot_index $s6. */
             do {
-                group_words = *(s32 **)hmd_cursor;
+                group_words = *(s32 *G32 *)hmd_cursor;
                 hmd_cursor += 4;
             } while (0);
             hmd_unit->primitive_data = group_words;
@@ -894,7 +894,7 @@ void Model_ResetSlotAnimationTables(s32 slot_index, ModelHmdHeader *hmd)
             }
         }
         owner = owner->next;
-    } while (owner != (ModelHmdPrimitiveBlock *)-1);
+    } while (owner != (ModelHmdPrimitiveBlock *G32)-1);
     if (kind3_payload != 0) {
         kind3_payload += 2;
         part_flags_base = *kind3_payload;

@@ -140,7 +140,7 @@ static inline void Model_UpdateAnimationSequence(
     GsSEQ *const cursor,
     GsSEQ *const track,
     u32 active_frames,
-    ModelAnimationHandler *const handler_words,
+    ModelAnimationHandler G32 *const handler_words,
     ModelSeqDescriptor *const commands,
     unsigned PSXLONG *const parameter_words
 )
@@ -270,7 +270,7 @@ u32 *Model_UpdateAnimationUnit(GsARGUNIT_ANIM *ctx)
     GsSEQ *cursor;
     GsSEQ *track;
     s32 sequence_count;
-    ModelAnimationHandler *handler_words;
+    ModelAnimationHandler G32 *handler_words;
     ModelSeqDescriptor *commands;
     unsigned PSXLONG *parameter_words;
     s32 sequence_index;
@@ -281,7 +281,7 @@ u32 *Model_UpdateAnimationUnit(GsARGUNIT_ANIM *ctx)
        {word_count, sequence_count} header struct read once into a local
        moves the primp load from $2 to $3 here. */
     cursor = (GsSEQ *)((GsSEH *)ctx->primp + 1);
-    handler_words = (ModelAnimationHandler *)ctx->htop;
+    handler_words = (ModelAnimationHandler G32 *)ctx->htop;
     commands = (ModelSeqDescriptor *)ctx->ctop;
     sequence_count = ((u16 *)ctx->primp)[1];
     parameter_words = ctx->ptop;
@@ -339,7 +339,7 @@ int Model_InterpolateTransRot(GsARGUNIT_ANIM *sp) {
     rewrite_work = sequence->rewrite_idx;
     rewrite_section = rewrite_work >> 24;
     rewrite_work &= 0xFFFFFF;
-    coordinate_unit = (GsCOORDUNIT *)((u32 *)(&sp->header_size)[rewrite_section] + rewrite_work);
+    coordinate_unit = (GsCOORDUNIT *)((u32 *G32)(&sp->header_size)[rewrite_section] + rewrite_work);
     coordinate_unit->matrix.t[0] = (interpolation_parameters->source->x * remaining_duration + interpolation_parameters->target->x * (total_duration - remaining_duration)) / total_duration;
     coordinate_unit->matrix.t[1] = (interpolation_parameters->source->y * remaining_duration + interpolation_parameters->target->y * (total_duration - remaining_duration)) / total_duration;
     coordinate_unit->matrix.t[2] = (interpolation_parameters->source->z * remaining_duration + interpolation_parameters->target->z * (total_duration - remaining_duration)) / total_duration;

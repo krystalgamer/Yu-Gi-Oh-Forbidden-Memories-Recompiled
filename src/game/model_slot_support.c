@@ -215,7 +215,7 @@ s32 Model_TransformPartVertex(s32 slot_index, s32 part, s32 vertex, VECTOR *out)
     /* The part's GsUNIT, reached as an integer sum: indexed as
        &slot->hmd_units[part + 1], GCC folds the +8 into the load and drops
        the instruction retail spends on it. */
-    part_unit = (GsUNIT *)((s32)slot->hmd_units + (part + 1) * (s32)sizeof(GsUNIT));
+    part_unit = (GsUNIT *G32)((s32)slot->hmd_units + (part + 1) * (s32)sizeof(GsUNIT));
     primitive_words = (u32 *)part_unit->primtop[1];
     vertices = (SVECTOR *)primitive_words[2];
 

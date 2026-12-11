@@ -5351,11 +5351,11 @@ void Duel_ApplyAiHandSelection(void)
                         k = gDuel_bActiveSide * HAND_SIZE;
                         /* Integer address arithmetic keeps retail's addu operand order;
                            u8 pointer arithmetic swaps it. */
-                        id = *(u8 *)((j + k) + (s32)order);
+                        id = *(u8 *G32)((j + k) + (s32)order);
                         spawned = slot->object;
                         Duel_SetupCardRecord(id, rec->deck_index);
                         slot->object = ((DuelCreateHandCardDisplayObjectAt)Duel_CreateHandCardDisplayObject)(
-                            (DuelCardRecord *)(id * DUEL_CARD_RECORD_SIZE +
+                            (DuelCardRecord *G32)(id * DUEL_CARD_RECORD_SIZE +
                                                (s32)records),
                             spawned->xy.s.x, spawned->xy.s.y);
                         DisplayObject_ReleaseIfPresent(spawned);
@@ -7093,7 +7093,7 @@ s32 Duel_SelectAttackTrap(const DisplayObject *p) {
                 /* The table is small data: indexed directly, its %gp_rel
                    address stays in the loop. Retail hoists it into this
                    local and adds it last, as integers. */
-                v = *(u8 *)(i + (s32)tb);
+                v = *(u8 *G32)(i + (s32)tb);
 #ifdef MEMORIES_PC
                 /* A mod's threshold for this trap (tables.h). */
                 if (Tables_TrapThreshold(i, v * DUEL_ATTACK_TRAP_THRESHOLD_SCALE) < th) {
@@ -9012,7 +9012,7 @@ void DuelScene_UpdateResultRewards(void)
                     object->flags |= DISPLAY_OBJECT_FLAG_TEXTURE_CELL_OFFSET;
                     /* Kept: children[n] with n++ adds an sll before the addu;
                        retail steps a byte offset (children[2] onwards). */
-                    *(DisplayObject **)((u8 *)gDuel_pResultDisplayState + offset + 4) = object;
+                    *(DisplayObject *G32 *)((u8 *)gDuel_pResultDisplayState + offset + 4) = object;
                     offset += 4;
 #ifdef MEMORIES_PC
                 } while (count < StarchipPrize_Pictures(gDuel_pResultDisplayState->starchip_prize));
@@ -11492,7 +11492,7 @@ void DuelEffect_ApplyMonsterRemoval(void) {
         while (1) {
             /* Integer address arithmetic keeps retail's addu operand order here
                and below; u8 pointer arithmetic swaps it. */
-            if (*(u8 *)(i + (s32)cb) +
+            if (*(u8 *G32)(i + (s32)cb) +
                     DUEL_MONSTER_REMOVAL_CARD_ID_BASE == x) {
                 break;
             }

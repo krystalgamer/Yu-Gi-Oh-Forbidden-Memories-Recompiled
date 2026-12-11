@@ -351,7 +351,7 @@ void Model_RunSlotHandlers(s32 index)
                     );
                 }
                 next_group = group->next;
-                if (next_group == (ModelPrimitiveGroup *)-1) {
+                if (next_group == (ModelPrimitiveGroup *G32)-1) {
                     break;
                 }
                 group = next_group;

@@ -1773,30 +1773,30 @@ void Library_InitializeScreen(void) {
     r->cards[0].flags = 0;
     r->cards[0].clut_x = 0;
     do {
-        ((LibraryState *)rb)->cards[n].flags = 0;
+        ((LibraryState *G32)rb)->cards[n].flags = 0;
         r->cards[0].clut_x = 0;
         off = n * 4 - 4;
         v = (*(s32 *)((u8 *)gDuel_adwCardStats + off) >> CARD_STAT_TYPE_SHIFT) & CARD_STAT_TYPE_MASK;
         switch (v) {
         case CARD_TYPE_MAGIC:
         case CARD_TYPE_EQUIP:
-            ((LibraryState *)rb)->cards[n].clut_x = LIBRARY_CARD_SELECTOR_MAGIC_EQUIP;
+            ((LibraryState *G32)rb)->cards[n].clut_x = LIBRARY_CARD_SELECTOR_MAGIC_EQUIP;
             break;
         case CARD_TYPE_TRAP:
-            ((LibraryState *)rb)->cards[n].clut_x = LIBRARY_CARD_SELECTOR_TRAP;
+            ((LibraryState *G32)rb)->cards[n].clut_x = LIBRARY_CARD_SELECTOR_TRAP;
             break;
         case CARD_TYPE_RITUAL:
-            ((LibraryState *)rb)->cards[n].clut_x = LIBRARY_CARD_SELECTOR_RITUAL;
+            ((LibraryState *G32)rb)->cards[n].clut_x = LIBRARY_CARD_SELECTOR_RITUAL;
             break;
         default:
-            ((LibraryState *)rb)->cards[n].clut_x = LIBRARY_CARD_SELECTOR_DEFAULT;
+            ((LibraryState *G32)rb)->cards[n].clut_x = LIBRARY_CARD_SELECTOR_DEFAULT;
             break;
         }
 #ifdef MEMORIES_PC
         /* A mod's frame color (Cards_FrameColor): the grid's palettes
          * follow the frames' order, purple and orange after ritual. */
         if (Cards_FrameColor(n) >= 0) {
-            ((LibraryState *)rb)->cards[n].clut_x = LIBRARY_CARD_SELECTOR_DEFAULT + Cards_FrameColor(n) * 0x10;
+            ((LibraryState *G32)rb)->cards[n].clut_x = LIBRARY_CARD_SELECTOR_DEFAULT + Cards_FrameColor(n) * 0x10;
         }
 #endif
         n++;

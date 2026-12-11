@@ -815,7 +815,7 @@ void DisplayObject_RenderGouraudQuadList(void) {
                     attribute = attribute | 0x4000000;
                 }
 
-                DisplayObject_SubmitPacket((SpritePrim *)attribute, packet, table[object->ot_index],
+                DisplayObject_SubmitPacket((SpritePrim *G32)attribute, packet, table[object->ot_index],
                                            object->ot_depth | bit, projection);
 
                 if (object->field_58.quad.has_secondary_quad != 0) {
@@ -828,7 +828,7 @@ void DisplayObject_RenderGouraudQuadList(void) {
                     setlen(packet, eight);
                     setcode(packet, hi);
                     packet->w.rgb1 = x2;
-                    DisplayObject_SubmitPacket((SpritePrim *)attribute, packet, table[object->ot_index],
+                    DisplayObject_SubmitPacket((SpritePrim *G32)attribute, packet, table[object->ot_index],
                                                object->ot_depth | bit, projection);
                 }
             }
@@ -927,7 +927,7 @@ void DisplayObject_RenderTexturedGouraudQuadList(void) {
                     attribute = attribute | 0x4000000;
                 }
 
-                DisplayObject_SubmitPacket((SpritePrim *)attribute, packet, table[object->ot_index],
+                DisplayObject_SubmitPacket((SpritePrim *G32)attribute, packet, table[object->ot_index],
                                            object->ot_depth | bit, projection);
 
                 /* Byte 0x72 is the low byte of the next pool entry's `next`. */
@@ -944,7 +944,7 @@ void DisplayObject_RenderTexturedGouraudQuadList(void) {
                     setlen(packet, twelve);
                     setcode(packet, hi);
                     packet->w.uv1 = x2;
-                    DisplayObject_SubmitPacket((SpritePrim *)attribute, packet, table[object->ot_index],
+                    DisplayObject_SubmitPacket((SpritePrim *G32)attribute, packet, table[object->ot_index],
                                                object->ot_depth | bit, projection);
                 }
             }

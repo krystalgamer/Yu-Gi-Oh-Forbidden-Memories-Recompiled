@@ -144,7 +144,7 @@ s32 SD_RequestMusicPackageLoad(s16 command_id, s32 unused) {
         q->s_wSD_STATUS |= SD_STATUS_DATA_TRANSFER;
         off = ((command_id & 0xFF0) >> 4) * sizeof(SDMusicTableEntry);
         /* Byte-offset addition keeps the retail addu operand order. */
-        entry = (SDMusicTableEntry *)(off + (s32)q->s_pstSD_MUSIC_TABLE);
+        entry = (SDMusicTableEntry *G32)(off + (s32)q->s_pstSD_MUSIC_TABLE);
 
         SD_EnqueueSpuRamTransfer(entry->spu_address, q->s_pwSD_MUSIC_TRACK,
                                  entry->sector_offset,

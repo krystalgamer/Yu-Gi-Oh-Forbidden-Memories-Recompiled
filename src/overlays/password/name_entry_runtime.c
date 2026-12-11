@@ -948,12 +948,12 @@ void NameEntry_UpdateKeyboard(void)
                     parts: { (s8)gNameEntry_bKeyboardColumn, row * 15 }
                 };
                 col = coords.parts.column;
-                work = *(s8 *)((coords.parts.column + coords.parts.stride) + (s32)obj);
+                work = *(s8 *G32)((coords.parts.column + coords.parts.stride) + (s32)obj);
                 walkCol = col;
                 while (work < 0) {
                     walkCol = walkCol + work;
                     gNameEntry_bKeyboardColumn = walkCol;
-                    work = *(s8 *)(((s8)walkCol + coords.parts.stride) + (s32)obj);
+                    work = *(s8 *G32)(((s8)walkCol + coords.parts.stride) + (s32)obj);
                 }
             }
 #endif
@@ -1056,7 +1056,7 @@ void NameEntry_UpdateKeyboard(void)
             u16 *slot;
             gNameEntry_bStateFlags |= 0x80;
             /* The Shift-JIS byte buffer takes the glyph code as one halfword. */
-            slot = (u16 *)(gNameEntry_bCaretPos * 2 + (s32)gNameEntry_pNameBuffer);
+            slot = (u16 *G32)(gNameEntry_bCaretPos * 2 + (s32)gNameEntry_pNameBuffer);
             *slot = 0;
             if (node != 0) {
                 *slot = node->glyph_code;
@@ -1139,7 +1139,7 @@ void NameEntry_UpdateKeyboard(void)
             u16 *slot;
             gNameEntry_bStateFlags |= 0x80;
             /* The Shift-JIS byte buffer takes the glyph code as one halfword. */
-            slot = (u16 *)(gNameEntry_bCaretPos * 2 + (s32)gNameEntry_pNameBuffer);
+            slot = (u16 *G32)(gNameEntry_bCaretPos * 2 + (s32)gNameEntry_pNameBuffer);
             *slot = 0;
             if (node != 0) {
                 *slot = node->glyph_code;

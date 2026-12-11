@@ -69,7 +69,7 @@ void ModelVariant401_DrawBand(Variant401EntryState *context)
             /* point[0][j] with retail's index-first add (&rec->point[0][j]
              * swaps the addu operands); point[1][j] and point[2][j] are reached
              * from it (+9, +18), as retail does. */
-            row0 = (SVECTOR *)(j * 8 + (s32)rec);
+            row0 = (SVECTOR *G32)(j * 8 + (s32)rec);
             row0->vx = rcos(0x400) * (s16)radius >> 12;
             lo = rsin(0x400) * (s16)radius;
             row0->vz = 0;

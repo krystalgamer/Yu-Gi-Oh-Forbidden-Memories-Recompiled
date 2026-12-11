@@ -725,7 +725,16 @@ void Model_UpdateAnimatedBattle(void)
     SVECTOR camera_endpoint;
     s32 defender_handler_index;
 
+#ifdef MEMORIES_PC
+    /* The table is the port's own data, a pointer wide per entry: on a 64-bit
+       host the one four-word copy would take the halves of two entries. */
+    effect_handlers[0] = gModel_apfnEffectHandlers[0];
+    effect_handlers[1] = gModel_apfnEffectHandlers[1];
+    effect_handlers[2] = gModel_apfnEffectHandlers[2];
+    effect_handlers[3] = gModel_apfnEffectHandlers[3];
+#else
     *(ModelEffectHandlerTable *)effect_handlers = *(ModelEffectHandlerTable *)gModel_apfnEffectHandlers;
+#endif
     defender_handler_index = 1;
 #ifdef MEMORIES_PC
     /* A mod's model is no card: its base's stats (pc/cards/cards.h). */
@@ -2817,8 +2826,8 @@ void Model_StartCameraMove(s32 mode_request, s32 eye_transport, s32 target_trans
         /* eye_transport/target_transport are a slot number or a caller's
            SVECTOR address, and by here a slot's cached_position or
            &eye_start/&view_work; all are SVECTOR-shaped. */
-        eye_end = (SVECTOR *)eye_transport;
-        target_end = (SVECTOR *)target_transport;
+        eye_end = (SVECTOR *G32)eye_transport;
+        target_end = (SVECTOR *G32)target_transport;
         camera_move->eye.end_x = eye_end->vx;
         camera_move->eye.end_y = eye_end->vy;
         camera_move->eye.end_z = eye_end->vz;
@@ -3464,7 +3473,7 @@ void Model_DrawSlot(s32 index)
             continue;
         }
         if (gModel_PartMaskAddress != 0 && scan_index > 0 && !(slot->entry_count < scan_index)) {
-            if (!((((u8 *)gModel_PartMaskAddress)[(scan_index - 1) / 8] >> ((scan_index - 1) % 8)) & 1)) {
+            if (!((((u8 *G32)gModel_PartMaskAddress)[(scan_index - 1) / 8] >> ((scan_index - 1) % 8)) & 1)) {
                 a = 1;
                 if (gModel_bDrawMaskedPartsOnly != 0) {
                     continue;
@@ -3506,7 +3515,7 @@ void Model_DrawSlot(s32 index)
             }
         }
         group = head_unit->primitive_data;
-        if (group->next != (ModelPrimitiveGroup *)-1 || group->run_count != 0) {
+        if (group->next != (ModelPrimitiveGroup *G32)-1 || group->run_count != 0) {
             if (a) {
                 memset(&hidden_matrix, 0, 0x20);
                 GsSetLsMatrix(&hidden_matrix);
@@ -3579,7 +3588,7 @@ void Model_DrawSlot(s32 index)
             /* Retail reloads primitive_data for each test; a typed local
                keeps it in a register and reallocates the loop. */
             if (coordinate_unit != 0 && head_unit->primitive_data != 0
-                && (((ModelPrimitiveGroup *)head_unit->primitive_data)->next != (ModelPrimitiveGroup *)-1
+                && (((ModelPrimitiveGroup *)head_unit->primitive_data)->next != (ModelPrimitiveGroup *G32)-1
                     || ((ModelPrimitiveGroup *)head_unit->primitive_data)->run_count != 0)) {
                 origin_count++;
                 x += coordinate_unit->workm.t[0];
@@ -3613,7 +3622,7 @@ void Model_DrawSlot(s32 index)
                     origin_count++;
                     y += coordinate_unit->workm.t[1];
                 }
-                if (group->next != (ModelPrimitiveGroup *)-1 || group->run_count != 0) {
+                if (group->next != (ModelPrimitiveGroup *G32)-1 || group->run_count != 0) {
                     a = coordinate_unit->workm.t[0];
                     b = coordinate_unit->workm.t[2];
                     unit_origin_y = coordinate_unit->workm.t[1];
@@ -3915,7 +3924,7 @@ void Model_DrawSlot(s32 index)
                                                   group->header, group->run_count);
                                 }
                                 next_group = group->next;
-                                if (next_group == (ModelPrimitiveGroup *)-1) {
+                                if (next_group == (ModelPrimitiveGroup *G32)-1) {
                                     break;
                                 }
                                 group = next_group;
@@ -4098,8 +4107,8 @@ void Model_UpdateSlotControl(s32 index)
     ModelSlot *other;
     ModelControlHandler handler;
     ModelControlHandler primary_handler;
-    u8 *primary = (u8 *)slot->primary_module_data_address;
-    u8 *secondary = (u8 *)slot->variant_module_data_address;
+    u8 *primary = (u8 *G32)slot->primary_module_data_address;
+    u8 *secondary = (u8 *G32)slot->variant_module_data_address;
     u16 *own_stats;
     u16 *other_stats;
     u8 *stats_base;
@@ -4619,7 +4628,7 @@ s32 Model_LoadMonsterMerge(s32 slot, s32 model, s32 attack_override, s32 defense
             if (defense_position_option >= 0) {
                 gModel_aSlots[slot].defense_position = defense_position_option != 0;
             }
-            transfer->callback_data = (void *)slot;
+            transfer->callback_data = (void *G32)slot;
             transfer->position = gModel_aSlots[slot].guardian_star_selection;
             gFile_dwTransferState = transfer->status_flags
                 | FILE_TRANSFER_STATE_PRIMARY_ACTIVE;
@@ -4782,7 +4791,7 @@ void Model_AdvanceSlotLoad(s32 index)
         s32 frame_position;
         s32 part_index;
         phase_work = phase_slot->metadata.module_commands[2];
-        handler_context = (u8 *)phase_slot->primary_module_data_address;
+        handler_context = (u8 *G32)phase_slot->primary_module_data_address;
         gModel_bActiveSlotIndex = index;
         if (phase_work >= 0) {
             if (index != 0) {

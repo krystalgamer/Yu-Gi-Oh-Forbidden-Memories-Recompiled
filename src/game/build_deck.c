@@ -1948,7 +1948,7 @@ s32 BuildDeck_UpdateCardListInput(CardList *list)
                         slot = slot << 1;
                         entry = gCardList_SortIconTable + slot;
                         icon = icon + (s32)entry;
-                        list->sort_mode = *(u8 *)(icon + 1) & 0xF;
+                        list->sort_mode = *(u8 *G32)(icon + 1) & 0xF;
                         BuildDeck_SortCardList(list);
                         return 1;
                     }

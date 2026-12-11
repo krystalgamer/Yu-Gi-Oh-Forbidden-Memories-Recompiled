@@ -251,7 +251,7 @@ void DuelEffect_InitJaggedColumnVertices(u16 radius, u16 spread, u16 height, u16
         do {
             angle_step = 2048 / count;
             /* Integer address arithmetic keeps the retail addu operand order. */
-            vertex = (SVECTOR *)(i * sizeof(SVECTOR) + (s32)vertices);
+            vertex = (SVECTOR *G32)(i * sizeof(SVECTOR) + (s32)vertices);
             vertex->vy = step * i - height;
             vertex->vz = z + radius_z * ((sine = csin(angle_step * i), z < 0) ? (sine = -sine) : sine) / 4096;
         } while (0);

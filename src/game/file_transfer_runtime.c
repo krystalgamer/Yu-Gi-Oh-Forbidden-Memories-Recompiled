@@ -168,8 +168,8 @@ FileTransferDescriptor *File_InitTransferDescriptor(
             transfer->phase_size = transfer->total_bytes;
             if (target < 0) {
                 transfer->transfer_mode = 1;
-                transfer->alternate_sector_destination = (u8 *)target;
-                transfer->sector_destination = (u8 *)target;
+                transfer->alternate_sector_destination = (u8 *G32)target;
+                transfer->sector_destination = (u8 *G32)target;
             } else {
                 flags |= 0x10000;
                 transfer->transfer_mode = 2;
@@ -316,7 +316,7 @@ void File_TransferReadyCallback(u8 intr, u8 *result, u32 *unused)
            `(&p->sector_destination)[i]` puts the scaled index first instead, so the
            pair is still selected by a byte-pointer sum with the OFFSETOF
            base offset. */
-        dst = *(u32 **)(
+        dst = *(u32 *G32 *)(
             (u8 *)p + ((p->buffer_index & 1) << 2) +
             OFFSETOF(FileTransferDescriptor, sector_destination)
         );

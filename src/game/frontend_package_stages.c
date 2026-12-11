@@ -217,7 +217,7 @@ void NameEntry_LoadPackageStage(FileTransferDescriptor *object, s32 mode)
         object->rect.w = hun;
 #endif
         object->rect.h = 4;
-        LoadImage2(&object->rect, (u32 *)k);
+        LoadImage2(&object->rect, (u32 *G32)k);
         m = 0xFFDCFFFF;
         *(s32 *)&object->phase_size = 15 * FILE_SECTOR_SIZE;
         x = gFile_dwTransferState & m;

@@ -380,7 +380,7 @@ void AiScript_JumpGreaterEqual(void)
     if (values[first] >= values[second]) {
         register AiScriptState *state = &gAiScript_State;
         offset += (s32)state->script_base;
-        state->script_cursor = (u8 *)offset;
+        state->script_cursor = (u8 *G32)offset;
     }
 }
 
@@ -394,7 +394,7 @@ void AiScript_JumpGreater(void)
     if (values[first] > values[second]) {
         register AiScriptState *state = &gAiScript_State;
         offset += (s32)state->script_base;
-        state->script_cursor = (u8 *)offset;
+        state->script_cursor = (u8 *G32)offset;
     }
 }
 

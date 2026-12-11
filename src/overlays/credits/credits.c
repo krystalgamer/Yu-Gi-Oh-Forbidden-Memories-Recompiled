@@ -872,7 +872,7 @@ s32 Credits_BuildLineGlyphs(s32 index, s32 group)
                         rect.y = count % 15 * 16 + 256;
                         while (*text != 0) {
                             code = text[1] | (text[0] << 8);
-                            font = (u8 *)Krom2RawAdd2(code);
+                            font = (u8 *G32)Krom2RawAdd2(code);
                             pixel_row = buf;
                             k = 63;
                             do {
