@@ -682,6 +682,12 @@ def guest_addresses():
             parts = line.replace("[", " ").replace("]", " ").split()
             if len(parts) > 5 and parts[1] == ".text":
                 text = (int(parts[3], 16), int(parts[3], 16) + int(parts[5], 16))
+        # The matching build's .text section also holds the executable's data
+        # (upstream links one section from 0x800129D8 to 0x800FE728); the code
+        # ends at its text_TEXT_END marker, and a name past it is data to pin,
+        # never a function to stub.
+        if "text_TEXT_END" in tables["SLUS_014.11"]:
+            text = (text[0], tables["SLUS_014.11"]["text_TEXT_END"])
         lines = ["# Retail addresses of the game's globals, for tools/pc/build_game32.py. Written by it\n",
                  "# from the matching build's ELFs when they are present; commit it when it changes.\n",
                  f"text {text[0]:08X} {text[1]:08X}\n"]
