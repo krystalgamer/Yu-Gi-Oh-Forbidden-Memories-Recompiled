@@ -15,7 +15,7 @@ extern unsigned Memories_PresentedFrames(void);
 /* The bank's entry, src/overlays/duel_effects/dispatch.c (the decomp names
  * its functions by their PAL addresses; this one is at 0x801462B0 here).
  * The build prefixes every name the module defines (GATED_MODULES). */
-extern void duel_effects__func_80146258(int effect, int phase, void *buffer, DuelEffectRequest *context);
+extern void duel_effects__DuelEffect_DispatchRequest(int effect, int phase, void *buffer, DuelEffectRequest *context);
 
 enum { MODE_AUTO, MODE_INTERPRETER, MODE_SKIP };
 
@@ -67,7 +67,7 @@ void Memories_DuelEffectControl(short id, short state, int buffer, DuelEffectReq
         uint16_t *cell = (uint16_t *)(uintptr_t)(unsigned)(buffer + 0x8C4);
 
         if (native) {
-            duel_effects__func_80146258(id, 0, (void *)(uintptr_t)(unsigned)buffer, request);
+            duel_effects__DuelEffect_DispatchRequest(id, 0, (void *)(uintptr_t)(unsigned)buffer, request);
         } else {
             args[0] = index;
             args[1] = 0;
@@ -87,7 +87,7 @@ void Memories_DuelEffectControl(short id, short state, int buffer, DuelEffectReq
         return;
     }
     if (native) {
-        duel_effects__func_80146258(id, state, (void *)(uintptr_t)(unsigned)buffer, request);
+        duel_effects__DuelEffect_DispatchRequest(id, state, (void *)(uintptr_t)(unsigned)buffer, request);
         return;
     }
     if ((mode == MODE_SKIP && !(id >= 1 && id <= 3)) || index >= 256 || (failed[index >> 5] & (1u << (index & 31)))) {

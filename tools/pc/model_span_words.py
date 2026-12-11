@@ -107,7 +107,7 @@ ORDER = ("divisor", "index", "bound", "pointer", "shift", "copy", "address", "un
          "unread")
 CLASSES = frozenset(ORDER)
 # The game's functions that pack a texture page and CLUT from a GsIMAGE
-# header (src/game/model_texture_upload.c, src/game/func_80059A50.c;
+# header (src/game/model_texture_upload.c, src/game/model_scene_runtime.c;
 # ModelTexture_PackPageClutCopy is func_80059A50): the argument that is the
 # header. Both backends hand them the same header, and they are the game's
 # native code either way.
@@ -170,7 +170,7 @@ TOOL_FILES = ("tools/pc/model_span_words.py", "tools/pc/model_gate_scan.py", "to
               "tools/pc/model_gate.py",
               # the texture packing: the gaps between and after GsIMAGE headers
               # are labelled unread because of the fields it reads
-              "src/game/model_texture_upload.c", "src/game/func_80059A50.c")
+              "src/game/model_texture_upload.c", "src/game/model_scene_runtime.c")
 
 
 def compiler_version() -> str:

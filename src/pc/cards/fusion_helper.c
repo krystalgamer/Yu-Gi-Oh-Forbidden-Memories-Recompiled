@@ -19,7 +19,7 @@
 #include <stdio.h>
 #include <string.h>
 
-extern unsigned char gMain_bActiveModeState, gMain_bModeRunnerStep, D_8009B174;
+extern unsigned char gMain_bActiveModeState, gMain_bModeRunnerStep, gDuel_bSceneSubStep;
 static struct { int x, y, w, h; } viewport;
 static struct {
     int visible, unsupported, picked, status;
@@ -86,7 +86,7 @@ static void update(void)
     memset(&view, 0, sizeof(view));
     if (!Settings_Get(SET_FUSION_HELPER) || (gMain_bActiveModeState & 31) != 3 || gMain_bModeRunnerStep != 0x81 ||
         (gDuel_wSceneStateFlags & DUEL_SCENE_PHASE_MASK) != 4 ||
-        (D_8009B174 & 15) != 1 || side > 1 || gDuel_bSide0ControllerSelector[side] >= 0 || gDuel_bEffectState ||
+        (gDuel_bSceneSubStep & 15) != 1 || side > 1 || gDuel_bSide0ControllerSelector[side] >= 0 || gDuel_bEffectState ||
         gDuel_wCardEffectFlags || gDuel_bQuitDialogState) return;
     for (slot = 0; slot < FUSION_HAND; slot++) {
         const DuelHandSlot *pick = &gDuelHand_aSlots[slot];

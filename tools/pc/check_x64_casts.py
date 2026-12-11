@@ -40,7 +40,7 @@ ROOT = os.path.dirname(os.path.dirname(HERE))
 sys.argv, ARGV = ["build_game32.py", "--target", "windows-x64"], sys.argv
 sys.path.insert(0, HERE)
 import build_game32 as build  # noqa: E402  (the flags and the unit list)
-from build_config import MIPS_ONLY_UNITS  # noqa: E402
+from build_config import NOT_HOST_UNITS  # noqa: E402
 sys.argv = ARGV
 
 SIGNED = re.compile(r"^(const )?(volatile )?(signed )?(char|short|int|long|long long)$")
@@ -183,7 +183,7 @@ def units():
     for _, pattern, _, _ in build.MODULES:
         for one in ((pattern,) if isinstance(pattern, str) else pattern):
             found += glob.glob(one, root_dir=ROOT)
-    return sorted({path.replace("\\", "/") for path in found} - MIPS_ONLY_UNITS)
+    return sorted({path.replace("\\", "/") for path in found} - NOT_HOST_UNITS)
 
 
 def fix(sites):

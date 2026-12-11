@@ -1468,8 +1468,11 @@ def main():
         else:
             unknown.append(name)
     # SDK globals that native library ports share with game code.
+    # Upstream names them now (PSDOFSX, POSITION, gDuelEffect_aEntries): any
+    # resident variable the table places, not only a D_8 one; never a function.
     for name in native_undefined - game_defined - native_defined:
-        if name.startswith("D_8") and name in addresses:
+        if name in addresses and (name.startswith("D_8") or name in resident_elf and name not in functions and
+                                  not text[0] <= addresses[name] < text[1]):
             pinned[name] = host_address(addresses[name])
     # A ported model module has no ELF: a name its C uses that no table
     # places would be a stub, so it stops the build instead.
