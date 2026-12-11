@@ -59,7 +59,7 @@ void DuelEffect_RunSelectedCardOverlay(void *buffer, s32 phase)
                                                      work->config->selector);
             }
 #ifdef MEMORIES_PC
-            MonsterEffects_FilterTargets(D_8015B7A0);
+            MonsterEffects_FilterTargets(gDuelEffect_CardObjectScratchWords);
 #endif
             work->count = 0;
             for (i = 0; gDuelEffect_CardObjectScratchWords[i] != 0; i++) {

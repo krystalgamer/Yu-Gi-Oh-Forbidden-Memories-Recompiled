@@ -324,6 +324,7 @@ static void equip_climb(DuelCardRecord *card, s32 before, s32 done)
 #include "pc/cards/cards.h"
 #include "pc/cards/tables.h"
 #include "pc/tower/tower.h"
+#include "../psyq/rand.h"
 #include <string.h>
 /* An opponent's deck dealt from a pool a mod edited (tables.h): the draw
    below, over every card this run has. */
@@ -5569,7 +5570,7 @@ void DuelScene_UpdateHandActions(void)
                 /* A monster whose effects want it seen goes down face up
                    (monster_effects_duel.h). */
                 if (CARD_KIND(card_id) < CARD_TYPE_MAGIC && MonsterEffects_PlayFaceUp(card_id)) {
-                    gAi_Selection[8] = 0;
+                    gAi_Selection.fields.face_down = 0;
                 }
 #endif
                 if (CARD_KIND(card_id) < CARD_TYPE_MAGIC) {
@@ -8576,7 +8577,7 @@ void Duel_HideStarchipCount(void)
 {
     DuelEffectChannel *box = &gText_aChannels[STARCHIP_PRIZE_CHANNEL];
 
-    if ((box->flags_34 & DUEL_EFFECT_CHANNEL_FLAG_ACTIVE) && box->field_36 == STARCHIP_PRIZE_TEXT_ID)
+    if ((box->status.f.flags & DUEL_EFFECT_CHANNEL_FLAG_ACTIVE) && box->status.f.initial_string_id == STARCHIP_PRIZE_TEXT_ID)
         TextBox_Destroy(box);
 }
 #endif
@@ -8590,7 +8591,7 @@ void Duel_ShowResultPage(s32 page)
 #ifdef MEMORIES_PC
     /* Game > Card drops' pages (drops.h) have the SPECIAL ARTS page's
        seven plates to write on. */
-    DisplayObject_SetResourceVariant((DisplayObjectConfig *)gDuel_pResultDisplayState->root,
+    DisplayObject_SetResourceVariant((DisplayObject *)gDuel_pResultDisplayState->root,
                                      page < CARD_DROPS_FIRST_PAGE ? page : 2);
 #else
     DisplayObject_SetResourceVariant(gDuel_pResultDisplayState->root, page);
@@ -9103,7 +9104,7 @@ void DuelScene_UpdateResultRewards(void)
         /* Game > Card drops' pages sit between SPOILS and the statistics
            (drops.h); without them this is the console's 0, 1, 2. */
         gDuel_pResultDisplayState->page_index = CardDrops_TurnPage(
-            (s8)gDuel_pResultDisplayState->page_index, gInput_awPadRepeat & 0x8000 ? -1 : 1);
+            (s8)gDuel_pResultDisplayState->page_index, gInput_awPadRepeat[0] & 0x8000 ? -1 : 1);
         (void)page;
 #else
         gDuel_pResultDisplayState->page_index++;
@@ -10985,7 +10986,7 @@ DuelCardRecord *Duel_SetupCardRecord(s32 a, s32 b) {
     p->defense_modifier = 0;
 #endif
 #ifdef MEMORIES_PC
-    p->terrain_modifier = Duel_GetTerrainBoost(Cards_Type((s16)p->card_id));
+    p->status.f.terrain_modifier = Duel_GetTerrainBoost(Cards_Type((s16)p->card_id));
 #else
     p->status.f.terrain_modifier =
         Duel_GetTerrainBoost(
@@ -11062,7 +11063,7 @@ DisplayObject *Duel_CreateFieldCardObject(s32 cardId, s32 x, s32 y) {
     /* A mod's frame color (Cards_FrameColor): the palette row
      * Duel_RenderFieldCard3D draws the field card through. */
     if (Cards_FrameColor(cardId) >= 0) {
-        obj->icon_variant = Cards_FrameColor(cardId);
+        obj->field_40.clut.y = Cards_FrameColor(cardId);
     }
 #endif
     return obj;
@@ -11875,9 +11876,9 @@ void DuelEffect_ApplyStatPenalty(void) {
                 : (s32)Tables_Value(TABLES_VALUE_SHADOW_SPELL, 2 * DUEL_STAT_PENALTY_PER_LEVEL);
             s32 lowered = record->stat_modifier - penalty;
 
-            object->field_1A = spellbinding ? 2 : 1;
+            object->phase = spellbinding ? 2 : 1;
             record->stat_modifier = (s16)(lowered < -32768 ? -32768 : lowered);
-            object->field_12 = -penalty;
+            object->number = -penalty;
         }
 #else
         if (gDuel_wEffectCardID == DUEL_SPELLBINDING_CIRCLE_CARD_ID) {
@@ -12175,7 +12176,7 @@ void DuelEffect_ApplyCursebreaker(void) {
                 if (defense < 0) defense = 0;
                 record->stat_modifier = attack;
                 record->defense_modifier = defense - attack;
-                object->field_1A = 5;
+                object->phase = 5;
             }
 #else
             if (record->stat_modifier < 0) {

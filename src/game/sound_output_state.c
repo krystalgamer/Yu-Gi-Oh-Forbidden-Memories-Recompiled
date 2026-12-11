@@ -11,7 +11,6 @@
 #include "../psyq/libcd.h"
 #ifdef MEMORIES_PC
 #include "pc/audio/replace.h"
-#include "direct_polygon_renderers.h"
 #endif
 
 #ifdef MEMORIES_PC
@@ -255,7 +254,7 @@ s32 SD_EnqueueCdPlay(u16 command_id, s32 unused)
                     bank_sector_offset = descriptor_bank ? (descriptor_entries ? (s32)descriptor_bank->sector_offset : (s32)descriptor_bank->sector_offset) : (s32)descriptor_bank->sector_offset;
 
                     SD_DropQueuedCdPlayCommands();
-                    SD_COMMAND_CLEAR(req);
+                    SD_COMMAND_CLEAR(command);
                     command.command = SD_COMMAND_CD_PLAY;
                     command.value = entry_index;
                     command.args.cd_play.bank_sector_offset = bank_sector_offset;
@@ -330,7 +329,7 @@ void SD_EnqueueCdSeek(s32 command_id)
         bank_sector_offset = descriptor_bank ? (descriptor_entries ? (s32)descriptor_bank->sector_offset : (s32)descriptor_bank->sector_offset) : (s32)descriptor_bank->sector_offset;
 
         SD_DropQueuedCdPlayCommands();
-        SD_COMMAND_CLEAR(req);
+        SD_COMMAND_CLEAR(command);
         command.command = SD_COMMAND_CD_SEEK;
         command.value = entry_index;
         command.args.cd_play.bank_sector_offset = bank_sector_offset;
@@ -573,11 +572,11 @@ void SD_StepActiveCommand(void)
                0x8xxx/0x9xxx/0xAxxx, SD_EnqueueCdPlay) and index. The drive
                reads the sectors File_RequestSecondarySlot asks for. */
             AudioReplace_XaStart(
-                (g_SDValue->field_0054 == 0x50   ? 0x8000
-                 : g_SDValue->field_0054 == 0x60 ? 0x9000
-                                                 : 0xA000) |
-                    (g_SDValue->field_004E & 0xFFF),
-                *(s32 *)D_800E9EC0 + request_offset, gSD_pFileRequest->field_1C);
+                (g_SDValue->s_dwSD_ACTIVE_COMMAND_ARG1 == 0x50   ? 0x8000
+                 : g_SDValue->s_dwSD_ACTIVE_COMMAND_ARG1 == 0x60 ? 0x9000
+                                                                 : 0xA000) |
+                    (g_SDValue->s_wSD_ACTIVE_COMMAND_VALUE & 0xFFF),
+                gFile_anLba[FILE_INDEX_MASTER_XA] + start_sector_offset, gSD_pFileRequest->range_sector_count);
 #endif
         }
         break;
@@ -637,7 +636,7 @@ void SD_StepActiveCommand(void)
                 g_SDValue->s_wSD_OPEN_SEQUENCE_COMMAND = g_SDValue->s_wSD_ACTIVE_COMMAND_VALUE;
                 SD_PlaySequence(1, 1);
 #ifdef MEMORIES_PC
-                AudioReplace_MusicStart(g_SDValue->field_004E);
+                AudioReplace_MusicStart(g_SDValue->s_wSD_ACTIVE_COMMAND_VALUE);
 #endif
                 {
                     SDValue *sd = g_SDValue;

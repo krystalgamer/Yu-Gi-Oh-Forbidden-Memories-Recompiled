@@ -44,6 +44,11 @@ static int page_count(void)
     return (Duelists_Count() + FREE_DUEL_GRID_ENTRY_COUNT - 1) / FREE_DUEL_GRID_ENTRY_COUNT;
 }
 
+/* A duelist portrait record (DuelistPortrait, duelist_portrait.h): a 48x48
+ * 8-bit image followed by its CLUT. */
+#define FREE_DUEL_PORTRAIT_IMAGE_SIZE 2304
+#define FREE_DUEL_PORTRAIT_RECORD_SIZE 2432
+
 extern void *gFreeDuel_apCells[FREE_DUEL_GRID_ENTRY_COUNT];
 extern void *gFreeDuel_pPageBox;
 extern void *gFreeDuel_apPageArrows[2];
@@ -349,9 +354,9 @@ static inline void FreeDuel_InitRecordsAndPortraits(DuelistPortrait *src)
      * anything of this visit is acquired. */
     {
         DuelEffectChannel *box = &gText_aChannels[2];
-        box->field_28 = 0;
-        box->field_2C = 0;
-        box->field_30 = 0;
+        box->render_object = 0;
+        box->aux_object = 0;
+        box->prompt_object = 0;
         gFreeDuel_pPageBox = 0;
         gFreeDuel_apPageArrows[0] = 0;
         gFreeDuel_apPageArrows[1] = 0;
@@ -367,7 +372,7 @@ static inline void FreeDuel_InitRecordsAndPortraits(DuelistPortrait *src)
                                              gFreeDuel_bCursorColumn);
             rec = duelist < FREE_DUEL_GRID_ENTRY_COUNT
                       ? gFreeDuel_aDuelistRecords[duelist].counts
-                      : Duelists_RecordSlot(&((SaveDataWorkspace *)gSaveData_Workspace)->state, duelist);
+                      : Duelists_RecordSlot(&gSaveData_Workspace.state, duelist);
         }
 #else
         rec = gFreeDuel_aDuelistRecords[
@@ -436,7 +441,7 @@ static inline void FreeDuel_InitRecordsAndPortraits(DuelistPortrait *src)
      * so a win in the duel just left opens up what it was the condition for. */
     for (i = 1; i < Duelists_Count(); i++) {
         if (i < FREE_DUEL_GRID_ENTRY_COUNT && !Duelists_HasUnlock(i)) continue;
-        Duelists_SetAvailable(i, Duelists_Unlocked(&((SaveDataWorkspace *)gSaveData_Workspace)->state, i));
+        Duelists_SetAvailable(i, Duelists_Unlocked(&gSaveData_Workspace.state, i));
     }
 #endif
     do {
@@ -742,8 +747,8 @@ void FreeDuel_UpdateScreen(void)
     /* L1 and R1 turn the page. The screen reads only the pad's directions,
      * Cancel and Confirm, so the shoulder buttons are free here, and they
      * already mean "by a page" on the Library's grid. */
-    if (page_count() > 1 && (gInput_awPadPressed & PAD_BUTTON_L1_R1_MASK) != 0) {
-        const int want = gFreeDuel_nPage + ((gInput_awPadPressed & PAD_BUTTON_R1) ? 1 : -1);
+    if (page_count() > 1 && (gInput_awPadPressed[0] & PAD_BUTTON_L1_R1_MASK) != 0) {
+        const int want = gFreeDuel_nPage + ((gInput_awPadPressed[0] & PAD_BUTTON_R1) ? 1 : -1);
         if (want >= 0 && want < page_count()) {
             FreeDuel_ShowPage(want);
             /* The name and the win/loss box are only rebuilt when the cursor

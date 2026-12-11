@@ -73,10 +73,10 @@ static void CardLayout_DrawArt(SpritePrim *src, s32 x, s32 y, s32 w, s32 h,
      * without this it is whatever the stack held. */
     art.pad2 = 0;
     art.pad3 = 0;
-    setRGB0(&art, (u8)src->rgb, (u8)(src->rgb >> 8), (u8)(src->rgb >> 16));
-    setRGB1(&art, (u8)src->rgb, (u8)(src->rgb >> 8), (u8)(src->rgb >> 16));
-    setRGB2(&art, (u8)src->rgb, (u8)(src->rgb >> 8), (u8)(src->rgb >> 16));
-    setRGB3(&art, (u8)src->rgb, (u8)(src->rgb >> 8), (u8)(src->rgb >> 16));
+    setRGB0(&art, (u8)src->rgb.word, (u8)(src->rgb.word >> 8), (u8)(src->rgb.word >> 16));
+    setRGB1(&art, (u8)src->rgb.word, (u8)(src->rgb.word >> 8), (u8)(src->rgb.word >> 16));
+    setRGB2(&art, (u8)src->rgb.word, (u8)(src->rgb.word >> 8), (u8)(src->rgb.word >> 16));
+    setRGB3(&art, (u8)src->rgb.word, (u8)(src->rgb.word >> 8), (u8)(src->rgb.word >> 16));
 
     art.clut = (src->cxcy.h.cy << 6) | ((src->cxcy.h.cx >> 4) & 0x3F);
     art.tpage = src->tpage | (((attr >> 17) & 0x180) | ((attr >> 23) & 0x60));

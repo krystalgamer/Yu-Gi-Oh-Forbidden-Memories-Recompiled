@@ -16,8 +16,12 @@
 
 /* Zero-initialized storage this unit owns at 0x8009B258-0x8009B260, defined in
  * address order ahead of the headers that declare it (#2602). */
+#ifndef MEMORIES_PC
+/* The PC port's are wider (s16, library.h) and defined in
+ * src/pc/game/card_storage.c. */
 s8 gCardGrid_bCursorColumn;
 s8 gCardGrid_bCursorRow;
+#endif
 static PADDING_VARIABLE(2);
 static PADDING_VARIABLE(4);
 
@@ -1929,7 +1933,7 @@ int Library_CheckCardOwned(int card_id)
     int flag;
 
 #ifdef MEMORIES_PC
-    flag = (*Cards_ChestSlot(&((SaveDataWorkspace *)gSaveData_Workspace)->state,
+    flag = (*Cards_ChestSlot(&gSaveData_Workspace.state,
                              card_id) != 0) ? 1 : -1;
 #else
     flag = (gSaveData_Workspace.state.card_quantities[

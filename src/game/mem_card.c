@@ -2359,7 +2359,7 @@ static int MemCardDialog_CheckSlot(unsigned char *state)
 static int MemCardDialog_PollSlots(void)
 {
     int sound, mouse_sound = SAVE_MENU_SOUND_NONE;
-    unsigned pressed = gInput_awPadPressed | (gInput_awPadRepeat & PAD_DIRECTION_MASK);
+    unsigned pressed = gInput_awPadPressed[0] | (gInput_awPadRepeat[0] & PAD_DIRECTION_MASK);
     int outcome;
     {
         /* The mouse: the row or button it is over, and a left click as Cross. */

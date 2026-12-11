@@ -4683,9 +4683,9 @@ void Model_AdvanceSlotLoad(s32 index)
            (src/pc/cards/battle_models.h). Only for this load's own
            payload: 3D Monsters parses its models in slot 0's place with
            gRuntime_pSharedWorkBase pointing at its own arenas. */
-        if (index < 2 && (u32)(__UINTPTR_TYPE__)payload == (index == 0 ? 0x80100000u : 0x80140000u) &&
+        if (index < 2 && (u32)(__UINTPTR_TYPE__)hmd_payload == (index == 0 ? 0x80100000u : 0x80140000u) &&
             Cards_ModelArena(index)) {
-            payload = Cards_ModelArena(index);
+            hmd_payload = Cards_ModelArena(index);
             Cards_ModelParsed(index);
         }
 #endif
@@ -5657,11 +5657,11 @@ void Model_BuildViewRelativeCoordinateUnit(s32 index, s32 entry_index, SVECTOR *
     /* The caller resolves this coordinate after we return. Its parent is
      * a local record, so compose the chain while that parent is still alive
      * and return a self-contained root instead of a dangling stack pointer. */
-    GsGetLwUnit(arg3, &work);
-    arg3->matrix = work;
-    arg3->workm = work;
-    arg3->super = NULL;
-    arg3->flg = 0;
+    GsGetLwUnit(output_coordinate, &view_work_matrix);
+    output_coordinate->matrix = view_work_matrix;
+    output_coordinate->workm = view_work_matrix;
+    output_coordinate->super = NULL;
+    output_coordinate->flg = 0;
 #endif
 }
 

@@ -297,7 +297,7 @@ void DisplayEffect_UpdateResourceAcquisition(MenuRecord *a)
 #ifdef MEMORIES_PC
         /* A character a tower's story gave a mod's picture: in the cache
          * before it is looked for there (zz_tower_storage.c). */
-        Tower_FillCharacter(a->field_30);
+        Tower_FillCharacter(a->effect_id);
 #endif
         slots = (DisplayEffectVramSlot *)gRuntime_pSharedWorkBase;
         gDisplayEffect_ResourceCacheWriteSlot = 0;

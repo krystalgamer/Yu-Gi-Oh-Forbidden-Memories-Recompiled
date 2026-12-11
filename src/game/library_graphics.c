@@ -11,7 +11,11 @@
 
 /* Zero-initialized storage this unit owns at 0x800EA1E8-0x800EAD88, defined in
  * address order ahead of the headers that declare it (#2602). */
+#ifndef MEMORIES_PC
+/* The PC port's has room for every card this run has (CARD_TABLE_ID_END)
+ * and is defined in src/pc/game/card_storage.c. */
 LibraryState gLibrary_State;
+#endif
 
 #include "library_graphics.h"
 

@@ -361,6 +361,14 @@ extern long gMemCardDialog_SyncResult;
 /* The dialog's directory buffer, filled by MemCardGetDirentry; struct
  * DIRENTRY is the SDK record kernel.h defines (mem_card_driver.h checks its
  * layout). */
+#ifdef MEMORIES_PC
+/* clang refuses an array of an incomplete element type, which GCC 2.8
+ * accepts: the SDK's definition first (kernel.h, with the two headers it
+ * expects before it, as libapi.h includes them; not libapi.h's prototypes). */
+#include "../psyq/r3000.h"
+#include "../psyq/asm.h"
+#include "../psyq/kernel.h"
+#endif
 struct DIRENTRY;
 extern struct DIRENTRY gMemCardDialog_DirectoryBuffer[];
 /* Modal card-number view of shared text staging +0x40, also used through

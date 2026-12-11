@@ -8,31 +8,6 @@
 #include "pc/cards/build_deck_fold.h"
 #endif
 #ifdef MEMORIES_PC
-/* After a card moved between the chest and the deck: the entry's row is shown or not by what the player has of the
-   whole entry, the variants' rows never, the card on show is one the player has, and the list is sorted again. */
-void BuildDeck_FoldRow(BuildDeckTransitionState *state, s32 id)
-{
-    CardList *chest = &state->lists[0];
-    s32 head = BuildDeckFold_Head(id);
-    s32 i;
-
-    if (!BuildDeckFold_Active() || Cards_VariantCount(head) == 0) {
-        return;
-    }
-    for (i = 0; i < chest->row_count; i++) {
-        s32 row = (s16)chest->entries[i].id;
-        if (row == head) {
-            chest->entries[i].flags = BuildDeckFold_RowFlag(state->chest_card_quantities,
-                                                           state->deck_card_quantities, head, 1, 0x80);
-        } else if (BuildDeckFold_Head(row) == head) {
-            chest->entries[i].flags = 0;
-        }
-    }
-    BuildDeckFold_Settle(state, state->chest_card_quantities, state->deck_card_quantities, head);
-    BuildDeck_SortCardList(chest);
-}
-#endif
-#ifdef MEMORIES_PC
 #include "pc/cards/cards.h"
 #include "pc/cards/tables.h"
 #include "pc/cards/build_deck_fold.h"
@@ -83,6 +58,37 @@ struct BuildDeckTransitionState *gBuildDeck_pState;
 #include "duel_card.h"
 #include "scratchpad.h"
 #include "card_constants.h"
+
+#ifdef MEMORIES_PC
+/* The port's views of the type icon's object (its block in
+   BuildDeck_CreateCardTransferIcon below). */
+#define DISPLAY_OBJECT_VIEW(object) ((DisplayObject *)(object))
+#define DISPLAY_OBJECT_UNSIGNED_HALFWORD(field) (*(u16 *)&(field))
+
+/* After a card moved between the chest and the deck: the entry's row is shown or not by what the player has of the
+   whole entry, the variants' rows never, the card on show is one the player has, and the list is sorted again. */
+void BuildDeck_FoldRow(BuildDeckTransitionState *state, s32 id)
+{
+    CardList *chest = &state->lists[0];
+    s32 head = BuildDeckFold_Head(id);
+    s32 i;
+
+    if (!BuildDeckFold_Active() || Cards_VariantCount(head) == 0) {
+        return;
+    }
+    for (i = 0; i < chest->row_count; i++) {
+        s32 row = (s16)chest->entries[i].id;
+        if (row == head) {
+            chest->entries[i].flags = BuildDeckFold_RowFlag(state->chest_card_quantities,
+                                                           state->deck_card_quantities, head, 1, 0x80);
+        } else if (BuildDeckFold_Head(row) == head) {
+            chest->entries[i].flags = 0;
+        }
+    }
+    BuildDeckFold_Settle(state, state->chest_card_quantities, state->deck_card_quantities, head);
+    BuildDeck_SortCardList(chest);
+}
+#endif
 
 /* The update callback BuildDeck_CreateCardTransferIcon (below)
    installs: a card's stat panel
@@ -2079,11 +2085,11 @@ void BuildDeck_UpdateChestPaneInput(BuildDeckTransitionState *state)
     }
     /* L3 and R3 step through the cards of the row's entry that the player has (build_deck_fold.h): L1/R1 and L2/R2
        are the list's pages. */
-    if ((gInput_awPadPressed & PAD_BUTTON_L3_R3_MASK) != 0 && BuildDeckFold_Active()) {
+    if ((gInput_awPadPressed[0] & PAD_BUTTON_L3_R3_MASK) != 0 && BuildDeckFold_Active()) {
         r = BuildDeck_GetActiveCardID(e);
         if (r != 0 && Cards_VariantCount(BuildDeckFold_Head(r)) > 0 &&
             BuildDeckFold_Step(state, state->chest_card_quantities, state->deck_card_quantities,
-                               BuildDeckFold_Head(r), (gInput_awPadPressed & PAD_BUTTON_R3) ? 1 : -1)) {
+                               BuildDeckFold_Head(r), (gInput_awPadPressed[0] & PAD_BUTTON_R3) ? 1 : -1)) {
             SD_SEPlayFull(6);
             CardList_CreateSlotTextBoxes(e, 8);
         }

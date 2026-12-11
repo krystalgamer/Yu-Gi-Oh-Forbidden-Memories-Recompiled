@@ -24,7 +24,8 @@
 #include "pc/cards/cards.h"
 #include "pc/cards/tables.h"
 #include "display_object.h"
-#include <string.h>
+/* memset and memcpy: ../psyq/memory.h (through dispatch.h), which a host
+   <string.h> would contradict. */
 s32 Duel_RitualPlayed(void)
 {
     /* gDuel_wPlacementCardId is the card the effect scene plays (DuelScene_UpdateCardUse). */
@@ -37,7 +38,7 @@ s32 Duel_RitualPlayed(void)
 static s32 disc_recipe(s32 id)
 {
     u16 *q;
-    for (q = gDuel_awRitualData; q[0] != 0; q += DUEL_RITUAL_RECIPE_HALFWORD_COUNT)
+    for (q = gDuel_awRitualData.recipe_words; q[0] != 0; q += DUEL_RITUAL_RECIPE_HALFWORD_COUNT)
         if (q[0] == id) return 1;
     return 0;
 }
@@ -89,7 +90,7 @@ static void remember_field(DuelCardRecord *const *found, s32 result)
     memset(&last, 0, sizeof(last));
     last.count = DUEL_RITUAL_TRIBUTE_COUNT;
     for (j = 0; j < DUEL_RITUAL_TRIBUTE_COUNT; j++) {
-        last.record[j] = (s16)(found[j] - D_801A7AD8);
+        last.record[j] = (s16)(found[j] - gDuel_aCardRecords);
         last.hand_slot[j] = -1;
     }
     last.zone = last.record[1];
@@ -100,7 +101,7 @@ static s32 field_objects(const DuelRitualMatch *m, void *G32 *objects)
 {
     s32 j, n = 0;
     for (j = 0; j < m->count; j++)
-        if (m->hand_slot[j] < 0) objects[n++] = D_801A7AD8[m->record[j]].object;
+        if (m->hand_slot[j] < 0) objects[n++] = gDuel_aCardRecords[m->record[j]].object;
     return n;
 }
 
@@ -117,13 +118,13 @@ static void fill_out(const DuelRitualMatch *m, DuelRitualResult *out)
     if (n == 0) {
         s32 zone = m->zone >= 0 ? m->zone : (gDuel_bActiveSide != 0 ? DUEL_CARD_SIDE_RECORD_COUNT : 0) + 5;
         memset(&stand_in, 0, sizeof(stand_in));
-        *(s16 *)&stand_in.field_30.h.field_32 = -96;
-        stand_in.field_34.h.field_34 = (s16)gDuel_aCardSlotGroundPositions[zone * 2 + 1] >= 0 ? 0 : -1;
+        *(s16 *)&stand_in.xy.h.y = -96;
+        stand_in.field_34.h.z = gDuel_aCardSlotGroundPositions[zone].y >= 0 ? 0 : -1;
         objects[n++] = &stand_in;
     }
     for (i = 0; i < DUEL_RITUAL_TRIBUTE_COUNT; i++)
         out->tribute_objects[i] = objects[i % n];
-    out->field_0C = 0;
+    out->terminator = 0;
 }
 
 /* --- a ritual of one to five tributes, from the field and/or the hand ---
@@ -140,7 +141,7 @@ static void fill_out(const DuelRitualMatch *m, DuelRitualResult *out)
  * first. The result goes to the middle field tribute's zone (the second of
  * three, as on the disc), or with tributes only from the hand to the first
  * free monster zone; with none free the ritual cannot take place. */
-static s32 candidate_id(const RitualSearch *x, s32 c) { return D_801A7AD8[x->record[c]].card_id; }
+static s32 candidate_id(const RitualSearch *x, s32 c) { return gDuel_aCardRecords[x->record[c]].card_id; }
 
 static s32 better(const RitualSearch *x)
 {
@@ -197,14 +198,14 @@ static s32 extended_match(const TablesRitualRule *rule, DuelRitualResult *out)
     x.free_zone = -1;
     if (rule->from != TABLES_TRIBUTES_HAND)
         for (i = 0; i < DUEL_FIELD_ROW_SIZE; i++)
-            if (D_801A7AD8[base + DUEL_FIELD_ROW_SIZE + i].flags & DUEL_CARD_FLAG_OCCUPIED) {
+            if (gDuel_aCardRecords[base + DUEL_FIELD_ROW_SIZE + i].status.f.flags & DUEL_CARD_FLAG_OCCUPIED) {
                 x.record[x.candidates] = (s16)(base + DUEL_FIELD_ROW_SIZE + i);
                 x.hand_slot[x.candidates++] = -1;
             }
     if (rule->from != TABLES_TRIBUTES_FIELD)
         for (i = 0; i < HAND_SIZE; i++) {
-            DuelCardRecord *card = &D_801A7AD8[base + i];
-            if (gDuel_aSideStates[side].hand[i] >= 0 && (card->flags & DUEL_CARD_FLAG_OCCUPIED) &&
+            DuelCardRecord *card = &gDuel_aCardRecords[base + i];
+            if (gDuel_aSideStates[side].hand[i] >= 0 && (card->status.f.flags & DUEL_CARD_FLAG_OCCUPIED) &&
                 Cards_IsMonsterType(Cards_Type(card->card_id))) {
                 x.record[x.candidates] = (s16)(base + i);
                 x.hand_slot[x.candidates++] = (s8)i;
@@ -213,8 +214,8 @@ static s32 extended_match(const TablesRitualRule *rule, DuelRitualResult *out)
     /* The first free monster zone, left to right as the side sees its
      * field (its block of the grid: its monsters are the third row). */
     for (i = 0; i < DUEL_FIELD_ROW_SIZE && x.free_zone < 0; i++) {
-        s32 record = gDuel_abFieldGridCardRecordIndices[side * DUEL_FIELD_SIDE_GRID_SLOT_COUNT + 2 * DUEL_FIELD_ROW_SIZE + i];
-        if (!(D_801A7AD8[record].flags & DUEL_CARD_FLAG_OCCUPIED)) x.free_zone = record;
+        s32 record = gDuel_abFieldGridCardRecordIndices.flat[side * DUEL_FIELD_SIDE_GRID_SLOT_COUNT + 2 * DUEL_FIELD_ROW_SIZE + i];
+        if (!(gDuel_aCardRecords[record].status.f.flags & DUEL_CARD_FLAG_OCCUPIED)) x.free_zone = record;
     }
     for (j = 0; j < rule->count; j++) x.order[j] = j;
     for (i = 0; i < rule->count - 1; i++)
@@ -261,7 +262,7 @@ s32 Duel_RitualSpend(void)
 {
     s32 j, zone = active.zone, side = gDuel_bActiveSide != 0, hand_record = -1, on_field = 0;
     for (j = 0; j < active.count; j++) {
-        DuelCardRecord *card = &D_801A7AD8[active.record[j]];
+        DuelCardRecord *card = &gDuel_aCardRecords[active.record[j]];
         if (active.hand_slot[j] < 0) {
             DuelCard_DeactivateRecord(card);
             on_field++;
@@ -281,7 +282,7 @@ s32 Duel_RitualSpend(void)
      * the deck card of the first of them: the effect writes the result's id
      * into the zone's deck card and sets the zone up from it, as it does
      * with the field tribute whose zone it takes. */
-    if (!on_field && hand_record >= 0) D_801A7AD8[zone].data = D_801A7AD8[hand_record].data;
+    if (!on_field && hand_record >= 0) gDuel_aCardRecords[zone].data = gDuel_aCardRecords[hand_record].data;
     Duel_RitualEnd();
     return zone;
 }
@@ -472,9 +473,9 @@ s32 Duel_CheckRitual(DuelRitualResult *out, s32 ritualId)
         int a, b, d, x, y;
         i = DUEL_FIELD_ROW_SIZE;
         if (gDuel_bActiveSide != 0) i = DUEL_CARD_SIDE_RECORD_COUNT + DUEL_FIELD_ROW_SIZE;
-        c = &D_801A7AD8[i];
+        c = &gDuel_aCardRecords[i];
         for (i = 0; i < DUEL_FIELD_ROW_SIZE; i++)
-            cands[i] = (c[i].flags & DUEL_CARD_FLAG_OCCUPIED) ? &c[i] : 0;
+            cands[i] = (c[i].status.f.flags & DUEL_CARD_FLAG_OCCUPIED) ? &c[i] : 0;
 
         /* Decide the tribute slots in specificity order. A named card is
          * always reserved before a broad rule; otherwise the rule with more
@@ -545,7 +546,7 @@ s32 Duel_CheckRitual(DuelRitualResult *out, s32 ritualId)
             if (out != 0) {
                 for (i = 0; i < DUEL_RITUAL_TRIBUTE_COUNT; i++)
                     out->tribute_objects[i] = found[i]->object;
-                out->field_0C = 0;
+                out->terminator = 0;
             }
             return conditional_result;
         }
@@ -560,7 +561,7 @@ s32 Duel_CheckRitual(DuelRitualResult *out, s32 ritualId)
     if (ruled == 0) {
         return 0;
     }
-    p = ruled > 0 ? own : gDuel_awRitualData;
+    p = ruled > 0 ? own : gDuel_awRitualData.recipe_words;
 #else
     p = gDuel_awRitualData.recipe_words;
 #endif

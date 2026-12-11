@@ -208,7 +208,11 @@ void NameEntry_LoadPackageStage(FileTransferDescriptor *object, s32 mode)
         /* Kept for the same reason: a plain member store reschedules the
            LoadImage2 setup. */
         *(u16 *)&object->rect.y = 0xF0;
+#ifdef MEMORIES_PC
+        k = (s32)gFile_TransferBufferBase;
+#else
         k = gFile_TransferBufferBase;
+#endif
         object->rect.x = hun;
         object->rect.w = hun;
 #endif

@@ -98,14 +98,14 @@ void SD_ResetMusicState(void) {
 void AudioReplace_StateLoaded(void) {
     s32 id = -1;
 
-    if (g_SDValue != 0 && g_SDValue->field_157E == 0 &&
-        (g_SDValue->flags_0040 & 0x80)) {
-        id = (u16)g_SDValue->field_157C;
+    if (g_SDValue != 0 && g_SDValue->s_wSD_SEQ_ACCESS == 0 &&
+        (g_SDValue->s_wSD_STATUS & 0x80)) {
+        id = (u16)g_SDValue->s_wSD_OPEN_SEQUENCE_COMMAND;
     }
     if (gSD_pSecondaryState != 0) {
-        AudioReplace_MusicLevel((s16)gSD_pSecondaryState->field_0514,
-                                (s16)gSD_pSecondaryState->field_0516,
-                                g_SDValue != 0 ? g_SDValue->field_0044 : 0);
+        AudioReplace_MusicLevel((s16)gSD_pSecondaryState->master_level_left,
+                                (s16)gSD_pSecondaryState->master_level_right,
+                                g_SDValue != 0 ? g_SDValue->s_wSD_SMF_MIXER_OUT : 0);
     }
     AudioReplace_Reset(id);
 }

@@ -318,7 +318,7 @@ void BuildDeck_InitScreen(BuildDeckTransitionState *base, u16 *deck, u16 *other,
  * on the PC port, whose two panes have room for more cards
  * (card_constants.h) and live in src/pc/game/card_storage.c. */
 #ifdef MEMORIES_PC
-extern u8 gBuildDeck_aWorkspace[];
+extern BuildDeckTransitionState gBuildDeck_aWorkspace[2];
 #define BUILD_DECK_WORKSPACE(console) gBuildDeck_aWorkspace
 #else
 #define BUILD_DECK_WORKSPACE(console) (console)

@@ -11,8 +11,12 @@
 #define DUEL_EFFECT_ENTRY_STORAGE_TYPE DuelEffectEntry
 #define DUEL_EFFECT_ENTRY_STORAGE_COUNT DUEL_EFFECT_ENTRY_COUNT
 #endif
+#ifndef MEMORIES_PC
+/* The PC port reaches the table in use through duel_effect_states.h's
+ * gDuelEffect_aEntries macro instead. */
 extern DUEL_EFFECT_ENTRY_STORAGE_TYPE
     gDuelEffect_aEntries[DUEL_EFFECT_ENTRY_STORAGE_COUNT];
+#endif
 
 /* The shared compaction-request word. DuelEffect_ProcessEntries clears it
  * before invoking entry handlers; DisplayObjectFade_ReleaseChannel raises it.

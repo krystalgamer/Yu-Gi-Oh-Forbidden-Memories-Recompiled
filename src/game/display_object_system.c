@@ -482,7 +482,7 @@ void DisplayObject_RenderSpriteSheetList(void) {
                 DisplayObject_UpdateCommandStream(data);
 #ifdef MEMORIES_PC
                 /* A mod's "ui" draws some of the duel's pictures itself. */
-                if (!DuelUi_RenderObject((DisplayObject *)q, (s32)t[p->ot_index], (s16)p->field_14))
+                if (!DuelUi_RenderObject(data, (s32)gGraphics_apOrderingTables[object->ot_index], (s16)object->ot_depth))
 #endif
                 DisplayObject_RenderSpriteSheet(
                     data, gGraphics_apOrderingTables[object->ot_index],
@@ -1903,6 +1903,14 @@ void DisplayObject_SubmitPacket(SpritePrim *sprite, void *packet, GsOT *ot, s32 
 }
 
 #ifdef MEMORIES_PC
+/* Scratchpad work areas: the four quad vertices at 0x1F800300, the
+ * RotAverageNclip4 depth/flag results at 0x1F8002E0, and the DivideFT4
+ * inputs - its DIVPOLYGON4 at 0x1F800000, the color at 0x1F800280 and the
+ * four texture coordinates from 0x1F800290. */
+#define SCRATCH_VERTEX(i) ((SVECTOR *)SCRATCHPAD_ADDR(0x1F800300) + (i))
+#define GS_OT_VIEW(ordering_table) ((GsOT *G32)(ordering_table))
+#define POLY_FT4_VIEW(packet) ((POLY_FT4 *)(packet))
+
 /* See display_object_packet_submit.h. The default case above, from its
  * vertices on, for a quad whose texels the caller already chose: the same
  * scratchpad vertices relative to `origin`, the same RotAverageNclip4 under

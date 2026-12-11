@@ -79,7 +79,7 @@ typedef char DuelCardRecord_stat_modifier_offset_must_be_0x12[
 ];
 #ifdef MEMORIES_PC
 typedef char DuelCardRecord_defense_modifier_offset_must_be_0x1A[
-    DUEL_CARD_RECORD_OFFSET(DuelCardRecord, defense_modifier) == 0x1A ? 1 : -1
+    OFFSETOF(DuelCardRecord, defense_modifier) == 0x1A ? 1 : -1
 ];
 #endif
 typedef char DuelCardRecord_terrain_modifier_offset_must_be_0x14[

@@ -3759,7 +3759,7 @@ void Text_HandleCampaignFlagCommand(DuelEffectChannel *object)
             u8 **cursor = &object->streams[object->stream_index];
 
 #ifdef MEMORIES_PC
-            *cursor = (s32)Text_Retarget((u8 *G32)*cursor, target);
+            *cursor = Text_Retarget((u8 *G32)*cursor, target);
 #else
             *cursor = (u8 *)(((u32)*cursor & TEXT_STREAM_CURSOR_HIGH_MASK) | target);
 #endif
@@ -4447,7 +4447,7 @@ void TextBox_UpdateChannels(void)
             if (idx >= 0) {
 #ifdef MEMORIES_PC
                 /* An added glyph talks like its retail letter (glyphs.h). */
-                kind = table[Glyphs_Base(idx)].hi & 7;
+                kind = table[Glyphs_Base(idx)].halves.upper & 7;
 #else
                 kind = table[idx].halves.upper & 7;
 #endif
@@ -4941,7 +4941,12 @@ void DuelEffect_UpdateGlyphFadeOut(EuropeanDuelEffectEntry *record)
  * US build; the European builds place the battle models right after
  * gText_aChannels instead. A regional wrapper selects its own entry record
  * and count through DUEL_EFFECT_ENTRY_STORAGE_TYPE/COUNT. */
+#ifndef MEMORIES_PC
+/* The PC port names the table in use through duel_effect_states.h's
+ * gDuelEffect_aEntries macro (pc/text/entry_layout.h); the US one stays at
+ * its retail address, pinned by src/pc/text/entry_layout.c's reference. */
 DUEL_EFFECT_ENTRY_STORAGE_TYPE gDuelEffect_aEntries[DUEL_EFFECT_ENTRY_STORAGE_COUNT];
+#endif
 AnimatedBattleModelProperties gMain_aAnimatedBattleModels[2];
 
 #ifndef DUEL_EFFECT_PROCESS_ENTRY_TYPE

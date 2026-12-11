@@ -750,7 +750,7 @@ s32 Main_RunFrontendLoop(void) {
 #ifdef MEMORIES_PC
                     /* A mod's "title" may go straight to the title. */
                     if (TitleScreen_SkipMovie()) {
-                        D_8009B428 = 1;
+                        gMain_bFrontendPhase = 1;
                         continue;
                     }
 #endif

@@ -9,6 +9,13 @@
 #include "file_transfer.h"
 #include "../ygo_types.h"
 
+#define CARD_GRID_SECTION_SIDE_LENGTH 10
+#define CARD_GRID_SECTIONS_PER_ROW 2
+#define CARD_GRID_SECTION_CARD_COUNT \
+    (CARD_GRID_SECTION_SIDE_LENGTH * CARD_GRID_SECTION_SIDE_LENGTH)
+#define CARD_GRID_SECTION_ROW_CARD_COUNT \
+    (CARD_GRID_SECTION_CARD_COUNT * CARD_GRID_SECTIONS_PER_ROW)
+
 /* How many section rows the grid has: the four that hold the disc's 722
  * cards, or on the PC port as many as the cards this run has need
  * (card_constants.h). */
@@ -24,20 +31,6 @@ int Cards_LibraryEntryCount(void);
 #endif
 #define CARD_GRID_ROW_COUNT \
     (CARD_GRID_SECTION_ROW_COUNT * CARD_GRID_SECTION_SIDE_LENGTH)
-#ifdef MEMORIES_PC
-/* Wider on the PC port, whose grid can run past 127 rows; defined in
- * src/pc/game/card_storage.c. */
-extern s16 gCardGrid_bCursorColumn;
-extern s16 gCardGrid_bCursorRow;
-#else
-#include "../port_ptr.h"
-
-#define CARD_GRID_SECTION_SIDE_LENGTH 10
-#define CARD_GRID_SECTIONS_PER_ROW 2
-#define CARD_GRID_SECTION_CARD_COUNT \
-    (CARD_GRID_SECTION_SIDE_LENGTH * CARD_GRID_SECTION_SIDE_LENGTH)
-#define CARD_GRID_SECTION_ROW_CARD_COUNT \
-    (CARD_GRID_SECTION_CARD_COUNT * CARD_GRID_SECTIONS_PER_ROW)
 
 /* The card grid's cursor position.
  *
@@ -57,6 +50,12 @@ extern s16 gCardGrid_bCursorRow;
  * explicit `(s8)` cast, s8 with the cast, and s8 without it all produce the
  * same instructions. Both sources now take the last of those.
  */
+#ifdef MEMORIES_PC
+/* Wider on the PC port, whose grid can run past 127 rows; defined in
+ * src/pc/game/card_storage.c. */
+extern s16 gCardGrid_bCursorColumn;
+extern s16 gCardGrid_bCursorRow;
+#else
 extern s8 gCardGrid_bCursorColumn;
 extern s8 gCardGrid_bCursorRow;
 #endif
