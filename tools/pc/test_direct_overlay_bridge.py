@@ -50,12 +50,14 @@ def shared_bank(sanitize):
 
 def duel_effect(sanitize):
     validate_declaration('DuelEffect_DispatchRequest',
-        'declare void @DuelEffect_DispatchRequest(i16 noundef signext, i16 noundef signext, i32 noundef, ptr noundef)')
+        'declare void @DuelEffect_DispatchRequest(i32 noundef, i32 noundef, ptr noundef, ptr noundef)')
     out = ROOT / 'tmp/duel-effect-bridge'
     out.mkdir(parents=True, exist_ok=True)
     bridge = out/'bridge.c'
     bridge.write_text(emit_bridge('DuelEffect_DispatchRequest'))
-    flags = ['-O2', '-w', '-DMEMORIES_PC', '-fms-extensions', '-Isrc',
+    # The Psy-Q headers declare their C under LANGUAGE_C, as the game build
+    # defines it (duel_effect_object_pool.h reaches kernel.h's DIRENTRY).
+    flags = ['-O2', '-w', '-DMEMORIES_PC', '-D_LANGUAGE_C', '-DLANGUAGE_C', '-fms-extensions', '-Isrc',
              '-isysroot', str(sdk_path())]
     if sanitize:
         flags += ['-fsanitize=address,undefined', '-fno-omit-frame-pointer']

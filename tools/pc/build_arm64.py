@@ -579,16 +579,10 @@ def generate_function_tables(
         if r["name"] in linked_defs | set(stubs)
     ]
     mapped += [(a, n, 0, 0) for a, n in bridges if n in linked_defs]
-    # The typed effect bridge includes the request header, which already
-    # declares these functions. Do not redeclare them with erased signatures.
+    # The typed effect bridge declares the native control it calls. Do not
+    # redeclare it with an erased signature.
     typed_declarations = (
-        {
-            "DuelEffect_AllocateRequest",
-            "DuelEffect_CreateRequest",
-            "DuelEffect_FindFreeRequest",
-            "DuelEffect_UpdateRequests",
-            "Memories_DuelEffectControl",
-        }
+        {"Memories_DuelEffectControl"}
         if "DuelEffect_DispatchRequest" in direct_overlay_bridges
         else set()
     )
