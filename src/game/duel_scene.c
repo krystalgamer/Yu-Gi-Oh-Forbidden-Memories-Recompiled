@@ -10493,7 +10493,7 @@ void Duel_UpdateCardPickCursor(DuelSelectionRecord *o) {
  * the game ever produces index 15, and widening the array would change the
  * bytes. */
 
-void (*gDuel_apfnSceneStateHandler[])(void) = {
+void (*TRANSLATED_G32 gDuel_apfnSceneStateHandler[])(void) = {
     DuelScene_UpdateEffectPreview,
     DuelScene_UpdateStartup,
     DuelScene_UpdateDrawPhase,
@@ -11925,7 +11925,7 @@ void DuelEffect_ApplyStatPenalty(void) {
 
 /* Initialized data this unit owns at 0x80090A5C: two handlers per effect group, in group
    order. */
-DuelEffectHandler gDuelEffect_apfnGroupHandler
+DuelEffectHandler TRANSLATED_G32 gDuelEffect_apfnGroupHandler
     [DUEL_EFFECT_GROUP_COUNT * DUEL_CARD_EFFECT_HANDLERS_PER_GROUP] = {
     DuelEffect_ClearCardEffect, DuelEffect_ClearCardEffect,
     DuelEffect_ClearCardEffect, DuelEffect_ApplyTerrain,

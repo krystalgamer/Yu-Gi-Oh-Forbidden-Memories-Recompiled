@@ -2203,7 +2203,7 @@ void BuildDeck_UpdatePaneTransition(BuildDeckTransitionState *state)
 
    The glyph nibble patterns and colour masks follow it. Only Japan's text
    renderer reads them (DuelEffect entries), but every image carries them. */
-void (*gBuildDeck_apfnStepHandlers[])(BuildDeckTransitionState *) = {
+void (*TRANSLATED_G32 gBuildDeck_apfnStepHandlers[])(BuildDeckTransitionState *) = {
     BuildDeck_UpdatePaneTransition,
     BuildDeck_UpdatePaneTransition,
     BuildDeck_UpdateChestPaneInput,

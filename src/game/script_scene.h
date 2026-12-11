@@ -227,7 +227,7 @@ extern u16 gScript_EventState;
 
 /* Keep unsized: the normal runner masks to five bits, while the text bridge
  * uses the raw current-command low byte. The NA initializer has 23 entries. */
-extern ScriptCommandHandler gScript_apfnCommandHandlers[];
+extern ScriptCommandHandler TRANSLATED_G32 gScript_apfnCommandHandlers[];
 extern SceneScriptRecordCallback TRANSLATED_G32 gSceneScript_RecordCallbacks[];
 
 /* Script_OpShowMenu selects element 0 or 1 from gDisplayEffect_aMenuRecords using operand bit

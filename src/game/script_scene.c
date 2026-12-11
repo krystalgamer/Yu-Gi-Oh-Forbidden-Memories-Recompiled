@@ -1416,7 +1416,7 @@ void Script_OpWait(void)
  * than implying every masked value is valid.
  */
 
-ScriptCommandHandler gScript_apfnCommandHandlers[] = {
+ScriptCommandHandler TRANSLATED_G32 gScript_apfnCommandHandlers[] = {
     Script_OpHalt,
     Script_OpLoadImageScene,
     Script_OpShowDialog,
@@ -1721,7 +1721,7 @@ void Campaign_LoadScenePackage(s16 scene_index)
  * its display object, the two arguments SceneScript_UpdateSlots passes.
  */
 
-SceneScriptRecordCallback gSceneScript_RecordCallbacks[] = {
+SceneScriptRecordCallback TRANSLATED_G32 gSceneScript_RecordCallbacks[] = {
     SceneScript_NoOpRecordCallback,
     SceneScript_UpdateColorPulse,
 };

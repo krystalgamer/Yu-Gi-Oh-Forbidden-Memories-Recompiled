@@ -827,7 +827,7 @@ char gMemCardDialog_FileNameBuffer[32];
  * an unmasked byte index, so the array stays unsized for the same reason as
  * the command table above. */
 
-void (*gMemCardDialog_apfnSteps[])(void) = {
+void (*TRANSLATED_G32 gMemCardDialog_apfnSteps[])(void) = {
     MemCardDialog_StepLoad,
     MemCardDialog_StepLoadUnprompted,
     MemCardDialog_StepSave,

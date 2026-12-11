@@ -14,7 +14,7 @@ extern char gFile_szDiscMovieStrPath[20];
 extern char gFile_szDiscSdSeDatPath[20];
 extern char gFile_szDiscSdBgmDatPath[20];
 extern char gFile_szDiscMasterXaPath[20];
-extern char *gFile_apszName[8];
+extern char *TRANSLATED_G32 gFile_apszName[8];
 
 /* Model archive paths used directly by Model_LoadMonsterMerge. */
 extern const u8 gModel_szSuMrgPath[];

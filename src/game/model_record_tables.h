@@ -8,7 +8,7 @@
    table and the corner table, declared here so the source that defines
    them and the three that read them cannot drift apart. */
 struct DisplayObject;
-extern s32 (*gDisplayObjectStream_apfnCommandHandlers[])(struct DisplayObject *, const u8 *);
+extern s32 (*TRANSLATED_G32 gDisplayObjectStream_apfnCommandHandlers[])(struct DisplayObject *, const u8 *);
 extern u8 gModel_abBackgroundRecords[];
 
 /* gModel_aShadowFanSteps: eight x/z direction pairs in Q12, one per 45

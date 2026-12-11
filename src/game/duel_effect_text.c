@@ -4060,7 +4060,7 @@ s16 gText_PumpedGlyphIndex;
  * exceed that bound, so the public declaration remains unsized.
  */
 
-TextBoxStateCallback gTextBox_apfnStateCallbacks[] = {
+TextBoxStateCallback TRANSLATED_G32 gTextBox_apfnStateCallbacks[] = {
     Dialog_UpdateChoice,
     Dialog_UpdateChoice,
     Text_CompletePageAdvance,

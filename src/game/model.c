@@ -21,7 +21,7 @@
 #endif
 #include "../port_ptr.h"
 
-ModelBackgroundRecord *gModel_pBackgroundRecord =
+ModelBackgroundRecord *TRANSLATED_G32 gModel_pBackgroundRecord =
     (ModelBackgroundRecord *)gModel_abBackgroundRecords;
 u16 gModel_wProjectionDistance = 0x012C;
 s16 gModel_wBackgroundScrollX = 0;

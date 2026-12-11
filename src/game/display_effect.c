@@ -790,7 +790,7 @@ void DisplayEffect_UpdatePortraitTransition(MenuRecord *record)
  * callback state and passes the root and slot; each step reads the root
  * through its own MenuRecord view and ignores the slot. */
 
-void (*gDisplayEffect_apfnSteps[])(MenuRecord *) = {
+void (*TRANSLATED_G32 gDisplayEffect_apfnSteps[])(MenuRecord *) = {
     DisplayEffect_FinishStepWhenIdle,
     DisplayEffect_FinishStepWhenIdle,
     DisplayEffect_UpdateResourceAcquisition,

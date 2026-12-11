@@ -858,7 +858,7 @@ void DebugMenu_ResetEntryState(void)
 
 /* The European build's alternate page has two more entries: the credits and
  * the language editor. */
-void (*gDebugMenu_apfnAlternatePageSteps[])(void) = {
+void (*TRANSLATED_G32 gDebugMenu_apfnAlternatePageSteps[])(void) = {
     DebugMenu_ResetEntryState,
     DebugMenu_UpdateTwoPlayerDuelEntry,
 #ifdef VERSION_EUROPE
@@ -867,7 +867,7 @@ void (*gDebugMenu_apfnAlternatePageSteps[])(void) = {
 #endif
 };
 
-void (*gDebugMenu_apfnPrimaryPageSteps[])(void) = {
+void (*TRANSLATED_G32 gDebugMenu_apfnPrimaryPageSteps[])(void) = {
     DebugMenu_ResetEntryState,
     DebugMenu_EnterMappedMode,       /* 3D */
     DebugMenu_UpdateCampaignEntry,   /* Campaign */

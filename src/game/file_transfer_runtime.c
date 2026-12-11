@@ -81,7 +81,7 @@ u32 _stacksize = 0x00002000;
  * FileTransferDescriptor, which is evidence the offsets alone do not carry.
  * model_graphics_state.c shows a .sdata pointer relocation of this kind
  * surviving the link. */
-FileTransferDescriptor *gFile_ReadyTransferDescriptor
+FileTransferDescriptor *TRANSLATED_G32 gFile_ReadyTransferDescriptor
     = &gFile_PrimaryTransferDescriptor;
 
 static PADDING_VARIABLE(4) = {0};

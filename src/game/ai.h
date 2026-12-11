@@ -256,7 +256,7 @@ typedef char AiSelection_change_position_offset_must_be_0x0B[
 ];
 
 extern s32 gAiScript_aMemory[AI_SCRIPT_MEMORY_COUNT];
-extern AiScriptHandler gAiScript_apfnCommand[];
+extern AiScriptHandler TRANSLATED_G32 gAiScript_apfnCommand[];
 extern AiActiveCard gDuel_aActiveCards[];
 
 void AiScript_Init(u8 *script);

@@ -92,7 +92,7 @@ extern u8 gDialog_bChoiceControl;
 
 extern u16 gDuelEffect_awEntryRangeBoundaries[];
 
-extern TextBoxStateCallback gTextBox_apfnStateCallbacks[];
+extern TextBoxStateCallback TRANSLATED_G32 gTextBox_apfnStateCallbacks[];
 
 /* Expand through the existing Japanese native-name adapter as well. */
 #define gTextBox_apfnStateCallbacks gTextBox_apfnStateCallbacks

@@ -516,7 +516,7 @@ void DisplayObject_RenderSpriteSheetList(void) {
  * So this array is declared sized, unlike the other three, because the size
  * is established rather than assumed. */
 
-void (*gDisplayObject_ListRenderers[DISPLAY_OBJECT_LIST_COUNT])(void) = {
+void (*TRANSLATED_G32 gDisplayObject_ListRenderers[DISPLAY_OBJECT_LIST_COUNT])(void) = {
     DisplayObject_RunUpdateCallbackList,
     DisplayObject_RenderSpriteList,
     DisplayObject_RenderSpriteSheetList,
@@ -1415,7 +1415,7 @@ void DisplayObject_RenderSpriteSheet(DisplayObject *object, GsOT *ordering_table
    The background records and shadow fan steps that follow it in this image
    belong to model_background_records.c: Japan links the movie-stream and
    model-effect data between the two. */
-s32 (*gDisplayObjectStream_apfnCommandHandlers[])(DisplayObject *, const u8 *) = {
+s32 (*TRANSLATED_G32 gDisplayObjectStream_apfnCommandHandlers[])(DisplayObject *, const u8 *) = {
     DisplayObjectStream_Stop,
     DisplayObjectStream_ResetOffset,
     DisplayObjectStream_Noop,
@@ -1431,7 +1431,7 @@ void DisplayObjectStream_ReadNextCommand(
 {
     u8 *p;
     s32 op;
-    s32 (**table)(DisplayObject *, const u8 *);
+    s32 (*TRANSLATED_G32 *table)(DisplayObject *, const u8 *);
     s32 value;
 
     p = object->field_50.current + (u16)object->field_58.stream.command_offset;

@@ -45,7 +45,7 @@ char gFile_szDiscSdSeDatPath[20] = "\\DATA\\SD_SE.DAT;1";
 char gFile_szDiscSdBgmDatPath[20] = "\\DATA\\SD_BGM.DAT;1";
 char gFile_szDiscMasterXaPath[20] = "\\DATA\\MASTER.XA;1";
 
-char *gFile_apszName[8] = {
+char *TRANSLATED_G32 gFile_apszName[8] = {
     gFile_szDiscWaMrgPath,
     gFile_szDiscSuMrgPath,
     gFile_szDiscModelMrgPath,
