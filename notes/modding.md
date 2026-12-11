@@ -2008,9 +2008,9 @@ decorative backdrop is affected, and only in that one screen.
 How it is done: the three retail call sites each ask one place
 (`src/pc/cards/card_layout.c`'s `CardLayout_Get`/`CardLayout_FullBleed`/
 `CardLayout_IsSpell`) for an element's place instead of carrying a mod's
-logic themselves -- `src/game/func_80028B08.c` (title, stats, stars,
-attribute, art, frame), `src/game/func_800283F4.c` (the description box,
-always left visible today) and `src/game/duel_effect_resource_setup.c`'s
+logic themselves -- `src/game/card_preview.c` (`CardLayout_*`: title, stats, stars,
+attribute, art, frame), `src/game/duel_effect_states.c` (`DuelEffect_UpdateCardViewerState`: the description box,
+always left visible today) and `src/game/card_preview.c`'s
 `func_800291E0` (the frame's own list membership). Each of the first two
 call `CardLayout_SetCard` with the card it is about to draw before asking
 for anything else -- its frame kind is `Cards_FrameColor` if a mod gave the

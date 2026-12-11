@@ -29,7 +29,7 @@ Small windows clip long names with an ellipsis. No additional assets needed.
 ## Rules and mods
 
 The preview and gameplay share `CardRules_Fusion` and `CardRules_Equip` in
-`src/game/duel_card_checks.c`. Queries read the current disc tables, manifest
+`src/game/duel_scene.c`. Queries read the current disc tables, manifest
 fusion/equip rules and card definitions, including cards beyond id 722,
 base-card inheritance, removals and load-order overrides. Retail's odd-count
 fusion table behaviour (including accidental fusions) is preserved.

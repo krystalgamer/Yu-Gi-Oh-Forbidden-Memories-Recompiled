@@ -38,7 +38,7 @@ SHA-256:
 **Correction (2026-10-08): phase 11 is the duel board's 3D model.** It is an
 HMD (its first word holds the size rather than the usual `0x50`) of 78 lit,
 fogged triangles and 64 quads, drawn as model slot 2 every frame by
-`Duel_DrawFieldCards` (`src/game/func_800164FC.c`). The consumer is this call:
+`Duel_DrawFieldCards` (`src/game/duel_scene.c`). The consumer is this call:
 
 ```c
 Model_LoadSlot(2, gRuntime_pSharedWorkBase, 0x63000, 4);

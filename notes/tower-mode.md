@@ -172,7 +172,7 @@ Written wrong (a word that is not one of those, a number that is not one), the
 tower stays locked, so nothing opens by mistake; the Mods window says why.
 
 **The ending, in the save.** `Main_RunCredits`
-(`src/game/main_run_credits.c`, `0x8002DA1C`) begins the ending by setting the
+(`src/game/main_mode_runners.c`, `0x8002DA1C`) begins the ending by setting the
 low two bits of the save block's byte `0x3DE` (`save_state->field_3DE |= 3`,
 `SAVE_DATA_CREDITS_FLAGS_OFFSET` in `save_data.h`), parking
 `campaign_scene_index` at `0x30` and clearing the story flags `0x20`-`0x11F`,
@@ -210,7 +210,7 @@ condition of its own.
 
 **The rules are the game's own checks.** `no_fusions` and `no_equips` are
 answered in `CardRules_Fusion` / `CardRules_Equip` and in `Duel_CheckFusion` /
-`Duel_CheckEquip` (`src/game/duel_card_checks.c`), which the player's card
+`Duel_CheckEquip` (`src/game/duel_scene.c`), which the player's card
 placement, the CPU's planning (`Ai_CompleteFusion`, `AiScript_FindEquipTarget`
 and `ai_turn_action.c`) and the fusion helper all ask: a fusion of the
 player's fails as an unmatched pair fails, and the CPU never plans one. A code
@@ -544,10 +544,10 @@ campaign's characters.
 | `src/pc/tower/tower_screen.c` | the screen: its steps, text, a story's stage in the game's codes, the duel's arming and its result |
 | `src/pc/tower/tower_art.c` | a story's PNGs made into the game's pictures (a scene record, a character's sheet and parts bank) |
 | `src/pc/game/zz_tower_storage.c` | `gTower`, and what only game code reaches: the box's layout reset, the title's wall, the stage up and down, a mod's scene put in VRAM, a mod's character in the cache |
-| `src/game/script_image_objects.c`, `display_effect_resource_setup.c` | the two hooks (`#ifdef MEMORIES_PC`): a mod's scene id, a mod's character |
+| `src/game/script_scene.c`, `display_effect.c` | the two hooks (`#ifdef MEMORIES_PC`): a mod's scene id, a mod's character |
 | `src/pc/guest/state.c`, `src/pc/platform/title_jump.c`, `menu.c`, `src/pc/debug/cheats.c`, `src/pc/cards/drops.c` | the rules of the run: save states, the Debug jumps, the Cheats menu and the cards a win asking the tower (`Tower_Guard`, `Tower_CheatsOff`, `Tower_CardDrops`) |
 | `src/game/main_mode_runners.c` | mode 13, the game's unused developer-mode slot, runs the tower's screen; `Main_Loop` and the mode table stay the game's, so older save states still load |
-| `src/game/main_apply_menu_selection.c` | the button's choice (12, none of the game's) |
+| `src/game/main_mode_runners.c` | the button's choice (12, none of the game's) |
 | `src/pc/platform/title_config.c`, `title_menu.c` | the button, the action, dimmed while locked |
 
 Every step the screen takes is logged with `MEMORIES_TRACE=mods`

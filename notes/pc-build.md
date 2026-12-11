@@ -1132,7 +1132,7 @@ include from outside the overlays, `src/game`, `src/psyq`, `src/types.h`,
 `src/port_ptr.h`, `src/pc/overlays/model_stale_locals.h` and the forced
 `src/pc/compat/pgxp_game.h`, computed from the includes, and the texture
 packing's sources `src/game/model_texture_upload.c` and
-`src/game/func_80059A50.c`, since the gaps after a header are labelled
+`src/game/model_scene_runtime.c` (`ModelTexture_PackPageClutCopy`), since the gaps after a header are labelled
 `unread` because of the fields it reads); the lines also record the check
 compiler's version, reported when another one runs, not a failure.
 `model_gate.py mod-migrate` gives each changed span word its label in the
@@ -4932,7 +4932,7 @@ had.
 Library opens: every card but the variants, in card order. A cell is then a
 card by `Cards_LibraryEntry(cell)`, and the grid's rows follow
 `Cards_LibraryEntryCount()` in place of the card count
-(`src/game/card_grid.h`). The grid's cursor (`Library_GetGridCursorCardId`),
+(`src/game/library.c`). The grid's cursor (`Library_GetGridCursorCardId`),
 its drawing (`Library_DrawCardGrid`), the panels past the disc's and the
 heading's total ask the same two functions, each in a `MEMORIES_PC` block; the
 retail branches are as they were. With the variants folded and no other card
@@ -5417,7 +5417,7 @@ bit-identical. How (details in `src/pc/guest/state.h`):
 
 The port does not use memory cards for saving. Every load and save the game
 asks for goes through `MemCardDialog_Request` / `MemCardDialog_Poll`
-(`src/game/mem_card_dialog_runtime.c`); under `MEMORIES_PC` those hand the
+(`src/game/mem_card.c`); under `MEMORIES_PC` those hand the
 request to the save slot menu (`src/pc/saves/save_menu.c`) instead of the
 card dialog. The menu is drawn in the overlay (`debug/hud.c` calls
 `SaveMenu_Draw`), is driven by the game pad (Cross picks, Circle backs out,
@@ -5635,7 +5635,7 @@ address is; say what was read and what was observed working, not just the
 name.
 
 Shared-source guards added for the host compiler (GCC 16):
-`src/game/graphics_frame.h` / `graphics_frame_buffer.h` / `main_init.c` (an
+`src/game/main.h` / `graphics_frame_buffer.h` (an
 array of incomplete type is declared after the layout instead),
 `src/psyq/stdarg.h` (compiler builtins), `src/psyq/inline_c.h` (native GTE
 macros). The build also defines `_LANGUAGE_C`/`LANGUAGE_C`, which the MIPS
