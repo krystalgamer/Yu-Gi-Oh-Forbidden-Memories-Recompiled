@@ -79,7 +79,7 @@
 #include "pc/mods/modapi.h"
 
 #include "game/input.h"
-#include "game/main_menu_selection.h"
+#include "game/main_mode_runners.h"
 #include "game/ordering_tables.h"
 #include "overlays/main_menu/frontend.h"
 
@@ -307,7 +307,7 @@ static int s_ui_recent;
 
 static GsOT *table(void)
 {
-    return D_800E9D90[OT_INDEX];
+    return gGraphics_apOrderingTables[OT_INDEX];
 }
 
 static void quad(int x, int y, int w, int h, u8 r, u8 g, u8 b, unsigned pri)
@@ -617,7 +617,7 @@ static void prompt_open(void)
 static void leave_to_title(void)
 {
     SD_SEPlay(SE_BACK, 0xFF, 0);
-    D_80184595 = 1;
+    gMainMenu_bBackRequested = 1;
     ((void (*)(s32))orig_transition)(1);
 }
 
@@ -640,7 +640,7 @@ static int port_screen_open(void)
  * the wheel on a mode-select row is the leave starting. */
 static void transition(s32 mode)
 {
-    const int leaving = mode == 1 && D_80184595 != 0 &&
+    const int leaving = mode == 1 && gMainMenu_bBackRequested != 0 &&
                         gMain_bMenuID >= FIRST_MODE_ROW;
 
     /* A leave that begins while one of the port's own overlays is up came
@@ -652,7 +652,7 @@ static void transition(s32 mode)
         return;
     }
     if (leaving && (port_ui_open() || s_ui_recent > 0)) {
-        D_80184595 = 0;
+        gMainMenu_bBackRequested = 0;
         return;
     }
 
@@ -660,7 +660,7 @@ static void transition(s32 mode)
         ((void (*)(s32))orig_transition)(mode);
         return;
     }
-    D_80184595 = 0;
+    gMainMenu_bBackRequested = 0;
     prompt_open();
     if (host->log_enabled(host)) {
         host->log(host, "menu-back-confirm: asking, row %u", (unsigned)gMain_bMenuID);
@@ -676,19 +676,19 @@ static void update_pads(void)
     ((void (*)(void))orig_pads)();
     s_pad_taken = s_open;
     if (s_pad_taken) {
-        s_pad_pressed = gInput_wPad1Pressed;
-        s_pad_repeat = gInput_wPad1Repeat;
-        gInput_wPad1Pressed = 0;
-        gInput_wPad1Repeat = 0;
+        s_pad_pressed = gInput_awPadPressed[0];
+        s_pad_repeat = gInput_awPadRepeat[0];
+        gInput_awPadPressed[0] = 0;
+        gInput_awPadRepeat[0] = 0;
     }
 }
 
 static s32 update_frontend(void)
 {
     /* the words as the rest of the frame sees them, put back after */
-    const u16 seen_pressed = gInput_wPad1Pressed, seen_repeat = gInput_wPad1Repeat;
+    const u16 seen_pressed = gInput_awPadPressed[0], seen_repeat = gInput_awPadRepeat[0];
     const u16 pressed = s_pad_taken ? s_pad_pressed : seen_pressed;
-    const u16 held = gInput_wPad1Held;
+    const u16 held = gInput_awPadHeld[0];
     int leave = 0;
     s32 result;
 
@@ -742,18 +742,18 @@ static s32 update_frontend(void)
             }
         }
 
-        gInput_wPad1Pressed = 0;
-        gInput_wPad1Held = 0;
-        gInput_wPad1Repeat = 0;
+        gInput_awPadPressed[0] = 0;
+        gInput_awPadHeld[0] = 0;
+        gInput_awPadRepeat[0] = 0;
     }
 
     s_saw_update = 1;
 
     result = ((s32 (*)(void))orig_update)();
 
-    gInput_wPad1Pressed = seen_pressed;
-    gInput_wPad1Held = held;
-    gInput_wPad1Repeat = seen_repeat;
+    gInput_awPadPressed[0] = seen_pressed;
+    gInput_awPadHeld[0] = held;
+    gInput_awPadRepeat[0] = seen_repeat;
     s_pad_taken = 0;
 
     /* Queued here, inside the frame the screen just built, rather than from

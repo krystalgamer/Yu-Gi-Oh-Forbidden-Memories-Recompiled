@@ -24,7 +24,7 @@
  * readies one on the row's first frame, SD_SEPlay starts it at its time. */
 #include "fight_sounds.h"
 #include "game/sound.h"
-#include "game/sound_pending_entries.h"
+#include "game/sound_effect.h"
 #include "game/sound_output_state.h"
 #include <stdarg.h>
 #include <stdio.h>
@@ -171,7 +171,7 @@ static int make_sound(const SDSeqBlock *bank, const u8 *samples, int j, s16 *scr
     if (!rate) {
         return 0;
     }
-    count = decode_adpcm(samples, (size_t)SAMPLE_SECTORS * SECTOR, (size_t)note->field_0006 << 4, scratch, room);
+    count = decode_adpcm(samples, (size_t)SAMPLE_SECTORS * SECTOR, (size_t)note->spu_address_div16 << 4, scratch, room);
     cut = note->timer ? (size_t)note->timer * TICKS_PER_TIMER * rate / TICKS_PER_SECOND : count;
     if (cut < count) {
         fade = rate / RELEASE_DIVISOR;
@@ -217,9 +217,9 @@ void FightSounds_Load(int side, int record_lba, const ModelSlotSoundEntry *entri
     decoded = host->now_us(host);
     bank = (const SDSeqBlock *)data;
     if (read == 1 + SAMPLE_SECTORS && bank->count > 0 && bank->count <= BANK_ENTRIES) {
-        for (i = 0; i < ENTRIES && s->entries[i].frame; i++) {
-            int j = s->entries[i].id & (BANK_ENTRIES - 1); /* as SD_SEPlay masks it */
-            if ((s->entries[i].flags & ENTRY_XA) || s->entries[i].frame >= 32 || !(rows >> s->entries[i].frame & 1) ||
+        for (i = 0; i < ENTRIES && s->entries[i].animation_row; i++) {
+            int j = s->entries[i].sound_id & (BANK_ENTRIES - 1); /* as SD_SEPlay masks it */
+            if ((s->entries[i].flags & ENTRY_XA) || s->entries[i].animation_row >= 32 || !(rows >> s->entries[i].animation_row & 1) ||
                 j >= bank->count || s->sound[j] || bank->keys[j] == 0xFFFF) {
                 continue;
             }
@@ -242,19 +242,19 @@ void FightSounds_Load(int side, int record_lba, const ModelSlotSoundEntry *entri
 static void play_span(Side *s, int row, int from, int to, int first)
 {
     int i;
-    for (i = 0; i < ENTRIES && s->entries[i].frame; i++) {
+    for (i = 0; i < ENTRIES && s->entries[i].animation_row; i++) {
         const ModelSlotSoundEntry *e = &s->entries[i];
-        int time = e->flags & 0x7FFF, j = e->id & (BANK_ENTRIES - 1);
-        if (e->frame != row) {
+        int time = e->flags & 0x7FFF, j = e->sound_id & (BANK_ENTRIES - 1);
+        if (e->animation_row != row) {
             continue;
         }
         if (e->flags & ENTRY_XA) {
             if (first) {
-                func_80045334(ENTRY_XA | e->id);
+                SD_EnqueueCdSeek(ENTRY_XA | e->sound_id);
             }
             if (time >= from && time < to) {
-                SD_SEPlay(ENTRY_XA | e->id, 0xFF, 0);
-                say("sound: row %d, XA 0x%X at %d\n", row, ENTRY_XA | e->id, time);
+                SD_SEPlay(ENTRY_XA | e->sound_id, 0xFF, 0);
+                say("sound: row %d, XA 0x%X at %d\n", row, ENTRY_XA | e->sound_id, time);
             }
             continue;
         }
@@ -275,13 +275,13 @@ void FightSounds_Update(int side, const ModelSlot *slot, int playing)
         return;
     }
     s = &sides[side];
-    row = slot->field_BF5;
+    row = slot->current_animation_row;
     if (!playing) {
         s->row = 0;
         return;
     }
-    at = slot->field_E06;
-    length = slot->field_750[row].max << 4;
+    at = slot->animation_position;
+    length = slot->animation_duration_rows[row].max << 4;
     first = s->row != row;
     from = first ? 0 : s->last;
     s->row = row;

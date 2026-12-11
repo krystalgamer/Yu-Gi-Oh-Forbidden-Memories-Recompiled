@@ -56,42 +56,28 @@
 #include "game/duel_card.h"
 #include "game/duel_card_layout.h"
 #define DUEL_SCREEN_TABLES_TYPED_POSITIONS
-#include "game/duel_screen_tables.h"
-#include "game/view_state.h"
+#include "game/duel_scene.h"
 #include "game/main_services.h"
 #include "game/ordering_tables.h"
 #include "game/view_state_orbit.h"
-#include "game/graphics_frame.h"
+#include "game/main.h"
 #include "game/graphics_frame_buffer.h"
 #define MODEL_SLOT_SETUP_EXPLICIT_TRANSFER_ARGS
 #include "game/model_slot_setup.h"
-#include "game/model_slot_updates.h"
-#include "game/model_load_step.h"
-#include "game/func_800540B4.h"
-#include "game/func_800556E8.h"
-#include "game/model_control_slot_animation.h"
-#include "game/model_slot_state_updates.h"
-#include "game/duel_scene_battle.h"
-#include "game/duel_battle_stats.h"
-#include "game/func_8005922C.h"
-#include "game/func_80058DD8.h"
+#include "game/model_scene_runtime.h"
+#include "game/model_slot_control.h"
+#include "game/model_slot_support.h"
+#include "game/model_slot_getters.h"
 #include "game/file_transfer.h"
-#include "game/file_transfer_steps.h"
-#include "game/duel_display.h"
-#include "game/duel_scene_state.h"
-#include "game/duel_side_state.h"
+#include "game/file_package_staging.h"
+#include "game/shared_work_base.h"
 #include "game/high_memory_addresses.h"
 #include "game/display_object.h"
-#include "game/func_80015EF4.h"
 #include "game/display_object_layout.h"
 #include "game/display_object_work_slots.h"
-#include "game/duel_effect_resource_record.h"
-#include "game/duel_effect_request.h"
-#include "game/duel_apply_card_object_flags.h"
-#include "game/duel_card_record_lifecycle.h"
-#include "game/display_object_motion.h"
-#include "game/model_control.h"
-#include "game/model_transfer_flags.h"
+#include "game/duel_effect_object_pool.h"
+#include "game/model_camera_effects.h"
+#include "game/fade.h"
 #include "pc/compat/gte.h"
 #include "pc/render/packets.h"
 #include "pc/render/soft_gpu.h"
@@ -108,8 +94,8 @@
 #include "pc/guest/translated_runtime.h"
 #endif
 
-extern u8 D_8009B1D5;          /* the side the view belongs to */
-extern u32 D_800FE240;         /* GsSetWorkBase */
+extern u8 gDuel_bActiveSide;          /* the side the view belongs to */
+extern u32 gGraphics_pPacketWorkCursor;         /* GsSetWorkBase */
 
 /* One monster's private RAM. 96 sectors of model data, then the module
  * destinations the record's phases write and the two data words
@@ -381,21 +367,21 @@ static void run_record_slot(Monster *monster, const u8 *at, int position, int sl
     memcpy(arena, at, 96 * SECTOR);                       /* 0: model data */
     at += 96 * SECTOR;
     at = upload_blocks(at, 48, xbase);                    /* 1: textures */
-    memcpy(D_801DD000, at, 2 * SECTOR);                   /* 2: palette stage */
+    memcpy(gFile_abPackageStagingBuffer, at, 2 * SECTOR);                   /* 2: palette stage */
     at += 2 * SECTOR;
-    load_rect(xbase, 0xF8, 0x100, 8, D_801DD000);         /* 3: palettes */
-    memcpy(D_801DE000, at, SECTOR);
+    load_rect(xbase, 0xF8, 0x100, 8, gFile_abPackageStagingBuffer);         /* 3: palettes */
+    memcpy(gModel_abTexturePaletteStaging, at, SECTOR);
     at += SECTOR;
     if (position == 0) {                                  /* 4: stance 0 */
-        load_rect(ROW_X, ROW_Y, ROW_W, 1, D_801DE000);
+        load_rect(ROW_X, ROW_Y, ROW_W, 1, gModel_abTexturePaletteStaging);
         at = upload_blocks(at, 16, xbase + 0xC0);
     } else {
         at += 16 * SECTOR;
     }
-    memcpy(D_801DD000, at, SECTOR);                       /* 5 */
+    memcpy(gFile_abPackageStagingBuffer, at, SECTOR);                       /* 5 */
     at += SECTOR;
     if (position == 1) {                                  /* 6: stance 1 */
-        load_rect(ROW_X, ROW_Y, ROW_W, 1, D_801DD000);
+        load_rect(ROW_X, ROW_Y, ROW_W, 1, gFile_abPackageStagingBuffer);
         at = upload_blocks(at, 16, xbase + 0xC0);
     } else {
         at += 16 * SECTOR;
@@ -418,12 +404,12 @@ static void run_record_slot(Monster *monster, const u8 *at, int position, int sl
     }
     at += SECTOR;
     at += 50 * SECTOR;                                    /* 14: voices */
-    memcpy(D_801DD000, at, SECTOR);                       /* 15: metadata */
+    memcpy(gFile_abPackageStagingBuffer, at, SECTOR);                       /* 15: metadata */
 
     memset(&descriptor, 0, sizeof(descriptor));
     descriptor.position = (u32)position;
     descriptor.callback_data = (void *)(uintptr_t)slot_index;
-    func_80056D7C(&descriptor, 16);                       /* 16: into the slot */
+    Model_LoadMonsterMergeStage(&descriptor, 16);                       /* 16: into the slot */
 }
 
 static void run_record(Monster *monster, const u8 *at, int position)
@@ -436,10 +422,10 @@ static int run_setup(void)
 {
     int guard;
     for (guard = 0; guard < 64; guard++) {
-        if (func_80058DD8(0) == 1) {
+        if (Model_GetSlotReadiness(0) == 1) {
             return 1;
         }
-        func_80056828(0);
+        Model_AdvanceSlotLoad(0);
     }
     return 0;
 }
@@ -462,7 +448,7 @@ static void keep_textures(Monster *monster)
 /* Put the duel's staging buffer and its pixels back. */
 static void give_back(const u8 *staging, size_t length)
 {
-    memcpy(D_801DD000, staging, length);
+    memcpy(gFile_abPackageStagingBuffer, staging, length);
     load_rect(BLOCK_X, BLOCK_Y, BLOCK_W, BLOCK_H, saved_block);
     load_rect(ROW_X, ROW_Y, ROW_W, 1, saved_row);
 }
@@ -470,7 +456,7 @@ static void give_back(const u8 *staging, size_t length)
 static int load_monster(Monster *monster, int card, int position)
 {
     uint64_t started, finished;
-    ModelSlot *slot = &D_800F2C40[0];
+    ModelSlot *slot = &gModel_aSlots[0];
     static u8 staging[0x2000]; /* the loader's own scratch, put back after */
     u8 *payload_base;
     int first = record_sector(card - 1), sectors;
@@ -491,18 +477,18 @@ static int load_monster(Monster *monster, int card, int position)
     /* The slot is reset exactly as Model_LoadMonsterMerge resets it, with the
      * flag that skips the sound bank and leaves the three control-module
      * command words at -1 so no module is ever called. */
-    func_8004CB0C(0, 0, 0, 4);
-    slot->field_DF8 = (u16)(card - 1);
-    slot->field_E1D = 0x80;
-    slot->field_DFA = 0;
-    slot->field_DFC = 0;
-    slot->field_DFE = (u8)position;
-    slot->field_DFF = 0;
-    slot->field_E14 = 0;
+    Model_InitSlot(0, 0, 0, 4);
+    slot->model_id = (u16)(card - 1);
+    slot->skip_sound_setup = 0x80;
+    slot->attack_compare_override = 0;
+    slot->defense_compare_override = 0;
+    slot->guardian_star_selection = (u8)position;
+    slot->defense_position = 0;
+    slot->load_step = 0;
 
     /* The record's phases fill the loader's staging buffer and the model area
      * of VRAM, both of which belong to the duel. Keep what is in them. */
-    memcpy(staging, D_801DD000, sizeof(staging));
+    memcpy(staging, gFile_abPackageStagingBuffer, sizeof(staging));
     store_rect(BLOCK_X, BLOCK_Y, BLOCK_W, BLOCK_H, saved_block);
     store_rect(ROW_X, ROW_Y, ROW_W, 1, saved_row);
     run_record(monster, record, position);
@@ -510,18 +496,18 @@ static int load_monster(Monster *monster, int card, int position)
     /* func_80056828's first phase takes the payload from the slot-0 arena
      * word; point it at this monster's. The call is synchronous, so nothing
      * else can see the substitution. */
-    payload_base = D_80010000;
-    D_80010000 = monster->arena;
+    payload_base = gRuntime_pSharedWorkBase;
+    gRuntime_pSharedWorkBase = monster->arena;
     if (!run_setup()) {
-        D_80010000 = payload_base;
+        gRuntime_pSharedWorkBase = payload_base;
         give_back(staging, sizeof(staging));
-        say("card %d: setup did not finish (phase %d)\n", card, slot->field_E14);
+        say("card %d: setup did not finish (phase %d)\n", card, slot->load_step);
         return 0;
     }
-    D_80010000 = payload_base;
+    gRuntime_pSharedWorkBase = payload_base;
 
-    slot->field_DE8 = (s32)(uintptr_t)(monster->arena + ARENA_DATA_A);   /* the arena is below 4 GB (map_fixed) */
-    slot->field_DEC = (s32)(uintptr_t)(monster->arena + ARENA_DATA_B);
+    slot->primary_module_data_address = (s32)(uintptr_t)(monster->arena + ARENA_DATA_A);   /* the arena is below 4 GB (map_fixed) */
+    slot->variant_module_data_address = (s32)(uintptr_t)(monster->arena + ARENA_DATA_B);
     /* The quiet load leaves the slot's command words at -1, so no module
      * runs; the record's own are kept for the attack's effects. */
     memcpy(monster->commands, record + META_SECTOR * SECTOR + META_COMMANDS, sizeof(monster->commands));
@@ -533,7 +519,7 @@ static int load_monster(Monster *monster, int card, int position)
     finished = host->now_us(host);
     say("card %d stance %d loaded in %d us: %d units, %d parts, animation %d\n", card, position,
         (int)(finished - started),
-        slot->field_E1A, slot->field_E1B, slot->field_BF5);
+        slot->hmd_unit_count, slot->animation_sequence_count, slot->current_animation_row);
     return 1;
 }
 
@@ -587,8 +573,8 @@ static Monster *acquire(int card, int position, int tag)
 static void forget_coordinates(ModelSlot *slot)
 {
     int i;
-    for (i = 0; i < slot->field_E1A; i++) {
-        GsCOORDUNIT *unit = (GsCOORDUNIT *)(uintptr_t)slot->field_000[i].field_00;
+    for (i = 0; i < slot->hmd_unit_count; i++) {
+        GsCOORDUNIT *unit = (GsCOORDUNIT *)(uintptr_t)slot->hmd_units[i].coord;
         while (unit && unit->flg) {
             unit->flg = 0;
             unit = unit->super;
@@ -601,11 +587,11 @@ static void place_flat(ModelSlot *slot, int x, int y, int z, int yaw, int scale,
 {
     VECTOR size;
     forget_coordinates(slot);
-    func_8005A4C4(slot, x, y, z, yaw);
+    Model_SetSlotRootTransform(slot, x, y, z, yaw);
     size.vx = size.vz = scale;
     size.vy = scale * height / MODEL_FIXED_ONE;
     size.pad = 0;
-    func_8005922C(slot->field_D18, &size);
+    Model_UpdateCoordinateUnitMatrix(slot->root_coordinate, &size);
 }
 
 static void place(ModelSlot *slot, int x, int y, int z, int yaw, int scale)
@@ -698,7 +684,7 @@ static u8 *scratch;
 
 static u32 packet_room(void)
 {
-    u32 base = (u32)(uintptr_t)D_800A5768, at = D_800FE240;
+    u32 base = (u32)(uintptr_t)gGraphics_abPacketBuffers, at = gGraphics_pPacketWorkCursor;
     u32 end = base + (at < base + GRAPHICS_PACKET_BUFFER_SIZE ? 1 : 2) * GRAPHICS_PACKET_BUFFER_SIZE;
     return at < base || at >= end ? 0 : end - at;
 }
@@ -727,8 +713,8 @@ static void effect_run(void);
 
 static void sort_monster(Monster *monster, GsOT *into, int at)
 {
-    const u32 *from = (const u32 *)(uintptr_t)D_800FE240;
-    GsOT *live = D_800E9D90[2];
+    const u32 *from = (const u32 *)(uintptr_t)gGraphics_pPacketWorkCursor;
+    GsOT *live = gGraphics_apOrderingTables[2];
     GsOT *table = (GsOT *)(scratch + TABLE_AT);
     u32 *tags = (u32 *)scratch, *entry, *last = NULL, first = LINK_END, end;
 #ifdef MEMORIES_TRANSLATED
@@ -746,14 +732,14 @@ static void sort_monster(Monster *monster, GsOT *into, int at)
     table->point = 0;
     GsClearOt(0, 0, table);
     end = tags[0] & LINK_MASK; /* what entry 0 leads to: the table's tail */
-    D_800E9D90[2] = table;
-    func_800540B4(0);
+    gGraphics_apOrderingTables[2] = table;
+    Model_DrawSlot(0);
     if (monster == effect_monster) {
         effect_run();
     }
-    D_800E9D90[2] = live;
-    if (D_800FE240 - (u32)(uintptr_t)from > monster->packet_bytes) {
-        monster->packet_bytes = D_800FE240 - (u32)(uintptr_t)from;
+    gGraphics_apOrderingTables[2] = live;
+    if (gGraphics_pPacketWorkCursor - (u32)(uintptr_t)from > monster->packet_bytes) {
+        monster->packet_bytes = gGraphics_pPacketWorkCursor - (u32)(uintptr_t)from;
     }
     entries = TAGS_BYTES / 4; /* func_800540B4 leaves the length at 12 */
 
@@ -792,7 +778,7 @@ static void sort_monster(Monster *monster, GsOT *into, int at)
     entry = (u32 *)into->org + at;
     *last = (*last & ~LINK_MASK) | (*entry & LINK_MASK);
     *entry = (*entry & ~LINK_MASK) | first;
-    stamp_bank(from, (const u32 *)(uintptr_t)D_800FE240, monster->bank, monster->fade);
+    stamp_bank(from, (const u32 *)(uintptr_t)gGraphics_pPacketWorkCursor, monster->bank, monster->fade);
 }
 
 
@@ -801,8 +787,8 @@ static int packet_height(const u32 *from, const u32 *to);
 static int sort_aside(Monster *monster)
 {
     GsOT *table = (GsOT *)(scratch + TABLE_AT);
-    GsOT *live = D_800E9D90[2];
-    u32 base = D_800FE240;
+    GsOT *live = gGraphics_apOrderingTables[2];
+    u32 base = gGraphics_pPacketWorkCursor;
     int height;
     table->length = 14;
     table->org = (GsOT_TAG *)scratch;
@@ -810,14 +796,14 @@ static int sort_aside(Monster *monster)
     table->point = 0;
     GsClearOt(0, 0, table);
     GsSetWorkBase((PACKET *)(scratch + PACKETS_AT));
-    D_800E9D90[2] = table;
-    func_800540B4(0);
-    height = packet_height((const u32 *)(scratch + PACKETS_AT), (const u32 *)(uintptr_t)D_800FE240);
-    if (D_800FE240 - (u32)(uintptr_t)(scratch + PACKETS_AT) > monster->packet_bytes) {
-        monster->packet_bytes = D_800FE240 - (u32)(uintptr_t)(scratch + PACKETS_AT);
+    gGraphics_apOrderingTables[2] = table;
+    Model_DrawSlot(0);
+    height = packet_height((const u32 *)(scratch + PACKETS_AT), (const u32 *)(uintptr_t)gGraphics_pPacketWorkCursor);
+    if (gGraphics_pPacketWorkCursor - (u32)(uintptr_t)(scratch + PACKETS_AT) > monster->packet_bytes) {
+        monster->packet_bytes = gGraphics_pPacketWorkCursor - (u32)(uintptr_t)(scratch + PACKETS_AT);
     }
-    D_800E9D90[2] = live;
-    D_800FE240 = base;
+    gGraphics_apOrderingTables[2] = live;
+    gGraphics_pPacketWorkCursor = base;
     return height;
 }
 
@@ -877,14 +863,14 @@ static int packet_height(const u32 *from, const u32 *to)
  * built. y is the feet, which is y at its largest because it grows downwards. */
 static void measure_body(Monster *monster)
 {
-    ModelSlot *slot = &D_800F2C40[0];
+    ModelSlot *slot = &gModel_aSlots[0];
     s32 feet = -0x7fffffff, sum_x = 0, sum_z = 0;
     int parts = 0, i;
 
     *slot = monster->slot;
     place(slot, 0, 0, 0, 0, MODEL_FIXED_ONE);
-    for (i = 0; i < slot->field_E1A; i++) {
-        GsCOORDUNIT *unit = (GsCOORDUNIT *)(uintptr_t)slot->field_000[i].field_00;
+    for (i = 0; i < slot->hmd_unit_count; i++) {
+        GsCOORDUNIT *unit = (GsCOORDUNIT *)(uintptr_t)slot->hmd_units[i].coord;
         MATRIX world;
         if (!unit) {
             continue;
@@ -919,7 +905,7 @@ static void scale_body(Monster *monster)
  * away. */
 static void fit(Monster *monster)
 {
-    ModelSlot *slot = &D_800F2C40[0];
+    ModelSlot *slot = &gModel_aSlots[0];
     int target = tunable("pixels", TALL_PIXELS), attempt, wide, height = 0;
 
     monster->scale = MODEL_FIXED_ONE / 2;
@@ -983,7 +969,7 @@ static int lift(void)
 static void draw_monster(Monster *monster, int x, int z, int yaw, int share, int fade, int lifted, int at,
                          int height)
 {
-    ModelSlot *slot = &D_800F2C40[0];
+    ModelSlot *slot = &gModel_aSlots[0];
     int turned = yaw == MODEL_ANGLE_HALF_TURN;
     int body_x = monster->body_x * share / MODEL_FIXED_ONE;
     int body_y = monster->body_y * share / MODEL_FIXED_ONE * height / MODEL_FIXED_ONE;
@@ -995,10 +981,10 @@ static void draw_monster(Monster *monster, int x, int z, int yaw, int share, int
     place_flat(slot, turned ? x + body_x : x - body_x, -body_y - lifted,
                turned ? z + body_z : z - body_z, yaw, monster->scale * share / MODEL_FIXED_ONE, height);
     monster->fade = fade;
-    sort_monster(monster, D_800E9D90[2], at);
+    sort_monster(monster, gGraphics_apOrderingTables[2], at);
     monster->fade = 0;
     if (!monster->stepped) {
-        func_800556E8(0);
+        Model_UpdateSlotAnimation(0);
         monster->stepped = 1;
     }
     monster->slot = *slot;
@@ -1046,17 +1032,17 @@ static int duel_field_up(void)
 {
     static int phase = -1, distance = -1, pitch = -1, angle = -1;
     if (host->log_enabled(host) && (phase != (gDuel_wSceneStateFlags & DUEL_SCENE_PHASE_MASK) ||
-                      distance != D_800F2848.field_00 || pitch != D_800F2848.field_04 ||
-                      angle != D_800F2848.angle)) {
+                      distance != gViewState_Current.distance || pitch != gViewState_Current.orbit_angle ||
+                      angle != gViewState_Current.angle)) {
         phase = gDuel_wSceneStateFlags & DUEL_SCENE_PHASE_MASK;
-        distance = D_800F2848.field_00;
-        pitch = D_800F2848.field_04;
-        angle = D_800F2848.angle;
+        distance = gViewState_Current.distance;
+        pitch = gViewState_Current.orbit_angle;
+        angle = gViewState_Current.angle;
         say("duel scene phase %d, camera %d away, pitch %d, angle %d, side %d, projection %d\n",
-            phase, distance, pitch, angle, D_8009B1D5, D_800F2848.projection);
+            phase, distance, pitch, angle, gDuel_bActiveSide, gViewState_Current.projection);
     }
-    return D_800E9DB0[3] == Duel_DrawFieldCards && D_800F2C40[2].field_E1F != 0 &&
-           D_800F2848.field_04 < tunable("pitch", FIELD_PITCH);
+    return gMain_apFrameServiceCallbacks[3] == Duel_DrawFieldCards && gModel_aSlots[2].is_active != 0 &&
+           gViewState_Current.orbit_angle < tunable("pitch", FIELD_PITCH);
 }
 
 typedef struct {
@@ -1117,19 +1103,18 @@ typedef struct {
  * camera still sees their faces. */
 #define BATTLE_TURN (MODEL_ANGLE_QUARTER_TURN * 2 / 3)
 
-extern u8 D_8009B174;          /* the battle's step, in the low nibble */
-extern u16 D_8009B178[2];      /* the two cards' saved flags */
-extern s8 D_8009B1B9;          /* the side whose card is destroyed */
-extern u8 D_8009B229;          /* the battle goes on to the 3D arena */
-extern s16 D_8009B22A;         /* the trap that springs, 0 none */
-extern MATRIX D_800FE128, D_800FE148; /* GsLIGHTWSMATRIX, GsWSMATRIX */
+extern u8 gDuel_bSceneSubStep;          /* the battle's step, in the low nibble */
+extern u16 gDuel_awSavedRecordFlags[2];      /* the two cards' saved flags */
+extern s8 gDuel_bPresentationCursor;          /* the side whose card is destroyed */
+extern u8 gDuel_bAnimatedBattleRequested;          /* the battle goes on to the 3D arena */
+extern s16 gDuel_wSelectedTrapCardId;         /* the trap that springs, 0 none */
+extern MATRIX GsWSMATRIX_ORG, gGraphics_LightSourceMatrix; /* GsLIGHTWSMATRIX, GsWSMATRIX */
 /* What the field fight needs to end the battle itself (fight_conclude). */
-extern u16 D_8009B170[2];      /* the two cards' saved stat modifiers */
+extern u16 gDuel_awSavedStatModifiers[2];      /* the two cards' saved stat modifiers */
 extern s16 gDuel_awSavedDefenseModifier[2];
-extern u8 D_800E9ECE[];        /* the screen fade: bit 7 while one runs */
-extern DisplayObject *G32 D_8009B214; /* the two panels slid off for the battle */
-extern DisplayObject *G32 D_8009B21C;
-void DisplayObject_ReleaseIfPresent(void *object);
+
+extern DisplayObject *G32 gDuel_pTerrainIcon; /* the two panels slid off for the battle */
+extern DisplayObject *G32 gDuel_pLifePointsPanel;
 void SD_SEPlayFull(u32 sound);
 
 /* `attack` is a choice: off, on the attack cards, on the field, or both, one
@@ -1170,12 +1155,12 @@ static void keep_geometry(int restore)
     size = size < sizeof(saved_gte) ? size : sizeof(saved_gte);
     if (restore) {
         memcpy(registers, saved_gte, size);
-        D_800FE148 = saved_world_screen;
-        D_800FE128 = saved_light_world;
+        gGraphics_LightSourceMatrix = saved_world_screen;
+        GsWSMATRIX_ORG = saved_light_world;
     } else {
         memcpy(saved_gte, registers, size);
-        saved_world_screen = D_800FE148;
-        saved_light_world = D_800FE128;
+        saved_world_screen = gGraphics_LightSourceMatrix;
+        saved_light_world = GsWSMATRIX_ORG;
     }
 }
 
@@ -1191,8 +1176,8 @@ static void undim(int side)
 {
     DisplayObject *card = dimmed[side];
     dimmed[side] = NULL;
-    if (card && D_800E9EF0[side + 2] == card && (card->field_0C & 0xFFFFFFu) == dim_colour()) {
-        card->field_0C = (card->field_0C & ~0xFFFFFFu) | CARD_COLOUR;
+    if (card && gDisplayObject_apWorkSlots.slots[side + 2] == card && (card->rgb.word & 0xFFFFFFu) == dim_colour()) {
+        card->rgb.word = (card->rgb.word & ~0xFFFFFFu) | CARD_COLOUR;
     }
 }
 
@@ -1202,7 +1187,7 @@ static void dim(int side, DisplayObject *card)
         undim(side);
     }
     dimmed[side] = card;
-    card->field_0C = (card->field_0C & ~0xFFFFFFu) | dim_colour();
+    card->rgb.word = (card->rgb.word & ~0xFFFFFFu) | dim_colour();
 }
 
 static void screen_to_world(int x, int y, int *wx, int *wy)
@@ -1228,14 +1213,14 @@ static void battle_camera(void)
  * of its parts on average, and its feet. */
 static void measure_turned(Monster *monster, int yaw, int *x, int *y, int *z)
 {
-    ModelSlot *slot = &D_800F2C40[0];
+    ModelSlot *slot = &gModel_aSlots[0];
     s32 feet = -0x7fffffff, sum_x = 0, sum_z = 0;
     int parts = 0, i;
 
     *slot = monster->slot;
     place(slot, 0, 0, 0, yaw, MODEL_FIXED_ONE);
-    for (i = 0; i < slot->field_E1A; i++) {
-        GsCOORDUNIT *unit = (GsCOORDUNIT *)(uintptr_t)slot->field_000[i].field_00;
+    for (i = 0; i < slot->hmd_unit_count; i++) {
+        GsCOORDUNIT *unit = (GsCOORDUNIT *)(uintptr_t)slot->hmd_units[i].coord;
         MATRIX world;
         if (!unit) {
             continue;
@@ -1272,7 +1257,7 @@ static int battle_box(int size, int natural)
  * the card's middle, its lowest point on the card's feet line. */
 static void battle_pose(Monster *monster, int yaw)
 {
-    ModelSlot *slot = &D_800F2C40[0];
+    ModelSlot *slot = &gModel_aSlots[0];
     int pixels = tunable("battle_pixels", BATTLE_PIXELS), raw_x, raw_y, raw_z, scale = monster->scale,
         attempt, wx, wy, box_w, box_h;
 
@@ -1324,7 +1309,7 @@ static void battle_pose(Monster *monster, int yaw)
  * show the same one. */
 static Monster *battle_monster(int side)
 {
-    int id = (s16)D_800EA0E8[side].field_30, tag = attack_on() ? side + 1 : 0;
+    int id = (s16)gCardPreview_Resources[side].card_id, tag = attack_on() ? side + 1 : 0;
     /* For measuring, as `test` is on the field: any two monsters. */
     if (tunable("battle_test", 0)) {
         return acquire(tunable("battle_test", 0) + side * tunable("battle_test_step", 1), 0, tag);
@@ -1332,25 +1317,25 @@ static Monster *battle_monster(int side)
     if (id <= 0 || ((gDuel_adwCardStats[id - 1] >> 0x1A) & 0x1F) >= 0x14) {
         return NULL;
     }
-    return acquire(Cards_ModelId(id), (D_8009B178[side] & DUEL_CARD_FLAG_DEFENSE_POSITION) ? 1 : 0, tag);
+    return acquire(Cards_ModelId(id), (gDuel_awSavedRecordFlags[side] & DUEL_CARD_FLAG_DEFENSE_POSITION) ? 1 : 0, tag);
 }
 
 /* Whether a side's big card is up, settled and showing a monster. */
 static DisplayObject *battle_card(int side)
 {
-    DisplayObject *card = D_800E9EF0[side + 2];
-    int step = D_8009B174 & 0xF;
+    DisplayObject *card = gDisplayObject_apWorkSlots.slots[side + 2];
+    int step = gDuel_bSceneSubStep & 0xF;
     /* The last step releases the field cards first thing; the big ones stay
      * until they have faded out. */
     if ((gDuel_wSceneStateFlags & DUEL_SCENE_PHASE_MASK) != DUEL_SCENE_BATTLE ||
-        (!D_800E9EF0[side] && step != BATTLE_STEP_END) ||
+        (!gDisplayObject_apWorkSlots.slots[side] && step != BATTLE_STEP_END) ||
         !card || (card->flags & DISPLAY_OBJECT_RENDERABLE_MASK) != DISPLAY_OBJECT_RENDERABLE_MASK ||
         (card->flags & 4)) {
         return NULL; /* not the battle, no such card, or still fading in */
     }
     /* When the battle goes on to the arena the cards are up only a few
      * frames before the fade, and the arena has the monsters anyway. */
-    if (D_8009B229 || step < 3 || step == BATTLE_STEP_TO_ARENA || step > BATTLE_STEP_END) {
+    if (gDuel_bAnimatedBattleRequested || step < 3 || step == BATTLE_STEP_TO_ARENA || step > BATTLE_STEP_END) {
         return NULL;
     }
     return card;
@@ -1361,7 +1346,7 @@ static DisplayObject *battle_card(int side)
  * frames before the flames cover it. */
 static int battle_lost(int side)
 {
-    return (D_8009B174 & 0xF) == BATTLE_STEP_DESTROY && D_8009B1B9 == side;
+    return (gDuel_bSceneSubStep & 0xF) == BATTLE_STEP_DESTROY && gDuel_bPresentationCursor == side;
 }
 
 /* The attack (attack_on, with `battle`): when the battle reaches step 7, before
@@ -1442,16 +1427,16 @@ static Attack attack;
 static int attack_outcome(void)
 {
     int forced = tunable("attack_test", 0);
-    if (!D_800E9EF0[1]) {
+    if (!gDisplayObject_apWorkSlots.slots[1]) {
         return CASE_DIRECT;
     }
     if (forced >= CASE_DESTROYED && forced <= CASE_TIE) {
         return forced;
     }
-    if (D_8009B1B0[0] == -1) {
-        return D_8009B1B0[1] == -1 ? CASE_TIE : CASE_COUNTER;
+    if (gDuel_abBattleOutcome[0] == -1) {
+        return gDuel_abBattleOutcome[1] == -1 ? CASE_TIE : CASE_COUNTER;
     }
-    return D_8009B1B0[1] == -1 ? CASE_DESTROYED : CASE_BLOCKED;
+    return gDuel_abBattleOutcome[1] == -1 ? CASE_DESTROYED : CASE_BLOCKED;
 }
 
 /* The mean world translation of the slot's parts, placed at the origin at 1:1
@@ -1461,8 +1446,8 @@ static void body_mean(ModelSlot *slot, int yaw, int mean[3])
     s32 sum[3] = {0, 0, 0};
     int parts = 0, i, axis;
     place(slot, 0, 0, 0, yaw, MODEL_FIXED_ONE);
-    for (i = 0; i < slot->field_E1A; i++) {
-        GsCOORDUNIT *unit = (GsCOORDUNIT *)(uintptr_t)slot->field_000[i].field_00;
+    for (i = 0; i < slot->hmd_unit_count; i++) {
+        GsCOORDUNIT *unit = (GsCOORDUNIT *)(uintptr_t)slot->hmd_units[i].coord;
         MATRIX world;
         if (!unit) {
             continue;
@@ -1499,17 +1484,17 @@ static void attack_play(int side, ModelSlot *slot, int row)
     int speed = tunable("attack_speed", ATTACK_SPEED), step;
     speed = speed < 25 ? 25 : speed > 400 ? 400 : speed;
     if (row == ROW_ATTACK) {
-        row = slot->field_DFE + 3;
+        row = slot->guardian_star_selection + 3;
     }
     if (row == ROW_IDLE) {
         Model_ControlSlotAnimation(0, 0, 0);
-        func_800597C8(0, ROW_IDLE, 0);
-        slot->field_E0D = (u8)attack.speed[side];
+        Model_SeekSlotAnimation(0, ROW_IDLE, 0);
+        slot->playback_speed = (u8)attack.speed[side];
         attack.row[side] = 0;
         say("attack: side %d back to rest\n", side);
         return;
     }
-    if (!slot->field_750[row].max) {
+    if (!slot->animation_duration_rows[row].max) {
         attack.row[side] = 0;
         if (attack.phase == ATTACK_COUNTER && side == 1) {
             attack_struck(); /* no attack row to answer with */
@@ -1518,27 +1503,27 @@ static void attack_play(int side, ModelSlot *slot, int row)
         return;
     }
     step = attack.speed[side] * speed / 100;
-    slot->field_E0D = (u8)(step > 0 ? step : 1);
+    slot->playback_speed = (u8)(step > 0 ? step : 1);
     Model_ControlSlotAnimation(0, row, 1);
     attack.row[side] = row;
     attack.last[side] = -1;
-    say("attack: side %d plays row %d (%d frames)\n", side, row, slot->field_750[row].max);
+    say("attack: side %d plays row %d (%d frames)\n", side, row, slot->animation_duration_rows[row].max);
 }
 
 /* How far the row a side plays has got: 0 not yet half way, 1 past its
  * midpoint, 2 over (it ran to its end, wrapped round, or the slot left it). */
 static int attack_progress(int side, const ModelSlot *slot)
 {
-    int row = attack.row[side], length, at = slot->field_E06, progress;
+    int row = attack.row[side], length, at = slot->animation_position, progress;
     if (!row) {
         return 0;
     }
-    if (slot->field_BF5 != row) {
+    if (slot->current_animation_row != row) {
         return attack.last[side] >= 0 ? 2 : 0;
     }
-    length = slot->field_750[row].max << 4;
+    length = slot->animation_duration_rows[row].max << 4;
     /* The hit row stops itself a step short of its end (func_800556E8). */
-    progress = at >= length || slot->field_E16 == MODEL_ROW_STOPPED ||
+    progress = at >= length || slot->playback_state == MODEL_ROW_STOPPED ||
                        (attack.last[side] >= 0 && at < attack.last[side])
                    ? 2
                : at >= length / 2 ? 1
@@ -1601,7 +1586,7 @@ static void sounds_begin(Monster *const fighters[DUEL_SIDE_COUNT])
         int first = monster ? record_sector(monster->card - 1) : -1;
         unsigned rows = 1u << ROW_WITHSTAND | 1u << ROW_HIT | 1u << ROW_GUARD;
         if (monster) {
-            rows |= 1u << (monster->slot.field_DFE + 3);
+            rows |= 1u << (monster->slot.guardian_star_selection + 3);
         }
         FightSounds_Load(side,
                          first >= 0 && tunable("sounds", 1) ? first : -1,
@@ -1613,12 +1598,12 @@ static void sounds_begin(Monster *const fighters[DUEL_SIDE_COUNT])
 static void attack_begin(Monster *const monsters[DUEL_SIDE_COUNT])
 {
     const ModelSlot *slot;
-    if (attack.phase != ATTACK_IDLE || !attack_on() || (D_8009B174 & 0xF) != BATTLE_STEP_EXCHANGE ||
-        !monsters[0] || (D_800E9EF0[1] && !monsters[1])) {
+    if (attack.phase != ATTACK_IDLE || !attack_on() || (gDuel_bSceneSubStep & 0xF) != BATTLE_STEP_EXCHANGE ||
+        !monsters[0] || (gDisplayObject_apWorkSlots.slots[1] && !monsters[1])) {
         return;
     }
     slot = &monsters[0]->slot;
-    if (!slot->field_750[slot->field_DFE + 3].max) {
+    if (!slot->animation_duration_rows[slot->guardian_star_selection + 3].max) {
         return; /* no attack row: the battle goes on as ever */
     }
     memset(&attack, 0, sizeof(attack));
@@ -1640,7 +1625,7 @@ static void attack_side(int side, ModelSlot *slot, int yaw)
     }
     if (!attack.measured[side]) {
         body_mean(slot, yaw, attack.rest[side]);
-        attack.speed[side] = slot->field_E0D;
+        attack.speed[side] = slot->playback_speed;
         attack.measured[side] = 1;
     }
     if (attack.want[side]) {
@@ -1649,7 +1634,7 @@ static void attack_side(int side, ModelSlot *slot, int yaw)
     }
     progress = attack_progress(side, slot);
     striking = ((attack.phase == ATTACK_FIRST && side == 0) || (attack.phase == ATTACK_COUNTER && side == 1)) &&
-               attack.row[side] == slot->field_DFE + 3;
+               attack.row[side] == slot->guardian_star_selection + 3;
     if (striking) {
         /* With the attacker's module playing, its first blow lands when the
          * module says so, or at the end of the row if it never does. */
@@ -1674,15 +1659,15 @@ static void attack_side(int side, ModelSlot *slot, int yaw)
     } else if (progress == 2 && attack.row[side] == ROW_HIT) {
         /* A monster that was hit is destroyed: it holds its last frame until
          * its card burns and it goes. */
-        func_800597C8(0, ROW_HIT, slot->field_750[ROW_HIT].max - 1);
-        slot->field_E0D = 0;
+        Model_SeekSlotAnimation(0, ROW_HIT, slot->animation_duration_rows[ROW_HIT].max - 1);
+        slot->playback_speed = 0;
         attack.still[side] = 1;
     } else if (progress == 2 && side == 1 && attack.phase == ATTACK_FIRST && attack.outcome == CASE_COUNTER) {
         attack_counter();
     } else if (progress == 2 && !attack.want[side]) {
         attack.want[side] = ROW_IDLE;
     }
-    FightSounds_Update(side, slot, attack.row[side] && slot->field_BF5 == attack.row[side]);
+    FightSounds_Update(side, slot, attack.row[side] && slot->current_animation_row == attack.row[side]);
 }
 
 /* What to add to a side's placement so that only `attack_drift` percent of
@@ -1712,11 +1697,11 @@ static void attack_drift(int side, ModelSlot *slot, int yaw, int scale, int keep
 static void fight_restore(void)
 {
     if (fight_moved) {
-        D_800F2848.field_00 = fight_view.field_00;
-        D_800F2848.angle = fight_view.angle;
-        D_800F2848.view.vrx = fight_view.view.vrx;
-        D_800F2848.view.vry = fight_view.view.vry;
-        D_800F2848.view.vrz = fight_view.view.vrz;
+        gViewState_Current.distance = fight_view.distance;
+        gViewState_Current.angle = fight_view.angle;
+        gViewState_Current.view.vrx = fight_view.view.vrx;
+        gViewState_Current.view.vry = fight_view.view.vry;
+        gViewState_Current.view.vrz = fight_view.view.vrz;
         ViewState_ApplyOrbit();
         fight_moved = 0;
     }
@@ -1752,9 +1737,9 @@ static int battle_held(void)
         return 0;
     }
     if (attack.stage == STAGE_FIELD) {
-        return D_8009B174 == BATTLE_STEP_PRESENT && fight_on();
+        return gDuel_bSceneSubStep == BATTLE_STEP_PRESENT && fight_on();
     }
-    return (D_8009B174 & 0xF) == BATTLE_STEP_EXCHANGE && attack_on() && tunable("battle", 0);
+    return (gDuel_bSceneSubStep & 0xF) == BATTLE_STEP_EXCHANGE && attack_on() && tunable("battle", 0);
 }
 
 /* On the field alone, at the call step 2 would make the big cards in: the
@@ -1773,11 +1758,11 @@ static int battle_held(void)
 
 static void fight_panel(DisplayObject *panel, int x)
 {
-    panel->position.h.field_28 = (s16)x;
-    panel->field_2C.h.field_2C = 0x10;
-    panel->field_6C = 1;
-    panel->update = (DisplayObjectCallback)func_8001ED20;
-    panel->position.h.field_2A = panel->field_30.h.field_32;
+    panel->position.target.x = (s16)x;
+    panel->field_2C.slide.frames = 0x10;
+    panel->update_state = 1;
+    panel->update = (DisplayObjectCallback)DisplayObject_UpdateCosineSlideWithRollReset;
+    panel->position.target.y = panel->xy.h.y;
 }
 
 static void fight_conclude(void)
@@ -1785,40 +1770,40 @@ static void fight_conclude(void)
     int side;
 
     attack.conclude = 0;
-    D_8009B174 = BATTLE_STEP_RESOLVE | BATTLE_STEP_STARTED;
+    gDuel_bSceneSubStep = BATTLE_STEP_RESOLVE | BATTLE_STEP_STARTED;
     ((void (*)(void))original_battle)();
     for (side = 0; side < DUEL_SIDE_COUNT; side++) {
-        DisplayObject *card = D_800E9EF0[side];
+        DisplayObject *card = gDisplayObject_apWorkSlots.slots[side];
         DuelCardRecord *record;
         int index;
-        if (!card || D_8009B1B0[side] < 0) {
+        if (!card || gDuel_abBattleOutcome[side] < 0) {
             continue;
         }
-        index = card->field_6A;
-        func_80024D34(index, card->field_6B);
-        record = &D_801A7AD8[index];
-        record->flags |= (D_8009B178[side] & (DUEL_CARD_FLAG_DEFENSE_POSITION | DUEL_CARD_FLAG_USE_GUARDIAN_STAR_2)) |
+        index = card->kind_index.card_record_index;
+        Duel_SetupFieldCardFromDeck(index, card->kind_arg.deck_index);
+        record = &gDuel_aCardRecords[index];
+        record->status.f.flags |= (gDuel_awSavedRecordFlags[side] & (DUEL_CARD_FLAG_DEFENSE_POSITION | DUEL_CARD_FLAG_USE_GUARDIAN_STAR_2)) |
                          (side ? 0 : DUEL_CARD_FLAG_USED_THIS_TURN);
-        record->stat_modifier = (s16)D_8009B170[side];
+        record->stat_modifier = (s16)gDuel_awSavedStatModifiers[side];
         record->defense_modifier = gDuel_awSavedDefenseModifier[side];
-        Duel_ApplyCardObjectFlags((DuelCardDisplayObject *)record->object);
+        Duel_ApplyCardObjectFlags((DisplayObject *)record->object);
         if ((index >= SIDE_ZONE(0, 0) && index < SIDE_ZONE(0, MONSTER_ZONES)) ||
             (index >= SIDE_ZONE(1, 0) && index < SIDE_ZONE(1, MONSTER_ZONES))) {
             Summon *summon = &summons[(index >= SIDE_ZONE(1, 0)) * MONSTER_ZONES +
                                       index - SIDE_ZONE(index >= SIDE_ZONE(1, 0), 0)];
             summon->card = record->card_id;
             summon->landed = 1;
-            summon->y = record->object ? (s16)((DisplayObject *)record->object)->field_30.h.field_32 : 0;
+            summon->y = record->object ? (s16)((DisplayObject *)record->object)->xy.h.y : 0;
             summon->elapsed = 0xFFFFu;
         }
     }
-    DisplayObject_ReleaseIfPresent(D_800E9EF0[0]);
-    DisplayObject_ReleaseIfPresent(D_800E9EF0[1]);
-    fight_panel(D_8009B214, PANEL_LEFT);
-    fight_panel(D_8009B21C, PANEL_RIGHT);
+    DisplayObject_ReleaseIfPresent(gDisplayObject_apWorkSlots.slots[0]);
+    DisplayObject_ReleaseIfPresent(gDisplayObject_apWorkSlots.slots[1]);
+    fight_panel(gDuel_pTerrainIcon, PANEL_LEFT);
+    fight_panel(gDuel_pLifePointsPanel, PANEL_RIGHT);
     gDuel_wSceneStateFlags = DUEL_SCENE_AFTER_BATTLE;
-    say("fight: the battle ends on the field (exchange %d, %d; life %d, %d)\n", D_8009B1B0[0], D_8009B1B0[1],
-        D_800E9FF0[0].life_points.unsigned_value, D_800E9FF0[1].life_points.unsigned_value);
+    say("fight: the battle ends on the field (exchange %d, %d; life %d, %d)\n", gDuel_abBattleOutcome[0], gDuel_abBattleOutcome[1],
+        gDuel_aSideStates[0].life_points.unsigned_value, gDuel_aSideStates[1].life_points.unsigned_value);
 }
 
 static void update_battle(void)
@@ -1832,11 +1817,11 @@ static void update_battle(void)
         attack.holding = 0;
     }
     if (attack.stage == STAGE_FIELD && attack.conclude && original_battle && fight_alone() &&
-        D_8009B174 == BATTLE_STEP_PRESENT &&
+        gDuel_bSceneSubStep == BATTLE_STEP_PRESENT &&
         (gDuel_wSceneStateFlags & DUEL_SCENE_PHASE_MASK) == DUEL_SCENE_BATTLE) {
         /* Step 3 waits for any screen fade to end; so does this, or it would
          * take no life points. */
-        if (!(D_800E9ECE[0] & 0x80)) {
+        if (!(gFade_State.flags & 0x80)) {   /* the screen fade: bit 7 while one runs */
             fight_conclude();
             return;
         }
@@ -1865,7 +1850,7 @@ static int draw_battle(void)
      * fade out over BATTLE_OUTRO frames and the cards light up again: the
      * pass sets the colour the step will take 8 off next frame, which holds
      * the cards up that long, then lets the step fade them from full. */
-    if ((D_8009B174 & 0xF) != BATTLE_STEP_END || !tunable("battle", 0)) {
+    if ((gDuel_bSceneSubStep & 0xF) != BATTLE_STEP_END || !tunable("battle", 0)) {
         outro = -1;
     } else if (++outro >= BATTLE_OUTRO) {
         attack_finish();
@@ -1878,7 +1863,7 @@ static int draw_battle(void)
         for (side = 0; side < DUEL_SIDE_COUNT; side++) {
             DisplayObject *card = battle_card(side);
             if (card) {
-                card->field_0C = (card->field_0C & ~0xFFFFFFu) | (u32)(level + 8) * 0x010101u;
+                card->rgb.word = (card->rgb.word & ~0xFFFFFFu) | (u32)(level + 8) * 0x010101u;
             }
         }
     }
@@ -1904,9 +1889,9 @@ static int draw_battle(void)
     }
     frame++;
     inside = 1;
-    borrowed = D_800F2C40[0];
-    work_base = D_800FE240;
-    scratch = &D_800A5768[GsGetActiveBuff() * GRAPHICS_PACKET_BUFFER_SIZE];
+    borrowed = gModel_aSlots[0];
+    work_base = gGraphics_pPacketWorkCursor;
+    scratch = &gGraphics_abPacketBuffers[GsGetActiveBuff() * GRAPHICS_PACKET_BUFFER_SIZE];
     keep_geometry(0);
     battle_camera();
 
@@ -1926,29 +1911,29 @@ static int draw_battle(void)
     attack_begin(monsters);
     for (side = 0; side < DUEL_SIDE_COUNT; side++) {
         Monster *monster = monsters[side];
-        ModelSlot *slot = &D_800F2C40[0];
+        ModelSlot *slot = &gModel_aSlots[0];
         /* The attacker is on the left and turns right; the defender turns left. */
         int yaw = side == 0 ? MODEL_ANGLE_FULL_TURN - BATTLE_TURN : BATTLE_TURN, wx, wy, at, drift[3];
-        GsOT *table = D_800E9D90[cards[side]->ot_index];
+        GsOT *table = gGraphics_apOrderingTables[cards[side]->ot_index];
         if (!monster) {
             continue;
         }
         battle_pose(monster, yaw);
-        screen_to_world(cards[side]->field_30.h.field_30 + BATTLE_CARD_WIDTH / 2 - monster->battle_ox +
+        screen_to_world(cards[side]->xy.h.x + BATTLE_CARD_WIDTH / 2 - monster->battle_ox +
                             (side == 0 ? -BATTLE_BACK : BATTLE_BACK),
-                        cards[side]->field_30.h.field_32 + BATTLE_CARD_FEET - monster->battle_oy, &wx, &wy);
+                        cards[side]->xy.h.y + BATTLE_CARD_FEET - monster->battle_oy, &wx, &wy);
         *slot = monster->slot;
         attack_side(side, slot, yaw);
         attack_drift(side, slot, yaw, monster->battle_scale, tunable("attack_drift", ATTACK_DRIFT),
                      BATTLE_CARD_WIDTH / 2 * BATTLE_DISTANCE / BATTLE_PROJECTION, drift);
         place(slot, wx - monster->battle_x + drift[0], wy - monster->battle_y + drift[1],
               -monster->battle_z + drift[2], yaw, monster->battle_scale);
-        at = cards[side]->field_14 - (int)table->offset - BATTLE_DEPTH_STEPS;
+        at = cards[side]->ot_depth - (int)table->offset - BATTLE_DEPTH_STEPS;
         monster->fade = fade;
         sort_monster(monster, table, at < 0 ? 0 : at);
         monster->fade = 0;
         if (!monster->stepped) {
-            func_800556E8(0);
+            Model_UpdateSlotAnimation(0);
             monster->stepped = 1;
         }
         monster->slot = *slot;
@@ -1959,9 +1944,9 @@ static int draw_battle(void)
         attack.frames++;
     }
 
-    D_800F2C40[0] = borrowed;
+    gModel_aSlots[0] = borrowed;
     if (!count) {
-        D_800FE240 = work_base;
+        gGraphics_pPacketWorkCursor = work_base;
     }
     keep_geometry(1);
     inside = 0;
@@ -2065,14 +2050,14 @@ static int eased(int progress)
 static int fight_outcome(void)
 {
     int forced = tunable("attack_test", 0), result;
-    if (!D_800E9EF0[1]) {
+    if (!gDisplayObject_apWorkSlots.slots[1]) {
         return CASE_DIRECT;
     }
     if (forced >= CASE_DESTROYED && forced <= CASE_TIE) {
         return forced;
     }
     /* As step 3 reads it into D_8009B1B0. */
-    result = func_8001EFD4(D_800E9EF0[0], D_800E9EF0[1]);
+    result = Duel_CompareBattleStrength(gDisplayObject_apWorkSlots.slots[0], gDisplayObject_apWorkSlots.slots[1]);
     if (result > 0) {
         return CASE_DESTROYED;
     }
@@ -2082,7 +2067,7 @@ static int fight_outcome(void)
     if (result == -1) {
         return CASE_TIE;
     }
-    return (D_8009B178[1] & DUEL_CARD_FLAG_DEFENSE_POSITION) ? CASE_BLOCKED : CASE_COUNTER;
+    return (gDuel_awSavedRecordFlags[1] & DUEL_CARD_FLAG_DEFENSE_POSITION) ? CASE_BLOCKED : CASE_COUNTER;
 }
 
 /* What step 3 will store, D_8009B1B0 (-1 destroyed, 1 struck and stays, 0
@@ -2090,8 +2075,8 @@ static int fight_outcome(void)
  * func_8001EFD4 result. */
 static void fight_tally(void)
 {
-    int defence = D_800E9EF0[1] && (D_8009B178[1] & DUEL_CARD_FLAG_DEFENSE_POSITION);
-    int result = func_8001EFD4(D_800E9EF0[0], D_800E9EF0[1]);
+    int defence = gDisplayObject_apWorkSlots.slots[1] && (gDuel_awSavedRecordFlags[1] & DUEL_CARD_FLAG_DEFENSE_POSITION);
+    int result = Duel_CompareBattleStrength(gDisplayObject_apWorkSlots.slots[0], gDisplayObject_apWorkSlots.slots[1]);
 
     attack.wins[0] = attack.wins[1] = 0;
     attack.damage[0] = attack.damage[1] = 0;
@@ -2134,12 +2119,12 @@ static Monster *fighter(int side)
     if (tunable("battle_test", 0)) {
         return acquire(tunable("battle_test", 0) + side * tunable("battle_test_step", 1), 0, side + FIELD_TAG);
     }
-    card = &D_801A7AD8[index];
+    card = &gDuel_aCardRecords[index];
     id = card->card_id;
     if (id <= 0 || ((gDuel_adwCardStats[id - 1] >> 0x1A) & 0x1F) >= 0x14) {
         return NULL;
     }
-    return acquire(Cards_ModelId(id), (card->flags & DUEL_CARD_FLAG_DEFENSE_POSITION) ? 1 : 0, side + FIELD_TAG);
+    return acquire(Cards_ModelId(id), (card->status.f.flags & DUEL_CARD_FLAG_DEFENSE_POSITION) ? 1 : 0, side + FIELD_TAG);
 }
 
 /* The camera's swing towards seeing a fight along (dx, dz) side on. It looks
@@ -2148,7 +2133,7 @@ static Monster *fighter(int side)
 static int fight_turn(int dx, int dz)
 {
     int line = (int)ratan2(dz, dx), turn, share;
-    turn = (line + MODEL_ANGLE_QUARTER_TURN - D_800F2848.angle) & (MODEL_ANGLE_FULL_TURN - 1);
+    turn = (line + MODEL_ANGLE_QUARTER_TURN - gViewState_Current.angle) & (MODEL_ANGLE_FULL_TURN - 1);
     /* Either side on is a half turn from the other: the nearer is within a
      * quarter turn of where the camera is. */
     turn = (turn + MODEL_ANGLE_QUARTER_TURN) % MODEL_ANGLE_HALF_TURN - MODEL_ANGLE_QUARTER_TURN;
@@ -2204,7 +2189,7 @@ static u8 effect_sheet[SHEET_SECTORS * SECTOR];
 static int effect_sheet_state; /* 0 not read yet, 1 read, -1 not there */
 static Monster *effect_defender;
 
-extern u8 D_8009AFA3; /* the VBlanks the last frame took: Model_GetFrameStep */
+/* gGraphics_bFrameStep (graphics headers): the VBlanks the last frame took, Model_GetFrameStep */
 
 /* A loaded state brought its own RAM: what was kept is not put back. */
 static void module_dropped(void)
@@ -2236,6 +2221,13 @@ static int effect_sheet_ready(void)
 
 /* At fight_begin: the attacker's modules into place, its commands on, its
  * contexts cleared and the effect sheet in its bank. */
+/* The slot's signed command words at +0xD08 through +0xD10 (the decomp's
+ * ModelControlCommandView before upstream dropped it). */
+typedef struct {
+    u8 prefix[0xD08];
+    s32 commands[3];
+} ModelControlCommandView;
+
 static void effect_begin(Monster *attacker, Monster *defender)
 {
     ModelControlCommandView *view = (ModelControlCommandView *)&attacker->slot;
@@ -2328,12 +2320,12 @@ static void effect_view(const MATRIX *ws, const MATRIX *t, MATRIX *m)
 static void effect_run(void)
 {
     static ModelSlot kept; /* slot 1, put back after the call */
-    ModelSlot *slot = &D_800F2C40[0], *other = &D_800F2C40[1];
-    GsCOORDUNIT *root = (GsCOORDUNIT *)(uintptr_t)slot->field_D18;
-    MATRIX field_root, ws = D_800FE148;
+    ModelSlot *slot = &gModel_aSlots[0], *other = &gModel_aSlots[1];
+    GsCOORDUNIT *root = (GsCOORDUNIT *)(uintptr_t)slot->root_coordinate;
+    MATRIX field_root, ws = gGraphics_LightSourceMatrix;
     SVECTOR field_rot;
     s16 own[4];
-    u8 camera = D_8009B07B, camera_too = D_8009B07C, step = D_8009AFA3;
+    u8 camera = gModel_bCameraHoldState, camera_too = gModel_bHandlerCallbackState, step = gGraphics_bFrameStep;
     int i, state;
 
     if (!root || attack.stage != STAGE_FIELD || attack.phase == ATTACK_IDLE) {
@@ -2342,37 +2334,37 @@ static void effect_run(void)
     kept = *other;
     *other = effect_defender ? effect_defender->slot : *slot;
     if (!effect_defender) {
-        other->field_DD0[0] = (s16)attack.home[1][0]; /* the zone across, at its height */
-        other->field_DD0[2] = (s16)attack.home[1][1];
+        other->cached_position[0] = (s16)attack.home[1][0]; /* the zone across, at its height */
+        other->cached_position[2] = (s16)attack.home[1][1];
     }
     field_root = root->matrix;
     field_rot = root->rot;
     for (i = 0; i < 4; i++) {
-        own[i] = slot->field_DD0[i];
+        own[i] = slot->cached_position[i];
     }
-    effect_view(&ws, &field_root, &D_800FE148);
-    effect_to_arena(&field_root, slot->field_DD0);
-    effect_to_arena(&field_root, other->field_DD0);
+    effect_view(&ws, &field_root, &gGraphics_LightSourceMatrix);
+    effect_to_arena(&field_root, slot->cached_position);
+    effect_to_arena(&field_root, other->cached_position);
     forget_coordinates(slot);
-    func_8005A4C4(slot, 0, 0, 0, 0);
-    D_8009B07B = D_8009B07C = 1;
-    D_8009AFA3 = ARENA_STEP;
+    Model_SetSlotRootTransform(slot, 0, 0, 0, 0);
+    gModel_bCameraHoldState = gModel_bHandlerCallbackState = 1;
+    gGraphics_bFrameStep = ARENA_STEP;
 
-    func_800559D4(0);
+    Model_UpdateSlotControl(0);
 
-    D_8009AFA3 = step;
-    D_8009B07B = camera;
-    D_8009B07C = camera_too;
-    D_800FE148 = ws;
+    gGraphics_bFrameStep = step;
+    gModel_bCameraHoldState = camera;
+    gModel_bHandlerCallbackState = camera_too;
+    gGraphics_LightSourceMatrix = ws;
     root->rot = field_rot;
     root->matrix = field_root;
     forget_coordinates(slot);
     for (i = 0; i < 4; i++) {
-        slot->field_DD0[i] = own[i];
+        slot->cached_position[i] = own[i];
     }
     *other = kept;
 
-    state = slot->field_E0E;
+    state = slot->animation_control_state;
     if (state != EFFECT_OVER && state != EFFECT_SETUP && !attack.effect_started) {
         attack.effect_started = 1;
     }
@@ -2405,24 +2397,24 @@ static void fight_begin(void)
     Monster *attacker, *defender, *fighters[DUEL_SIDE_COUNT];
     int side, dx, dz, length, reach;
 
-    if (attack.phase != ATTACK_IDLE || !fight_on() || D_8009B229 || D_8009B22A || !D_800E9EF0[0] ||
+    if (attack.phase != ATTACK_IDLE || !fight_on() || gDuel_bAnimatedBattleRequested || gDuel_wSelectedTrapCardId || !gDisplayObject_apWorkSlots.slots[0] ||
         (gDuel_wSceneStateFlags & DUEL_SCENE_PHASE_MASK) != DUEL_SCENE_BATTLE ||
-        D_8009B174 != BATTLE_STEP_PRESENT) {
+        gDuel_bSceneSubStep != BATTLE_STEP_PRESENT) {
         return;
     }
     memset(&attack, 0, sizeof(attack));
     for (side = 0; side < DUEL_SIDE_COUNT; side++) {
-        DisplayObject *card = D_800E9EF0[side];
-        attack.record[side] = card ? card->field_6A : -1;
+        DisplayObject *card = gDisplayObject_apWorkSlots.slots[side];
+        attack.record[side] = card ? card->kind_index.card_record_index : -1;
         if (card) {
-            attack.home[side][0] = D_800908A0[card->field_6A].x;
-            attack.home[side][1] = D_800908A0[card->field_6A].y;
+            attack.home[side][0] = gDuel_aCardSlotGroundPositions[card->kind_index.card_record_index].x;
+            attack.home[side][1] = gDuel_aCardSlotGroundPositions[card->kind_index.card_record_index].y;
         }
     }
     attacker = fighter(0);
     defender = attack.record[1] >= 0 ? fighter(1) : NULL;
     slot = attacker ? &attacker->slot : NULL;
-    if (!slot || !slot->field_750[slot->field_DFE + 3].max || (D_800E9EF0[1] && !defender)) {
+    if (!slot || !slot->animation_duration_rows[slot->guardian_star_selection + 3].max || (gDisplayObject_apWorkSlots.slots[1] && !defender)) {
         memset(&attack, 0, sizeof(attack));
         attack.stage = STAGE_FIELD; /* not this battle: the cards go on as ever */
         attack.phase = ATTACK_OVER;
@@ -2447,11 +2439,11 @@ static void fight_begin(void)
     attack.yaw[1] = yaw_towards(-dx, -dz);
     attack.turn = fight_turn(dx, dz);
     for (side = 0; side < DUEL_SIDE_COUNT; side++) {
-        if (D_800E9EF0[side]) {
-            D_800E9EF0[side]->flags &= ~DISPLAY_OBJECT_FLAG_RENDERABLE;
+        if (gDisplayObject_apWorkSlots.slots[side]) {
+            gDisplayObject_apWorkSlots.slots[side]->flags &= ~DISPLAY_OBJECT_FLAG_RENDERABLE;
         }
     }
-    fight_view = D_800F2848;
+    fight_view = gViewState_Current;
     attack.stage = STAGE_FIELD;
     attack.phase = ATTACK_FIRST;
     attack.outcome = fight_outcome();
@@ -2497,12 +2489,12 @@ static void fight_camera(void)
         share = smooth((attack.frames < FIGHT_CAMERA ? attack.frames : FIGHT_CAMERA) * MODEL_FIXED_ONE /
                        FIGHT_CAMERA);
     }
-    D_800F2848.field_00 =
-        (s16)(fight_view.field_00 - fight_view.field_00 * (100 - zoom) / 100 * share / MODEL_FIXED_ONE);
-    D_800F2848.angle = (s16)((fight_view.angle + attack.turn * share / MODEL_FIXED_ONE) & (MODEL_ANGLE_FULL_TURN - 1));
-    D_800F2848.view.vrx = fight_view.view.vrx + (mid_x - fight_view.view.vrx) * share / MODEL_FIXED_ONE;
-    D_800F2848.view.vry = fight_view.view.vry - FIGHT_RISE * share / MODEL_FIXED_ONE;
-    D_800F2848.view.vrz = fight_view.view.vrz + (mid_z - fight_view.view.vrz) * share / MODEL_FIXED_ONE;
+    gViewState_Current.distance =
+        (s16)(fight_view.distance - fight_view.distance * (100 - zoom) / 100 * share / MODEL_FIXED_ONE);
+    gViewState_Current.angle = (s16)((fight_view.angle + attack.turn * share / MODEL_FIXED_ONE) & (MODEL_ANGLE_FULL_TURN - 1));
+    gViewState_Current.view.vrx = fight_view.view.vrx + (mid_x - fight_view.view.vrx) * share / MODEL_FIXED_ONE;
+    gViewState_Current.view.vry = fight_view.view.vry - FIGHT_RISE * share / MODEL_FIXED_ONE;
+    gViewState_Current.view.vrz = fight_view.view.vrz + (mid_z - fight_view.view.vrz) * share / MODEL_FIXED_ONE;
     ViewState_ApplyOrbit();
     fight_moved = 1;
 }
@@ -2512,7 +2504,7 @@ static void fight_camera(void)
  * its outline's top came out on the screen is kept, for its number. */
 static void draw_fighter(int side, Monster *monster, int x, int z, int share, int fade, int lifted, int facing)
 {
-    ModelSlot *slot = &D_800F2C40[0];
+    ModelSlot *slot = &gModel_aSlots[0];
     int yaw = attack.yaw[side], scale = monster->scale * share / MODEL_FIXED_ONE, drift[3];
     int c = rcos(facing), s = rsin(facing);
     int body_x = monster->body_x * share / MODEL_FIXED_ONE;
@@ -2521,7 +2513,7 @@ static void draw_fighter(int side, Monster *monster, int x, int z, int share, in
 
     *slot = monster->slot;
     attack_side(side, slot, yaw);
-    if (attack.row[side] && attack.row[side] == slot->field_DFE + 3) {
+    if (attack.row[side] && attack.row[side] == slot->guardian_star_selection + 3) {
         attack_drift(side, slot, yaw, scale, 100, attack.gap, drift);
     } else {
         attack_drift(side, slot, yaw, scale, tunable("attack_drift", ATTACK_DRIFT), FIGHT_DRIFT, drift);
@@ -2532,9 +2524,9 @@ static void draw_fighter(int side, Monster *monster, int x, int z, int share, in
           z - (c * body_z - s * body_x) / MODEL_FIXED_ONE + drift[2], facing, scale);
     monster->fade = fade;
     {
-        const u32 *start = (const u32 *)(uintptr_t)D_800FE240;
-        sort_monster(monster, D_800E9D90[2], -1);
-        if (fight_alone() && packet_height(start, (const u32 *)(uintptr_t)D_800FE240) > 0) {
+        const u32 *start = (const u32 *)(uintptr_t)gGraphics_pPacketWorkCursor;
+        sort_monster(monster, gGraphics_apOrderingTables[2], -1);
+        if (fight_alone() && packet_height(start, (const u32 *)(uintptr_t)gGraphics_pPacketWorkCursor) > 0) {
             attack.head[side][0] = (bounds.left + bounds.right) / 2;
             attack.head[side][1] = bounds.top;
             attack.headed[side] = 1;
@@ -2542,7 +2534,7 @@ static void draw_fighter(int side, Monster *monster, int x, int z, int share, in
     }
     monster->fade = 0;
     if (!monster->stepped) {
-        func_800556E8(0);
+        Model_UpdateSlotAnimation(0);
         monster->stepped = 1;
     }
     monster->slot = *slot;
@@ -2559,7 +2551,7 @@ static void fight_screen(int side, int *sx, int *sy)
     v.vy = (short)-lift();
     v.vz = (short)(side ? attack.home[1][1] : attack.at[1]);
     v.pad = 0;
-    GsSetLsMatrix(&D_800FE148);
+    GsSetLsMatrix(&gGraphics_LightSourceMatrix);
     RotTransPers(&v, &sxy, &p, &flag);
     *sx = (short)((u32)sxy & 0xFFFF);
     *sy = (short)(((u32)sxy >> 16) & 0xFFFF);
@@ -2614,10 +2606,10 @@ static void fight_numbers(void)
         size = abs(attack.damage[side]) / 1000;
         size = size > 2 ? 2 : size;
         fight_place(side, attack.damage[side], &x, &y);
-        request->field_00 = (s16)x;
-        request->field_02 = (s16)y;
-        request->field_12 = (s16)attack.damage[side];
-        request->field_1A = (s16)size;
+        request->x = (s16)x;
+        request->y = (s16)y;
+        request->number = (s16)attack.damage[side];
+        request->phase = (s16)size;
         attack.number[side] = request;
         SD_SEPlayFull((side ? SOUND_DAMAGE : SOUND_DAMAGE_ATTACKER) + size);
         say("fight: side %d's number %d at %d,%d\n", side, attack.damage[side], x, y);
@@ -2782,15 +2774,15 @@ static void draw_frame(void)
         return;
     }
     field = duel_field_up();
-    overhead = !field && tunable("board", 0) && D_800E9DB0[3] == Duel_DrawFieldCards &&
-               D_800F2C40[2].field_E1F != 0;
+    overhead = !field && tunable("board", 0) && gMain_apFrameServiceCallbacks[3] == Duel_DrawFieldCards &&
+               gModel_aSlots[2].is_active != 0;
     if (!field && !overhead) {
         return;
     }
     frame++;
     inside = 1;
     if (overhead) {
-        int from = tunable("pitch", FIELD_PITCH), pitch = D_800F2848.field_04;
+        int from = tunable("pitch", FIELD_PITCH), pitch = gViewState_Current.orbit_angle;
         int size = tunable("board_size", BOARD_SIZE), toward;
         size = size < 10 ? 10 : size > 100 ? 100 : size;
         toward = pitch <= from ? 0 : pitch >= TILT_PITCH ? MODEL_FIXED_ONE
@@ -2799,23 +2791,23 @@ static void draw_frame(void)
         height = MODEL_FIXED_ONE - (MODEL_FIXED_ONE - BOARD_HEIGHT) * toward / MODEL_FIXED_ONE;
         keep_geometry(0); /* the pass never used to draw here: leave the GTE as found */
     }
-    borrowed = D_800F2C40[0];
-    work_base = D_800FE240;
-    scratch = &D_800A5768[GsGetActiveBuff() * GRAPHICS_PACKET_BUFFER_SIZE];
+    borrowed = gModel_aSlots[0];
+    work_base = gGraphics_pPacketWorkCursor;
+    scratch = &gGraphics_abPacketBuffers[GsGetActiveBuff() * GRAPHICS_PACKET_BUFFER_SIZE];
 
     /* The projection the duel draws its own field with. */
-    GsSetRefView2(&D_800F2848.view);
-    SetGeomScreen(D_800F2848.projection);
+    GsSetRefView2(&gViewState_Current.view);
+    SetGeomScreen(gViewState_Current.projection);
     SetGeomOffset(0xA0, 0x6C);
     SetFarColor(0, 0, 0);
-    SetFogNearFar(0x28A, 0x320, D_800F2848.projection);
+    SetFogNearFar(0x28A, 0x320, gViewState_Current.projection);
 
     summoning = summon_on();
     frames = summon_frames();
     for (side = 0; side < DUEL_SIDE_COUNT; side++) {
         for (zone = 0; zone < MONSTER_ZONES; zone++) {
             int index = SIDE_ZONE(side, zone);
-            DuelCardRecord *card = &D_801A7AD8[index];
+            DuelCardRecord *card = &gDuel_aCardRecords[index];
             Summon *summon = &summons[side * MONSTER_ZONES + zone];
             Monster *monster;
             int id = card->card_id;
@@ -2825,8 +2817,8 @@ static void draw_frame(void)
              * texture banks at once. */
             if (tunable("test", 0)) {
                 id = tunable("test", 0) + zone * 2 + side;
-            } else if (!(card->flags & DUEL_CARD_FLAG_OCCUPIED) ||
-                (card->flags & DUEL_CARD_FLAG_FACE_DOWN) || id <= 0 ||
+            } else if (!(card->status.f.flags & DUEL_CARD_FLAG_OCCUPIED) ||
+                (card->status.f.flags & DUEL_CARD_FLAG_FACE_DOWN) || id <= 0 ||
                 ((gDuel_adwCardStats[id - 1] >> 0x1A) & 0x1F) >= 0x14) {
                 summon->card = 0;
                 continue; /* empty, face down, or a magic or trap card */
@@ -2835,11 +2827,11 @@ static void draw_frame(void)
                 summon->card = card->card_id; /* put down, turned up or replaced */
                 summon->landed = 0;
                 summon->settled = 0;
-                summon->y = card->object ? (s16)((DisplayObject *)card->object)->field_30.h.field_32 : 0;
+                summon->y = card->object ? (s16)((DisplayObject *)card->object)->xy.h.y : 0;
                 summon->elapsed = 0;
             }
-            if (overhead && (card->flags & DUEL_CARD_FLAG_SPRITE) &&
-                *(const s16 *)&card->pad_08[2] + BOARD_CARD_FEET > BOARD_PANEL_TOP) {
+            if (overhead && (card->status.f.flags & DUEL_CARD_FLAG_SPRITE) &&
+                card->screen_y + BOARD_CARD_FEET > BOARD_PANEL_TOP) {
                 continue; /* its card has gone under the panel */
             }
             /* A card a card mod added stands as the model it names, else
@@ -2849,7 +2841,7 @@ static void draw_frame(void)
             }
             /* The record carries a stance of its own for a monster in
              * defence, which is the one the battle presentation would use. */
-            monster = acquire(id, (card->flags & DUEL_CARD_FLAG_DEFENSE_POSITION) ? 1 : 0, 0);
+            monster = acquire(id, (card->status.f.flags & DUEL_CARD_FLAG_DEFENSE_POSITION) ? 1 : 0, 0);
             if (!monster) {
                 continue;
             }
@@ -2857,7 +2849,7 @@ static void draw_frame(void)
              * summoned once it has landed. */
             if (summoning && !summon->landed) {
                 DisplayObject *object = card->object;
-                int y = object ? (s16)object->field_30.h.field_32 : 0;
+                int y = object ? (s16)object->xy.h.y : 0;
                 summon->settled = y == summon->y ? summon->settled + 1 : 0;
                 summon->y = y;
                 if (object && summon->settled < SETTLE_FRAMES) {
@@ -2867,8 +2859,8 @@ static void draw_frame(void)
                 say("zone %d: card %d landed at height %d, summoned\n", side * MONSTER_ZONES + zone, summon->card, y);
             }
             standing[count].monster = monster;
-            standing[count].x = D_800908A0[index].x;
-            standing[count].z = D_800908A0[index].y;
+            standing[count].x = gDuel_aCardSlotGroundPositions[index].x;
+            standing[count].z = gDuel_aCardSlotGroundPositions[index].y;
             /* A duel model faces the player's edge of the mat at yaw 0 --
              * that is slot 0 of the battle presentation, which stands
              * up-field looking back -- so the player's own monsters turn
@@ -2881,8 +2873,8 @@ static void draw_frame(void)
             standing[count].yaw = side == DUEL_SIDE_PLAYER ? MODEL_ANGLE_HALF_TURN : 0;
             standing[count].summon = side * MONSTER_ZONES + zone;
             standing[count].at = -1;
-            if (overhead && (card->flags & DUEL_CARD_FLAG_SPRITE) && card->object) {
-                int at = (int)((DisplayObject *)card->object)->field_14 - (int)(D_800E9D90[2])->offset -
+            if (overhead && (card->status.f.flags & DUEL_CARD_FLAG_SPRITE) && card->object) {
+                int at = (int)((DisplayObject *)card->object)->ot_depth - (int)(gGraphics_apOrderingTables[2])->offset -
                          BOARD_DEPTH_STEPS;
                 standing[count].at = at < 0 ? 0 : at;
             }
@@ -2916,9 +2908,9 @@ static void draw_frame(void)
         count += draw_fighters();
     }
 
-    D_800F2C40[0] = borrowed;
+    gModel_aSlots[0] = borrowed;
     if (!count) {
-        D_800FE240 = work_base;
+        gGraphics_pPacketWorkCursor = work_base;
     }
     if (overhead) {
         keep_geometry(1);
@@ -2944,7 +2936,7 @@ static int summon_zone(const void *record)
     int side, zone;
     for (side = 0; side < DUEL_SIDE_COUNT; side++) {
         for (zone = 0; zone < MONSTER_ZONES; zone++) {
-            if (at == (u32)(uintptr_t)&D_801A7AD8[SIDE_ZONE(side, zone)]) {
+            if (at == (u32)(uintptr_t)&gDuel_aCardRecords[SIDE_ZONE(side, zone)]) {
                 return side * MONSTER_ZONES + zone;
             }
         }
@@ -2961,18 +2953,18 @@ static void draw_card(void *record, POLY_GT4 *prim, POLY_FT4 *sprite, s32 *color
     const Summon *summon = zone >= 0 ? &summons[zone] : NULL;
 
     if (summon && summon->landed && summon->card && summon->card == card->card_id &&
-        (card->flags & (DUEL_CARD_FLAG_OCCUPIED | DUEL_CARD_FLAG_FACE_DOWN)) == DUEL_CARD_FLAG_OCCUPIED &&
+        (card->status.f.flags & (DUEL_CARD_FLAG_OCCUPIED | DUEL_CARD_FLAG_FACE_DOWN)) == DUEL_CARD_FLAG_OCCUPIED &&
         summon_on() && duel_field_up()) {
         DisplayObject *object = card->object;
         if (summon->elapsed >= FLASH_FRAMES) {
             return;
         }
         if (object) {
-            u32 kept = object->field_0C;
+            u32 kept = object->rgb.word;
             u32 level = 0x80u + 0x7Fu * (summon->elapsed + 1) / FLASH_FRAMES;
-            object->field_0C = (kept & ~0xFFFFFFu) | level * 0x010101u;
+            object->rgb.word = (kept & ~0xFFFFFFu) | level * 0x010101u;
             original(record, prim, sprite, color);
-            object->field_0C = kept;
+            object->rgb.word = kept;
             return;
         }
     }
@@ -2994,7 +2986,7 @@ int MemoriesModInit(const MemoriesModHost *from, MemoriesMod *mod)
     /* Hooks arrived in mod API 4; without one the summon still grows the
      * monster, over its card. */
     if (from->api >= 4 && !original_card &&
-        !host->hook(host, (void *)func_80015EF4, (void *)draw_card, &original_card)) {
+        !host->hook(host, (void *)Duel_RenderFieldCard3D, (void *)draw_card, &original_card)) {
         say("the summon cannot hide cards: func_80015EF4 could not be hooked\n");
     }
     /* Without this hook the rows still play; the battle only does not wait

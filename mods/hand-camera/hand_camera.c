@@ -17,13 +17,12 @@
 #include "psyq/libgte.h"
 #include "psyq/libgpu.h"
 #include "psyq/libgs.h"
-#include "game/view_state.h"
 #include "game/view_state_orbit.h"
 #include "game/main_services.h"
 #include "pc/mods/modapi.h"
 #include <stdint.h>
 
-extern ViewState D_800F2848;
+extern ViewState gViewState_Current;
 extern u16 gDuel_wSceneStateFlags;
 extern void Duel_DrawFieldCards(void);
 
@@ -39,7 +38,7 @@ static const MemoriesModHost *host;
 
 static int hand_up(void)
 {
-    return D_800E9DB0[3] == Duel_DrawFieldCards && (gDuel_wSceneStateFlags & STATE_MASK) == HAND_STATE;
+    return gMain_apFrameServiceCallbacks[3] == Duel_DrawFieldCards && (gDuel_wSceneStateFlags & STATE_MASK) == HAND_STATE;
 }
 
 static void frame(void)
@@ -51,9 +50,9 @@ static void frame(void)
     if (!hand_up() || (!turn && !zoom)) {
         return;
     }
-    D_800F2848.angle = (s16)(((D_800F2848.angle + turn * host->setting(host, "turn_speed", TURN_STEP)) % TURN + TURN) % TURN);
-    distance = D_800F2848.field_00 + zoom * host->setting(host, "zoom_speed", ZOOM_STEP);
-    D_800F2848.field_00 = (s16)(distance < ZOOM_NEAR ? ZOOM_NEAR : distance > ZOOM_FAR ? ZOOM_FAR : distance);
+    gViewState_Current.angle = (s16)(((gViewState_Current.angle + turn * host->setting(host, "turn_speed", TURN_STEP)) % TURN + TURN) % TURN);
+    distance = gViewState_Current.distance + zoom * host->setting(host, "zoom_speed", ZOOM_STEP);
+    gViewState_Current.distance = (s16)(distance < ZOOM_NEAR ? ZOOM_NEAR : distance > ZOOM_FAR ? ZOOM_FAR : distance);
     ViewState_ApplyOrbit();
 }
 
