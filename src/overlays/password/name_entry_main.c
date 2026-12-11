@@ -229,7 +229,7 @@ NameEntryStarterDeckPool
 };
 
 NameEntryStarterDeckPool
-    *gNameEntry_apStarterDeckPools[NAME_ENTRY_STARTER_DECK_POOL_POINTER_COUNT] = {
+    *G32 gNameEntry_apStarterDeckPools[NAME_ENTRY_STARTER_DECK_POOL_POINTER_COUNT] = {
     &gNameEntry_aStarterDeckPools[0],
     &gNameEntry_aStarterDeckPools[1],
     &gNameEntry_aStarterDeckPools[2],
@@ -288,7 +288,7 @@ static s32 NameEntry_DealModStarterDeck(void)
 void NameEntry_BuildStarterDeck(void)
 {
     u8 counts[CARD_COUNT];
-    NameEntryStarterDeckPool **table;
+    NameEntryStarterDeckPool *G32 *table;
     u16 *entry;
     u16 *p;
     u16 *out;

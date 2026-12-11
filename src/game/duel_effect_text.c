@@ -4115,7 +4115,7 @@ void TextBox_BuildStep(DuelEffectChannel *object)
     u8 *script;
     DuelEffectGlyphEntry *entry;
     s32 op;
-    void (**handlers)(DuelEffectChannel *);
+    void (*G32 *handlers)(DuelEffectChannel *);
 #ifdef MEMORIES_PC
     int pal_shift, pal_advance, pal_done;
 #endif
@@ -4271,7 +4271,8 @@ void TextBox_BuildStep(DuelEffectChannel *object)
             *slot = script + 1;
             if (op >= 0xF0) {
                 gText_CommandDisposition = 0;
-                handlers[(s16)gText_CurrentStreamCode - 0xF0](object);
+                CALL32(void (*)(DuelEffectChannel *),
+                       handlers[(s16)gText_CurrentStreamCode - 0xF0])(object);
                 if (gText_CommandDisposition >= 0) {
                     if (gText_CommandDisposition == 1) {
                         return;
@@ -4965,7 +4966,8 @@ void DuelEffect_ProcessEntries(DuelEffectChannel *channel)
 
     while (p->entry_flags & DUEL_EFFECT_ENTRY_FLAG_ACTIVE) {
         if (p->handler_state != 0) {
-            gDuelEffect_EntryHandlers[p->handler_state & DUEL_EFFECT_ENTRY_HANDLER_INDEX_MASK](
+            CALL32(void (*)(DUEL_EFFECT_PROCESS_ENTRY_TYPE *, DuelEffectChannel *),
+                   gDuelEffect_EntryHandlers[p->handler_state & DUEL_EFFECT_ENTRY_HANDLER_INDEX_MASK])(
                 p, channel);
         }
         p++;

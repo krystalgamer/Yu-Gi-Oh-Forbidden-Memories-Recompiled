@@ -51,6 +51,6 @@ extern void (*G32 gText_ChoiceLayoutCallback)(DuelEffectChannel *object);
 /* Sixteen handlers for stream bytes 0xF0-0xFF, defined directly after the
  * secondary-command table in duel_effect_command_table.c. TextBox_BuildStep
  * passes each the channel it is building. */
-extern void (*gText_apfnPrimaryCommands[])(DuelEffectChannel *);
+extern void (*G32 gText_apfnPrimaryCommands[])(DuelEffectChannel *);
 
 #endif

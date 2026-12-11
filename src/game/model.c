@@ -583,7 +583,7 @@ void Model_UpdateBackgroundScroll(s32 force)
  * trace formats the scene controllers, debug controller and slot control
  * print, in the order retail keeps them in .rodata. The Japanese build drops
  * the debug traces and keeps only the table and the two paths. */
-s32 (*const gModel_apfnEffectHandlers[4])(s32, s32) = {
+s32 (*G32 const gModel_apfnEffectHandlers[4])(s32, s32) = {
     (s32 (*)(s32, s32))Model_UpdateBurstEffect,
     (s32 (*)(s32, s32))Model_UpdateSubdividedEffect,
     (s32 (*)(s32, s32))Model_UpdateDiscEffect,

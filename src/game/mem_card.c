@@ -827,7 +827,7 @@ char gMemCardDialog_FileNameBuffer[32];
  * an unmasked byte index, so the array stays unsized for the same reason as
  * the command table above. */
 
-void (*TRANSLATED_G32 gMemCardDialog_apfnSteps[])(void) = {
+void (*G32 gMemCardDialog_apfnSteps[])(void) = {
     MemCardDialog_StepLoad,
     MemCardDialog_StepLoadUnprompted,
     MemCardDialog_StepSave,
@@ -943,7 +943,8 @@ void MemCardWork_UpdateOperation(void)
     }
     if (gDialog_bCallbackState & DIALOG_TRANSITION_STEP_MASK) {
         status = 1;
-        gDialog_apfnTransitionSteps[gDialog_bCallbackState & DIALOG_TRANSITION_STEP_MASK](root, slot);
+        CALL32(void (*)(MemCardWorkRoot *, MemCardWorkSlot *),
+               gDialog_apfnTransitionSteps[gDialog_bCallbackState & DIALOG_TRANSITION_STEP_MASK])(root, slot);
     }
     if (status >= 0)
         return;
@@ -2332,7 +2333,7 @@ void MemCardDialog_Update(void)
             gMemCard_wDialogFlags =
                 gMemCard_wDialogFlags & ~MEM_CARD_DIALOG_FLAG_IO_PENDING;
         }
-        gMemCardDialog_apfnSteps[gMemCardDialog_StepIndex]();
+        CALL32(void (*)(void), gMemCardDialog_apfnSteps[gMemCardDialog_StepIndex])();
         if (gMemCard_wDialogFlags != 0) {
             return;
         }
