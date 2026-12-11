@@ -9,8 +9,8 @@
 #include "save_menu.h"
 #include "save_slots.h"
 #include "types.h"
-#include "game/save_data.h"
-#include "game/build_deck_transition_state.h"
+#include "game/mem_card.h"
+#include "game/build_deck.h"
 #include "pc/cards/cards.h"
 #include "pc/debug/recorder.h"
 #include "pc/platform/paths.h"
@@ -22,9 +22,9 @@
 #include <stdlib.h>
 #include <string.h>
 
-extern u8 D_8009B26C;            /* the active mode (main_mode_state.h) */
+extern u8 gMain_bActiveModeState;            /* the active mode (main_mode_state.h) */
 extern u8 gMain_bMenuID;         /* the main menu's entry: 0-4 the title's, 5-10 a loaded game's */
-extern u32 D_801D9000[];         /* gText_adwGlyphCodeTable: glyph -> Shift-JIS, low half */
+extern u32 gText_aGlyphLookup[];         /* gText_adwGlyphCodeTable: glyph -> Shift-JIS, low half */
 extern s32 gDuel_adwCardStats[]; /* ATK in bits 0-8 (x10), type in 26-30 */
 void SD_SEPlayFull(u32 id);
 u32 Text_LookupString(s32 bank, s32 id);
@@ -37,7 +37,7 @@ unsigned Memories_PresentedFrames(void);
 #define MODE_FREE_DUEL 6
 #define MODE_DUEL 3
 #define MODE_BUILD_DECK 7
-extern u8 D_8009B26E; /* main_run_duel.c: Main_RunDuel's step, 0x80 once set up */
+extern u8 gMain_bModeRunnerStep; /* main_run_duel.c: Main_RunDuel's step, 0x80 once set up */
 extern u8 gDuel_bEffectState; /* duel_effect.h: the card viewer and the like */
 #define MODE_MENU 8
 
@@ -46,7 +46,7 @@ extern u8 gDuel_bEffectState; /* duel_effect.h: the card viewer and the like */
  * of D_8009B27C (script_state.h). Its menu waits for a choice once opened
  * (0x4000) and while no other state of it runs: sliding in, the memory card,
  * the incomplete-deck notice, the title confirm, leaving, and their steps. */
-extern u16 D_8009B27C;
+extern u16 gScript_wCommandWord;
 #define SCRIPT_COMMAND_SHOP 13
 #define SHOP_OPEN 0x4000u
 #define SHOP_BUSY (0x2000u | 0x1000u | 0x0800u | 0x0400u | 0x0200u | 0x0080u)
@@ -113,10 +113,10 @@ static int duel_pick; /* the list is the duel's (DeckMenu_DuelChestEntry) */
  * the duel's own way in stays the game's. */
 static int duel_list;
 static int list_after_build_deck; /* F6 in Build Deck: its way out goes to the list */
-extern u8 D_8009B269; /* main_mode_state.h: where Build Deck returns to */
+extern u8 gMain_bReturnMode; /* main_mode_state.h: where Build Deck returns to */
 
 
-static SaveDataWorkspace *workspace(void) { return (SaveDataWorkspace *)D_801D0000; }
+static SaveDataWorkspace *workspace(void) { return &gSaveData_Workspace; }
 static int live(unsigned frame) { return frame - last_poll <= 2; }
 static void changed(void) { menu.changes++; }
 
@@ -145,7 +145,7 @@ static int build_deck_idle(void)
 {
     const BuildDeckTransitionState *screen = gBuildDeck_pState;
     unsigned step;
-    if (!screen || !(((D_8009B26C & 0x1F) == MODE_BUILD_DECK && (D_8009B26C & 0x40)) || duel_chest())) return 0;
+    if (!screen || !(((gMain_bActiveModeState & 0x1F) == MODE_BUILD_DECK && (gMain_bActiveModeState & 0x40)) || duel_chest())) return 0;
     step = screen->state & 0x3F;
     return (step == 2 || step == 3) && !(screen->state & 0x4000) && screen->transition_ticks == 0 &&
            gDuel_bEffectState == 0;
@@ -153,25 +153,25 @@ static int build_deck_idle(void)
 
 static int screen_allowed(int where)
 {
-    int mode = D_8009B26C & 0x1F;
+    int mode = gMain_bActiveModeState & 0x1F;
     /* The main menu shows Campaign, Free Duel... only for a loaded game; a
      * save left in the workspace by a jump to the title is not one. */
     if (where == DECK_MENU_TITLE_MENU || mode == MODE_MENU) return gMain_bMenuID >= 5;
     if (mode == MODE_CAMPAIGN) {
-        unsigned state = D_8009B27C;
+        unsigned state = gScript_wCommandWord;
         return (state & 0x1F) == SCRIPT_COMMAND_SHOP && (state & SHOP_OPEN) && !(state & SHOP_BUSY);
     }
     /* Build Deck being entered, before it copies the deck (0x40 clear), or
      * waiting on a pane, where the list is reached by leaving it (back_to_list). */
-    if (mode == MODE_BUILD_DECK) return (picking == PICK_OPEN && !(D_8009B26C & 0x40)) || build_deck_idle();
+    if (mode == MODE_BUILD_DECK) return (picking == PICK_OPEN && !(gMain_bActiveModeState & 0x40)) || build_deck_idle();
     /* The duel's own chest (Main_RunDuel's first step), the same way. */
-    if (mode == MODE_DUEL) return (picking == PICK_OPEN && D_8009B26E == 0) || build_deck_idle();
+    if (mode == MODE_DUEL) return (picking == PICK_OPEN && gMain_bModeRunnerStep == 0) || build_deck_idle();
     return mode == MODE_CAMPAIGN_MAP || mode == MODE_FREE_DUEL;
 }
 
 /* Main_RunDuel's first step (D_8009B26E 0) is Build Deck's screen before
  * the duel: set up (0x80), it runs until left, and the duel follows. */
-static int duel_chest(void) { return (D_8009B26C & 0x1F) == MODE_DUEL && D_8009B26E == 0x80; }
+static int duel_chest(void) { return (gMain_bActiveModeState & 0x1F) == MODE_DUEL && gMain_bModeRunnerStep == 0x80; }
 
 static void card_name(int id, char *out, size_t size)
 {
@@ -184,7 +184,7 @@ static void card_name(int id, char *out, size_t size)
         text = (const unsigned char *)(uintptr_t)Text_LookupString(0, 0x8000 + Cards_BaseId(id));
     }
     for (; *text < 0xFE && n + 1 < size; text++) {
-        unsigned code = D_801D9000[*text] & 0xFFFFu;
+        unsigned code = gText_aGlyphLookup[*text] & 0xFFFFu;
         out[n++] = code ? SaveSlots_Ascii(code) : ' ';
     }
     out[n] = 0;
@@ -398,7 +398,7 @@ static int chest_left(void)
 void DeckMenu_BuildDeckLeft(void)
 {
     /* Entered again, to the list, instead of where it returns to. */
-    if (chest_left()) D_8009B26C = MODE_BUILD_DECK;
+    if (chest_left()) gMain_bActiveModeState = MODE_BUILD_DECK;
 }
 
 int DeckMenu_BuildDeckEntry(void)
@@ -446,7 +446,7 @@ static void cancel_pick(void)
         return;
     }
     picking = PICK_NONE;
-    D_8009B26C = D_8009B269; /* as Build Deck's own way out, already faded */
+    gMain_bActiveModeState = gMain_bReturnMode; /* as Build Deck's own way out, already faded */
     DeckMenu_Close();
 }
 

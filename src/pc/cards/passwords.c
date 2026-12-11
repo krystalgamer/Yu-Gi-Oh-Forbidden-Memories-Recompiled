@@ -11,14 +11,11 @@
 /* The viewer's description box links as D_8009B250 (duel_card_viewer.h). */
 #define DUEL_CARD_VIEWER_ADDRESS_ALIASES
 #include "game/duel_card_viewer.h"
-#include "game/duel_effect.h"
-#include "game/duel_effect_card_viewer_state.h"
-#include "game/duel_effect_entry_control.h"
+#include "game/duel_effect_states.h"
+#include "game/duel_effect_text.h"
 #include "game/duel_card.h"
-#include "game/library_runtime.h"
+#include "game/library.h"
 #include "game/main_modes.h"
-#include "game/text_box_lifecycle.h"
-#include "game/text_box_runtime.h"
 #include <stdio.h>
 #include <stdint.h>
 #include <string.h>
@@ -109,8 +106,8 @@ const unsigned char *CardPassword_Text(int id)
  * made it again. */
 static int description(const DuelEffectChannel *box)
 {
-    return box && (box->flags_34 & DUEL_EFFECT_CHANNEL_FLAG_ACTIVE) &&
-           (box->field_36 == LAYOUT_MONSTER || box->field_36 == LAYOUT_OTHER || box->field_36 == CARD_PASSWORD_TEXT_ID);
+    return box && (box->status.f.flags & DUEL_EFFECT_CHANNEL_FLAG_ACTIVE) &&
+           (box->status.f.initial_string_id == LAYOUT_MONSTER || box->status.f.initial_string_id == LAYOUT_OTHER || box->status.f.initial_string_id == CARD_PASSWORD_TEXT_ID);
 }
 
 /* The box made again in place, on its channel, where it is and as it was
@@ -120,22 +117,22 @@ static int description(const DuelEffectChannel *box)
  * the rest out), which would cut the end of the card's text. */
 static int remake(DuelEffectChannel *box, int id, int card)
 {
-    s16 x = box->field_3C, y = box->field_40, w = box->field_3E, h = box->field_42, selected = gDuel_wSelectedCardID;
-    u8 delay = box->field_53, step = box->field_54, depth = box->field_59, index = box->index_57;
+    s16 x = box->rect_x, y = box->rect_y, w = box->rect_width, h = box->rect_height, selected = gDuel_wSelectedCardID;
+    u8 delay = box->glyph_delay, step = box->color_index, depth = box->depth_offset, index = box->channel_index;
     DuelEffectChannel *made;
     int used;
     TextBox_Destroy(box);
     gDuel_wSelectedCardID = (s16)card;
     made = TextBox_Create(index, id, x, y, w, h);
-    made->field_53 = delay;
-    made->field_54 = step;
-    made->field_59 = depth;
-    func_80039A14(made);
+    made->glyph_delay = delay;
+    made->color_index = step;
+    made->depth_offset = depth;
+    TextBox_BuildBlocking(made);
     gDuel_wSelectedCardID = selected;
-    used = (int)(made->entry_end_20 - &D_800EB288[made->range_start_5C]);
+    used = (int)(made->entry_write_cursor - &gDuelEffect_aEntries[made->entry_range_start]);
     LOG(LOG_DUEL_EFFECTS, "card password: card %d's box made from string %04x on channel %d (%d of %d entries) at frame %u",
-        card, id, index, used, made->range_count_5E, Memories_PresentedFrames());
-    return used < made->range_count_5E - 1;
+        card, id, index, used, made->entry_range_count, Memories_PresentedFrames());
+    return used < made->entry_range_count - 1;
 }
 
 /* Once a frame on either screen, for the description box of the card on
@@ -146,18 +143,18 @@ static void sync(DuelEffectChannel *box, int card, int show)
 {
     static int unfit = -1;   /* the card whose text and password did not fit together */
     if (!description(box) || !Cards_Valid(card)) return;
-    if (box->field_36 == CARD_PASSWORD_TEXT_ID && show && card == text_card &&
+    if (box->status.f.initial_string_id == CARD_PASSWORD_TEXT_ID && show && card == text_card &&
         Cards_Password(card) == text_password) return;
     /* The game's box once all its text is in and still: the Library's
      * types it in, each letter settling over a few frames. */
     if (show &&
-        (box->field_36 == CARD_PASSWORD_TEXT_ID ||
-         ((box->flags_34 & TEXT_BOX_FLAG_DONE) && !DuelEffect_HasActiveEntry(box))) &&
+        (box->status.f.initial_string_id == CARD_PASSWORD_TEXT_ID ||
+         ((box->status.f.flags & TEXT_BOX_FLAG_DONE) && !DuelEffect_HasActiveEntry(box))) &&
         card != unfit && compose(card)) {
         if (remake(box, CARD_PASSWORD_TEXT_ID, card)) return;
         unfit = card;
         remake(box, layout_of(card), card);
-    } else if (box->field_36 == CARD_PASSWORD_TEXT_ID) {
+    } else if (box->status.f.initial_string_id == CARD_PASSWORD_TEXT_ID) {
         remake(box, layout_of(card), card);
     }
 }
@@ -170,21 +167,21 @@ void CardPassword_UpdateViewer(void)
     /* Past the opening (the description box is there, D_8009B250), with
      * 0x20 once the face has turned up; 0x40 the slides, 0x10 the closing
      * (DuelEffect_UpdateCardViewerState). */
-    if (D_8009B250 && (Settings_Get(SET_CARD_PASSWORDS) || D_8009B250->field_36 == CARD_PASSWORD_TEXT_ID)) {
-        sync(D_8009B250, (s16)gDuel_wViewerCardID,
+    if (gDuel_pCardViewerTextBox && (Settings_Get(SET_CARD_PASSWORDS) || gDuel_pCardViewerTextBox->status.f.initial_string_id == CARD_PASSWORD_TEXT_ID)) {
+        sync(gDuel_pCardViewerTextBox, (s16)gDuel_wViewerCardID,
              Settings_Get(SET_CARD_PASSWORDS) && (flags & 0x20) && !(flags & 0x50));
     }
 }
 
 void CardPassword_RunLibraryMenu(void)
 {
-    const u8 *state = D_800EA1E8;
-    DuelEffectChannel *box = &D_800EB0F8[0];
+    const u8 *state = (const u8 *)&gLibrary_State;
+    DuelEffectChannel *box = &gText_aChannels[0];
     Main_RunLibraryMenu();
     /* The card page (func_8002ACA4), with its description box on channel
      * 0, at rest at step 5: after the card has turned and the grid has
      * gone, until Circle (6, the way back) or the 3D model (4). */
-    if ((state[0] & 0xF) == 2 && (Settings_Get(SET_CARD_PASSWORDS) || box->field_36 == CARD_PASSWORD_TEXT_ID)) {
+    if ((state[0] & 0xF) == 2 && (Settings_Get(SET_CARD_PASSWORDS) || box->status.f.initial_string_id == CARD_PASSWORD_TEXT_ID)) {
         sync(box, *(const u16 *)(state + 6), Settings_Get(SET_CARD_PASSWORDS) && (state[1] & 0x1F) == 5);
     }
 }

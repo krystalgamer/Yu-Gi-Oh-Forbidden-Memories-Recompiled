@@ -43,13 +43,13 @@ s32 func_8013A004(u8 *context, s32 command)
             point->vz = -direction * radius;
             work->frames[i] = (rand() >> 8) % 8;
         }
-        work->texture = func_80059A50(Model_GetActiveSlotIndex(), 1, &D_8013A638);
+        work->texture = ModelTexture_PackPageClutCopy(Model_GetActiveSlotIndex(), 1, &D_8013A638);
         work->delay = -config->delay;
         return 0;
     }
 
     config = work->config;
-    ot = func_80058F10();
+    ot = Graphics_GetDefaultOrderingTable();
     if (work->delay < 0) {
         work->delay += Model_GetFrameStep();
         return 0;
@@ -59,7 +59,7 @@ s32 func_8013A004(u8 *context, s32 command)
     SetPolyFT4(&quad);
     quad.tpage = work->texture >> 16;
     quad.clut = work->texture;
-    color = *(CVECTOR *)func_80059520(Model_GetActiveSlotIndex());
+    color = *(CVECTOR *)Model_GetSlotTintDescriptor(Model_GetActiveSlotIndex());
     red = config->r * color.r / 128;
     green = config->g * color.g / 128;
     blue = config->b * color.b / 128;

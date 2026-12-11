@@ -7,7 +7,7 @@
 #include "../../src/pc/cards/drops.c"
 #include "pc/mods/json.h"
 #include "pc/debug/log.h"
-#include "game/duel_rewards.h"
+#include "game/duel_scene.h"
 #include <stdarg.h>
 #include <stdio.h>
 

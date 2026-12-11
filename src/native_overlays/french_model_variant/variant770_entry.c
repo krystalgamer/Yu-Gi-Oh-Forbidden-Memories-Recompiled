@@ -1,7 +1,7 @@
 #include "../model_gate_names.h"
 #include "../../types.h"
 #include "variant770_entry.h"
-#include "../../game/screen_projection.h"
+#include "../../game/model_slot_support.h"
 
 /* The burst CLUT differs by region; the North American wrappers set 0x3D20. */
 #ifndef VARIANT770_BURST_CLUT
@@ -75,7 +75,7 @@ s32 func_8013B004(u8 *context, s32 command)
         work->burst_tpage = 0xAE;
         work->burst_clut = VARIANT770_BURST_CLUT;
         for (i = 0; i < 1; i++) {
-            work->texture[i] = func_80059A50(Model_GetActiveSlotIndex(), 1, &D_8013C6F8[i]);
+            work->texture[i] = ModelTexture_PackPageClutCopy(Model_GetActiveSlotIndex(), 1, &D_8013C6F8[i]);
         }
         point = work->positions;
         other = work->velocities;
@@ -102,7 +102,7 @@ s32 func_8013B004(u8 *context, s32 command)
         work->previous_sprites = 0;
         return 0;
     }
-    ot = func_80058F10();
+    ot = Graphics_GetDefaultOrderingTable();
     step = Model_GetFrameStep();
     Model_SetFrameStepOverride(1);
     if (work->phase == 0) {
@@ -119,7 +119,7 @@ s32 func_8013B004(u8 *context, s32 command)
             work->phase = 2;
         }
     }
-    func_800595C8(2, work->level, work->level, work->level);
+    Model_SetSlotAmbient(2, work->level, work->level, work->level);
     if (work->elapsed < work->config->initial_delay) {
         work->elapsed += step;
         return 0;
@@ -159,7 +159,7 @@ s32 func_8013B004(u8 *context, s32 command)
                     (PSXLONG *)&gouraud_packet->x0, (PSXLONG *)&gouraud_packet->x1,
                     (PSXLONG *)&gouraud_packet->x2, (PSXLONG *)&gouraud_packet->x3, &interpolation, &flag);
                 if (depth >= 0 && flag >= 0) {
-                    func_8005B260((u32 *)gouraud_packet, ot, (u16)depth, 1);
+                    Graphics_SubmitDrawModePacket((u32 *)gouraud_packet, ot, (u16)depth, 1);
                 }
                 position.vy += work->config->trail_layer_step;
             }
@@ -209,7 +209,7 @@ s32 func_8013B004(u8 *context, s32 command)
                     (8 - work->sprite_frames[i]) * 32, 31,
                     (8 - work->sprite_frames[i]) * 32 + 31, 31);
                 if (depth >= 0) {
-                    func_8005B260((u32 *)textured_packet, ot, (u16)depth, 1);
+                    Graphics_SubmitDrawModePacket((u32 *)textured_packet, ot, (u16)depth, 1);
                 }
                 work->sprite_frames[i]--;
             }
@@ -262,7 +262,7 @@ s32 func_8013B004(u8 *context, s32 command)
                     (PSXLONG *)&textured_packet->x0, (PSXLONG *)&textured_packet->x1,
                     (PSXLONG *)&textured_packet->x2, (PSXLONG *)&textured_packet->x3, &interpolation, &flag);
                 if (depth >= 0) {
-                    func_8005B260((u32 *)textured_packet, ot, (u16)depth, 1);
+                    Graphics_SubmitDrawModePacket((u32 *)textured_packet, ot, (u16)depth, 1);
                 }
             }
             setUV4(textured_packet, 64, 0, 127, 0, 64, 63, 127, 63);
@@ -279,7 +279,7 @@ s32 func_8013B004(u8 *context, s32 command)
                     (PSXLONG *)&textured_packet->x0, (PSXLONG *)&textured_packet->x1,
                     (PSXLONG *)&textured_packet->x2, (PSXLONG *)&textured_packet->x3, &interpolation, &flag);
                 if (depth >= 0) {
-                    func_8005B260((u32 *)textured_packet, ot, (u16)depth, 1);
+                    Graphics_SubmitDrawModePacket((u32 *)textured_packet, ot, (u16)depth, 1);
                 }
             }
             if (work->scale < 0x4000) work->scale += 4096;

@@ -10,11 +10,11 @@
 #include "pc/compat/gte.h"
 #include <stdint.h>
 
-extern int D_800FE0C8;                                  /* frame counter: coordinate cache stamp */
-extern MATRIX D_800FE0E8; /* the three light directions */
-extern MATRIX D_800FE128, D_800FE148, D_800FE168, D_800FE188; /* GsLIGHTWSMATRIX, GsWSMATRIX, GsIDMATRIX, GsIDMATRIX2 */
-extern u32 D_800FE240;                                  /* output packet pointer */
-extern u32 D_800FE278[];                                /* coordinate walk stack */
+extern int PSDCNT;                                  /* frame counter: coordinate cache stamp */
+extern MATRIX GsLIGHTWSMATRIX; /* the three light directions */
+extern MATRIX GsWSMATRIX_ORG, gGraphics_LightSourceMatrix, GsIDMATRIX, GsIDMATRIX2; /* GsLIGHTWSMATRIX, GsWSMATRIX, GsIDMATRIX, GsIDMATRIX2 */
+extern u32 gGraphics_pPacketWorkCursor;                                  /* output packet pointer */
+extern u32 USTACK[];                                /* coordinate walk stack */
 extern u32 D_80099E48, D_80099E4C, D_80099E50;          /* scan: next block, cursor, primitive header */
 extern u32 D_800FE268, D_800FE26C, D_800FE270;          /* GsScanAnim: types left, type table, cursor */
 extern u16 D_80099E54;                                  /* scan: primitives left in the block */
@@ -106,7 +106,7 @@ static void begin_scratch(u32 *scratch, u32 *ot)
     scratch[SCRATCH_OT] = (u32)(uintptr_t)ot;
     scratch[SCRATCH_SHIFT] = 14 - ot[0];
     scratch[SCRATCH_OFFSET] = ot[2];
-    scratch[SCRATCH_PACKET] = D_800FE240;
+    scratch[SCRATCH_PACKET] = gGraphics_pPacketWorkCursor;
 }
 
 static void copy_sections(u32 *scratch, const u32 *header)
@@ -171,7 +171,7 @@ void GsSortUnit(u32 *object, u32 *ot, u32 *scratch)
             u32 *(*driver)(u32 *) = (u32 *(*)(u32 *))(uintptr_t)primitive[0];
             scratch[SCRATCH_PRIMITIVE] = (u32)(uintptr_t)(primitive + 1);
             scratch[SCRATCH_PRIMITIVE] = (u32)(uintptr_t)driver(scratch);
-            scratch[SCRATCH_PACKET] = D_800FE240;
+            scratch[SCRATCH_PACKET] = gGraphics_pPacketWorkCursor;
         }
         block = next;
     } while ((u32)(uintptr_t)next != 0xffffffffu);
@@ -271,22 +271,22 @@ void GsGetLwUnit(CoordUnit *coordinate, MATRIX *m)
 {
     s32 depth = 0, manual = 100;
     for (;;) {
-        D_800FE278[depth] = (u32)(uintptr_t)coordinate;
+        USTACK[depth] = (u32)(uintptr_t)coordinate;
         if (!coordinate->super) {
-            if (coordinate->flg == (u32)D_800FE0C8 || coordinate->flg == 0) {
+            if (coordinate->flg == (u32)PSDCNT || coordinate->flg == 0) {
                 coordinate->workm = coordinate->coord;
                 *m = coordinate->workm;
-                coordinate->flg = (u32)D_800FE0C8;
+                coordinate->flg = (u32)PSDCNT;
             } else if (manual == 100) {
-                *m = ((CoordUnit *)WORDS(D_800FE278[0]))->workm;
+                *m = ((CoordUnit *)WORDS(USTACK[0]))->workm;
                 depth = 0;
             } else {
                 depth = manual + 1;
-                *m = ((CoordUnit *)WORDS(D_800FE278[depth]))->workm;
+                *m = ((CoordUnit *)WORDS(USTACK[depth]))->workm;
             }
             break;
         }
-        if (coordinate->flg == (u32)D_800FE0C8) {
+        if (coordinate->flg == (u32)PSDCNT) {
             *m = coordinate->workm;
             break;
         }
@@ -297,10 +297,10 @@ void GsGetLwUnit(CoordUnit *coordinate, MATRIX *m)
         depth++;
     }
     while (depth > 0) {
-        CoordUnit *level = (CoordUnit *)WORDS(D_800FE278[depth - 1]);
+        CoordUnit *level = (CoordUnit *)WORDS(USTACK[depth - 1]);
         GsMulCoord3(m, &level->coord);
         level->workm = *m;
-        level->flg = (u32)D_800FE0C8;
+        level->flg = (u32)PSDCNT;
         depth--;
     }
 }
@@ -308,7 +308,7 @@ void GsGetLwUnit(CoordUnit *coordinate, MATRIX *m)
 void GsGetLsUnit(CoordUnit *coordinate, MATRIX *m)
 {
     GsGetLwUnit(coordinate, m);
-    GsMulCoord2(&D_800FE148, m);
+    GsMulCoord2(&gGraphics_LightSourceMatrix, m);
 }
 
 /* Both at once: local-to-world in `world`, local-to-screen in `screen`. */
@@ -316,13 +316,13 @@ void GsGetLwsUnit(CoordUnit *coordinate, MATRIX *world, MATRIX *screen)
 {
     GsGetLwUnit(coordinate, world);
     *screen = *world;
-    GsMulCoord2(&D_800FE148, screen);
+    GsMulCoord2(&gGraphics_LightSourceMatrix, screen);
 }
 
 /* Light directions are kept in world space; bring them into the object's. */
 void GsSetLightMatrix(MATRIX *local_to_world)
 {
-    MATRIX light = D_800FE0E8;
+    MATRIX light = GsLIGHTWSMATRIX;
     PushMatrix();
     MulMatrix(&light, local_to_world);
     PopMatrix();
@@ -346,7 +346,7 @@ static void rotate_z(MATRIX *m, s32 rz)
 /* Identity with one axis rotation given as sine and cosine. */
 static void axis_matrix(MATRIX *m, short sine, short cosine, char axis)
 {
-    *m = D_800FE168;
+    *m = GsIDMATRIX;
     if (axis == 'x') {
         m->m[1][1] = m->m[2][2] = cosine; m->m[1][2] = (short)-sine; m->m[2][1] = sine;
     } else if (axis == 'y') {
@@ -365,8 +365,8 @@ int GsSetRefView2(View2 *view)
     MATRIX step, parent;
     VECTOR back;
     s32 p[6], largest = 0, bits = 0, i, distance, ground, sine, cosine, dx, dy, dz;
-    D_800FE148 = D_800FE188;
-    rotate_z(&D_800FE148, -view->rz);
+    gGraphics_LightSourceMatrix = GsIDMATRIX2;
+    rotate_z(&gGraphics_LightSourceMatrix, -view->rz);
     for (i = 0; i < 6; i++) {
         s32 size = input[i] < 0 ? -input[i] : input[i];
         largest = largest < size ? size : largest;
@@ -388,17 +388,17 @@ int GsSetRefView2(View2 *view)
     ground = (s32)SquareRoot0((PSXLONG)((u32)dx * (u32)dx + (u32)dz * (u32)dz));
     cosine = (s32)((u32)ground << 12) / distance;
     axis_matrix(&step, (short)sine, (short)cosine, 'x');
-    MulMatrix(&D_800FE148, &step);
+    MulMatrix(&gGraphics_LightSourceMatrix, &step);
     if (ground) {
         sine = (s32)((u32)dx << 12) / ground;
         cosine = (s32)((u32)dz << 12) / ground;
         axis_matrix(&step, (short)-sine, (short)cosine, 'y');
-        MulMatrix(&D_800FE148, &step);
+        MulMatrix(&gGraphics_LightSourceMatrix, &step);
     }
     back.vx = -view->vpx;
     back.vy = -view->vpy;
     back.vz = -view->vpz;
-    ApplyMatrixLV(&D_800FE148, &back, (VECTOR *)D_800FE148.t);
+    ApplyMatrixLV(&gGraphics_LightSourceMatrix, &back, (VECTOR *)gGraphics_LightSourceMatrix.t);
     if (view->super) {
         GsGetLwUnit(view->super, &step);
         TransposeMatrix(&step, &parent);
@@ -406,10 +406,10 @@ int GsSetRefView2(View2 *view)
         parent.t[0] = -back.vx;
         parent.t[1] = -back.vy;
         parent.t[2] = -back.vz;
-        GsMulCoord2(&D_800FE148, &parent);
-        D_800FE148 = parent;
+        GsMulCoord2(&gGraphics_LightSourceMatrix, &parent);
+        gGraphics_LightSourceMatrix = parent;
     }
-    D_800FE128 = D_800FE148;
+    GsWSMATRIX_ORG = gGraphics_LightSourceMatrix;
     return 0;
 }
 
@@ -441,9 +441,9 @@ int GsSetFlatLight(int id, FlatLight *light)
         return -1;
     }
     if (id >= 0 && id <= 2) {
-        D_800FE0E8.m[id][0] = (short)((s32)((u32)-light->vx << 12) / length);
-        D_800FE0E8.m[id][1] = (short)((s32)((u32)-light->vy << 12) / length);
-        D_800FE0E8.m[id][2] = (short)((s32)((u32)-light->vz << 12) / length);
+        GsLIGHTWSMATRIX.m[id][0] = (short)((s32)((u32)-light->vx << 12) / length);
+        GsLIGHTWSMATRIX.m[id][1] = (short)((s32)((u32)-light->vy << 12) / length);
+        GsLIGHTWSMATRIX.m[id][2] = (short)((s32)((u32)-light->vz << 12) / length);
         color.m[0][id] = (short)((light->r << 12) / 255);
         color.m[1][id] = (short)((light->g << 12) / 255);
         color.m[2][id] = (short)((light->b << 12) / 255);

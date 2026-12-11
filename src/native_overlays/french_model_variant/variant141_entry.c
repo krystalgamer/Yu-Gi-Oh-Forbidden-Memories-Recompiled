@@ -51,7 +51,7 @@ s32 func_8013B004(u8 *context, s32 command)
                 rand() % (config->point_spread * 2) - config->point_spread);
         }
         for (i = 0; i < 2; i++) {
-            work->texture[i] = func_80059A50(Model_GetActiveSlotIndex(), 1, &D_8013BF70[i]);
+            work->texture[i] = ModelTexture_PackPageClutCopy(Model_GetActiveSlotIndex(), 1, &D_8013BF70[i]);
         }
         work->elapsed = 0;
         work->completed = 0;
@@ -59,7 +59,7 @@ s32 func_8013B004(u8 *context, s32 command)
     }
     config = work->config;
     point = work->positions;
-    ot = func_80058F10();
+    ot = Graphics_GetDefaultOrderingTable();
     PushMatrix();
     base = *(MATRIX *)Model_GetLightSourceMatrix();
     SetPolyFT4(&quad);

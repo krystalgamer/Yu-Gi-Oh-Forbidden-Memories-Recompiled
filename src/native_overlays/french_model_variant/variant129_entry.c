@@ -1,6 +1,6 @@
 #include "../../types.h"
 #include "variant129_entry.h"
-#include "../../game/screen_projection.h"
+#include "../../game/model_slot_support.h"
 
 const VECTOR D_8013BFE8 = {4096, 4096, 4096, 0};
 
@@ -46,7 +46,7 @@ s32 func_8013B004(u8 *context, s32 command)
             setVector(velocity, 0, 0, 0);
         }
         for (i = 0; i < 2; i++) {
-            work->texture[i] = func_80059A50(Model_GetActiveSlotIndex(), 1, &D_8013BFF8[i]);
+            work->texture[i] = ModelTexture_PackPageClutCopy(Model_GetActiveSlotIndex(), 1, &D_8013BFF8[i]);
         }
         work->elapsed = -config->delay;
         work->completed = 0;
@@ -54,7 +54,7 @@ s32 func_8013B004(u8 *context, s32 command)
         return 0;
     }
     config = work->config;
-    ot = func_80058F10();
+    ot = Graphics_GetDefaultOrderingTable();
     base = *(MATRIX *)Model_GetLightSourceMatrix();
     if (work->elapsed < 0) {
         work->elapsed += Model_GetFrameStep();
@@ -110,7 +110,7 @@ s32 func_8013B004(u8 *context, s32 command)
     scene_time = work->elapsed;
     if (work->effect_started == 0) {
         work->effect_started++;
-        func_8005F7B0(30, config->count * config->spacing / 2);
+        Model_QueueCameraShake(30, config->count * config->spacing / 2);
     }
     point = work->positions;
     velocity = work->velocities;

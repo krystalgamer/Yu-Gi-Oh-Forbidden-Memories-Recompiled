@@ -1,7 +1,7 @@
 #include "../model_gate_names.h"
 #include "../../types.h"
 #include "variant72_entry.h"
-#include "../../game/screen_projection.h"
+#include "../../game/model_slot_support.h"
 
 /* Header 72's entry: a ribbon trails behind the slot's parts, one row recorded
  * a frame and shaded from the start to the end colour; two fans of triangles
@@ -85,7 +85,7 @@ s32 func_8013B004(u8 *context, s32 command)
         return 0;
     }
     config = work->config;
-    ot = func_80058F10();
+    ot = Graphics_GetDefaultOrderingTable();
     if (work->elapsed < 0) {
         PushMatrix();
         point = work->points;

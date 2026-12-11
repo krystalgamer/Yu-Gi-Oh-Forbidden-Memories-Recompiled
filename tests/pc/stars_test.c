@@ -8,7 +8,7 @@
  * test_guardian_stars.py) checks its arithmetic against the same files, so
  * the editor and the game agree on every pair. */
 #include "../../src/pc/cards/stars.c"
-#include "game/duel_calc_guardian_star_matchup.h"
+#include "game/duel_card_stat_rules.h"
 #include <assert.h>
 #include <stdarg.h>
 

@@ -26,7 +26,7 @@ void func_8013C6E4(u8 *ctx)
 
     work = ctx;
     sheet = (ModelVariantSheet *)(ctx + 0x5E8);
-    ot = func_80058F10();
+    ot = Graphics_GetDefaultOrderingTable();
     poly = (POLY_GT4 *)(ctx + 0xDBC);
     for (i = 0; i < 2; i++, sheet++) {
         bias = 0;

@@ -25,7 +25,7 @@ void func_8013D7C0(u8 *ctx)
 
     work = (Variant450QuadView *)ctx;
     group = work->groups;
-    ot = func_80058F10();
+    ot = Graphics_GetDefaultOrderingTable();
     quad = &work->quad;
     primary_base = work->primary;
     primary_index = 0;

@@ -1,6 +1,6 @@
 #define _POSIX_C_SOURCE 200809L   /* mkdtemp, rmdir */
 #include "pc/guest/state.h"
-#include "game/build_deck_transition_state.h"
+#include "game/build_deck.h"
 #include <assert.h>
 #include <errno.h>
 #include <stdio.h>

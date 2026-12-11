@@ -37,7 +37,7 @@
         (PSXLONG *)&work->quad.x2, (PSXLONG *)&work->quad.x3,                         \
         &interpolation, &flag);                                                         \
     if (flag >= 0) {                                                                    \
-        GsSortPoly(&work->quad, func_80058F10(), (u16)depth);                           \
+        GsSortPoly(&work->quad, Graphics_GetDefaultOrderingTable(), (u16)depth);                           \
     }
 
 s32 func_8013B004(u8 *context, s32 command)
@@ -188,7 +188,7 @@ s32 func_8013B004(u8 *context, s32 command)
         for (j = 0; j < work->count; j++) {
             for (i = 0; i < 5; i++) {
                 PushMatrix();
-                rotation = D_800FE168;
+                rotation = GsIDMATRIX;
                 RotMatrixZ((i << 12) / 5, &rotation);
                 tilt = work->direction * 6;
                 RotMatrixX(j * tilt, &rotation);
@@ -200,7 +200,7 @@ s32 func_8013B004(u8 *context, s32 command)
         setVector(&offset, 0, work->radius * 20, 0);
         for (i = 0; i < 5; i++) {
             PushMatrix();
-            rotation = D_800FE168;
+            rotation = GsIDMATRIX;
             RotMatrixZ((i << 11) / 5, &rotation);
             RotMatrixY((i % 3 << 12) / 3, &rotation);
             ApplyMatrixLV(&rotation, &offset, &work->spokes[i]);
@@ -307,7 +307,7 @@ s32 func_8013B004(u8 *context, s32 command)
         for (i = 0; i < work->count; i++) {
             if (work->blooms[i].active == 1) {
                 unit.flg = 0;
-                unit.matrix = D_800FE168;
+                unit.matrix = GsIDMATRIX;
                 value = (work->blooms[i].elapsed << 12) / work->blooms[i].duration;
                 setVector(&work->blooms[i].scale, 4096, 4096, value);
                 ScaleMatrix(&unit.matrix, &work->blooms[i].scale);
@@ -357,7 +357,7 @@ s32 func_8013B004(u8 *context, s32 command)
                             (PSXLONG *)&work->strip.x2, (PSXLONG *)&work->strip.x3,
                             &interpolation, &flag);
                         if (flag >= 0) {
-                            GsSortPoly(&work->strip, func_80058F10(), (u16)depth);
+                            GsSortPoly(&work->strip, Graphics_GetDefaultOrderingTable(), (u16)depth);
                         }
                     }
                 }
@@ -378,7 +378,7 @@ s32 func_8013B004(u8 *context, s32 command)
                         (PSXLONG *)&work->strip.x2, (PSXLONG *)&work->strip.x3,
                         &interpolation, &flag);
                     if (flag >= 0) {
-                        GsSortPoly(&work->strip, func_80058F10(), (u16)depth);
+                        GsSortPoly(&work->strip, Graphics_GetDefaultOrderingTable(), (u16)depth);
                     }
                 }
                 work->blooms[i].elapsed += step;
@@ -401,7 +401,7 @@ s32 func_8013B004(u8 *context, s32 command)
                 }
                 for (k = 0; k < 5; k++) {
                     unit.flg = 0;
-                    unit.matrix = D_800FE168;
+                    unit.matrix = GsIDMATRIX;
                     MODEL680US_FACE(work->rings[i]);
                     value = i % 2 * 2 - 1;
                     unit.matrix.t[0] = work->rings[i].position.vx
@@ -438,7 +438,7 @@ s32 func_8013B004(u8 *context, s32 command)
                     MODEL680US_FADE(work->bursts[i], 3, value, sign);
                 }
                 unit.flg = 0;
-                unit.matrix = D_800FE168;
+                unit.matrix = GsIDMATRIX;
                 MODEL680US_FACE(work->bursts[i]);
                 unit.matrix.t[0] = work->bursts[i].position.vx;
                 unit.matrix.t[1] = work->bursts[i].position.vy;
@@ -451,7 +451,7 @@ s32 func_8013B004(u8 *context, s32 command)
                 MODEL680US_SORT_QUAD(work->squares[0]);
                 for (j = 0; j < 5; j++) {
                     unit.flg = 0;
-                    unit.matrix = D_800FE168;
+                    unit.matrix = GsIDMATRIX;
                     MODEL680US_FACE(work->bursts[i]);
                     unit.matrix.t[0] = work->bursts[i].position.vx
                         + work->spokes[j].vx * work->bursts[i].elapsed / work->bursts[i].duration;
@@ -487,7 +487,7 @@ s32 func_8013B004(u8 *context, s32 command)
             for (i = 0; i < work->cols; i++) {
                 if (work->sparks[i][j].active == 1) {
                     unit.flg = 0;
-                    unit.matrix = D_800FE168;
+                    unit.matrix = GsIDMATRIX;
                     value = (work->sparks[i][j].elapsed << 12) / work->sparks[i][j].duration + 0x1000;
                     setVector(&offset, value, value, value);
                     ScaleMatrix(&unit.matrix, &offset);

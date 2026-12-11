@@ -1,7 +1,7 @@
 #include "../model_gate_names.h"
 #include "../../types.h"
 #include "variant117_entry.h"
-#include "../../game/screen_projection.h"
+#include "../../game/model_slot_support.h"
 
 static const VECTOR D_8013C08C = {4096, 4096, 4096, 0};
 
@@ -48,14 +48,14 @@ s32 func_8013B004(u8 *context, s32 command)
                 direction * (450 - config->radius));
         }
         for (i = 0; i < 6; i++) {
-            work->textures[i] = func_80059A50(Model_GetActiveSlotIndex(), 1, &D_8013C09C[i]);
+            work->textures[i] = ModelTexture_PackPageClutCopy(Model_GetActiveSlotIndex(), 1, &D_8013C09C[i]);
         }
         work->completed = 0;
         work->elapsed = -config->delay;
         return 0;
     }
     config = work->config;
-    ot = func_80058F10();
+    ot = Graphics_GetDefaultOrderingTable();
     if (work->elapsed < 0) {
         PushMatrix();
         /* Native delay path passes this stack matrix without initializing it. */

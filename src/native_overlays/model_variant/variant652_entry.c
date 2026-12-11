@@ -272,7 +272,7 @@ s32 func_8013B004(u8 *context, s32 command)
     for (i = 0; i < work->ring_count; i++) {
         if (work->rings[i].active == 1) {
             unit.flg = 0;
-            unit.matrix = D_800FE168;
+            unit.matrix = GsIDMATRIX;
             value = ((work->rings[i].duration - work->rings[i].elapsed) << 14) / work->rings[i].duration;
             setVector(&work->rings[i].scale, value, value, value);
             ScaleMatrix(&unit.matrix, &work->rings[i].scale);
@@ -293,7 +293,7 @@ s32 func_8013B004(u8 *context, s32 command)
                 work->rings[i].color[2] = D_8013D7EC[work->command].color[2] * value / duration;
             }
             setVector(&origin, 0, 0, 0);
-            m = D_800FE168;
+            m = GsIDMATRIX;
             RotMatrixZ(work->rings[i].elapsed * 10, &m);
             for (k = 0; k < 17; k++) {
                 PushMatrix();
@@ -318,7 +318,7 @@ s32 func_8013B004(u8 *context, s32 command)
                     (PSXLONG *)&work->fan.x0, (PSXLONG *)&work->fan.x1, (PSXLONG *)&work->fan.x2,
                     &interpolation, &flag);
                 if (flag >= 0) {
-                    GsSortPoly(&work->fan, func_80058F10(), (u16)depth);
+                    GsSortPoly(&work->fan, Graphics_GetDefaultOrderingTable(), (u16)depth);
                 }
             }
             work->rings[i].elapsed += step;
@@ -332,7 +332,7 @@ s32 func_8013B004(u8 *context, s32 command)
     for (i = 0; i < work->dome_count; i++) {
         if (work->domes[i].active == 1) {
             unit.flg = 0;
-            unit.matrix = D_800FE168;
+            unit.matrix = GsIDMATRIX;
             if (work->domes[i].elapsed < work->domes[i].duration / 8) {
                 value = (work->domes[i].elapsed << 15) / work->domes[i].duration;
             } else {
@@ -374,7 +374,7 @@ s32 func_8013B004(u8 *context, s32 command)
                         (PSXLONG *)&work->strip.x2, (PSXLONG *)&work->strip.x3,
                         &interpolation, &flag);
                     if (flag >= 0) {
-                        GsSortPoly(&work->strip, func_80058F10(), (u16)depth);
+                        GsSortPoly(&work->strip, Graphics_GetDefaultOrderingTable(), (u16)depth);
                     }
                 }
             }
@@ -409,7 +409,7 @@ s32 func_8013B004(u8 *context, s32 command)
             for (i = 0; i < work->spark_count; i++) {
                 if (work->sparks[i][k][j].active == 1) {
                     unit.flg = 0;
-                    unit.matrix = D_800FE168;
+                    unit.matrix = GsIDMATRIX;
                     ScaleMatrix(&unit.matrix, &scale);
                     RotMatrixZ(work->sparks[i][k][j].rotation.vz, &unit.matrix);
                     RotMatrixX(work->sparks[i][k][j].rotation.vx - (view.pitch - 4096) * work->direction, &unit.matrix);
@@ -427,7 +427,7 @@ s32 func_8013B004(u8 *context, s32 command)
                         work->sparks[i][k][j].color[1] = D_8013D7EC[work->command].color[1] * value / duration;
                         work->sparks[i][k][j].color[2] = D_8013D7EC[work->command].color[2] * value / duration;
                     }
-                    m = D_800FE168;
+                    m = GsIDMATRIX;
                     RotMatrixZ((i + k + j) * 50 * ((i + k + j) % 2 * 2 - 1), &m);
                     for (n = 0; n < 4; n++) {
                         PushMatrix();
@@ -445,10 +445,10 @@ s32 func_8013B004(u8 *context, s32 command)
                         (PSXLONG *)&work->sprite.x2, (PSXLONG *)&work->sprite.x3,
                         &interpolation, &flag);
                     if (flag >= 0) {
-                        GsSortPoly(&work->sprite, func_80058F10(), (u16)depth);
+                        GsSortPoly(&work->sprite, Graphics_GetDefaultOrderingTable(), (u16)depth);
                     }
                     unit.flg = 0;
-                    unit.matrix = D_800FE168;
+                    unit.matrix = GsIDMATRIX;
                     ScaleMatrix(&unit.matrix, &scale);
                     RotMatrixZ(work->sparks[i][k][j].rotation.vz, &unit.matrix);
                     RotMatrixX(work->sparks[i][k][j].rotation.vx - (view.pitch - 4096) * work->direction, &unit.matrix);
@@ -470,7 +470,7 @@ s32 func_8013B004(u8 *context, s32 command)
                         (PSXLONG *)&work->sprite.x2, (PSXLONG *)&work->sprite.x3,
                         &interpolation, &flag);
                     if (flag >= 0) {
-                        GsSortPoly(&work->sprite, func_80058F10(), (u16)depth);
+                        GsSortPoly(&work->sprite, Graphics_GetDefaultOrderingTable(), (u16)depth);
                     }
                     work->sparks[i][k][j].u += 32;
                     if (work->sparks[i][k][j].u > 224) {
@@ -501,7 +501,7 @@ s32 func_8013B004(u8 *context, s32 command)
 #else
         setXY4(&work->flash_poly, 0, 0, 320, 0, 0, 240, 320, 240);
 #endif
-        Graphics_SubmitDrawModePacket((u32 *)&work->flash_poly, func_80058F10(), 0, work->flash.mode);
+        Graphics_SubmitDrawModePacket((u32 *)&work->flash_poly, Graphics_GetDefaultOrderingTable(), 0, work->flash.mode);
         work->flash.elapsed += step;
         if (work->flash.duration < work->flash.elapsed) {
             work->flash.active = 0;

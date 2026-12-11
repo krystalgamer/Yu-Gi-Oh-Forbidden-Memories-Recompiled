@@ -1,6 +1,6 @@
 /* View > Duel rank's numbers (rank.h): Duel_CalcRankScore's sum, read-only. */
 #include "rank.h"
-#include "game/duel_rank.h"
+#include "game/duel_scene.h"
 #include "tables.h"
 
 #define RANK_RULE_COUNT 10

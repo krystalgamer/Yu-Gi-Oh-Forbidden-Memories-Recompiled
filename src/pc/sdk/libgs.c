@@ -14,23 +14,24 @@
 #include <stddef.h>
 #include <string.h>
 
-extern short D_800FE030[2], D_800FE034[2]; /* display buffer x[2], y[2] */
-extern short D_800FE038[2], D_800FE03C[2]; /* offset-mode copies */
-extern short D_800FE040[2];                /* GsSetOrign */
-extern DRAWENV D_800FE048;                 /* GsDRAWENV */
-extern DISPENV D_800FE0A8;                 /* GsDISPENV */
-extern short D_800FE0BC, D_800FE0BE;       /* offset applied through the GTE */
-extern RECT D_800FE0C0;                    /* CLIP2 */
-extern int D_800FE0C8;                     /* frame counter, never zero */
-extern short D_800FE0CC, D_800FE0CE;       /* active buffer, GsOFSGPU flag */
-extern int D_800FE0D0, D_800FE0D4;         /* width, height */
+extern short PSDOFSX[2], PSDOFSY[2]; /* display buffer x[2], y[2] */
+extern short PSDBASEX[2], PSDBASEY[2]; /* offset-mode copies */
+/* POSITION (GsSetOrign) and PSDCNT (the frame counter, never zero) as
+ * psyq/libgs.h declares them. */
+extern DRAWENV GsDRAWENV;                 /* GsDRAWENV */
+extern DISPENV GsDISPENV;                 /* GsDISPENV */
+extern short GsORGOFSX, GsORGOFSY;       /* offset applied through the GTE */
+extern RECT CLIP2;                    /* CLIP2 */
+
+extern short gLibGs_sActiveBufferIndex, PSDGPU;       /* active buffer, GsOFSGPU flag */
+extern int gGraphics_CurrentWidth, gGraphics_CurrentHeight;         /* width, height */
 extern int D_800FE0D8, D_800FE0DC, D_800FE0E0;
 extern u8 D_800FE010[0x20];
-extern MATRIX D_800FE0E8, D_800FE108, D_800FE168, D_800FE188;
-extern u32 D_800FE240;                     /* GsSetWorkBase */
+extern MATRIX GsLIGHTWSMATRIX, D_800FE108, GsIDMATRIX, GsIDMATRIX2;
+extern u32 gGraphics_pPacketWorkCursor;                     /* GsSetWorkBase */
 extern void *G32 D_800E9D98[];             /* current model ordering table (4-byte guest slots) */
 
-void *func_80058F10(void)
+void *Graphics_GetDefaultOrderingTable(void)
 {
     return D_800E9D98[0];
 }
@@ -64,52 +65,52 @@ GsOT *GsSortOt(GsOT *source, GsOT *destination)
 
 static void set_draw_buffer_clip(void)
 {
-    int active = D_800FE0CC;
-    D_800FE048.clip.h = D_800FE0C0.h;
-    D_800FE048.clip.w = D_800FE0C0.w;
-    D_800FE048.clip.x = (short)(D_800FE0C0.x + D_800FE030[active]);
-    D_800FE048.clip.y = (short)(D_800FE0C0.y + D_800FE034[active]);
-    PutDrawEnv(&D_800FE048);
+    int active = gLibGs_sActiveBufferIndex;
+    GsDRAWENV.clip.h = CLIP2.h;
+    GsDRAWENV.clip.w = CLIP2.w;
+    GsDRAWENV.clip.x = (short)(CLIP2.x + PSDOFSX[active]);
+    GsDRAWENV.clip.y = (short)(CLIP2.y + PSDOFSY[active]);
+    PutDrawEnv(&GsDRAWENV);
 }
 
 static void set_draw_buffer_offset(void)
 {
-    int active = D_800FE0CC;
-    if (D_800FE0CE) {
-        D_800FE0BE = 0;
-        D_800FE0BC = 0;
-        D_800FE048.ofs[0] = (short)(D_800FE040[0] + D_800FE030[active]);
-        D_800FE048.ofs[1] = (short)(D_800FE040[1] + D_800FE034[active]);
-        PutDrawEnv(&D_800FE048);
+    int active = gLibGs_sActiveBufferIndex;
+    if (PSDGPU) {
+        GsORGOFSY = 0;
+        GsORGOFSX = 0;
+        GsDRAWENV.ofs[0] = (short)(POSITION.offx + PSDOFSX[active]);
+        GsDRAWENV.ofs[1] = (short)(POSITION.offy + PSDOFSY[active]);
+        PutDrawEnv(&GsDRAWENV);
     } else {
         /* The original indexes these with the *inactive* buffer. */
-        short x = (short)(D_800FE040[0] + D_800FE030[active ? 0 : 1]);
-        short y = (short)(D_800FE040[1] + D_800FE034[active ? 0 : 1]);
+        short x = (short)(POSITION.offx + PSDOFSX[active ? 0 : 1]);
+        short y = (short)(POSITION.offy + PSDOFSY[active ? 0 : 1]);
         SetGeomOffset(x, y);
-        D_800FE0BC = x;
-        D_800FE0BE = y;
+        GsORGOFSX = x;
+        GsORGOFSY = y;
     }
 }
 
 static void variable_init(unsigned short width, unsigned short height)
 {
-    D_800FE0D0 = width;
-    D_800FE0D4 = height;
-    memset(&D_800FE168, 0, sizeof(MATRIX));
-    D_800FE168.m[0][0] = D_800FE168.m[1][1] = D_800FE168.m[2][2] = 0x1000;
-    D_800FE188 = D_800FE168;
-    D_800FE0E8 = D_800FE168;
-    D_800FE0E8.m[0][0] = D_800FE0E8.m[1][1] = D_800FE0E8.m[2][2] = 0;
-    D_800FE108 = D_800FE0E8;
-    D_800FE038[0] = D_800FE038[1] = D_800FE03C[0] = D_800FE03C[1] = 0;
-    D_800FE040[0] = D_800FE040[1] = 0;
-    D_800FE0C0.x = D_800FE0C0.y = 0;
-    D_800FE188.m[1][1] = (short)((((int)height << 14) / (int)width) / 3);
+    gGraphics_CurrentWidth = width;
+    gGraphics_CurrentHeight = height;
+    memset(&GsIDMATRIX, 0, sizeof(MATRIX));
+    GsIDMATRIX.m[0][0] = GsIDMATRIX.m[1][1] = GsIDMATRIX.m[2][2] = 0x1000;
+    GsIDMATRIX2 = GsIDMATRIX;
+    GsLIGHTWSMATRIX = GsIDMATRIX;
+    GsLIGHTWSMATRIX.m[0][0] = GsLIGHTWSMATRIX.m[1][1] = GsLIGHTWSMATRIX.m[2][2] = 0;
+    D_800FE108 = GsLIGHTWSMATRIX;
+    PSDBASEX[0] = PSDBASEX[1] = PSDBASEY[0] = PSDBASEY[1] = 0;
+    POSITION.offx = POSITION.offy = 0;
+    CLIP2.x = CLIP2.y = 0;
+    GsIDMATRIX2.m[1][1] = (short)((((int)height << 14) / (int)width) / 3);
     D_800FE010[3] = D_800FE010[0x13] = 3;
     D_800FE010[7] = D_800FE010[0x17] = 2;
-    D_800FE0C8 = 1;
-    D_800FE0C0.w = (short)width;
-    D_800FE0C0.h = (short)height;
+    PSDCNT = 1;
+    CLIP2.w = (short)width;
+    CLIP2.h = (short)height;
 }
 
 /* No GPU reset and no environment upload: the movie player switches modes
@@ -117,15 +118,15 @@ static void variable_init(unsigned short width, unsigned short height)
 void GsInitGraph2(unsigned short width, unsigned short height, unsigned short interlace,
                   unsigned short dither, unsigned short vram)
 {
-    D_800FE048.tpage = 0;
-    D_800FE048.dtd = (u8)dither;
-    D_800FE048.dfe = 0;
-    D_800FE048.isbg = 0;
-    D_800FE0A8.disp.w = (short)width;
-    D_800FE0A8.disp.h = (short)height;
-    D_800FE0A8.isinter = interlace & 1;
-    D_800FE0CE = interlace & 4;
-    D_800FE0A8.isrgb24 = (u8)vram;
+    GsDRAWENV.tpage = 0;
+    GsDRAWENV.dtd = (u8)dither;
+    GsDRAWENV.dfe = 0;
+    GsDRAWENV.isbg = 0;
+    GsDISPENV.disp.w = (short)width;
+    GsDISPENV.disp.h = (short)height;
+    GsDISPENV.isinter = interlace & 1;
+    PSDGPU = interlace & 4;
+    GsDISPENV.isrgb24 = (u8)vram;
     variable_init(width, height);
 }
 
@@ -133,22 +134,22 @@ void GsInitGraph(unsigned short width, unsigned short height, unsigned short int
                  unsigned short dither, unsigned short vram)
 {
     ResetGraph(((interlace >> 4) & 3) == 3 ? 3 : 0);
-    D_800FE048.ofs[0] = D_800FE048.ofs[1] = 0;
-    memset(&D_800FE048.tw, 0, sizeof(D_800FE048.tw));
-    D_800FE048.tpage = 0;
-    D_800FE048.dtd = (u8)dither;
-    D_800FE048.dfe = 0;
-    D_800FE048.isbg = 0;
-    PutDrawEnv(&D_800FE048);
-    memset(&D_800FE0A8, 0, 0x10);
-    D_800FE0A8.disp.w = (short)width;
-    D_800FE0A8.disp.h = (short)height;
-    D_800FE0A8.isinter = interlace & 1;
-    D_800FE0CE = interlace & 4;
-    D_800FE0A8.isrgb24 = (u8)vram;
-    PutDispEnv(&D_800FE0A8);
+    GsDRAWENV.ofs[0] = GsDRAWENV.ofs[1] = 0;
+    memset(&GsDRAWENV.tw, 0, sizeof(GsDRAWENV.tw));
+    GsDRAWENV.tpage = 0;
+    GsDRAWENV.dtd = (u8)dither;
+    GsDRAWENV.dfe = 0;
+    GsDRAWENV.isbg = 0;
+    PutDrawEnv(&GsDRAWENV);
+    memset(&GsDISPENV, 0, 0x10);
+    GsDISPENV.disp.w = (short)width;
+    GsDISPENV.disp.h = (short)height;
+    GsDISPENV.isinter = interlace & 1;
+    PSDGPU = interlace & 4;
+    GsDISPENV.isrgb24 = (u8)vram;
+    PutDispEnv(&GsDISPENV);
     InitGeom();
-    D_800FE0CC = 0;
+    gLibGs_sActiveBufferIndex = 0;
     variable_init(width, height);
     set_draw_buffer_clip();
     set_draw_buffer_offset();
@@ -156,17 +157,17 @@ void GsInitGraph(unsigned short width, unsigned short height, unsigned short int
 
 void GsDefDispBuff(unsigned short x0, unsigned short y0, unsigned short x1, unsigned short y1)
 {
-    D_800FE030[0] = (short)x0;
-    D_800FE030[1] = (short)x1;
-    D_800FE034[0] = (short)y0;
-    D_800FE034[1] = (short)y1;
-    if (D_800FE0CE) {
-        D_800FE038[0] = D_800FE038[1] = D_800FE03C[0] = D_800FE03C[1] = 0;
+    PSDOFSX[0] = (short)x0;
+    PSDOFSX[1] = (short)x1;
+    PSDOFSY[0] = (short)y0;
+    PSDOFSY[1] = (short)y1;
+    if (PSDGPU) {
+        PSDBASEX[0] = PSDBASEX[1] = PSDBASEY[0] = PSDBASEY[1] = 0;
     } else {
-        D_800FE038[0] = (short)x0;
-        D_800FE038[1] = (short)x1;
-        D_800FE03C[0] = (short)y0;
-        D_800FE03C[1] = (short)y1;
+        PSDBASEX[0] = (short)x0;
+        PSDBASEX[1] = (short)x1;
+        PSDBASEY[0] = (short)y0;
+        PSDBASEY[1] = (short)y1;
     }
     set_draw_buffer_clip();
     set_draw_buffer_offset();
@@ -174,40 +175,40 @@ void GsDefDispBuff(unsigned short x0, unsigned short y0, unsigned short x1, unsi
 
 void GsSwapDispBuff(void)
 {
-    int active = D_800FE0CC;
-    D_800FE0A8.disp.x = D_800FE030[active];
-    D_800FE0A8.disp.y = D_800FE034[active];
-    PutDispEnv(&D_800FE0A8);
+    int active = gLibGs_sActiveBufferIndex;
+    GsDISPENV.disp.x = PSDOFSX[active];
+    GsDISPENV.disp.y = PSDOFSY[active];
+    PutDispEnv(&GsDISPENV);
     SetDispMask(1);
-    D_800FE0C8++;
-    if (D_800FE0C8 == 0) {
-        D_800FE0C8 = 1;
+    PSDCNT++;
+    if (PSDCNT == 0) {
+        PSDCNT = 1;
     }
-    D_800FE0CC = D_800FE0CC == 0;
+    gLibGs_sActiveBufferIndex = gLibGs_sActiveBufferIndex == 0;
     set_draw_buffer_clip();
     set_draw_buffer_offset();
 }
 
 int GsGetActiveBuff(void)
 {
-    return D_800FE0CC;
+    return gLibGs_sActiveBufferIndex;
 }
 
 void GsSetWorkBase(PACKET *base)
 {
-    D_800FE240 = (u32)(uintptr_t)base;
+    gGraphics_pPacketWorkCursor = (u32)(uintptr_t)base;
 }
 
 void GsSetOrign(PSXLONG x, PSXLONG y)
 {
-    D_800FE040[0] = (short)x;
-    D_800FE040[1] = (short)y;
+    POSITION.offx = (short)x;
+    POSITION.offy = (short)y;
 }
 
 void GsInit3D(void)
 {
-    D_800FE040[0] = (short)(D_800FE0D0 / 2);
-    D_800FE040[1] = (short)(D_800FE0D4 / 2);
+    POSITION.offx = (short)(gGraphics_CurrentWidth / 2);
+    POSITION.offy = (short)(gGraphics_CurrentHeight / 2);
     set_draw_buffer_offset();
     D_800FE0E0 = 10;
     D_800FE0DC = 0;
@@ -255,7 +256,7 @@ typedef GsBOXF BoxFill;
 void GsSortBoxFill(BoxFill *box, GsOT *table, unsigned short pri)
 {
     u32 *ot = (u32 *)table;
-    u32 *packet = (u32 *)(uintptr_t)D_800FE240;
+    u32 *packet = (u32 *)(uintptr_t)gGraphics_pPacketWorkCursor;
     int attribute = (int)box->attribute;
     u8 *bytes = (u8 *)packet;
     if (attribute < 0) {
@@ -266,11 +267,11 @@ void GsSortBoxFill(BoxFill *box, GsOT *table, unsigned short pri)
     bytes[9] = box->g;
     bytes[10] = box->b;
     bytes[11] = (u8)(0x60 | ((attribute >> 29) & 2));
-    *(u16 *)(bytes + 12) = (u16)(box->x + D_800FE0BC);
-    *(u16 *)(bytes + 14) = (u16)(box->y + D_800FE0BE);
+    *(u16 *)(bytes + 12) = (u16)(box->x + GsORGOFSX);
+    *(u16 *)(bytes + 14) = (u16)(box->y + GsORGOFSY);
     *(u16 *)(bytes + 16) = box->w;
     *(u16 *)(bytes + 18) = box->h;
-    D_800FE240 = (u32)(uintptr_t)make_packet(packet, ot, pri, 4);
+    gGraphics_pPacketWorkCursor = (u32)(uintptr_t)make_packet(packet, ot, pri, 4);
 }
 
 /* GsLINE and GsGLINE share their first fields; the shaded one carries a
@@ -288,19 +289,19 @@ _Static_assert(sizeof(Line) == sizeof(GsGLINE) && offsetof(Line, r0) == offsetof
 
 static void sort_line(const Line *line, u32 *ot, unsigned short pri, int shaded)
 {
-    u32 *packet = (u32 *)(uintptr_t)D_800FE240, *at = packet + 1;
+    u32 *packet = (u32 *)(uintptr_t)gGraphics_pPacketWorkCursor, *at = packet + 1;
     u32 attribute = line->attribute, code = (shaded ? 0x50u : 0x40u) | (((s32)attribute >> 29) & 2);
     if ((s32)attribute < 0) {
         return;
     }
     *at++ = 0xe1000200u | (((s32)attribute >> 23) & 0x60);
     *at++ = line->r0 | ((u32)line->g0 << 8) | ((u32)line->b0 << 16) | (code << 24);
-    *at++ = (u16)(line->x0 + D_800FE0BC) | ((u32)(u16)(line->y0 + D_800FE0BE) << 16);
+    *at++ = (u16)(line->x0 + GsORGOFSX) | ((u32)(u16)(line->y0 + GsORGOFSY) << 16);
     if (shaded) {
         *at++ = line->r1 | ((u32)line->g1 << 8) | ((u32)line->b1 << 16);
     }
-    *at++ = (u16)(line->x1 + D_800FE0BC) | ((u32)(u16)(line->y1 + D_800FE0BE) << 16);
-    D_800FE240 = (u32)(uintptr_t)make_packet(packet, ot, pri, shaded ? 5 : 4);
+    *at++ = (u16)(line->x1 + GsORGOFSX) | ((u32)(u16)(line->y1 + GsORGOFSY) << 16);
+    gGraphics_pPacketWorkCursor = (u32)(uintptr_t)make_packet(packet, ot, pri, shaded ? 5 : 4);
 }
 
 void GsSortLine(GsLINE *line, GsOT *ot, unsigned short pri) { sort_line((const Line *)line, (u32 *)ot, pri, 0); }
@@ -327,7 +328,7 @@ static u32 sprite_clut(const Sprite *sprite)
 
 static void sort_plain_sprite(const Sprite *sprite, u32 *ot, unsigned pri, int mx, int my)
 {
-    u32 *packet = (u32 *)(uintptr_t)D_800FE240;
+    u32 *packet = (u32 *)(uintptr_t)gGraphics_pPacketWorkCursor;
     u32 attribute = sprite->attribute;
     /* Bits 11-14 of tpage name a software-GPU bank (soft_gpu.c's set_page;
      * star_icons.c, attribute_icons.c, card_layout_art.c and duel_ui.c all
@@ -339,10 +340,10 @@ static void sort_plain_sprite(const Sprite *sprite, u32 *ot, unsigned pri, int m
      * word's bits 11-14 unmasked once it gets there. */
     packet[1] = 0xe1000200u | ((attribute >> 17) & 0x180) | (sprite->tpage & 0x781f) | ((attribute >> 23) & 0x60);
     packet[2] = sprite_color(sprite, 0x64000000u);
-    packet[3] = ((u32)(sprite->x + D_800FE0BC - mx) & 0xffff) | ((u32)(sprite->y + D_800FE0BE - my) << 16);
+    packet[3] = ((u32)(sprite->x + GsORGOFSX - mx) & 0xffff) | ((u32)(sprite->y + GsORGOFSY - my) << 16);
     packet[4] = sprite->u | ((u32)sprite->v << 8) | sprite_clut(sprite);
     packet[5] = sprite->w | ((u32)sprite->h << 16);
-    D_800FE240 = (u32)(uintptr_t)make_packet(packet, ot, pri, 5);
+    gGraphics_pPacketWorkCursor = (u32)(uintptr_t)make_packet(packet, ot, pri, 5);
 }
 
 void GsSortFastSprite(Sprite *sprite, GsOT *table, unsigned short pri)
@@ -357,7 +358,7 @@ void GsSortSprite(Sprite *sprite, GsOT *table, unsigned short pri)
 {
     u32 *ot = (u32 *)table;
     u32 attribute = sprite->attribute, *packet, xy[4];
-    MATRIX matrix = D_800FE168;
+    MATRIX matrix = GsIDMATRIX;
     int u_left, u_right, v_top, v_bottom, i;
     if ((int)attribute < 0 || !sprite->w || !sprite->h) {
         return;
@@ -390,7 +391,7 @@ void GsSortSprite(Sprite *sprite, GsOT *table, unsigned short pri)
     u_right = attribute & 0x800000 ? sprite->u : sprite->u + sprite->w - 1;
     v_top = attribute & 0x400000 ? sprite->v + sprite->h - 1 : sprite->v;
     v_bottom = attribute & 0x400000 ? sprite->v : sprite->v + sprite->h - 1;
-    packet = (u32 *)(uintptr_t)D_800FE240;
+    packet = (u32 *)(uintptr_t)gGraphics_pPacketWorkCursor;
     packet[1] = sprite_color(sprite, 0x2c000000u);
     packet[2] = xy[0];
     packet[3] = (u32)(u_left & 0xff) | ((u32)(v_top & 0xff) << 8) | sprite_clut(sprite);
@@ -401,7 +402,7 @@ void GsSortSprite(Sprite *sprite, GsOT *table, unsigned short pri)
     packet[7] = (u32)(u_left & 0xff) | ((u32)(v_bottom & 0xff) << 8);
     packet[8] = xy[3];
     packet[9] = (u32)(u_right & 0xff) | ((u32)(v_bottom & 0xff) << 8);
-    D_800FE240 = (u32)(uintptr_t)make_packet(packet, ot, pri, 9);
+    gGraphics_pPacketWorkCursor = (u32)(uintptr_t)make_packet(packet, ot, pri, 9);
 }
 
 /* Copy a LIBGPU polygon primitive into the packet area, applying the
@@ -410,7 +411,7 @@ void GsSortSprite(Sprite *sprite, GsOT *table, unsigned short pri)
 void GsSortPoly(void *pp, GsOT *table, unsigned short pri)
 {
     u32 *primitive = pp, *ot = (u32 *)table;
-    u32 *packet = (u32 *)(uintptr_t)D_800FE240;
+    u32 *packet = (u32 *)(uintptr_t)gGraphics_pPacketWorkCursor;
     unsigned code = primitive[1] >> 24, words = 1, vertex, vertices = code & 8 ? 4 : 3;
     packet[1] = primitive[1];
     for (vertex = 0; vertex < vertices; vertex++) {
@@ -420,18 +421,18 @@ void GsSortPoly(void *pp, GsOT *table, unsigned short pri)
             words++;
         }
         position = primitive[1 + words];
-        packet[1 + words] = ((position + (u32)(u16)D_800FE0BC) & 0xffff) |
-                            ((((position >> 16) + (u32)(u16)D_800FE0BE) & 0xffff) << 16);
+        packet[1 + words] = ((position + (u32)(u16)GsORGOFSX) & 0xffff) |
+                            ((((position >> 16) + (u32)(u16)GsORGOFSY) & 0xffff) << 16);
         words++;
         if (code & 4) {
             packet[1 + words] = primitive[1 + words];
             words++;
         }
     }
-    D_800FE240 = (u32)(uintptr_t)make_packet(packet, ot, pri, words);
+    gGraphics_pPacketWorkCursor = (u32)(uintptr_t)make_packet(packet, ot, pri, words);
     /* PGXP (pgxp.h): the vertices the game stored into the primitive, moved
      * by the offset, are this packet's (the 3D duel cards). */
-    Pgxp_AddPrimMoved(packet, (s16)D_800FE0BC, (s16)D_800FE0BE);
+    Pgxp_AddPrimMoved(packet, (s16)GsORGOFSX, (s16)GsORGOFSY);
 }
 
 /* Unscaled sprite as a textured quad so either axis can be mirrored. Mirrored
@@ -444,8 +445,8 @@ void GsSortFlipSprite(Sprite *sprite, GsOT *table, unsigned short pri)
     if ((int)attribute < 0 || !sprite->w || !sprite->h) {
         return;
     }
-    x = sprite->x + D_800FE0BC - sprite->mx;
-    y = sprite->y + D_800FE0BE - sprite->my;
+    x = sprite->x + GsORGOFSX - sprite->mx;
+    y = sprite->y + GsORGOFSY - sprite->my;
     u_left = attribute & 0x800000 ? sprite->u + sprite->w - 1 : sprite->u;
     u_right = attribute & 0x800000 ? sprite->u - 1 : sprite->u + sprite->w;
     v_top = attribute & 0x400000 ? sprite->v + sprite->h - 1 : sprite->v;
@@ -454,7 +455,7 @@ void GsSortFlipSprite(Sprite *sprite, GsOT *table, unsigned short pri)
     right = (u32)(x + sprite->w) & 0xffff;
     top = (u32)y << 16;
     bottom = (u32)(y + sprite->h) << 16;
-    packet = (u32 *)(uintptr_t)D_800FE240;
+    packet = (u32 *)(uintptr_t)gGraphics_pPacketWorkCursor;
     packet[1] = sprite_color(sprite, 0x2c000000u);
     packet[2] = left | top;
     packet[3] = (u32)(u_left & 0xff) | ((u32)(v_top & 0xff) << 8) | sprite_clut(sprite);
@@ -465,5 +466,5 @@ void GsSortFlipSprite(Sprite *sprite, GsOT *table, unsigned short pri)
     packet[7] = (u32)(u_left & 0xff) | ((u32)(v_bottom & 0xff) << 8);
     packet[8] = right | bottom;
     packet[9] = (u32)(u_right & 0xff) | ((u32)(v_bottom & 0xff) << 8);
-    D_800FE240 = (u32)(uintptr_t)make_packet(packet, ot, pri, 9);
+    gGraphics_pPacketWorkCursor = (u32)(uintptr_t)make_packet(packet, ot, pri, 9);
 }

@@ -1,6 +1,6 @@
 #include "../../types.h"
 #include "variant198_entry.h"
-#include "../../game/screen_projection.h"
+#include "../../game/model_slot_support.h"
 
 /* PAL height; the North American wrappers define 240. */
 #ifndef GRAPHICS_DEFAULT_HEIGHT
@@ -35,8 +35,8 @@ s32 func_8013B004(u8 *context, s32 command)
     direction = Model_GetActiveSlotIndex() * 2 - 1;
     if (command >= 0) {
         config = work->config = &D_8013BDBC[command];
-        Model_CopySlotU16Values(Model_GetActiveSlotIndex(), (u16 *)&work->origin);
-        Model_CopySlotU16Values(Model_GetActiveSlotIndex() ^ 1, (u16 *)&work->opponent);
+        Model_CopySlotPosition(Model_GetActiveSlotIndex(), (u16 *)&work->origin);
+        Model_CopySlotPosition(Model_GetActiveSlotIndex() ^ 1, (u16 *)&work->opponent);
         point = work->ring;
         for (i = 0; i < 33; point++, i++) {
             angle = i << 7;
@@ -63,7 +63,7 @@ s32 func_8013B004(u8 *context, s32 command)
             point++;
         }
         for (i = 0; i < 2; i++) {
-            work->texture[i] = func_80059A50(Model_GetActiveSlotIndex(), 1, &D_8013BD84[i]);
+            work->texture[i] = ModelTexture_PackPageClutCopy(Model_GetActiveSlotIndex(), 1, &D_8013BD84[i]);
         }
         work->elapsed = 0;
         work->completed = 0;
@@ -71,7 +71,7 @@ s32 func_8013B004(u8 *context, s32 command)
         return 0;
     }
     config = work->config;
-    ot = func_80058F10();
+    ot = Graphics_GetDefaultOrderingTable();
     base = *(MATRIX *)Model_GetLightSourceMatrix();
     PushMatrix();
     SetPolyFT4(&quad);
@@ -85,7 +85,7 @@ s32 func_8013B004(u8 *context, s32 command)
     for (j = 0; j < config->phase_count; j++) {
         time = work->elapsed - config->start_delay - j * config->phase_spacing;
         if (time >= 0 && time < config->ring_duration && work->triggered == j) {
-            func_8005F7B0(50, (s16)(config->phase_spacing / 3));
+            Model_QueueCameraShake(50, (s16)(config->phase_spacing / 3));
             work->triggered++;
         }
         if (time >= 0 && time < config->ring_duration && j > 0) {
@@ -132,7 +132,7 @@ s32 func_8013B004(u8 *context, s32 command)
             color_numerator -= remaining;
             color_numerator /= config->flash_duration;
             setRGB0(&flash, color_numerator, color_numerator, color_numerator);
-            func_8005B260((u32 *)&flash, ot, 1, 1);
+            Graphics_SubmitDrawModePacket((u32 *)&flash, ot, 1, 1);
         }
     }
     setVector(&vertices[0], -config->ray_half_width, -config->ray_height, 0);

@@ -40,7 +40,7 @@ typedef struct {
 
 #define PENDING_MAX 1024 /* changes between two safe points; a frame has a few VBlanks */
 
-extern unsigned char D_8009B26C; /* main_mode_state.h: the active mode and its flags; 0 until the game leaves the logos */
+extern unsigned char gMain_bActiveModeState; /* main_mode_state.h: the active mode and its flags; 0 until the game leaves the logos */
 
 static enum { WAITING, RUNNING } phase;
 static int recording, playing, started;
@@ -1890,7 +1890,7 @@ static void take_checkpoint(unsigned index, unsigned frame)
     int result, error;
     if (checkpoints_cannot || !ReplaySeek_Due(index) || LibDs_MovieStreaming() || DeckMenu_HoldsPads() || DeckMenu_Pending()) return;
     if (!checkpoints_from_state && !checkpoint_mode_seen) {
-        if (!D_8009B26C) return;
+        if (!gMain_bActiveModeState) return;
         checkpoint_mode_seen = 1;
     }
     clock_gettime(CLOCK_MONOTONIC, &began);
@@ -1903,7 +1903,7 @@ static void take_checkpoint(unsigned index, unsigned frame)
     info.index = index;
     info.frame = frame;
     info.presented = Memories_PresentedFrames();
-    info.mode = D_8009B26C;
+    info.mode = gMain_bActiveModeState;
     info.time_us = elapsed_us(&began, &serialized);
     if (result) {
         /* Left out, and the next is due `every` VBlanks on. A save that keeps failing (a build whose state cannot be
@@ -1961,7 +1961,7 @@ static void checkpoint_start(void)
     start_tried = 1;
     memset(&info, 0, sizeof(info));
     info.presented = Memories_PresentedFrames();
-    info.mode = D_8009B26C;
+    info.mode = gMain_bActiveModeState;
     fill_cursors(&cursors);
     unique_before = ReplaySeek_UniqueBytes();
     /* Its files are the folders as the play began (Recorder_Init), before the game could write any. */

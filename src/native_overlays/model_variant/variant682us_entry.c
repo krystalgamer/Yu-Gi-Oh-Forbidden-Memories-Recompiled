@@ -255,7 +255,7 @@ s32 func_8013B004(u8 *context, s32 command)
                         (PSXLONG *)&work->strip.x2, (PSXLONG *)&work->strip.x3,
                         &interpolation, &flag);
                     if (flag >= 0) {
-                        GsSortPoly(&work->strip, func_80058F10(), (u16)depth);
+                        GsSortPoly(&work->strip, Graphics_GetDefaultOrderingTable(), (u16)depth);
                     }
                 }
                 work->columns[i].elapsed += step;
@@ -269,7 +269,7 @@ s32 func_8013B004(u8 *context, s32 command)
         for (i = 0; i < work->burst_count; i++) {
             if (work->bursts[i].active == 1) {
                 unit.flg = 0;
-                unit.matrix = D_800FE168;
+                unit.matrix = GsIDMATRIX;
                 value = (work->bursts[i].elapsed << 13) / work->bursts[i].duration + 0x800;
                 setVector(&work->bursts[i].scale, value, value, value);
                 ScaleMatrix(&unit.matrix, &work->bursts[i].scale);
@@ -310,7 +310,7 @@ s32 func_8013B004(u8 *context, s32 command)
                         (PSXLONG *)&work->sprite.x2, (PSXLONG *)&work->sprite.x3,
                         &interpolation, &flag);
                     if (flag >= 0) {
-                        GsSortPoly(&work->sprite, func_80058F10(), (u16)depth);
+                        GsSortPoly(&work->sprite, Graphics_GetDefaultOrderingTable(), (u16)depth);
                     }
                     setPolyG3(&work->tri);
                     r = work->bursts[i].color[0];
@@ -323,7 +323,7 @@ s32 func_8013B004(u8 *context, s32 command)
                         (PSXLONG *)&work->tri.x0, (PSXLONG *)&work->tri.x1,
                         (PSXLONG *)&work->tri.x2, &interpolation, &flag);
                     if (flag >= 0) {
-                        Graphics_SubmitDrawModePacket((u32 *)&work->tri, func_80058F10(), (u16)depth,
+                        Graphics_SubmitDrawModePacket((u32 *)&work->tri, Graphics_GetDefaultOrderingTable(), (u16)depth,
                             work->bursts[i].mode);
                     }
                 }
@@ -345,7 +345,7 @@ s32 func_8013B004(u8 *context, s32 command)
                     setRGB2(&work->strip, 0, 0, 0);
                     setRGB3(&work->strip, 0, 0, 0);
                     PushMatrix();
-                    m = D_800FE168;
+                    m = GsIDMATRIX;
                     /* Alternate strips spin the other way, faster outward. */
                     angle = ((k % 2) * 2 - 1) * 55;
                     RotMatrixZ(work->bursts[i].elapsed * (k * 5 + 1) * angle, &m);
@@ -362,7 +362,7 @@ s32 func_8013B004(u8 *context, s32 command)
                         (PSXLONG *)&work->strip.x2, (PSXLONG *)&work->strip.x3,
                         &interpolation, &flag);
                     if (flag >= 0) {
-                        GsSortPoly(&work->strip, func_80058F10(), (u16)depth);
+                        GsSortPoly(&work->strip, Graphics_GetDefaultOrderingTable(), (u16)depth);
                     }
                 }
                 work->bursts[i].elapsed += step;
@@ -377,7 +377,7 @@ s32 func_8013B004(u8 *context, s32 command)
             for (i = 0; i < work->spark_rows; i++) {
                 if (work->sparks[i][k].active == 1) {
                     unit.flg = 0;
-                    unit.matrix = D_800FE168;
+                    unit.matrix = GsIDMATRIX;
                     value = (work->sparks[i][k].elapsed << 12) / work->sparks[i][k].duration + 0x1000;
                     setVector(&scale, value, value, value);
                     ScaleMatrix(&unit.matrix, &scale);
@@ -410,7 +410,7 @@ s32 func_8013B004(u8 *context, s32 command)
                         (PSXLONG *)&work->sprite.x2, (PSXLONG *)&work->sprite.x3,
                         &interpolation, &flag);
                     if (flag >= 0) {
-                        GsSortPoly(&work->sprite, func_80058F10(), (u16)depth);
+                        GsSortPoly(&work->sprite, Graphics_GetDefaultOrderingTable(), (u16)depth);
                     }
                     work->sparks[i][k].u += 32;
                     if (work->sparks[i][k].u > 224) {

@@ -1,7 +1,7 @@
 #include "../model_gate_names.h"
 #include "../../types.h"
 #include "variant829_entry.h"
-#include "../../game/screen_projection.h"
+#include "../../game/model_slot_support.h"
 
 /* Header 829's entry: a camera sequence follows the duel, then streaks of
  * light leave a model part in fours and fly towards the other slot, each one
@@ -62,7 +62,7 @@ s32 func_8013B004(u8 *context, s32 command)
         work->camera = 1;
         return 0;
     }
-    ot = func_80058F10();
+    ot = Graphics_GetDefaultOrderingTable();
     step = Model_GetFrameStep();
     Model_SetFrameStepOverride(1);
     if (work->camera == 0) {

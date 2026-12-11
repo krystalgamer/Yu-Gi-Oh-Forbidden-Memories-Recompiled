@@ -3,7 +3,7 @@
 #include "pc/platform/paths.h"
 #include "state.h"
 #include "types.h"
-#include "game/build_deck_transition_state.h"
+#include "game/build_deck.h"
 #include "pc/debug/crash.h"
 #include "pc/guest/translated_runtime.h"
 #ifdef MEMORIES_TRANSLATED

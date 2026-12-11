@@ -7,7 +7,7 @@
 #include "game/duel_card_layout.h"
 #include "game/duel_grid.h"
 
-extern unsigned char D_8009B1D5;   /* the side whose turn it is */
+extern unsigned char gDuel_bActiveSide;   /* the side whose turn it is */
 
 static void stars_of(int card_id, int *first, int *second)
 {
@@ -19,18 +19,18 @@ static void stars_of(int card_id, int *first, int *second)
 int Stars_PickForCard(int card_id)
 {
     int enemy[DUEL_FIELD_ROW_SIZE], count = 0, slot, first, second;
-    int side = (D_8009B1D5 & 1) ^ 1;
+    int side = (gDuel_bActiveSide & 1) ^ 1;
     stars_of(card_id, &first, &second);
     if (Stars_Single(first, second)) return 0;
     if (Stars_ChoiceMode() == STARS_CHOICE_ASK) return -1;
     /* What the player can see: the opponent's face-up monsters, each with
      * the star it chose. */
     for (slot = 0; slot < DUEL_FIELD_ROW_SIZE; slot++) {
-        const DuelCardRecord *record = &D_801A7AD8[side * DUEL_CARD_SIDE_RECORD_COUNT + slot];
+        const DuelCardRecord *record = &gDuel_aCardRecords[side * DUEL_CARD_SIDE_RECORD_COUNT + slot];
         int a, b;
-        if (!(record->flags & DUEL_CARD_FLAG_OCCUPIED) || (record->flags & DUEL_CARD_FLAG_FACE_DOWN)) continue;
+        if (!(record->status.f.flags & DUEL_CARD_FLAG_OCCUPIED) || (record->status.f.flags & DUEL_CARD_FLAG_FACE_DOWN)) continue;
         stars_of(record->card_id, &a, &b);
-        enemy[count++] = (record->flags & DUEL_CARD_FLAG_USE_GUARDIAN_STAR_2) ? b : a;
+        enemy[count++] = (record->status.f.flags & DUEL_CARD_FLAG_USE_GUARDIAN_STAR_2) ? b : a;
     }
     return Stars_SummonChoice(first, second, enemy, count);
 }

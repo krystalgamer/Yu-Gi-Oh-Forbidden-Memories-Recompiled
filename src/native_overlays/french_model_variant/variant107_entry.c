@@ -1,7 +1,7 @@
 #include "../model_gate_names.h"
 #include "../../types.h"
 #include "variant107_entry.h"
-#include "../../game/screen_projection.h"
+#include "../../game/model_slot_support.h"
 #include "../../psyq/libhmd.h"
 
 static const VECTOR D_8013C188 = {4096, 4096, 4096, 0};
@@ -62,7 +62,7 @@ s32 func_8013B004(u8 *context, s32 command)
         return 0;
     }
     config = work->config;
-    ot = func_80058F10();
+    ot = Graphics_GetDefaultOrderingTable();
     base = *(MATRIX *)Model_GetLightSourceMatrix();
     PushMatrix();
     SetPolyGT4(&quad);
@@ -70,7 +70,7 @@ s32 func_8013B004(u8 *context, s32 command)
     line.attribute = 0x50000000;
     if (work->elapsed >= 0 && !work->started) {
         work->started++;
-        func_8005F7B0(30, config->count * config->stagger / 2);
+        Model_QueueCameraShake(30, config->count * config->stagger / 2);
     }
     point = work->positions;
     for (i = 0; i < config->count; point++, i++) {

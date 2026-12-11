@@ -3,7 +3,7 @@
 #include "variant673_entry.h"
 #include "../../psyq/memory.h"
 #include "../../psyq/stdio.h"
-#include "../../game/screen_projection.h"
+#include "../../game/model_slot_support.h"
 
 /* Header 673's entry: textured quads rise from the slot one after another,
  * fade out and hand over to quads falling around the slot position, and
@@ -177,7 +177,7 @@ s32 func_8013B004(u8 *context, s32 command)
         for (i = 0; i < work->count; i++) {
             if (work->rising[i].active == 1) {
                 unit.flg = 0;
-                unit.matrix = D_800FE168;
+                unit.matrix = GsIDMATRIX;
                 ScaleMatrix(&unit.matrix, &work->rising[i].scale);
                 RotMatrixZ(work->rising[i].rotation.vz, &unit.matrix);
                 RotMatrixX(work->rising[i].rotation.vx - (*(s16 *)&view.bytes[4] - 0x1000) * work->direction,
@@ -211,7 +211,7 @@ s32 func_8013B004(u8 *context, s32 command)
                     (PSXLONG *)&work->flat.x0, (PSXLONG *)&work->flat.x1,
                     (PSXLONG *)&work->flat.x2, (PSXLONG *)&work->flat.x3, &interpolation, &flag);
                 if (flag >= 0) {
-                    GsSortPoly(&work->flat, func_80058F10(), (u16)depth);
+                    GsSortPoly(&work->flat, Graphics_GetDefaultOrderingTable(), (u16)depth);
                 }
                 if (work->rising[i].u < 0xE0) {
                     work->rising[i].u += 32;
@@ -228,7 +228,7 @@ s32 func_8013B004(u8 *context, s32 command)
         for (i = 0; i < work->count; i++) {
             if (work->falling[i].active == 1) {
                 unit.flg = 0;
-                unit.matrix = D_800FE168;
+                unit.matrix = GsIDMATRIX;
                 n = (work->falling[i].elapsed << 12) / work->falling[i].duration + 0x1000;
                 setVector(&work->falling[i].scale, n, n, n);
                 ScaleMatrix(&unit.matrix, &work->falling[i].scale);
@@ -264,7 +264,7 @@ s32 func_8013B004(u8 *context, s32 command)
                     (PSXLONG *)&work->flat.x0, (PSXLONG *)&work->flat.x1,
                     (PSXLONG *)&work->flat.x2, (PSXLONG *)&work->flat.x3, &interpolation, &flag);
                 if (flag >= 0) {
-                    GsSortPoly(&work->flat, func_80058F10(), (u16)depth);
+                    GsSortPoly(&work->flat, Graphics_GetDefaultOrderingTable(), (u16)depth);
                 }
                 if (work->falling[i].u < 0xE0) {
                     work->falling[i].u += 32;
@@ -282,7 +282,7 @@ s32 func_8013B004(u8 *context, s32 command)
         for (i = 0; i < work->count; i++) {
             if (work->fans[i].active == 1) {
                 unit.flg = 0;
-                unit.matrix = D_800FE168;
+                unit.matrix = GsIDMATRIX;
                 n = work->fans[i].elapsed * 0x3000 / work->fans[i].duration + 0x1000;
                 setVector(&work->fans[i].scale, n, n, n);
                 ScaleMatrix(&unit.matrix, &work->fans[i].scale);
@@ -315,7 +315,7 @@ s32 func_8013B004(u8 *context, s32 command)
                     (PSXLONG *)&work->flat.x0, (PSXLONG *)&work->flat.x1,
                     (PSXLONG *)&work->flat.x2, (PSXLONG *)&work->flat.x3, &interpolation, &flag);
                 if (flag >= 0) {
-                    GsSortPoly(&work->flat, func_80058F10(), (u16)depth);
+                    GsSortPoly(&work->flat, Graphics_GetDefaultOrderingTable(), (u16)depth);
                 }
                 for (k = 0; k < 16; k++) {
                     setPolyGT3(&work->fan);
@@ -331,7 +331,7 @@ s32 func_8013B004(u8 *context, s32 command)
                         (PSXLONG *)&work->fan.x0, (PSXLONG *)&work->fan.x1, (PSXLONG *)&work->fan.x2,
                         &interpolation, &flag);
                     if (flag >= 0) {
-                        GsSortPoly(&work->fan, func_80058F10(), (u16)depth);
+                        GsSortPoly(&work->fan, Graphics_GetDefaultOrderingTable(), (u16)depth);
                     }
                 }
                 work->fans[i].elapsed += step;

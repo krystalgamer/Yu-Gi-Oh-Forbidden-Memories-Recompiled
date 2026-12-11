@@ -25,7 +25,7 @@
 #include "pc/debug/crash.h"
 #include "pc/guest/low_memory.h"
 #include "game/card_constants.h"
-#include "game/duel_side_state.h"
+#include "game/duel_scene.h"
 #include "pc/compat/mman.h"
 #include <ctype.h>
 #include <stdint.h>

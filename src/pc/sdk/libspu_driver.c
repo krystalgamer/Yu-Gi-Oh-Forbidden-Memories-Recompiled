@@ -10,9 +10,9 @@ int LibSpu_DriverReverb(unsigned *mode, unsigned *depth);
 
 int LibSpu_DriverReverb(unsigned *mode, unsigned *depth)
 {
-    const SDSecondaryState *driver = D_8009B458;
+    const SDSecondaryState *driver = gSD_pSecondaryState;
     if (!driver) return 0;
-    *mode = driver->field_0844;
-    *depth = driver->field_0845;
+    *mode = driver->reverb_mode_control;
+    *depth = driver->reverb_depth_control;
     return 1;
 }

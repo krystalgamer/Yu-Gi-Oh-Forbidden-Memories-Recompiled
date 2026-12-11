@@ -1,7 +1,7 @@
 #include "../model_gate_names.h"
 #include "../../types.h"
 #include "variant121_entry.h"
-#include "../../game/screen_projection.h"
+#include "../../game/model_slot_support.h"
 
 static const VECTOR D_8013C0A8 = {4096, 4096, 4096, 0};
 
@@ -76,7 +76,7 @@ s32 func_8013B004(u8 *context, s32 command)
             }
         }
         for (i = 0; i < 2; i++) {
-            work->palette.storage.texture[i] = func_80059A50(
+            work->palette.storage.texture[i] = ModelTexture_PackPageClutCopy(
                 Model_GetActiveSlotIndex(), 1, &D_8013C0B8[i]);
         }
         work->elapsed = -config->initial_delay;
@@ -84,7 +84,7 @@ s32 func_8013B004(u8 *context, s32 command)
         return 0;
     }
     config = work->config;
-    ot = func_80058F10();
+    ot = Graphics_GetDefaultOrderingTable();
     base = *(MATRIX *)Model_GetLightSourceMatrix();
     GsSetLsMatrix(&base);
     if (work->elapsed < 0) {

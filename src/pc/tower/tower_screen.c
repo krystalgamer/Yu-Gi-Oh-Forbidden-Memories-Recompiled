@@ -41,23 +41,19 @@
 #include "types.h"
 #include "psyq/libgte.h"
 #include "psyq/libgpu.h"
-#include "game/duel_effect.h"
-#include "game/text_box_lifecycle.h"
-#include "game/func_80039794.h"
-#include "game/dialog_choice.h"
+#include "game/duel_effect_states.h"
+#include "game/duel_effect_text.h"
 #include "game/fade.h"
 #include "game/sound.h"
-#include "game/func_80024DC8.h"
-#include "game/duel_rewards.h"
+#include "game/duel_scene.h"
 #include "game/main_modes.h"
-#include "game/save_data.h"
-#include "game/data_transfer_request.h"
+#include "game/mem_card.h"
 #include <stdint.h>
 #include <stdio.h>
 #include <string.h>
 
 /* The game's bytes, declared plainly: this unit is native (title_jump.c). */
-extern u8 D_8009B26C, D_8009B26D, D_8009B268, D_8009B368, D_8009B362, gDuel_bTerrain;
+extern u8 gMain_bActiveModeState, gMain_bRequestedMenuID, D_8009B268, gDuel_bPostDuelMainMode, gDuel_bPlayerLost, gDuel_bTerrain;
 extern u16 gDuel_awPlayerDeck[];
 
 #define TEXT_START 16                   /* gTower.text[0] is the {end} a choice jumps to */
@@ -270,7 +266,7 @@ next_line:
 
 const unsigned char *Tower_Text(int id)
 {
-    if (id != TOWER_TEXT_ID || (D_8009B26C & 0x1F) != TOWER_MODE || !Tower_Config()) return NULL;
+    if (id != TOWER_TEXT_ID || (gMain_bActiveModeState & 0x1F) != TOWER_MODE || !Tower_Config()) return NULL;
     return gTower.text + TEXT_START;
 }
 
@@ -339,11 +335,11 @@ static int duelist_face(int duelist, int cell)
 
 /* --- the boxes --------------------------------------------------------------------- */
 
-static DuelEffectChannel *box(void) { return &D_800EB0F8[0]; }
+static DuelEffectChannel *box(void) { return &gText_aChannels[0]; }
 
 static void close_box(void)
 {
-    if (box()->flags_34 & 0x8000) TextBox_Destroy((struct DuelEffectChannel *)box());
+    if (box()->status.f.flags & 0x8000) TextBox_Destroy((struct DuelEffectChannel *)box());
 }
 
 static void open_box(int x, int y, int width, int height, int flags)
@@ -355,7 +351,7 @@ static void open_box(int x, int y, int width, int height, int flags)
 /* Its text all shown, and, for one kept up, the button pressed. */
 static int box_done(void)
 {
-    return (box()->flags_34 & TEXT_BOX_FLAG_DONE) && !(box()->flags_34 & BOX_KEPT);
+    return (box()->status.f.flags & TEXT_BOX_FLAG_DONE) && !(box()->status.f.flags & BOX_KEPT);
 }
 
 /* --- what is told ------------------------------------------------------------------ */
@@ -952,12 +948,12 @@ static void step_duel(void)
     SD_BGMFadeOut();
     gTower.armed = (s16)(floor + 1);
     gTower.rules = (s16)one->rules;
-    func_80024DC8(-1, one->duelist, 0x6000, 0x6000);
+    Main_StartDuel(-1, one->duelist, 0x6000, 0x6000);
     /* An added field (7-255) is drawn on the retail board it borrows; the
        game's own code only knows terrains 0-6. */
     gDuel_bTerrain = (u8)Fields_Carrier(one->terrain);
     if (one->terrain > FIELDS_RETAIL) Fields_Start(one->terrain);
-    D_8009B368 = TOWER_MODE;
+    gDuel_bPostDuelMainMode = TOWER_MODE;
     LOG(LOG_MODS, "tower: floor %d against %s (field %d, rules %d)", floor + 1, Duelists_Name(one->duelist),
         one->terrain, one->rules);
 }
@@ -977,8 +973,8 @@ static void step_leave(void)
     SD_SEPlayFull(8);
     SD_BGMFadeOut();
     D_8009B268 = 1;
-    D_8009B26D = SECOND_MENU;
-    D_8009B26C = MAIN_MODE_MENU;
+    gMain_bRequestedMenuID = SECOND_MENU;
+    gMain_bActiveModeState = MAIN_MODE_MENU;
 }
 
 /* The duel just come back from: the progress moves on, the reward is
@@ -986,7 +982,7 @@ static void step_leave(void)
 static void take_result(void)
 {
     const TowerConfig *config = tower();
-    int floor = gTower.armed - 1, won = D_8009B362 == 0, i;
+    int floor = gTower.armed - 1, won = gDuel_bPlayerLost == 0, i;
     TowerOutcome outcome;
     gTower.armed = 0;
     gTower.rules = 0;
@@ -1029,7 +1025,7 @@ void Tower_Enter(void)
     gTower.phase = 0;
     gTower.armed = 0;
     gTower.outcome = OUTCOME_NONE;
-    D_8009B26C = TOWER_MODE;
+    gMain_bActiveModeState = TOWER_MODE;
 }
 
 /* The step the log said last (the tests follow it): said again each time
@@ -1044,9 +1040,9 @@ void Tower_RunMode(void)
         step_leave();
         return;
     }
-    if ((D_8009B26C & 0x40) == 0) {
+    if ((gMain_bActiveModeState & 0x40) == 0) {
         int song = config->music >= 0 ? config->music : TOWER_DEFAULT_SONG;
-        D_8009B26C |= 0x40;
+        gMain_bActiveModeState |= 0x40;
         logged_step = -1;
         Tower_Frame();   /* the save's progress is of this tower (tower.c) */
         SD_BGMPlay(0x7000 + (u32)song);
@@ -1092,7 +1088,7 @@ void Tower_RunMode(void)
     case STEP_LEAVE: step_leave(); return;
     default: gTower.step = STEP_STATUS; gTower.phase = 0; break;
     }
-    func_80039794();
+    TextBox_UpdateChannels();
     /* After a story: the wall is up again (Tower_Scene), its box begun. */
     if (gTower.faded && gTower.step != STEP_STORY && gTower.step != STEP_DUEL && gTower.step != STEP_LEAVE) {
         Fade_WaitIn();

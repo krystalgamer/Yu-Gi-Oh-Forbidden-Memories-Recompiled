@@ -1,6 +1,6 @@
 #include "../model_gate_names.h"
 #include "../../types.h"
-#include "../../game/model_get_frame_step.h"
+#include "../../game/model_slot_getters.h"
 #include "variant437_entry.h"
 
 #ifndef MODEL_VARIANT437_CLUT_X
@@ -247,9 +247,9 @@ s32 func_8013B004(SVECTOR *point, s32 command)
         work->angles[0] = ratan2(work->view_delta.vy, SquareRoot0(squared.vx + squared.vz));
         work->angles[1] = -ratan2(work->view_delta.vz, work->view_delta.vx) - 1024;
         if (work->slot == 0) {
-            Model_CopySlotU16Values(1, (u16 *)&work->target);
+            Model_CopySlotPosition(1, (u16 *)&work->target);
         } else {
-            Model_CopySlotU16Values(0, (u16 *)&work->target);
+            Model_CopySlotPosition(0, (u16 *)&work->target);
         }
         GsGetLwUnit(work->parts[0], &work->matrix);
         setVector(&work->delta, work->target.vx - work->matrix.t[0],

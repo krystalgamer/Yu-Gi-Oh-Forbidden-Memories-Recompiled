@@ -33,7 +33,7 @@ void func_8013C344(u8 *ctx)
     s32 dy;
 
     work = ctx;
-    ot = func_80058F10();
+    ot = Graphics_GetDefaultOrderingTable();
     turn = ratan2(MODEL_VARIANT_WORD(work, 0x1848), MODEL_VARIANT_WORD(work, 0x1840)) + 0xC00;
     ratan2(MODEL_VARIANT_WORD(work, 0x1844), MODEL_VARIANT_WORD(work, 0x1840));
     ribbon = (Ribbon388 *)(work + 0x228);
@@ -116,7 +116,7 @@ void func_8013C344(u8 *ctx)
             prim->g2 = 0x80;
             prim->b2 = 0x80;
             if (ribbon->otz[k] >= 0 && ribbon->flag[k] >= 0) {
-                func_8005B260((u32 *)prim, ot, (u16)ribbon->otz[k], 1);
+                Graphics_SubmitDrawModePacket((u32 *)prim, ot, (u16)ribbon->otz[k], 1);
             }
         }
     }

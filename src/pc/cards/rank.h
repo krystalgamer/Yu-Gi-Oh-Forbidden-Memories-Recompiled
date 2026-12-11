@@ -1,6 +1,6 @@
 #ifndef MEMORIES_PC_RANK_H
 #define MEMORIES_PC_RANK_H
-#include "game/duel_side_state.h"
+#include "game/duel_scene.h"
 
 /* The duel rank the game gives at the end (Duel_CalcRankScore and
  * DuelScene_UpdateResultRewards), worked out from one side record at any

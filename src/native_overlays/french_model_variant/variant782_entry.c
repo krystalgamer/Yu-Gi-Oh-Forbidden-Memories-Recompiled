@@ -32,7 +32,7 @@ s32 func_8013B004(u8 *context, s32 command)
     if (command >= 0) {
         work->config = &D_8013C54C[command];
         point = work->debris_positions;
-        Model_CopySlotU16Values(slot ^ 1, (u16 *)&work->origin);
+        Model_CopySlotPosition(slot ^ 1, (u16 *)&work->origin);
         other = work->debris_velocities;
         for (i = 0; i < work->config->debris_count; point++, other++, i++) {
             k = rand() % 4096 - rand() % 4096;
@@ -67,11 +67,11 @@ s32 func_8013B004(u8 *context, s32 command)
         work->growth_age = 0;
         work->shade = 128;
         for (i = 0; i < 5; i++) {
-            work->texture[i] = func_80059A50(Model_GetActiveSlotIndex(), 1, &D_8013C4C0[i]);
+            work->texture[i] = ModelTexture_PackPageClutCopy(Model_GetActiveSlotIndex(), 1, &D_8013C4C0[i]);
         }
         return 0;
     }
-    ot = func_80058F10();
+    ot = Graphics_GetDefaultOrderingTable();
     step = Model_GetFrameStep();
     Model_SetFrameStepOverride(1);
     if (work->phase == 0) {
@@ -88,7 +88,7 @@ s32 func_8013B004(u8 *context, s32 command)
             work->phase = 2;
         }
     }
-    func_800595C8(2, work->level, work->level, work->level);
+    Model_SetSlotAmbient(2, work->level, work->level, work->level);
     if (work->elapsed < work->config->initial_delay) {
         work->elapsed += step;
         return 0;
@@ -166,7 +166,7 @@ s32 func_8013B004(u8 *context, s32 command)
             setUV4(&quad, work->animation * 32, 96, work->animation * 32 + 31, 96,
                 work->animation * 32, 127, work->animation * 32 + 31, 127);
             if (depth >= 0) {
-                func_8005B260((u32 *)&quad, ot, (u16)depth, 3);
+                Graphics_SubmitDrawModePacket((u32 *)&quad, ot, (u16)depth, 3);
             }
         }
     }
@@ -193,7 +193,7 @@ s32 func_8013B004(u8 *context, s32 command)
         (PSXLONG *)&quad.x2, (PSXLONG *)&quad.x3, &interpolation, &flag);
     setUV4(&quad, 64, 0, 87, 0, 64, 95, 87, 95);
     if (depth >= 0) {
-        func_8005B260((u32 *)&quad, ot, (u16)depth, 3);
+        Graphics_SubmitDrawModePacket((u32 *)&quad, ot, (u16)depth, 3);
     }
     quad.tpage = work->texture[4] >> 16;
     quad.clut = work->texture[4];
@@ -215,7 +215,7 @@ s32 func_8013B004(u8 *context, s32 command)
         (PSXLONG *)&quad.x2, (PSXLONG *)&quad.x3, &interpolation, &flag);
     setUV4(&quad, 0, 0, 63, 0, 0, 63, 63, 63);
     if (depth >= 0) {
-        func_8005B260((u32 *)&quad, ot, (u16)depth, 3);
+        Graphics_SubmitDrawModePacket((u32 *)&quad, ot, (u16)depth, 3);
     }
     position.vx -= 2 * work->config->x_offset;
     quad.tpage = work->texture[3] >> 16;
@@ -237,7 +237,7 @@ s32 func_8013B004(u8 *context, s32 command)
         (PSXLONG *)&quad.x2, (PSXLONG *)&quad.x3, &interpolation, &flag);
     setUV4(&quad, 64, 0, 87, 0, 64, 95, 87, 95);
     if (depth >= 0) {
-        func_8005B260((u32 *)&quad, ot, (u16)depth, 3);
+        Graphics_SubmitDrawModePacket((u32 *)&quad, ot, (u16)depth, 3);
     }
     quad.tpage = work->texture[4] >> 16;
     quad.clut = work->texture[4];
@@ -259,12 +259,12 @@ s32 func_8013B004(u8 *context, s32 command)
         (PSXLONG *)&quad.x2, (PSXLONG *)&quad.x3, &interpolation, &flag);
     setUV4(&quad, 0, 0, 63, 0, 0, 63, 63, 63);
     if (depth >= 0) {
-        func_8005B260((u32 *)&quad, ot, (u16)depth, 3);
+        Graphics_SubmitDrawModePacket((u32 *)&quad, ot, (u16)depth, 3);
     }
     work->growth_age++;
     PopMatrix();
     if (work->elapsed < work->config->burst_end) {
-        func_8005F7B0(32, 8);
+        Model_QueueCameraShake(32, 8);
         work->elapsed += step;
         return 1;
     }

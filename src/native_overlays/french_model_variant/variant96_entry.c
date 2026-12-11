@@ -1,6 +1,6 @@
 #include "../../types.h"
 #include "variant96_entry.h"
-#include "../../game/screen_projection.h"
+#include "../../game/model_slot_support.h"
 
 /* PAL height; the North American wrappers define 240. */
 #ifndef GRAPHICS_DEFAULT_HEIGHT
@@ -53,13 +53,13 @@ s32 func_8013B004(u8 *context, s32 command)
         work->prepared = 0;
         work->elapsed = -config->delay;
         for (i = 0; i < 1; i++) {
-            work->texture[i] = func_80059A50(Model_GetActiveSlotIndex(), 1, &D_8013BC5C[i]);
+            work->texture[i] = ModelTexture_PackPageClutCopy(Model_GetActiveSlotIndex(), 1, &D_8013BC5C[i]);
         }
         work->completed = 0;
         return 0;
     }
     config = work->config;
-    ot = func_80058F10();
+    ot = Graphics_GetDefaultOrderingTable();
     if (work->elapsed < 0) {
         work->elapsed += Model_GetFrameStep();
         return 0;
@@ -70,7 +70,7 @@ s32 func_8013B004(u8 *context, s32 command)
         position = work->positions;
         GsSetLsMatrix(&base);
         GsGetLwUnit(Model_GetSlotDataEntry(Model_GetActiveSlotIndex(), config->part), &matrix);
-        Model_CopySlotU16Values(Model_GetActiveSlotIndex() ^ 1, (u16 *)&opponent);
+        Model_CopySlotPosition(Model_GetActiveSlotIndex() ^ 1, (u16 *)&opponent);
         opponent.vy = -350;
         for (i = 0; i < config->count; position++, i++) {
             position->vx = matrix.t[0] + (opponent.vx - matrix.t[0]) * i / config->count;
@@ -118,7 +118,7 @@ s32 func_8013B004(u8 *context, s32 command)
                 depth = AverageZ4(outer_depth[j], outer_depth[j + 1], inner_depth[j], inner_depth[j + 1]);
                 flag = (outer_flags[j] | outer_flags[j + 1] | inner_flags[j] | inner_flags[j + 1]) & 0x20;
                 if (depth >= 0 && flag == 0) {
-                    func_8005B260((u32 *)&quad, ot, (u16)depth, 1);
+                    Graphics_SubmitDrawModePacket((u32 *)&quad, ot, (u16)depth, 1);
                 }
             }
         }
@@ -131,7 +131,7 @@ s32 func_8013B004(u8 *context, s32 command)
         setXY4(&flash, 0, 0, 320, 0, 0, GRAPHICS_DEFAULT_HEIGHT, 320, GRAPHICS_DEFAULT_HEIGHT);
         brightness = 255 * (config->flash_duration - time) / config->flash_duration;
         setRGB0(&flash, brightness, brightness, brightness);
-        func_8005B260((u32 *)&flash, ot, 1, 1);
+        Graphics_SubmitDrawModePacket((u32 *)&flash, ot, 1, 1);
     }
     PopMatrix();
     work->elapsed += Model_GetFrameStep();

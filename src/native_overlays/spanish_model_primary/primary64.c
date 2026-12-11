@@ -44,14 +44,14 @@ s32 func_8013A004(u8 *context, s32 command)
         }
         PopMatrix();
         for (i = 0; i < 5; i++) {
-            work->textures[i] = func_80059A50(Model_GetActiveSlotIndex(), 1, &D_8013A9A4[i]);
+            work->textures[i] = ModelTexture_PackPageClutCopy(Model_GetActiveSlotIndex(), 1, &D_8013A9A4[i]);
         }
         work->frame = 0;
         return 0;
     }
 
     config = work->config;
-    ot = func_80058F10();
+    ot = Graphics_GetDefaultOrderingTable();
     base = *(MATRIX *)Model_GetLightSourceMatrix();
     SetPolyFT4(&quad);
     quad.tpage = work->textures[1] >> 16;
@@ -66,7 +66,7 @@ s32 func_8013A004(u8 *context, s32 command)
     quad.u3 = ((work->frame / 2 % 8) << 5) + 31;
     quad.v3 = 63;
     PushMatrix();
-    color = *(CVECTOR *)func_80059520(Model_GetActiveSlotIndex());
+    color = *(CVECTOR *)Model_GetSlotTintDescriptor(Model_GetActiveSlotIndex());
     red = config->r * color.r / 128;
     green = config->g * color.g / 128;
     blue = config->b * color.b / 128;

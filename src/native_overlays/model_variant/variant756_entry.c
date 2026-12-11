@@ -1,7 +1,7 @@
 #include "../model_gate_names.h"
 #include "../../types.h"
 #include "variant756_entry.h"
-#include "../../game/screen_projection.h"
+#include "../../game/model_slot_support.h"
 
 /* Header 756's entry, an extension of the header-766 entry: the same gouraud
  * trail, stars, sparks and light columns, plus a cloud of animated smoke
@@ -105,7 +105,7 @@ s32 func_8013B004(u8 *context, s32 command)
         work->smoke_count = 0;
         return 0;
     }
-    ot = func_80058F10();
+    ot = Graphics_GetDefaultOrderingTable();
     step = Model_GetFrameStep();
     Model_SetFrameStepOverride(1);
     if (work->phase == 0) {

@@ -22,7 +22,7 @@ void func_8013D98C(u8 *context)
     SVECTOR *row;
     s32 depth;
 
-    ot = func_80058F10();
+    ot = Graphics_GetDefaultOrderingTable();
     ratan2(state->direction[2], state->direction[0]);
     ratan2(state->direction[1], state->direction[0]);
     tilt = ratan2(state->path[2], state->path[1]) + 3072;
@@ -80,7 +80,7 @@ void func_8013D98C(u8 *context)
                 quad->g3 = mesh->colors[k + 1].g;
                 quad->b3 = mesh->colors[k + 1].b;
                 if (depth >= 0 && flag >= 0) {
-                    func_8005B260((u32 *)quad, ot, (u16)depth, 1);
+                    Graphics_SubmitDrawModePacket((u32 *)quad, ot, (u16)depth, 1);
                 }
             }
         }

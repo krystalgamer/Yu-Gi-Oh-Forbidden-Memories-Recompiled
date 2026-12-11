@@ -4,7 +4,7 @@
 #include "pc/cards/cards.h"
 #include "pc/cards/tables.h"
 #include "pc/mods/mod_types.h"
-#include "game/duel_card_checks.h"
+#include "game/duel_scene.h"
 #include <assert.h>
 #include <stdio.h>
 #include <string.h>

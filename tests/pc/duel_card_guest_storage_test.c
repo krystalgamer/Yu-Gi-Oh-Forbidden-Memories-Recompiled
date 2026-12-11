@@ -1,5 +1,5 @@
 #include "types.h"
-#include "game/duel_card_record_lifecycle.h"
+#include "game/duel_scene.h"
 #include "game/duel_card_staging.h"
 #include "pc/guest/translated_runtime.h"
 #include <assert.h>

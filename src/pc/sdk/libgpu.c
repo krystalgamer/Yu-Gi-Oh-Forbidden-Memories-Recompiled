@@ -445,16 +445,16 @@ void Memories_PresentDisplay(void)
         if (shot && frames_presented == atoi(shot)) Platform_Screenshot(1);
         if (dump_from && frames_presented == (unsigned)atoi(dump_from)) TextureDump_Restart();
         if (mode_at) {
-            extern unsigned char D_8009B26C; /* main_mode_state.h: the active mode */
+            extern unsigned char gMain_bActiveModeState; /* main_mode_state.h: the active mode */
             const char *at = mode_at;
-            int i, published = D_8009B26C != mode_seen && !(D_8009B26C & 0x80);
-            mode_seen = D_8009B26C;
+            int i, published = gMain_bActiveModeState != mode_seen && !(gMain_bActiveModeState & 0x80);
+            mode_seen = gMain_bActiveModeState;
             for (i = 0; i < mode_step && at; i++) at = strchr(at, ',') ? strchr(at, ',') + 1 : NULL;
             if (at && *at && strchr(at, ':') && frames_presented >= (unsigned)atoi(at) && published) {
                 int mode = atoi(strchr(at, ':') + 1);
                 fprintf(stderr, "memories-pc: frame %u: mode %d published, running %d\n", (unsigned)frames_presented,
-                        D_8009B26C & 0x1f, mode);
-                D_8009B26C = (unsigned char)mode;
+                        gMain_bActiveModeState & 0x1f, mode);
+                gMain_bActiveModeState = (unsigned char)mode;
                 mode_seen = mode;
                 mode_step++;
             }

@@ -24,7 +24,7 @@ void func_8013C364(u8 *ctx)
     work = ctx;
     rec = (Variant324Fan *)(ctx + 0xD04);
     poly = (POLY_G4 *)(ctx + 0xD90);
-    ot = func_80058F10();
+    ot = Graphics_GetDefaultOrderingTable();
     for (i = 0; i < 1; i++, rec++) {
         bias = 0;
         if (MODEL_VARIANT_WORD(work, 0xF18) & 1) {
@@ -67,7 +67,7 @@ void func_8013C364(u8 *ctx)
             poly->g3 = rec->outer[1];
             poly->b3 = rec->outer[2];
             if (otz >= 0 && flag >= 0) {
-                func_8005B260((u32 *)poly, ot, (u16)otz, 1);
+                Graphics_SubmitDrawModePacket((u32 *)poly, ot, (u16)otz, 1);
             }
             otz = RotTransPers4(&rec->point[j + 6], &rec->point[0],
                                 &rec->point[j + 7], &rec->point[j + 8],
@@ -86,7 +86,7 @@ void func_8013C364(u8 *ctx)
             poly->g3 = rec->outer[1];
             poly->b3 = rec->outer[2];
             if (otz >= 0 && flag >= 0) {
-                func_8005B260((u32 *)poly, ot, (u16)otz, 1);
+                Graphics_SubmitDrawModePacket((u32 *)poly, ot, (u16)otz, 1);
             }
         }
         if (MODEL_VARIANT_HALF(work, 0xF40) + 1 == *(u16 *G32)(MODEL_VARIANT_WORD(work, 0xF2C) + 0xC)) {

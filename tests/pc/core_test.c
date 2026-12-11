@@ -1,7 +1,7 @@
 #include "pc/memory.h"
 #include "pc/rng.h"
-#include "game/rand_get_interval.h"
-#include "game/util_compare_s16.h"
+#include "game/util.h"
+#include "game/duel_scene.h"
 #include <limits.h>
 #include <stdio.h>
 

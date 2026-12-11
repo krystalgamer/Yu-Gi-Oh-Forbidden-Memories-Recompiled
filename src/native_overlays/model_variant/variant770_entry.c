@@ -1,7 +1,7 @@
 #include "../model_gate_names.h"
 #include "../../types.h"
 #include "variant770_entry.h"
-#include "../../game/screen_projection.h"
+#include "../../game/model_slot_support.h"
 
 /* Header 770's entry, the header-766 effect run as two streams: each stream
  * draws a gouraud trail between two parts of the active slot, then a flash
@@ -93,7 +93,7 @@ s32 func_8013B004(u8 *context, s32 command)
         work->phase = 0;
         return 0;
     }
-    ot = func_80058F10();
+    ot = Graphics_GetDefaultOrderingTable();
     step = Model_GetFrameStep();
     Model_SetFrameStepOverride(1);
     if (work->phase == 0) {

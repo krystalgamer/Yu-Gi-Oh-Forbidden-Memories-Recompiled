@@ -181,7 +181,7 @@ s32 func_8013B004(u8 *context, s32 command)
         for (i = 0; i < work->emitter_count; i++) {
             if (work->emitters[i].active == 1) {
                 unit.flg = 0;
-                unit.matrix = D_800FE168;
+                unit.matrix = GsIDMATRIX;
                 ScaleMatrix(&unit.matrix, &work->emitters[i].scale);
                 RotMatrixY(work->emitters[i].rotation.vy, &unit.matrix);
                 unit.matrix.t[0] = work->emitters[i].position.vx;
@@ -283,7 +283,7 @@ s32 func_8013B004(u8 *context, s32 command)
                             &work->shell[j + 1][k + 1], (PSXLONG *)&work->quad.x0, (PSXLONG *)&work->quad.x1,
                             (PSXLONG *)&work->quad.x2, (PSXLONG *)&work->quad.x3, &interpolation, &flag);
                         if (flag >= 0) {
-                            GsSortPoly(&work->quad, func_80058F10(), (u16)depth);
+                            GsSortPoly(&work->quad, Graphics_GetDefaultOrderingTable(), (u16)depth);
                         }
                     }
                 }
@@ -303,7 +303,7 @@ s32 func_8013B004(u8 *context, s32 command)
             for (i = 0; i < work->shell_count; i++) {
                 if (work->shells[l + i].active == 1) {
                     unit.flg = 0;
-                    unit.matrix = D_800FE168;
+                    unit.matrix = GsIDMATRIX;
                     ScaleMatrix(&unit.matrix, &(&work->shells[i])[l].scale);
                     RotMatrixY(work->shells[l + i].rotation.vy, &unit.matrix);
                     unit.matrix.t[0] = work->shells[l + i].position.vx;
@@ -346,7 +346,7 @@ s32 func_8013B004(u8 *context, s32 command)
                                 (PSXLONG *)&work->quad.x1, (PSXLONG *)&work->quad.x2,
                                 (PSXLONG *)&work->quad.x3, &interpolation, &flag);
                             if (flag >= 0) {
-                                GsSortPoly(&work->quad, func_80058F10(), (u16)depth);
+                                GsSortPoly(&work->quad, Graphics_GetDefaultOrderingTable(), (u16)depth);
                             }
                         }
                     }
@@ -363,7 +363,7 @@ s32 func_8013B004(u8 *context, s32 command)
             for (i = 0; i < work->cone_count; i++) {
                 if (work->cones[l + i].active == 1) {
                     unit.flg = 0;
-                    unit.matrix = D_800FE168;
+                    unit.matrix = GsIDMATRIX;
                     n = 0x1000;
                     if (work->cones[l + i].elapsed < (u16)(work->cones[l + i].duration / 10)) {
                         n = work->cones[l + i].elapsed * 0xA000 / work->cones[l + i].duration;
@@ -402,7 +402,7 @@ s32 func_8013B004(u8 *context, s32 command)
                         depth = RotAverage3(&pos, &work->ring[j], &work->ring[j + 1], (PSXLONG *)&work->tri.x0,
                             (PSXLONG *)&work->tri.x1, (PSXLONG *)&work->tri.x2, &interpolation, &flag);
                         if (flag >= 0) {
-                            GsSortPoly(&work->tri, func_80058F10(), (u16)depth);
+                            GsSortPoly(&work->tri, Graphics_GetDefaultOrderingTable(), (u16)depth);
                         }
                     }
                     if ((u16)(work->cones[l + i].duration / 20) < work->cones[l + i].elapsed
@@ -427,7 +427,7 @@ s32 func_8013B004(u8 *context, s32 command)
             for (i = 0; i < work->cone_count; i++) {
                 if (work->spheres[l + i].active == 1) {
                     unit.flg = 0;
-                    unit.matrix = D_800FE168;
+                    unit.matrix = GsIDMATRIX;
                     n = (work->spheres[l + i].elapsed << 12) / work->spheres[l + i].duration;
                     setVector(&(&work->spheres[i])[l].scale, n, n, n);
                     ScaleMatrix(&unit.matrix, &(&work->spheres[i])[l].scale);
@@ -460,7 +460,7 @@ s32 func_8013B004(u8 *context, s32 command)
                             depth = RotTransPers(&work->sphere[k][j], (PSXLONG *)&work->line.x1,
                                 &interpolation, &flag);
                             if (flag >= 0) {
-                                GsSortGLine(&work->line, func_80058F10(), (u16)depth);
+                                GsSortGLine(&work->line, Graphics_GetDefaultOrderingTable(), (u16)depth);
                             }
                         }
                     }

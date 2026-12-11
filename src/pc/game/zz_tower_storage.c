@@ -13,22 +13,18 @@
 #include "types.h"
 #include "pc/tower/tower_state.h"
 #include "pc/free_duel/busts.h"
-#include "game/func_8003B6AC.h"
-#include "game/text_box_lifecycle.h"
+#include "game/text_helpers.h"
+#include "game/duel_effect_text.h"
 #include "game/file_transfer.h"
 #include "game/main_services.h"
-#include "game/menu_record_reset.h"
 #include "overlays/main_menu/frontend.h"
-#include "game/scene_script.h"
-#include "game/campaign_scene_package.h"
-#include "game/script_image_objects.h"
-#include "game/script_image_rebuild.h"
-#include "game/display_object_core.h"
+#include "game/script_scene.h"
+#include "game/display_object_system.h"
 #include "game/menu_record.h"
-#include "game/display_effect_lifecycle.h"
-#include "game/func_8003A560.h"
+#include "game/display_effect.h"
 #include "game/high_memory_addresses.h"
-#include "game/graphics_frame.h"
+#include "game/main.h"
+#include "game/shared_work_base.h"
 #include "psyq/libgte.h"
 #include "psyq/libgpu.h"
 
@@ -52,17 +48,17 @@ void Tower_Scene(s32 on, s32 image)   /* off: `image` 1 brings the wall back */
         for (i = 0; i < (s32)sizeof(gTower.pool); i++) gTower.pool[i] = 0;   /* the story gives them */
         gTower.scene_on = 1;
         gTower.scene = (s16)image;
-        ScriptImage_RequestTransfer((ScriptImageObjectSet *)D_800EAE98, image);
+        ScriptImage_RequestTransfer(&gSceneScript_Slots.images, image);
         File_WaitForTransfers();
-        ScriptImage_RebuildObjects((ScriptImageObjectSet *)D_800EAE98, -1);
+        ScriptImage_RebuildObjects(&gSceneScript_Slots.images, -1);
     } else {
         for (i = 0; i < 3; i++) {
-            D_800EB010[i].display_effect_step = 0;
-            func_80039FD4(&D_800EB010[i]);
+            gDisplayEffect_aMenuRecords[i].display_effect_step = 0;
+            DisplayEffect_ReleaseRecord(&gDisplayEffect_aMenuRecords[i]);
         }
-        ScriptImage_ReleaseObjects((ScriptImageObjectSet *)D_800EAE98);
-        DisplayObject_ReleaseIfPresent(D_8009B2A0);
-        D_8009B2A0 = 0;
+        ScriptImage_ReleaseObjects(&gSceneScript_Slots.images);
+        DisplayObject_ReleaseIfPresent(gCampaign_PrimaryDisplayObject);
+        gCampaign_PrimaryDisplayObject = 0;
         gGraphics_sViewportX = 0;
         gGraphics_sViewportY = 0;
         gTower.scene_on = 0;
@@ -75,23 +71,23 @@ void Tower_Scene(s32 on, s32 image)   /* off: `image` 1 brings the wall back */
  * step running). */
 s32 Tower_SceneBusy(void)
 {
-    return D_800EB010[0].display_effect_step | D_800EB010[1].display_effect_step;
+    return gDisplayEffect_aMenuRecords[0].display_effect_step | gDisplayEffect_aMenuRecords[1].display_effect_step;
 }
 
 void Tower_SceneFrame(void)
 {
     s32 side, k;
-    SceneScript_UpdateSlots(D_800EAE98);
+    SceneScript_UpdateSlots(gSceneScript_Slots.slots);
     /* "dim": a character that is not speaking (F6 id 21, the bit
      * DisplayEffect_UpdateMenuRecord keeps its mouth still by) drawn
      * darker, its objects' color as the game's grey (0x808080) is the
      * usual one. */
     for (side = 0; gTower.dim && side < 2; side++) {
-        MenuRecord *record = &D_800EB010[side];
-        u32 color = (record->field_32 & 0x10) ? 0x505050 : 0x808080;
+        MenuRecord *record = &gDisplayEffect_aMenuRecords[side];
+        u32 color = (record->variant_update_flags & 0x10) ? 0x505050 : 0x808080;
         for (k = 0; k < 3; k++) {
             DisplayObject *object = (DisplayObject *G32)record->grid[0][k];
-            if (object) object->field_0C = (object->field_0C & 0xFF000000u) | color;
+            if (object) object->rgb.word = (object->rgb.word & 0xFF000000u) | color;
         }
     }
 }
@@ -172,20 +168,20 @@ void Tower_FillCharacter(s32 id)
     }
     if (!texels) return;
     for (i = 0; i < DISPLAY_EFFECT_VRAM_SLOT_COUNT; i++) {
-        if (D_8015C410[i] == id) return;                     /* there already */
+        if (gDisplayEffect_CachedResourceIds[i] == id) return;                     /* there already */
     }
     for (i = 0; i < DISPLAY_EFFECT_VRAM_SLOT_COUNT && chosen < 0; i++) {
-        if (D_8015C410[i] < 0) chosen = i;
+        if (gDisplayEffect_CachedResourceIds[i] < 0) chosen = i;
     }
     for (i = 0; i < DISPLAY_EFFECT_VRAM_SLOT_COUNT && chosen < 0; i++) {
-        if (D_8015C410[i] != D_800EB010[0].field_30 && D_8015C410[i] != D_800EB010[1].field_30) chosen = i;
+        if (gDisplayEffect_CachedResourceIds[i] != gDisplayEffect_aMenuRecords[0].effect_id && gDisplayEffect_CachedResourceIds[i] != gDisplayEffect_aMenuRecords[1].effect_id) chosen = i;
     }
     if (chosen < 0) return;
-    slots = (DisplayEffectVramSlot *)D_80010000;
+    slots = (DisplayEffectVramSlot *)gRuntime_pSharedWorkBase;
     for (i = 0; i < (s32)sizeof(slots[chosen].image); i++) slots[chosen].image[i] = texels[i];
     for (i = 0; i < (s32)sizeof(slots[chosen].clut); i++) slots[chosen].clut[i] = ((const u8 *)clut)[i];
     for (i = 0; i < (s32)sizeof(slots[chosen].extra); i++) slots[chosen].extra[i] = bank[i];
-    D_8015C410[chosen] = (s8)id;
+    gDisplayEffect_CachedResourceIds[chosen] = (s8)id;
 }
 
 /* A box on text channel 0, its entries' layout reset first as the
@@ -194,7 +190,7 @@ void Tower_FillCharacter(s32 id)
  * reaches, as pack_shop_box.c says. */
 void *Tower_CreateBox(s32 id, s32 x, s32 y, s32 width, s32 height, s32 flags)
 {
-    func_8003B6AC(0, 2);
+    DuelEffect_SetEntryRangeLayout(0, 2);
     return TextBox_CreateFlagged(0, id, x, y, width, height, flags);
 }
 
@@ -209,10 +205,10 @@ void Tower_Background(s32 on)
     if (on) {
         File_RequestMainMenuPackage();
         File_WaitForTransfers();
-        func_80039E9C();
-        D_80184597 = 0x80;
-        D_800E9DB0[0] = MainMenu_DrawFrontendBackground;
-    } else if (D_800E9DB0[0] == MainMenu_DrawFrontendBackground) {
-        D_800E9DB0[0] = 0;
+        DisplayEffect_ResetMenuRecords();
+        gMainMenu_bShadeLevel = 0x80;
+        gMain_apFrameServiceCallbacks[0] = MainMenu_DrawFrontendBackground;
+    } else if (gMain_apFrameServiceCallbacks[0] == MainMenu_DrawFrontendBackground) {
+        gMain_apFrameServiceCallbacks[0] = 0;
     }
 }

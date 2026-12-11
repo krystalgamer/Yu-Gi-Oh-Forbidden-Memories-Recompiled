@@ -27,7 +27,7 @@
 #include "pc/platform/loading.h"
 #include "pc/compat/fs.h"
 #include "game/card_constants.h"
-#include "game/duel_rank.h"
+#include "game/duel_scene.h"
 #include <ctype.h>
 #include <stdio.h>
 #include <stdlib.h>

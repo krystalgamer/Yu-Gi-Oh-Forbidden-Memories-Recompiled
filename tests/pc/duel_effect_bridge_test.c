@@ -1,4 +1,4 @@
-#include "game/duel_effect_request.h"
+#include "game/duel_effect_object_pool.h"
 #include "pc/guest/retail_image.h"
 #include "pc/debug/log.h"
 #include <assert.h>

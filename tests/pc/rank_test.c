@@ -4,9 +4,7 @@
  * record and the result display left as they were. The rest of the game
  * unit's references are rank_test_stubs.c. */
 #include "pc/cards/rank.h"
-#include "game/duel_rank.h"
-#include "game/duel_result_display.h"
-#include "game/duel_rewards.h"
+#include "game/duel_scene.h"
 #include "game/text_staging.h"
 #include <assert.h>
 #include <stdio.h>

@@ -36,14 +36,14 @@ s32 func_8013B004(u8 *context, s32 command)
             point++;
         }
         for (i = 0; i < 2; i++) {
-            work->shared.textures[i] = func_80059A50(Model_GetActiveSlotIndex(), 3, &((GsIMAGE *)D_8013B954)[i]);
+            work->shared.textures[i] = ModelTexture_PackPageClutCopy(Model_GetActiveSlotIndex(), 3, &((GsIMAGE *)D_8013B954)[i]);
         }
         work->frame = -config->delay;
         work->shared.state.done = 0;
         return 0;
     }
     config = work->config;
-    ot = func_80058F10();
+    ot = Graphics_GetDefaultOrderingTable();
     if (work->frame < 0) {
         work->frame += step;
         return 0;
@@ -101,7 +101,7 @@ s32 func_8013B004(u8 *context, s32 command)
             SetSemiTrans(&quad, 0);
             if (j * config->period / config->count < work->frame &&
                 work->timers[i * config->count + j] >= 0 && depth >= 0 && flag >= 0) {
-                func_8005B260((u32 *)&quad, ot, depth & 0xFFFF, 1);
+                Graphics_SubmitDrawModePacket((u32 *)&quad, ot, depth & 0xFFFF, 1);
             }
             point++;
         }

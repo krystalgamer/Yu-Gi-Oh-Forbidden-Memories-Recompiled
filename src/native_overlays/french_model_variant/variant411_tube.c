@@ -22,7 +22,7 @@ void func_8013BE60(u8 *context)
     s32 depth;
     u8 r0, g0, b0, r1, g1, b1;
 
-    ot = func_80058F10();
+    ot = Graphics_GetDefaultOrderingTable();
     GsGetActiveBuff();
     ratan2(state->direction_b[2], state->direction_b[0]);
     ratan2(state->direction_b[1], state->direction_b[0]);
@@ -90,7 +90,7 @@ void func_8013BE60(u8 *context)
                 }
                 flag = 0;
                 if (depth >= 0) {
-                    func_8005B260((u32 *)quad, ot, (u16)depth, 1);
+                    Graphics_SubmitDrawModePacket((u32 *)quad, ot, (u16)depth, 1);
                 }
             }
         }

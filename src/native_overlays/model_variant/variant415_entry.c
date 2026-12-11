@@ -1,5 +1,5 @@
 #include "../../types.h"
-#include "../../game/model_get_frame_step.h"
+#include "../../game/model_slot_getters.h"
 #include "variant415_entry.h"
 
 /* PAL images load the effect palette from VRAM x = 640. */
@@ -84,13 +84,13 @@ s32 func_8013B004(SVECTOR *point, s32 command)
         clut = GetClut(MODEL_VARIANT415_CLUT_X, 244);
         GetTPage(1, 1, 896, 0);
         GetClut(MODEL_VARIANT415_CLUT_X, 244);
-        texture_word = func_80059A50(work->slot, 1, (GsIMAGE *)(D_8013CF7C + 0x1C));
+        texture_word = ModelTexture_PackPageClutCopy(work->slot, 1, (GsIMAGE *)(D_8013CF7C + 0x1C));
         bar = work->bars;
         stack.texture_cluts[0] = texture_word;
         flat_page = texture_word >> 16;
-        func_80059A50(work->slot, 1, (GsIMAGE *)(D_8013CF7C + 0x8C));
-        func_80059A50(work->slot, 1, (GsIMAGE *)(D_8013CF7C + 0x1C));
-        i = func_80059A50(work->slot, 1, (GsIMAGE *)(D_8013CF7C + 0xE0));
+        ModelTexture_PackPageClutCopy(work->slot, 1, (GsIMAGE *)(D_8013CF7C + 0x8C));
+        ModelTexture_PackPageClutCopy(work->slot, 1, (GsIMAGE *)(D_8013CF7C + 0x1C));
+        i = ModelTexture_PackPageClutCopy(work->slot, 1, (GsIMAGE *)(D_8013CF7C + 0xE0));
         j = 0;
         SetPolyG3(triangle);
         SetSemiTrans(triangle, 1);
@@ -271,9 +271,9 @@ s32 func_8013B004(SVECTOR *point, s32 command)
         work->angles[1] = -ratan2(work->view_delta.vz, work->view_delta.vx) - 1024;
         GsSetLsMatrix(Model_GetLightSourceMatrix());
         if (work->slot == 0) {
-            Model_CopySlotU16Values(1, (u16 *)&work->target);
+            Model_CopySlotPosition(1, (u16 *)&work->target);
         } else {
-            Model_CopySlotU16Values(0, (u16 *)&work->target);
+            Model_CopySlotPosition(0, (u16 *)&work->target);
         }
         setVector(&target, work->target.vx, work->target.vy, work->target.vz);
         RotTransPers(&target, (PSXLONG *)&projection.projected,
@@ -316,7 +316,7 @@ s32 func_8013B004(SVECTOR *point, s32 command)
             work->animation_frame = frame;
         }
     }
-    func_800595C8(2, work->tint, work->tint, work->tint);
+    Model_SetSlotAmbient(2, work->tint, work->tint, work->tint);
     if (work->phase < 7) {
         if (work->tint > 0) {
             work->tint -= 128;

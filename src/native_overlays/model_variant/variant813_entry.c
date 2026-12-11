@@ -1,7 +1,7 @@
 #include "../model_gate_names.h"
 #include "../../types.h"
 #include "variant813_entry.h"
-#include "../../game/screen_projection.h"
+#include "../../game/model_slot_support.h"
 
 /* Header 813's entry: while the ambient light dims, orbs and comets leave two
  * model parts and fly to jittered points on the opposing slot. Each orb
@@ -78,7 +78,7 @@ s32 func_8013B004(u8 *context, s32 command)
         work->tick = 0;
         return 0;
     }
-    ot = func_80058F10();
+    ot = Graphics_GetDefaultOrderingTable();
     step = Model_GetFrameStep();
     Model_SetFrameStepOverride(1);
     if (work->phase == 0) {

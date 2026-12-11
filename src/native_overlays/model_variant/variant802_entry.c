@@ -93,7 +93,7 @@ s32 func_8013B004(u8 *context, s32 command)
         work->count = 0;
         return 0;
     }
-    ot = func_80058F10();
+    ot = Graphics_GetDefaultOrderingTable();
     step = Model_GetFrameStep();
     Model_SetFrameStepOverride(1);
     if (work->elapsed < work->config->hold_end) {
@@ -123,7 +123,7 @@ s32 func_8013B004(u8 *context, s32 command)
     scale.vx = work->scale;
     scale.vy = work->scale;
     scale.vz = work->scale;
-    Model_SetSlotScale(slot, (ModelSlotS32Quad *)&scale);
+    Model_SetSlotScale(slot, (VECTOR *)&scale);
     if (work->elapsed < work->config->approach_end) {
         scale.vx = 4096;
         scale.vy = 4096;

@@ -5,7 +5,7 @@
 /* The game's (duel_effect.h, duel_effect_entry_ranges.h): the US table,
  * pinned at 0x800EB288, and the channels' boundaries, u16[6] (the five and
  * a padding halfword). */
-extern char D_800EB288[];
+extern char gDuelEffect_aEntries[];
 extern unsigned short gDuelEffect_awEntryRangeBoundaries[];
 
 /* The PAL executables' boundaries (SLES_039.47-51, file offset 0x82650 in
@@ -36,7 +36,7 @@ static int pal_layout(void)
 
 void *TextEntries_Pool(void)
 {
-    return pal_layout() ? (void *)(unsigned long)TEXT_ENTRY_PAL_POOL : (void *)D_800EB288;
+    return pal_layout() ? (void *)(unsigned long)TEXT_ENTRY_PAL_POOL : (void *)gDuelEffect_aEntries;
 }
 
 int TextEntries_Total(void) { return pal_layout() ? TEXT_ENTRY_PAL_COUNT : TEXT_ENTRY_US_COUNT; }

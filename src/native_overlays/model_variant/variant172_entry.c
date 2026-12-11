@@ -1,7 +1,7 @@
 #include "../model_gate_names.h"
 #include "../../types.h"
 #include "variant172_entry.h"
-#include "../../game/screen_projection.h"
+#include "../../game/model_slot_support.h"
 
 /* Header 172's entry: groups of dots appear around one of the slot's parts
  * after their delays, gather as one-pixel boxes onto points spread through a
@@ -66,7 +66,7 @@ s32 func_8013B004(u8 *context, s32 command)
         return 0;
     }
     config = work->config;
-    ot = func_80058F10();
+    ot = Graphics_GetDefaultOrderingTable();
     j = 4096;
     base = *(MATRIX *)Model_GetLightSourceMatrix();
     PushMatrix();

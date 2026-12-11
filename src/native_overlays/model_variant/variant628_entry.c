@@ -215,7 +215,7 @@ s32 func_8013B004(u8 *context, s32 command)
         for (i = 0; i < work->count; i++) {
             if (work->balls[i].active == 1) {
                 unit.flg = 0;
-                unit.matrix = D_800FE168;
+                unit.matrix = GsIDMATRIX;
                 ScaleMatrix(&unit.matrix, &work->balls[i].scale);
                 RotMatrixX(work->balls[i].rotation.vx - (*(s16 *)&view.bytes[4] - 0x1000) * (work->slot * 2 - 1),
                     &unit.matrix);
@@ -242,7 +242,7 @@ s32 func_8013B004(u8 *context, s32 command)
                     (PSXLONG *)&work->flat.x0, (PSXLONG *)&work->flat.x1,
                     (PSXLONG *)&work->flat.x2, (PSXLONG *)&work->flat.x3, &interpolation, &flag);
                 if (flag >= 0) {
-                    GsSortPoly(&work->flat, func_80058F10(), (u16)depth);
+                    GsSortPoly(&work->flat, Graphics_GetDefaultOrderingTable(), (u16)depth);
                 }
                 work->balls[i].u += 0x20;
                 if (work->balls[i].u == 0x60) {
@@ -266,7 +266,7 @@ s32 func_8013B004(u8 *context, s32 command)
             for (i = 0; i < work->spark_count; i++) {
                 if (work->sparks[i][j].active == 1) {
                     unit.flg = 0;
-                    unit.matrix = D_800FE168;
+                    unit.matrix = GsIDMATRIX;
                     ScaleMatrix(&unit.matrix, &work->sparks[i][j].scale);
                     RotMatrixX(work->sparks[i][j].rotation.vx
                             - (*(s16 *)&view.bytes[4] - 0x1000) * (work->slot * 2 - 1),
@@ -301,7 +301,7 @@ s32 func_8013B004(u8 *context, s32 command)
                         (PSXLONG *)&work->flat.x0, (PSXLONG *)&work->flat.x1,
                         (PSXLONG *)&work->flat.x2, (PSXLONG *)&work->flat.x3, &interpolation, &flag);
                     if (flag >= 0) {
-                        GsSortPoly(&work->flat, func_80058F10(), (u16)depth);
+                        GsSortPoly(&work->flat, Graphics_GetDefaultOrderingTable(), (u16)depth);
                     }
                     work->sparks[i][j].u += 0x20;
                     if (work->sparks[i][j].u == 0xE0) {
@@ -323,7 +323,7 @@ s32 func_8013B004(u8 *context, s32 command)
                 n = work->domes[i][j].active;
                 if (n == 1) {
                     unit.flg = 0;
-                    unit.matrix = D_800FE168;
+                    unit.matrix = GsIDMATRIX;
                     ScaleMatrix(&unit.matrix, &work->domes[i][j].scale);
                     RotMatrixY(work->domes[i][j].rotation.vy, &unit.matrix);
                     unit.matrix.t[0] = work->domes[i][j].position.vx;
@@ -379,7 +379,7 @@ s32 func_8013B004(u8 *context, s32 command)
                     }
                     PushMatrix();
                     for (k = 0; k < 9; k++) {
-                        m = D_800FE168;
+                        m = GsIDMATRIX;
                         RotMatrixY(rsin(work->domes[i][j].elapsed * 80 + k * 500) / 15, &m);
                         for (l = 0; l < 17; l++) {
                             ApplyMatrixSV(&m, &work->dome[l][k], &work->spun[l][k]);
@@ -414,7 +414,7 @@ s32 func_8013B004(u8 *context, s32 command)
                                 (PSXLONG *)&work->shaded.x0, (PSXLONG *)&work->shaded.x1,
                                 (PSXLONG *)&work->shaded.x2, (PSXLONG *)&work->shaded.x3, &interpolation, &flag);
                             if (flag >= 0) {
-                                GsSortPoly(&work->shaded, func_80058F10(), (u16)depth);
+                                GsSortPoly(&work->shaded, Graphics_GetDefaultOrderingTable(), (u16)depth);
                             }
                         }
                     }
@@ -447,7 +447,7 @@ s32 func_8013B004(u8 *context, s32 command)
             for (i = 0; i < work->burst_count; i++) {
                 if (work->bursts[i][j].active == 1) {
                     unit.flg = 0;
-                    unit.matrix = D_800FE168;
+                    unit.matrix = GsIDMATRIX;
                     ScaleMatrix(&unit.matrix, &work->bursts[i][j].scale);
                     RotMatrixY(work->bursts[i][j].rotation.vy, &unit.matrix);
                     unit.matrix.t[0] = work->bursts[i][j].position.vx;
@@ -508,7 +508,7 @@ s32 func_8013B004(u8 *context, s32 command)
                             (PSXLONG *)&work->shaded.x0, (PSXLONG *)&work->shaded.x1,
                             (PSXLONG *)&work->shaded.x2, (PSXLONG *)&work->shaded.x3, &interpolation, &flag);
                         if (flag >= 0) {
-                            GsSortPoly(&work->shaded, func_80058F10(), (u16)depth);
+                            GsSortPoly(&work->shaded, Graphics_GetDefaultOrderingTable(), (u16)depth);
                         }
                         setPolyGT4(&work->shaded);
                         setSemiTrans(&work->shaded, 1);
@@ -528,7 +528,7 @@ s32 func_8013B004(u8 *context, s32 command)
                             (PSXLONG *)&work->shaded.x0, (PSXLONG *)&work->shaded.x1,
                             (PSXLONG *)&work->shaded.x2, (PSXLONG *)&work->shaded.x3, &interpolation, &flag);
                         if (flag >= 0) {
-                            GsSortPoly(&work->shaded, func_80058F10(), (u16)depth);
+                            GsSortPoly(&work->shaded, Graphics_GetDefaultOrderingTable(), (u16)depth);
                         }
                     }
                     work->bursts[i][j].u += 0x40;

@@ -2,12 +2,10 @@
 #define MEMORIES_DECOMP_MODEL_VARIANT632_ENTRY_H
 
 #include "../../types.h"
-#include "../../game/model_graphics_state.h"
-#include "../../game/model_slot_data.h"
-#include "../../game/model_slot_queries.h"
+#include "../../game/model_slot_getters.h"
+#include "../../game/model_slot_support.h"
 #include "../../game/model_texture_upload.h"
 #include "../../game/model_update_view_metrics.h"
-#include "../../game/model_get_frame_step.h"
 #include "../../game/camera_view.h"
 #include "../../psyq/libhmd.h"
 #include "../../psyq/sdk_internal.h"
@@ -72,7 +70,7 @@ typedef struct {
     u8 bytes[8];
 } Model632ViewSnapshot;
 
-extern MATRIX D_800FE168;
+extern MATRIX GsIDMATRIX;
 extern GsIMAGE D_8013CFB0[2];
 extern Model632Command D_8013CFE8[];
 

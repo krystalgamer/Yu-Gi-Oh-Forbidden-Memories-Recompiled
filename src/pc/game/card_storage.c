@@ -12,7 +12,7 @@
  * be pinned like an undefined one). */
 #include "types.h"
 #include "game/card_constants.h"
-#include "game/build_deck_transition_state.h"
+#include "game/build_deck.h"
 
 int gCard_nCount = CARD_COUNT;
 
@@ -37,7 +37,7 @@ BuildDeckTransitionState gBuildDeck_aWorkspace[2] = {{0}};
 /* The Library's screen record (library_runtime.h): its motion and object
  * fields up to +0x54, then four bytes per card id. On the console that is
  * 0xB60 bytes of the 0xBA0 up to D_800EAD88. */
-u8 D_800EA1E8[0x54 + 4 * CARD_TABLE_ID_END + 0x40] __attribute__((aligned(8))) = {0};
+u8 gLibrary_State[0x54 + 4 * CARD_TABLE_ID_END + 0x40] __attribute__((aligned(8))) = {0};
 
 /* The Library grid's cursor (card_grid.h), wider than the console's s8. */
 s16 gCardGrid_bCursorColumn = 0;

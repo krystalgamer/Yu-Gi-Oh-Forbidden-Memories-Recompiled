@@ -1,7 +1,7 @@
 #include "../model_gate_names.h"
 #include "../../types.h"
 #include "variant827_entry.h"
-#include "../../game/screen_projection.h"
+#include "../../game/model_slot_support.h"
 
 /* Header 827's entry, a sibling of header 828's with 64 embers and larger grey
  * sparks: one of three camera sequences, picked at random, follows the slot
@@ -73,7 +73,7 @@ s32 func_8013B004(u8 *context, s32 command)
         work->spark_count = 0;
         return 0;
     }
-    ot = func_80058F10();
+    ot = Graphics_GetDefaultOrderingTable();
     step = Model_GetFrameStep();
     Model_SetFrameStepOverride(1);
     if (work->camera == 0) {

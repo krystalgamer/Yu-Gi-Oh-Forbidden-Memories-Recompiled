@@ -13,8 +13,8 @@
 #include <stdio.h>
 #include <string.h>
 
-extern u8 D_8009B26C;
-extern u16 D_8009B27C;
+extern u8 gMain_bActiveModeState;
+extern u16 gScript_wCommandWord;
 extern u8 gDialog_bChoiceEnabled;
 extern s8 gDialog_bChoiceCount, gDialog_bChoice;
 #define MODE_CAMPAIGN 2
@@ -168,7 +168,7 @@ static int shop_extra; /* the shop's menu on screen has DECK SLOTS */
 
 static int in_shop(void)
 {
-    return (D_8009B26C & 0x1F) == MODE_CAMPAIGN && (D_8009B27C & 0x1F) == SCRIPT_COMMAND_SHOP;
+    return (gMain_bActiveModeState & 0x1F) == MODE_CAMPAIGN && (gScript_wCommandWord & 0x1F) == SCRIPT_COMMAND_SHOP;
 }
 
 static const unsigned char *shop_text(void)

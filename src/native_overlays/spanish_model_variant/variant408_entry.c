@@ -67,12 +67,12 @@ s32 func_8013B004(SVECTOR *point, s32 command)
         clut = GetClut(MODEL_VARIANT408_CLUT_X, 244);
         GetTPage(1, 1, 896, 0);
         GetClut(MODEL_VARIANT408_CLUT_X, 244);
-        packed_texture = func_80059A50(work->slot, 1, &D_8013C470[6]);
+        packed_texture = ModelTexture_PackPageClutCopy(work->slot, 1, &D_8013C470[6]);
         texture = packed_texture;
         texture_page = packed_texture >> 16;
-        packed_texture = func_80059A50(work->slot, 1, &D_8013C470[4]);
-        packed_texture = func_80059A50(work->slot, 1, &D_8013C470[0]);
-        packed_texture = func_80059A50(work->slot, 1, &D_8013C470[7]);
+        packed_texture = ModelTexture_PackPageClutCopy(work->slot, 1, &D_8013C470[4]);
+        packed_texture = ModelTexture_PackPageClutCopy(work->slot, 1, &D_8013C470[0]);
+        packed_texture = ModelTexture_PackPageClutCopy(work->slot, 1, &D_8013C470[7]);
         SetPolyG3(triangle);
         SetSemiTrans(triangle, 1);
         SetPolyG4(quad);
@@ -212,9 +212,9 @@ s32 func_8013B004(SVECTOR *point, s32 command)
         work->angles[0] = ratan2(work->view_delta.vy, SquareRoot0(squared.vx + squared.vz));
         work->angles[1] = -ratan2(work->view_delta.vz, work->view_delta.vx) - 1024;
         if (work->slot == 0) {
-            Model_CopySlotU16Values(1, (u16 *)&work->target);
+            Model_CopySlotPosition(1, (u16 *)&work->target);
         } else {
-            Model_CopySlotU16Values(0, (u16 *)&work->target);
+            Model_CopySlotPosition(0, (u16 *)&work->target);
         }
         GsGetLwUnit(work->part, &work->matrix);
         work->delta.vx = work->target.vx - work->matrix.t[0];
@@ -249,7 +249,7 @@ s32 func_8013B004(SVECTOR *point, s32 command)
             work->animation_frame = angle;
         }
     }
-    func_800595C8(2, work->brightness, work->brightness, work->brightness);
+    Model_SetSlotAmbient(2, work->brightness, work->brightness, work->brightness);
     if (work->state < 5) {
         if (work->brightness > 0) {
             work->brightness -= 128;

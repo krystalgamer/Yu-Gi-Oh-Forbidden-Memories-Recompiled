@@ -36,7 +36,7 @@
 #include "pc/cards/duel_ui.h"
 #include "pc/saves/save_slots.h"
 #include "pc/guest/try_alloc.h"
-#include "game/save_data.h"
+#include "game/mem_card.h"
 #include <ft2build.h>
 #include FT_FREETYPE_H
 #include FT_OUTLINE_H
@@ -1683,7 +1683,7 @@ static char name_player[16], name_opponent[64];
 const char *HdText_PlayerName(void)
 {
     static char name[sizeof(name_player)];
-    SaveSlots_StateName((const unsigned char *)&((SaveDataWorkspace *)D_801D0000)->state, name, sizeof(name));
+    SaveSlots_StateName((const unsigned char *)&gSaveData_Workspace.state, name, sizeof(name));
     return name[0] ? name : "You";
 }
 

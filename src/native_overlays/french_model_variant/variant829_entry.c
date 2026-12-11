@@ -1,8 +1,8 @@
 #include "../model_gate_names.h"
 #include "../../types.h"
 #include "variant829_entry.h"
-#include "../../game/model_state_setters.h"
-#include "../../game/screen_projection.h"
+#include "../../game/model_scene_runtime.h"
+#include "../../game/model_slot_support.h"
 
 static const VECTOR D_8013BF88 = {4096, 4096, 4096, 0};
 
@@ -30,7 +30,7 @@ s32 func_8013B004(u8 *context, s32 command)
     direction = slot * 2 - 1;
     if (command >= 0) {
         work->config = &D_8013C008[command];
-        func_80057E20(slot ^ 1, &position.adjustment);
+        Model_GetSlotDimensionsWithMinimums(slot ^ 1, &position.adjustment);
         for (i = 0; i < 4; i++) {
             s32 sample;
 
@@ -57,7 +57,7 @@ s32 func_8013B004(u8 *context, s32 command)
             }
         }
         for (i = 0; i < 4; i++) {
-            work->texture[i] = func_80059A50(Model_GetActiveSlotIndex(), 1, &D_8013BF98[i]);
+            work->texture[i] = ModelTexture_PackPageClutCopy(Model_GetActiveSlotIndex(), 1, &D_8013BF98[i]);
         }
         work->brightness = 2048;
         work->status.fields.phase = 0;
@@ -67,13 +67,13 @@ s32 func_8013B004(u8 *context, s32 command)
         work->status.fields.active = 0;
         return 0;
     }
-    ot = func_80058F10();
+    ot = Graphics_GetDefaultOrderingTable();
     step = Model_GetFrameStep();
     Model_SetFrameStepOverride(1);
     if (!work->phase_frames) {
-        func_8005F5C8(slot, 0, &rotation, -16);
+        Model_QueueCameraOrbitFromPreset(slot, 0, &rotation, -16);
     } else {
-        func_8005F5C8(slot ^ 1, 2, &rotation, -32);
+        Model_QueueCameraOrbitFromPreset(slot ^ 1, 2, &rotation, -32);
     }
     if (work->status.fields.phase == 0) {
         if (work->brightness > -512) {
@@ -89,7 +89,7 @@ s32 func_8013B004(u8 *context, s32 command)
             work->brightness = 2048;
         }
     }
-    func_800595C8(2, work->brightness, work->brightness, work->brightness);
+    Model_SetSlotAmbient(2, work->brightness, work->brightness, work->brightness);
     if (work->elapsed < work->config->startup_delay) {
         work->elapsed += step;
         return 0;
@@ -146,7 +146,7 @@ s32 func_8013B004(u8 *context, s32 command)
                 (PSXLONG *)&quad.x0, (PSXLONG *)&quad.x1, (PSXLONG *)&quad.x2,
                 (PSXLONG *)&quad.x3, &interpolation, &flag);
             if (depth >= 0) {
-                func_8005B260((u32 *)&quad, ot, (u16)depth, 1);
+                Graphics_SubmitDrawModePacket((u32 *)&quad, ot, (u16)depth, 1);
             }
             if (work->status.fields.active == 4) {
                 if (ABS(work->positions[i].vz) < 450) {
@@ -204,7 +204,7 @@ s32 func_8013B004(u8 *context, s32 command)
                     setUV4(&quad, value * 32, 64, value * 32 + 31, 64,
                         value * 32, 127, value * 32 + 31, 127);
                     if (depth >= 0) {
-                        func_8005B260((u32 *)&quad, ot, (u16)depth, 1);
+                        Graphics_SubmitDrawModePacket((u32 *)&quad, ot, (u16)depth, 1);
                     }
                     work->cloud_offsets[i][j].vy -= 8;
                     if (work->cloud_gray[i][j] >= 16) {

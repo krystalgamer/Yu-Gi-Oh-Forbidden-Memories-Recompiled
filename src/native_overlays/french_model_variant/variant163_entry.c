@@ -1,6 +1,6 @@
 #include "../../types.h"
 #include "variant163_entry.h"
-#include "../../game/screen_projection.h"
+#include "../../game/model_slot_support.h"
 #include "../../psyq/libhmd.h"
 
 /* PAL height; the North American wrappers define 240. */
@@ -83,7 +83,7 @@ s32 func_8013B004(u8 *context, s32 command)
             point->vz = -direction * config->thickness;
         }
         for (i = 0; i < 2; i++) {
-            work->texture[i] = func_80059A50(Model_GetActiveSlotIndex(), 1, &D_8013BEB8[i]);
+            work->texture[i] = ModelTexture_PackPageClutCopy(Model_GetActiveSlotIndex(), 1, &D_8013BEB8[i]);
         }
         work->elapsed = 0;
         work->completed = 0;
@@ -93,7 +93,7 @@ s32 func_8013B004(u8 *context, s32 command)
         return 0;
     }
     config = work->config;
-    ot = func_80058F10();
+    ot = Graphics_GetDefaultOrderingTable();
     base = *(MATRIX *)Model_GetLightSourceMatrix();
     PushMatrix();
     SetPolyFT4(&quad);
@@ -224,7 +224,7 @@ s32 func_8013B004(u8 *context, s32 command)
         setXY4(&flash, 0, 0, 320, 0, 0, GRAPHICS_DEFAULT_HEIGHT, 320, GRAPHICS_DEFAULT_HEIGHT);
         brightness = 255 * (config->split_time - time) / config->split_time;
         setRGB0(&flash, brightness, brightness, brightness);
-        func_8005B260((u32 *)&flash, ot, 1, 1);
+        Graphics_SubmitDrawModePacket((u32 *)&flash, ot, 1, 1);
     }
     PopMatrix();
     work->elapsed += step;

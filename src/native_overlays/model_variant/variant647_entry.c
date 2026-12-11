@@ -3,7 +3,7 @@
 #include "variant647_entry.h"
 #include "../../psyq/memory.h"
 #include "../../psyq/stdio.h"
-#include "../../game/screen_projection.h"
+#include "../../game/model_slot_support.h"
 
 /* Header 647's entry: one or two bursts of rings, each set up from a command
  * row; every burst grows from the camera unit for 64 frames and
@@ -203,7 +203,7 @@ s32 func_8013B004(u8 *context, s32 command)
         for (i = 0; i < work->count; i++) {
             if (work->bursts[i].active == 1) {
                 unit.flg = 0;
-                unit.matrix = D_800FE168;
+                unit.matrix = GsIDMATRIX;
                 size = work->bursts[i].elapsed * 0x6000 / work->bursts[i].duration;
                 setVector(&work->bursts[i].scale, size, size, size);
                 ScaleMatrix(&unit.matrix, &work->bursts[i].scale);
@@ -240,7 +240,7 @@ s32 func_8013B004(u8 *context, s32 command)
                             (PSXLONG *)&work->quad.x2, (PSXLONG *)&work->quad.x3,
                             &interpolation, &flag);
                         if (flag >= 0) {
-                            GsSortPoly(&work->quad, func_80058F10(), (u16)depth);
+                            GsSortPoly(&work->quad, Graphics_GetDefaultOrderingTable(), (u16)depth);
                         }
                     }
                 }
@@ -260,7 +260,7 @@ s32 func_8013B004(u8 *context, s32 command)
                             (PSXLONG *)&work->triangle.x0, (PSXLONG *)&work->triangle.x1,
                             (PSXLONG *)&work->triangle.x2, &interpolation, &flag);
                         if (flag >= 0) {
-                            GsSortPoly(&work->triangle, func_80058F10(), (u16)depth);
+                            GsSortPoly(&work->triangle, Graphics_GetDefaultOrderingTable(), (u16)depth);
                         }
                     }
                 }

@@ -1,7 +1,7 @@
 #include "../model_gate_names.h"
 #include "../../types.h"
 #include "variant165_entry.h"
-#include "../../game/screen_projection.h"
+#include "../../game/model_slot_support.h"
 
 /* The entry draws particles that rise from one of the slot's parts, pulse
  * around their targets facing a point next to the other slot, gather onto
@@ -87,7 +87,7 @@ s32 func_8013B004(u8 *context, s32 command)
     }
     config = work->config;
     point = work->positions;
-    ot = func_80058F10();
+    ot = Graphics_GetDefaultOrderingTable();
     base = *(MATRIX *)Model_GetLightSourceMatrix();
     target = work->targets;
     PushMatrix();

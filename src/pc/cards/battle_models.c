@@ -11,11 +11,12 @@
 #include "game/model.h"
 #define MODEL_SLOT_SETUP_EXPLICIT_TRANSFER_ARGS
 #include "game/model_slot_setup.h"
+#include "game/model_slot_control.h"
 #include <stdint.h>
 #include <string.h>
 
-extern s32 D_800FE240;   /* GsSetWorkBase's cursor */
-extern u8 D_8009AFA2;    /* the frame's half of the packet buffers */
+extern s32 gGraphics_pPacketWorkCursor;   /* GsSetWorkBase's cursor */
+extern u8 gGraphics_bPacketBufferIndex;    /* the frame's half of the packet buffers */
 
 #define ARENAS 3                          /* slot 0's, slot 1's, the check's */
 #define PACKETS(slot) (0x80100000u + (unsigned)(slot) * 0x40000u)
@@ -64,7 +65,7 @@ static int slot_arena(int index)
 {
     int k;
     if (index < 0 || index >= 2) return -1;
-    k = arena_of((const void *)(uintptr_t)D_800F2C40[index].field_DE0);
+    k = arena_of((const void *)(uintptr_t)gModel_aSlots[index].animation_snapshot_buffer);
     return k < 2 ? k : -1;
 }
 
@@ -73,7 +74,7 @@ static void begin_frame(int k)
 {
     if (!begun[k]) {
         begun[k] = 1;
-        cursor[k] = (s32)(PACKETS(k) + D_8009AFA2 * HALF);
+        cursor[k] = (s32)(PACKETS(k) + gGraphics_bPacketBufferIndex * HALF);
         refused_draw[k] = 0;
     }
 }
@@ -83,7 +84,7 @@ void BattleModels_BeginFrame(void) { begun[0] = begun[1] = 0; }
 static s32 room(int k)
 {
     begin_frame(k);
-    return (s32)(PACKETS(k) + D_8009AFA2 * HALF + HALF) - cursor[k];
+    return (s32)(PACKETS(k) + gGraphics_bPacketBufferIndex * HALF + HALF) - cursor[k];
 }
 
 void BattleModels_Parsed(const void *hmd, int packet_bytes, int normals)
@@ -229,7 +230,7 @@ int BattleModels_Check(int slot)
             units);
         return 0;
     }
-    p = &D_800F2C40[slot];
+    p = &gModel_aSlots[slot];
     keep = *p;
     too_many_parts = 0;
     parsed.packets[2] = parsed.normals[2] = 0;
@@ -237,13 +238,13 @@ int BattleModels_Check(int slot)
     refused_page = -1;
     refused_image = 0;
     checking = slot;
-    func_8004CB0C(slot, check, hmd_size, -1);
+    Model_InitSlot(slot, check, hmd_size, -1);
     checking = -1;
-    parts = p->field_E1B;
+    parts = p->animation_sequence_count;
     /* Its work area, from its type-2 unit on, must be in the arena: the
        slot's draws are told from others' by it (slot_arena). */
-    inside = (uintptr_t)p->field_DE0 >= (uintptr_t)check && (uintptr_t)p->field_DE0 - (uintptr_t)check < size;
-    work = inside ? (s32)((uintptr_t)p->field_DE0 - (uintptr_t)check) + WORK_PARTS + parsed.normals[2] * 4 : -1;
+    inside = (uintptr_t)p->animation_snapshot_buffer >= (uintptr_t)check && (uintptr_t)p->animation_snapshot_buffer - (uintptr_t)check < size;
+    work = inside ? (s32)((uintptr_t)p->animation_snapshot_buffer - (uintptr_t)check) + WORK_PARTS + parsed.normals[2] * 4 : -1;
     *p = keep;
     if (refused_page >= 0x100)
         LOG(LOG_MODS, "battle slot %d: a bigger model's polygons name a texture bank of their own in their page "
@@ -282,8 +283,8 @@ int BattleModels_BeginSort(int index, s32 *saved)
         refused_draw[k] = 1;
         return -1;
     }
-    *saved = D_800FE240;
-    D_800FE240 = cursor[k];
+    *saved = gGraphics_pPacketWorkCursor;
+    gGraphics_pPacketWorkCursor = cursor[k];
     return k + 1;
 }
 
@@ -291,13 +292,13 @@ void BattleModels_EndSort(int begun, s32 saved)
 {
     int k = begun - 1;
     if (begun <= 0) return;
-    textures(k, cursor[k], D_800FE240);
-    if (!drawn[k] && D_800FE240 > cursor[k]) {   /* once a load, when it is first seen */
-        LOG(LOG_MODS, "battle slot %d: %d bytes of packets drawn in its own RAM", k, D_800FE240 - cursor[k]);
+    textures(k, cursor[k], gGraphics_pPacketWorkCursor);
+    if (!drawn[k] && gGraphics_pPacketWorkCursor > cursor[k]) {   /* once a load, when it is first seen */
+        LOG(LOG_MODS, "battle slot %d: %d bytes of packets drawn in its own RAM", k, gGraphics_pPacketWorkCursor - cursor[k]);
         drawn[k] = 1;
     }
-    cursor[k] = D_800FE240;
-    D_800FE240 = saved;
+    cursor[k] = gGraphics_pPacketWorkCursor;
+    gGraphics_pPacketWorkCursor = saved;
 }
 
 int BattleModels_Insufficient(int index, int type)

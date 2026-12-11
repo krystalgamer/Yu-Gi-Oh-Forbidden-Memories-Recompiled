@@ -2,7 +2,7 @@
 #include "../../types.h"
 #include "variant170_entry.h"
 #include "../../game/graphics_constants.h"
-#include "../../game/screen_projection.h"
+#include "../../game/model_slot_support.h"
 
 /* Three white flashes frame the effect while a glow gathers at one of this
  * slot's parts and leaves a sparkling trail on its way back to this slot; a
@@ -95,7 +95,7 @@ s32 func_8013B004(u8 *context, s32 command)
         return 0;
     }
     config = work->config;
-    ot = func_80058F10();
+    ot = Graphics_GetDefaultOrderingTable();
     base = *(MATRIX *)Model_GetLightSourceMatrix();
     PushMatrix();
     SetPolyFT4(&quad);

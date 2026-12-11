@@ -1,6 +1,6 @@
 #include "types.h"
 #include "game/duel_card.h"
-#include "game/duel_check_ritual.h"
+#include "game/duel_effect_object_pool.h"
 #include "pc/cards/tables.h"
 #include "pc/guest/translated_runtime.h"
 #include <assert.h>

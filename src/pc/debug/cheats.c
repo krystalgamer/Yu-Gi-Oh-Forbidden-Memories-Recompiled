@@ -2,24 +2,24 @@
 #include "cheats.h"
 #include "types.h"
 #include "game/card_constants.h"
-#include "game/save_data.h"
+#include "game/mem_card.h"
 #include "pc/cards/cards.h"
 #include "pc/cards/tables.h"
 #include "pc/platform/settings.h"
-#include "game/duel_side_state.h"
+#include "game/duel_scene.h"
 #include "game/main_modes.h"
 #include "pc/tower/tower.h"
 #include <stdio.h>
 #include <stdlib.h>
 
-extern u8 D_8009B26C; /* the active mode (main_mode_state.h, main_modes.h) */
-extern u8 D_8009B26E; /* main_run_duel.c: Main_RunDuel's step, 0x80 once set up */
+extern u8 gMain_bActiveModeState; /* the active mode (main_mode_state.h, main_modes.h) */
+extern u8 gMain_bModeRunnerStep; /* main_run_duel.c: Main_RunDuel's step, 0x80 once set up */
 
 /* A game is started or loaded: the save workspace holds a deck. Before
  * that it is scratch (the port's one test, as deck_menu.c's game_loaded). */
 int Cheats_SaveLoaded(void)
 {
-    return ((const SaveDataWorkspace *)D_801D0000)->state.player_deck[0] != 0;
+    return gSaveData_Workspace.state.player_deck[0] != 0;
 }
 
 /* Build Deck, and its screen before a duel (Main_RunDuel's first step,
@@ -29,8 +29,8 @@ int Cheats_SaveLoaded(void)
  * and leaving takes them back. */
 int Cheats_ChestOnScreen(void)
 {
-    int mode = D_8009B26C & 0x1F;
-    return mode == MAIN_MODE_BUILD_DECK || (mode == MAIN_MODE_DUEL && D_8009B26E == 0x80);
+    int mode = gMain_bActiveModeState & 0x1F;
+    return mode == MAIN_MODE_BUILD_DECK || (mode == MAIN_MODE_DUEL && gMain_bModeRunnerStep == 0x80);
 }
 
 /* The chest lives in the persistent save state at 0x801D0250: one byte per
@@ -121,7 +121,7 @@ extern signed char gDuel_bOpponentID;
  * Two-player duels (a negative opponent) keep the value their setup chose. */
 s8 Cheats_CardViewMode(const DuelSideState *side)
 {
-    if (side->card_view_mode < 0 && side == &D_800E9FF0[1] && gDuel_bOpponentID >= 0 &&
+    if (side->card_view_mode < 0 && side == &gDuel_aSideStates[1] && gDuel_bOpponentID >= 0 &&
         Settings_Get(SET_CHEAT_SHOW_HAND) && !Tower_CheatsOff()) {
         return 0;
     }
@@ -156,7 +156,7 @@ int Cheats_DeckCount(const char *list)
 
 int Cheats_SetDeck(const char *list)
 {
-    SaveDataWorkspace *save = (SaveDataWorkspace *)D_801D0000;
+    SaveDataWorkspace *save = &gSaveData_Workspace;
     int ids[DECK_SIZE], count = parse_deck(list, ids), i;
     if (!count) return 0;
     for (i = 0; i < DECK_SIZE; i++) save->state.player_deck[i] = (u16)ids[i % count];

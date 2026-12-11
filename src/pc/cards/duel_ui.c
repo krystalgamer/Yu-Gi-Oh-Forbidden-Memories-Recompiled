@@ -28,17 +28,16 @@
 #include "psyq/libgpu.h"
 #include "psyq/libgs.h"
 #include "game/display_object_layout.h"
-#include "game/display_object_packet_submit.h"
-#include "game/display_object_render_sprite_sheet.h"
-#include "game/duel_effect.h"
-#include "game/duel_init_scene.h"
+#include "game/display_object_system.h"
+#include "game/duel_effect_states.h"
+#include "game/duel_scene.h"
 #include "game/ordering_tables.h"
-#include "game/text_encode_decimal_digits.h"
+#include "game/util.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
-extern unsigned char D_8009B26C;
+extern unsigned char gMain_bActiveModeState;
 
 /* The panel (Duel_InitScene): its sprite's halves are rows 0-19, the
  * opponent's LP and COM, and 20-39, YOU and the player's LP; the fifth
@@ -406,7 +405,7 @@ static int draw_picture(int which, int x, int y, int w, int h, const Place *plac
 
 static int in_duel(void)
 {
-    return (D_8009B26C & 0x1F) == 3;
+    return (gMain_bActiveModeState & 0x1F) == 3;
 }
 
 /* Which element the object is: the panel (both halves, UI_LP_OPPONENT) and
@@ -415,11 +414,11 @@ static int in_duel(void)
  * func_80018150, DuelScene_UpdateHandActions, func_800234E4). */
 static int element_of(const DisplayObject *o)
 {
-    if (o == D_8009B21C && o->field_67 == 4 && o->field_66 == 11) return UI_LP_OPPONENT;
-    if (o == D_8009B214 && o->field_67 == 4 && o->field_68 == 2) return UI_FIELD;
-    if (o->field_67 == 0 && o->field_68 == 1 && o->field_66 == 0x1F && o->field_40.h.field_40 == 256) return UI_CARD_BAR;
-    if (o->field_67 == 3 && o->field_68 == 0 && o->field_66 == 0xB) return UI_HAND_CURSOR;
-    if (o->field_67 == 4 && o->field_68 == 3 && o->field_66 == 0x1F) return UI_FIELD_CURSOR;
+    if (o == gDuel_pLifePointsPanel && o->resource_root_index == 4 && o->texture_page == 11) return UI_LP_OPPONENT;
+    if (o == gDuel_pTerrainIcon && o->resource_root_index == 4 && o->resource_branch_index == 2) return UI_FIELD;
+    if (o->resource_root_index == 0 && o->resource_branch_index == 1 && o->texture_page == 0x1F && o->field_40.clut.x == 256) return UI_CARD_BAR;
+    if (o->resource_root_index == 3 && o->resource_branch_index == 0 && o->texture_page == 0xB) return UI_HAND_CURSOR;
+    if (o->resource_root_index == 4 && o->resource_branch_index == 3 && o->texture_page == 0x1F) return UI_FIELD_CURSOR;
     return -1;
 }
 
@@ -440,7 +439,7 @@ static int capture(DisplayObject *object, s32 ot, s32 depth, DisplayObjectCaptur
 {
     caught->count = 0;
     DisplayObject_Capture = caught;
-    DisplayObject_RenderSpriteSheet(object, ot, depth);
+    DisplayObject_RenderSpriteSheet(object, (GsOT *G32)ot, depth);
     DisplayObject_Capture = NULL;
     return caught->count;
 }
@@ -460,11 +459,11 @@ static int capture_all(DisplayObject *object, s32 ot, s32 depth, int dx, int dy,
         if (x0 < 0 || x1 > 320) sx = 160 - (x0 + x1) / 2;
         if (y0 < 0 || y1 > 240) sy = 120 - (y0 + y1) / 2;
     }
-    object->field_30.h.field_30 += sx;
-    object->field_30.h.field_32 += sy;
+    object->xy.h.x += sx;
+    object->xy.h.y += sy;
     capture(object, ot, depth, caught);
-    object->field_30.h.field_30 -= sx;
-    object->field_30.h.field_32 -= sy;
+    object->xy.h.x -= sx;
+    object->xy.h.y -= sy;
     for (i = 0; i < caught->count; i++) {
         GsSPRITE *sprite = (GsSPRITE *)&caught->sprite[i];
         sprite->x = (short)(sprite->x + dx - sx);
@@ -489,7 +488,7 @@ static void draw_panel(DisplayObject *object, s32 ot, s32 depth)
         for (i = 0; i < caught.count; i++) {
             const GsSPRITE *s = (const GsSPRITE *)&caught.sprite[i];
             if (!off_screen(s->x, s->y, s->x + s->w, s->y + s->h))
-                DisplayObject_SubmitPacket(&caught.sprite[i], 0, ot, caught.mode[i], 0);
+                DisplayObject_SubmitPacket(&caught.sprite[i], 0, (GsOT *G32)ot, caught.mode[i], 0);
         }
         return;
     }
@@ -515,7 +514,7 @@ static void draw_panel(DisplayObject *object, s32 ot, s32 depth)
  * culls them: 0 for any other kind of object. */
 static int sheet_extent(DisplayObject *object, int *x0, int *y0, int *x1, int *y1)
 {
-    const SpriteSheetHeader *header = (SpriteSheetHeader *G32)object->field_4C;
+    const SpriteSheetHeader *header = (SpriteSheetHeader *G32)object->field_4C.word;
     const SpriteSheetPart *part;
     int i;
     if (!header || !header->count || !(object->attribute & 0x08000000) ||
@@ -533,8 +532,8 @@ static int sheet_extent(DisplayObject *object, int *x0, int *y0, int *x1, int *y
             if (dy & 0x200) dy |= ~0x1FF;
         }
         if (object->attribute & 0x800000) dx = -(dx + w);
-        dx += (s16)object->field_30.h.field_30;
-        dy += (s16)object->field_30.h.field_32;
+        dx += (s16)object->xy.h.x;
+        dy += (s16)object->xy.h.y;
         if (dx < *x0) *x0 = dx;
         if (dy < *y0) *y0 = dy;
         if (dx + w > *x1) *x1 = dx + w;
@@ -607,12 +606,12 @@ int DuelUi_PanelDrawn(int digits)
 /* The panel's top left: its object's place and its one part's offset. */
 static int panel_corner(DisplayObject *panel, int *x, int *y)
 {
-    const SpriteSheetHeader *header = (SpriteSheetHeader *G32)panel->field_4C;
+    const SpriteSheetHeader *header = (SpriteSheetHeader *G32)panel->field_4C.word;
     const SpriteSheetPart *part;
     if (!header || header->count != 1 || (header->flags & 0x10)) return 0;
     part = (const SpriteSheetPart *)(header + 1);
-    *x = (s16)panel->field_30.h.field_30 + part->dx;
-    *y = (s16)panel->field_30.h.field_32 + part->dy;
+    *x = (s16)panel->xy.h.x + part->dx;
+    *y = (s16)panel->xy.h.y + part->dy;
     return 1;
 }
 
@@ -633,8 +632,8 @@ int DuelUi_DrawDigits(int side, DisplayObject *panel, void *digit_sprite, int va
     Text_EncodeDecimalDigits(value, count, temp);
     for (i = count - 1; i >= 0; i--) {
         digit->u = (u8)(temp[i] << 3);
-        draw_piece(digit, 1, 0, 0, digit->w, digit->h, digit->x, digit->y, &place, (s32)D_800E9D90[panel->ot_index],
-                   panel->field_14);
+        draw_piece(digit, 1, 0, 0, digit->w, digit->h, digit->x, digit->y, &place, (s32)gGraphics_apOrderingTables[panel->ot_index],
+                   panel->ot_depth);
         digit->x += 8;
     }
     return 1;
@@ -661,7 +660,7 @@ static int stats_row[DUEL_EFFECT_CHANNEL_COUNT];
 
 static int bar_text(const DuelEffectChannel *channel)
 {
-    return channel->field_36 >= BAR_TEXT_FIRST && channel->field_36 <= BAR_TEXT_LAST;
+    return channel->status.f.initial_string_id >= BAR_TEXT_FIRST && channel->status.f.initial_string_id <= BAR_TEXT_LAST;
 }
 
 static int parts_on(void)
@@ -672,34 +671,34 @@ static int parts_on(void)
 void DuelUi_NameStream(void *at, int on)
 {
     DuelEffectChannel *channel = at;
-    if (channel->index_57 >= DUEL_EFFECT_CHANNEL_COUNT) return;
-    name_depth[channel->index_57] = on ? channel->stream_58 + 1 : 0;
-    if (!on) stats_row[channel->index_57] = 0;
+    if (channel->channel_index >= DUEL_EFFECT_CHANNEL_COUNT) return;
+    name_depth[channel->channel_index] = on ? channel->stream_index + 1 : 0;
+    if (!on) stats_row[channel->channel_index] = 0;
 }
 
 void DuelUi_TagEntry(void *at, void *added)
 {
     DuelEffectChannel *channel = at;
     DuelEffectEntry *entry = added;
-    int index = channel->index_57, part = -1;
+    int index = channel->channel_index, part = -1;
     if (!parts_on() || index >= DUEL_EFFECT_CHANNEL_COUNT || !bar_text(channel)) return;
-    if (name_depth[index] && channel->stream_58 + 1 < name_depth[index]) name_depth[index] = 0;
-    if (entry->flags_11 == 0xC0) {
+    if (name_depth[index] && channel->stream_index + 1 < name_depth[index]) name_depth[index] = 0;
+    if (entry->entry_flags == 0xC0) {
         /* The 8 x 8 font: the sword and the shield each begin their row. */
-        if (entry->code_00 == SJIS_SWORD) stats_row[index] = 1 + UI_PART_ATK;
-        else if (entry->code_00 == SJIS_SHIELD) stats_row[index] = 1 + UI_PART_DEF;
+        if (entry->glyph_code == SJIS_SWORD) stats_row[index] = 1 + UI_PART_ATK;
+        else if (entry->glyph_code == SJIS_SHIELD) stats_row[index] = 1 + UI_PART_DEF;
         part = stats_row[index] - 1;
-    } else if (entry->flags_11 == 0xA0) {
-        if (entry->field_17 >= KIND_TYPE_FIRST && entry->field_10 < STAR_ICON_FIRST) part = UI_PART_KIND;
-        else if (entry->field_10 >= STAR_ICON_FIRST || (entry->code_00 & 0xFFF0) == STARS_ICON_CODE)
+    } else if (entry->entry_flags == 0xA0) {
+        if (entry->icon_variant >= KIND_TYPE_FIRST && entry->glyph_index < STAR_ICON_FIRST) part = UI_PART_KIND;
+        else if (entry->glyph_index >= STAR_ICON_FIRST || (entry->glyph_code & 0xFFF0) == STARS_ICON_CODE)
             part = UI_PART_STARS;
         else part = UI_PART_TYPE;
-    } else if (entry->flags_11 == 0x80 && name_depth[index]) {
+    } else if (entry->entry_flags == 0x80 && name_depth[index]) {
         part = UI_PART_NAME;
     }
     entry->pad_19[0] = (u8)(part + 1);
     /* Letters since F8 07, the name's limit, just before it. */
-    entry->pad_19[1] = channel->field_60;
+    entry->pad_19[1] = channel->output_count;
 }
 
 int DuelUi_BarEntry(DisplayObject *text, const void *at, void *drawn)
@@ -708,7 +707,7 @@ int DuelUi_BarEntry(DisplayObject *text, const void *at, void *drawn)
     GsSPRITE *sprite = drawn;
     const UiPart *part;
     int which;
-    if (!parts_on() || text->field_67 >= DUEL_EFFECT_CHANNEL_COUNT || !bar_text(&D_800EB0F8[text->field_67]))
+    if (!parts_on() || text->resource_root_index >= DUEL_EFFECT_CHANNEL_COUNT || !bar_text(&gText_aChannels[text->resource_root_index]))
         return 0;
     which = entry->pad_19[0] - 1;
     if (which < 0 || which >= UI_PARTS || !(part = &config->part[which])->set) return 0;

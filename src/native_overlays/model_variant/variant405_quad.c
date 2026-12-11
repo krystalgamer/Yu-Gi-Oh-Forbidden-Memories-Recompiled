@@ -22,7 +22,7 @@ void func_8013E4E8(u8 *ctx)
 
     poly = (POLY_G4 *)(ctx + 0x1C2C);
     rec = (ModelVariantQuad *)(ctx + 0x1B4C);
-    ot = func_80058F10();
+    ot = Graphics_GetDefaultOrderingTable();
     for (i = 0; i < 1; i++, rec++) {
         bias = 0;
         if (MODEL_VARIANT_WORD(ctx, 0x1DB4) & 1) {
@@ -64,7 +64,7 @@ void func_8013E4E8(u8 *ctx)
         poly->g3 = rec->inner[1];
         poly->b3 = rec->inner[2];
         if (v > 0) {
-            func_8005B260((u32 *)poly, ot, (u16)v, 1);
+            Graphics_SubmitDrawModePacket((u32 *)poly, ot, (u16)v, 1);
         }
         if (MODEL_VARIANT_WORD(ctx, 0x1E1C) == 0) {
             if (rec->size < 0x1000) {

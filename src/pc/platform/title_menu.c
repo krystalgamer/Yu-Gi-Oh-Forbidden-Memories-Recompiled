@@ -40,9 +40,7 @@
 #include "pc/tower/tower.h"
 #include "types.h"
 #include "game/display_object.h"
-#include "game/display_object_helpers.h"
-#include "game/display_object_config.h"
-#include "game/display_object_render_sprite_sheet.h"
+#include "game/display_object_system.h"
 #include "pc/cards/duel_ui.h"
 #include "game/input.h"
 #include "game/sound.h"
@@ -108,7 +106,7 @@ static int drawn_here(int i)
 
 static int prompt_up(void)
 {
-    return D_80184560 && (D_80184560->flags & DISPLAY_OBJECT_FLAG_RENDERABLE);
+    return gMainMenu_pStartPrompt && (gMainMenu_pStartPrompt->flags & DISPLAY_OBJECT_FLAG_RENDERABLE);
 }
 
 int TitleMenu_Showing(void)
@@ -146,7 +144,7 @@ static void highlight(int menu)
 {
     int item = cursor_item(menu), i;
     for (i = base_of(menu); i < base_of(menu) + (menu ? TITLE_ENTRIES - TITLE_FIRST_MENU : TITLE_FIRST_MENU); i++) {
-        if (entry(i)) DisplayObject_SetResourceVariant((DisplayObjectConfig *)entry(i), i << 1 | (item != i));
+        if (entry(i)) DisplayObject_SetResourceVariant((DisplayObject *)entry(i), i << 1 | (item != i));
     }
 }
 
@@ -181,21 +179,21 @@ static void begin_slide(int menu)
             int item = config()->order[menu][row], side = ((row + base_of(menu)) & 1) ? RIGHT_OFF : LEFT_OFF;
             int place = MIDDLE + item_x(&config()->items[item]);
             DisplayObject *object = item < TITLE_ENTRIES && !drawn_here(item) ? entry(item) : NULL;
-            run.from[item] = D_80184596 ? place : side;
-            run.to[item] = D_80184596 ? side : place;
+            run.from[item] = gMainMenu_bTransitionMode ? place : side;
+            run.to[item] = gMainMenu_bTransitionMode ? side : place;
             if (!object) continue;
             /* The game slides its entries to and from the middle: an entry
              * a mod moves (its "x") to and from its own place instead. */
-            if (D_80184596) {
-                object->field_38.h.field_38 = (s16)side;
+            if (gMainMenu_bTransitionMode) {
+                object->field_38.motion.velocity_y = (s16)side;
                 if ((s16)object->field_34.h.field_36 == MIDDLE) {
                     object->field_34.h.field_36 = (s16)place;
-                    object->field_30.h.field_30 = (s16)place;
+                    object->xy.h.x = (s16)place;
                 }
             } else {
                 object->field_34.h.field_36 = (s16)side;
-                object->field_30.h.field_30 = (s16)side;
-                if ((s16)object->field_38.h.field_38 == MIDDLE) object->field_38.h.field_38 = (s16)place;
+                object->xy.h.x = (s16)side;
+                if ((s16)object->field_38.motion.velocity_y == MIDDLE) object->field_38.motion.velocity_y = (s16)place;
             }
         }
         return;
@@ -212,13 +210,13 @@ static void begin_slide(int menu)
         side = ((row + base_of(menu)) & 1) ? 320 + margin + width / 2 + 16 : -margin - width / 2 - 16;
         int place = MIDDLE + item_x(&config()->items[item]);
         DisplayObject *object = item < TITLE_ENTRIES && !drawn_here(item) ? entry(item) : NULL;
-        run.from[item] = D_80184596 ? place : side;
-        run.to[item] = D_80184596 ? side : place;
+        run.from[item] = gMainMenu_bTransitionMode ? place : side;
+        run.to[item] = gMainMenu_bTransitionMode ? side : place;
         run.x[item] = run.from[item];
         if (!object) continue;
         object->field_34.h.field_36 = (s16)run.from[item];
-        object->field_38.h.field_38 = (s16)run.to[item];
-        object->field_30.h.field_30 = (s16)run.from[item];
+        object->field_38.motion.velocity_y = (s16)run.to[item];
+        object->xy.h.x = (s16)run.from[item];
     }
 }
 
@@ -227,7 +225,7 @@ void TitleMenu_StartSlide(void)
     int i;
     if (!TitleMenu_Smooth()) return; /* the game's slide, as the game began it */
     for (i = 0; i < TITLE_ENTRIES; i++) {
-        if (entry(i)) entry(i)->field_60 = TITLE_MENU_SLIDE_TICKS;
+        if (entry(i)) entry(i)->field_60.word = TITLE_MENU_SLIDE_TICKS;
     }
     if (run.open) begin_slide(menu_of(gMain_bMenuID));
 }
@@ -248,7 +246,7 @@ void TitleMenu_Opened(void)
     run.left_item = -1;
     settle(menu);
     /* MainMenu_InitFrontendMenu has begun the entries' slide in. */
-    if (D_80184599) begin_slide(menu);
+    if (gMainMenu_bTransitionActive) begin_slide(menu);
 }
 
 void TitleMenu_Closed(void)
@@ -315,7 +313,7 @@ static int choose(int menu, int item)
             SD_SEPlay(SE_BACK, 0xFF, 0);
             gMain_bMenuID = (u8)base_of(menu);
             run.carrier = gMain_bMenuID;
-            D_80184595 = 1;
+            gMainMenu_bBackRequested = 1;
             MainMenu_StartFrontendEntryTransition(1);
         }
     } else if (action == TITLE_ACTION_NOTICE) {
@@ -348,14 +346,14 @@ static int notice_has_pad(void)
 /* Waiting for the player: no slide, fade, dialog or notice. */
 static int waiting(void)
 {
-    return run.open && !prompt_up() && !D_80184599 && !D_80184598 && !D_8018459A && !D_8018459B && !D_8018459C &&
-           !D_8018459D && run.leaving < 0 && !notice_has_pad() && entry(base_of(menu_of(gMain_bMenuID)));
+    return run.open && !prompt_up() && !gMainMenu_bTransitionActive && !gMainMenu_nFadeDirection && !gMainMenu_bSaveWritePending && !gMainMenu_bLoadPending && !gMainMenu_bTradeLoadPending &&
+           !gMainMenu_bDuelLoadPending && run.leaving < 0 && !notice_has_pad() && entry(base_of(menu_of(gMain_bMenuID)));
 }
 
 unsigned TitleMenu_Before(void)
 {
     static int notice;
-    unsigned short repeat = gInput_wPad1Repeat, pressed = gInput_wPad1Pressed;
+    unsigned short repeat = gInput_awPadRepeat[0], pressed = gInput_awPadPressed[0];
     int menu = menu_of(gMain_bMenuID), shown = config()->shown[menu], had = notice;
     /* A notice has the pad, and the frame it closes on too: the press that
      * closed it is not a choice. */
@@ -458,9 +456,9 @@ int TitleMenu_After(int result)
     run.prompt = prompt_up();
     reference = entry(base_of(menu));
     if (!reference) return result;
-    timer = reference->field_60;
+    timer = reference->field_60.word;
     /* A slide begun this update: where each item drawn here goes. */
-    if (timer == ticks() && D_80184599) begin_slide(menu);
+    if (timer == ticks() && gMainMenu_bTransitionActive) begin_slide(menu);
     for (i = 0; i < TITLE_ITEMS; i++) {
         int g;
         for (g = 0; g < GHOSTS; g++) {
@@ -471,9 +469,9 @@ int TitleMenu_After(int result)
         int item = config()->order[menu][row];
         /* At rest after sliding in, its place now: widescreen may have
          * been turned on or off since. */
-        run.x[item] = D_80184599 ? TitleMenu_SlidePosition(run.from[item], run.to[item], timer)
-                      : D_80184596 ? run.to[item] : MIDDLE + item_x(&config()->items[item]);
-        if (!TitleMenu_Smooth() && D_80184599 && ((GAME_TICKS - timer) & 1) && timer < GAME_TICKS) {
+        run.x[item] = gMainMenu_bTransitionActive ? TitleMenu_SlidePosition(run.from[item], run.to[item], timer)
+                      : gMainMenu_bTransitionMode ? run.to[item] : MIDDLE + item_x(&config()->items[item]);
+        if (!TitleMenu_Smooth() && gMainMenu_bTransitionActive && ((GAME_TICKS - timer) & 1) && timer < GAME_TICKS) {
             int g, oldest = 0;
             for (g = 1; g < GHOSTS; g++) {
                 if (run.ghosts[item][g].level < run.ghosts[item][oldest].level) oldest = g;
@@ -534,17 +532,17 @@ static void draw_sized(int i, void *ot, int depth, int x, int y, int fade)
 {
     DisplayObject *object = entry(i);
     DisplayObjectCapture caught;
-    int scale = config()->items[i].scale, saved_x = object->field_30.h.field_30, saved_y = object->field_30.h.field_32,
+    int scale = config()->items[i].scale, saved_x = object->xy.h.x, saved_y = object->xy.h.y,
         n;
-    if (!object->field_4C) return;
-    object->field_30.h.field_30 = MIDDLE;
-    object->field_30.h.field_32 = 120;
+    if (!object->field_4C.word) return;
+    object->xy.h.x = MIDDLE;
+    object->xy.h.y = 120;
     caught.count = 0;
     DisplayObject_Capture = &caught;
-    DisplayObject_RenderSpriteSheet(object, (s32)ot, depth);
+    DisplayObject_RenderSpriteSheet(object, (GsOT *)ot, depth);
     DisplayObject_Capture = NULL;
-    object->field_30.h.field_30 = (u16)saved_x;
-    object->field_30.h.field_32 = (u16)saved_y;
+    object->xy.h.x = (u16)saved_x;
+    object->xy.h.y = (u16)saved_y;
     for (n = 0; n < caught.count; n++) {
         const GsSPRITE *sprite = (const GsSPRITE *)&caught.sprite[n];
         int left = sprite->x - MIDDLE, top = sprite->y - 120, r = sprite->r, g = sprite->g, b = sprite->b;
@@ -570,17 +568,17 @@ void TitleMenu_Draw(void)
     if (!(reference->flags & DISPLAY_OBJECT_FLAG_RENDERABLE)) return;
     /* A label in the game's letters waits for the entries to have drawn
      * once (menu_letters.h): the pictures made again, now with it. */
-    if (MenuLetters_Waiting() && reference->field_4C) TitleImages_Prepare(config());
-    depth = D_8009AF74[1];
+    if (MenuLetters_Waiting() && reference->field_4C.word) TitleImages_Prepare(config());
+    depth = gDisplayObject_awOrderingTableDepthBases[1].base;
     for (row = 0; row < config()->shown[menu]; row++) {
         int item = config()->order[menu][row], selected = cursor_item(menu) == item, w, h, which, level, g;
         const TitleItem *it = &config()->items[item];
         if (!drawn_here(item)) continue;
         if (sized_entry(item)) {
-            draw_sized(item, D_800E9D90[1], depth, run.x[item], item_y(it), 0);
+            draw_sized(item, gGraphics_apOrderingTables[1], depth, run.x[item], item_y(it), 0);
             for (g = 0; g < GHOSTS; g++) {
                 if (run.ghosts[item][g].level > 0)
-                    draw_sized(item, D_800E9D90[1], depth + 1, run.ghosts[item][g].x, item_y(it),
+                    draw_sized(item, gGraphics_apOrderingTables[1], depth + 1, run.ghosts[item][g].x, item_y(it),
                                FULL - run.ghosts[item][g].level);
             }
             continue;
@@ -593,13 +591,13 @@ void TitleMenu_Draw(void)
            kept (choose buzzes). */
         if (it->action == TITLE_ACTION_TOWER && !(Tower_Config() && Tower_Unlocked())) level = LOCKED_LEVEL;
         TitleImages_Ready(which, &w, &h);
-        TitleImages_Draw(which, D_800E9D90[1], depth, run.x[item] - w / 2, item_y(it) - h / 2,
+        TitleImages_Draw(which, gGraphics_apOrderingTables[1], depth, run.x[item] - w / 2, item_y(it) - h / 2,
                          level * (int)(it->tint >> 16 & 0xFF) / 0xFF, level * (int)(it->tint >> 8 & 0xFF) / 0xFF,
                          level * (int)(it->tint & 0xFF) / 0xFF, 0);
         for (g = 0; g < GHOSTS; g++) {
             const Ghost *ghost = &run.ghosts[item][g];
             if (ghost->level <= 0) continue;
-            TitleImages_Draw(which, D_800E9D90[1], depth + 1, ghost->x - w / 2, item_y(it) - h / 2, ghost->level, ghost->level,
+            TitleImages_Draw(which, gGraphics_apOrderingTables[1], depth + 1, ghost->x - w / 2, item_y(it) - h / 2, ghost->level, ghost->level,
                              ghost->level, 1);
         }
     }
@@ -614,9 +612,9 @@ void TitleMenu_Place(void)
         DisplayObject *object = entry(i);
         if (!object) continue;
         /* The entries drawn here stand off the screen, as hidden ones do. */
-        object->field_30.h.field_32 = (s16)(drawn_here(i) ? TITLE_PARKED_Y : item_y(it));
-        if (!D_80184599 && !D_80184596 && menu_of(i) == menu && !it->hidden && !drawn_here(i))
-            object->field_30.h.field_30 = (s16)(MIDDLE + item_x(it));
+        object->xy.h.y = (s16)(drawn_here(i) ? TITLE_PARKED_Y : item_y(it));
+        if (!gMainMenu_bTransitionActive && !gMainMenu_bTransitionMode && menu_of(i) == menu && !it->hidden && !drawn_here(i))
+            object->xy.h.x = (s16)(MIDDLE + item_x(it));
     }
 }
 

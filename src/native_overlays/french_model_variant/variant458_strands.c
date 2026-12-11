@@ -43,7 +43,7 @@ void func_8013C150(u8 *ctx)
     s32 row;
 
     work = (Variant458StrandView *)ctx;
-    ot = func_80058F10();
+    ot = Graphics_GetDefaultOrderingTable();
     turn = ratan2(work->axis_z, work->axis_x) + 3072;
     ratan2(work->axis_y, work->axis_z);
     radius = work->size / 128;
@@ -131,7 +131,7 @@ void func_8013C150(u8 *ctx)
             poly->g0 = strand->color.g;
             poly->b0 = strand->color.b;
             if (strand->depth[k] >= 0 && flags[i][k] >= 0) {
-                func_8005B260((u32 *)poly, ot, (u16)strand->depth[k], 1);
+                Graphics_SubmitDrawModePacket((u32 *)poly, ot, (u16)strand->depth[k], 1);
             }
         }
         if (work->state == 3 && strand->count < 8) {

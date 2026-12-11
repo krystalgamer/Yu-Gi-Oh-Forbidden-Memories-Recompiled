@@ -1,7 +1,7 @@
 #include "../model_gate_names.h"
 #include "../../types.h"
 #include "variant116_entry.h"
-#include "../../game/screen_projection.h"
+#include "../../game/model_slot_support.h"
 
 static const VECTOR D_8013C15C = {4096, 4096, 4096, 0};
 
@@ -56,7 +56,7 @@ s32 func_8013B004(u8 *context, s32 command)
             point->vz = (radius * csin(value) / 4096) * csin(elevation) / 4096;
         }
         for (i = 0; i < 3; i++) {
-            work->texture[i] = func_80059A50(Model_GetActiveSlotIndex(), 1, &D_8013C16C[i]);
+            work->texture[i] = ModelTexture_PackPageClutCopy(Model_GetActiveSlotIndex(), 1, &D_8013C16C[i]);
         }
         work->elapsed = -config->initial_delay;
         setVector(&vertices[0], 0, 0, 0);
@@ -64,7 +64,7 @@ s32 func_8013B004(u8 *context, s32 command)
         return 0;
     }
     config = work->config;
-    ot = func_80058F10();
+    ot = Graphics_GetDefaultOrderingTable();
     if (work->elapsed < 0) {
         work->elapsed += Model_GetFrameStep();
         return 0;

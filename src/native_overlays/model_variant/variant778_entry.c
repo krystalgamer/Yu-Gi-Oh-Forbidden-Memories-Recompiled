@@ -1,7 +1,7 @@
 #include "../model_gate_names.h"
 #include "../../types.h"
 #include "variant778_entry.h"
-#include "../../game/screen_projection.h"
+#include "../../game/model_slot_support.h"
 
 /* Header 778's entry: smoke puffs rise from random model parts while the
  * ambient light dims; then glows swirl around the opposing slot and rings of
@@ -72,7 +72,7 @@ s32 func_8013B004(u8 *context, s32 command)
         work->ring_count = 0;
         return 0;
     }
-    ot = func_80058F10();
+    ot = Graphics_GetDefaultOrderingTable();
     step = Model_GetFrameStep();
     Model_SetFrameStepOverride(1);
     if (work->elapsed < work->config->glow_time) {

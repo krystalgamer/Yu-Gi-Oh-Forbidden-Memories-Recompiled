@@ -97,7 +97,7 @@ void func_8013D1D0(u8 *ctx)
                 line->b = 0x80;
                 if (otz > 0) {
                     if (otz < 0x800) {
-                        GsSortLine(line, func_80058F10(), MODEL_VARIANT458_STRAND_DEPTH(otz));
+                        GsSortLine(line, Graphics_GetDefaultOrderingTable(), MODEL_VARIANT458_STRAND_DEPTH(otz));
                     }
                 }
             }

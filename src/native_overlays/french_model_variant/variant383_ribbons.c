@@ -28,7 +28,7 @@ void func_8013C204(u8 *context)
     s32 dy;
 
     work = (Family383RibbonView *)context;
-    ot = func_80058F10();
+    ot = Graphics_GetDefaultOrderingTable();
     turn = ratan2(work->view_direction[2], work->view_direction[0]) + 3072;
     ratan2(work->view_direction[1], work->view_direction[0]);
     ribbon = work->ribbons;
@@ -123,7 +123,7 @@ void func_8013C204(u8 *context)
                 triangle->g2 = colors->outer;
                 triangle->b2 = colors->outer;
                 if (ribbon->depth[j] >= 0 && flag[i][j] >= 0) {
-                    func_8005B260((u32 *)triangle, ot, (u16)ribbon->depth[j], 1);
+                    Graphics_SubmitDrawModePacket((u32 *)triangle, ot, (u16)ribbon->depth[j], 1);
                 }
             }
         }

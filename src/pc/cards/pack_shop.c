@@ -50,18 +50,14 @@
 #include "game/display_object.h"
 #include "game/display_object_layout.h"
 #include "game/file_transfer.h"
-#include "game/duel_rewards.h"
-#include "game/duel_effect.h"
+#include "game/duel_scene.h"
+#include "game/duel_effect_states.h"
 #include "game/duel_card.h"
-#include "game/func_80039794.h"
-#include "game/text_box_lifecycle.h"
-#include "game/text_box_runtime.h"
-#include "game/dialog_choice.h"
+#include "game/duel_effect_text.h"
 #include "game/sound.h"
 #include "game/fade.h"
-#include "game/save_data.h"
-#include "game/duel_effect_resource_record.h"
-#include "game/duel_effect_resource_setup.h"
+#include "game/mem_card.h"
+#include "game/card_preview.h"
 #include "game/main_mode_state.h"
 #include "overlays/password/shop.h"
 #include "overlays/password/module_state.h"
@@ -72,6 +68,45 @@
 #include <string.h>
 
 u32 Text_LookupString(s32 bank, s32 id);
+
+/* Known prefixes of the password shop's preview and digit-cursor objects (the
+ * decomp's views before upstream typed them as DisplayObject). */
+typedef struct {
+    u8 pad0[0x8];
+    u16 flags;
+    u8 pad0A[0x17];
+    u8 phase;
+    u8 pad22[0x10];
+    u16 y;
+} PasswordCardPreviewView;
+
+typedef struct {
+    u8 pad00[0x8];
+    u16 flags;
+    u8 pad0A[0x0E];
+    s16 target_x;
+    s16 target_y;
+    u8 pad1C[6];
+    u8 phase;
+    u8 pad23[0x0D];
+    s16 x;
+    s16 y;
+    u8 pad34[2];
+    s16 step_x;
+    s16 step_y;
+    u8 pad3A[0x26];
+    s16 timer;
+    u8 pad62[0x7];
+    u8 kind;
+    u8 pad6A[0x2];
+    u8 updateFlags;
+} PasswordCursorView;
+
+typedef char PasswordCursorView_phase_offset_must_be_0x22[offsetof(PasswordCursorView, phase) == 0x22 ? 1 : -1];
+typedef char PasswordCursorView_step_x_offset_must_be_0x36[offsetof(PasswordCursorView, step_x) == 0x36 ? 1 : -1];
+typedef char PasswordCursorView_timer_offset_must_be_0x60[offsetof(PasswordCursorView, timer) == 0x60 ? 1 : -1];
+typedef char PasswordCursorView_update_flags_offset_must_be_0x6C[
+    offsetof(PasswordCursorView, updateFlags) == 0x6C ? 1 : -1];
 
 #define PASSWORD_MODE 10
 #define MESSAGE_ID 226               /* "Please enter 'PASSWORD'  ✕OK ○END" */
@@ -154,7 +189,7 @@ int PackShop_Available(void)
 
 static int on_screen(void)
 {
-    return PackShop_Available() && (D_8009B26C & 0x1F) == PASSWORD_MODE;
+    return PackShop_Available() && (gMain_bActiveModeState & 0x1F) == PASSWORD_MODE;
 }
 
 static u32 running_code(void)
@@ -446,8 +481,8 @@ static void upload_picture(int pack)
  * `pack`'s picture. */
 static void arm_picture(int pack)
 {
-    picture_frame = D_800EA0E8[0].object_00;
-    picture_art = D_800EA0E8[0].object_04;
+    picture_frame = gCardPreview_Resources[0].primary_object;
+    picture_art = gCardPreview_Resources[0].secondary_object;
     if (picture_resident != pack || picture_pending) upload_picture(pack);
     picture_pending = 0;
 }
@@ -463,8 +498,8 @@ static void disarm_picture(void)
 static void rearm_picture(void)
 {
     if (picture_rearm < 0 || !s.open || !on_screen()) return;
-    picture_frame = D_800EA0E8[0].object_00;
-    picture_art = D_800EA0E8[0].object_04;
+    picture_frame = gCardPreview_Resources[0].primary_object;
+    picture_art = gCardPreview_Resources[0].secondary_object;
     picture_resident = picture_rearm;
     picture_rearm = -1;
 }
@@ -492,7 +527,7 @@ int PackShop_HidesFrame(const void *frame)
 {
     if (frame) rearm_picture();
     return frame && frame == picture_frame && s.open && on_screen() && picture_resident >= 0 &&
-           ((const DisplayObject *)frame)->field_69 != CARD_BACK_VARIANT;
+           ((const DisplayObject *)frame)->resource_variant != CARD_BACK_VARIANT;
 }
 
 /* Each pack's picture: its "image" made as a card's art (102x96 of 256
@@ -1460,7 +1495,7 @@ static void show_name(int pack, int hidden)
 
 static void set_cursor_shown(int shown)
 {
-    PasswordCursorView *cursor = gPassword_pDigitCursorWidget;
+    PasswordCursorView *cursor = (PasswordCursorView *)gPassword_pDigitCursorWidget;
     if (!cursor) return;
     if (shown) cursor->flags |= DISPLAY_OBJECT_FLAG_RENDERABLE;
     else cursor->flags &= (u16)~DISPLAY_OBJECT_FLAG_RENDERABLE;
@@ -1471,7 +1506,7 @@ int PackShop_Decoration(unsigned char *object)
     PasswordCursorView *arrow = (PasswordCursorView *)object;
     int list, many, shops;
     if (!s.open || !PackShop_Available()) return 0;
-    list = (D_8016D424 & 0x1F) == STATE_LIST;
+    list = (gPassword_wShopState & 0x1F) == STATE_LIST;
     many = list && listed_count(s.shop, NULL, -1) > 1;
     shops = list && shops_open() > 1;
     arrow->flags &= (u16)~DISPLAY_OBJECT_FLAG_RENDERABLE;
@@ -1515,7 +1550,7 @@ static void card_show(int card, int pack, int speed, int sound)
 
 static int card_busy(void)
 {
-    PasswordCardPreviewView *widget = D_8016D4D8;
+    PasswordCardPreviewView *widget = (PasswordCardPreviewView *)gPassword_pCardPreview;
     switch (s.card_phase) {
     case CARD_HIDING:
         if (!widget) return 0;
@@ -1539,7 +1574,7 @@ static int card_busy(void)
         }
         if (s.card_goal) {
             s.card_cover = s.card_goal;
-            func_80029164(0, s.card_goal);
+            CardPreview_RequestResourceTransfer(0, s.card_goal);
         } else {
             const Pack *pack = Packs_At(s.card_pack_art);
             build_art();
@@ -1555,15 +1590,15 @@ static int card_busy(void)
                 s.card_cover = pack->cover;
                 if (plates[s.card_pack_art]) Cards_OverrideArt(s.card_cover, NULL, plates[s.card_pack_art]);
             }
-            func_80029164(0, s.card_cover);
+            CardPreview_RequestResourceTransfer(0, s.card_cover);
         }
         s.card_phase = CARD_WAITING;
         return 1;
     case CARD_WAITING:
-        if (((D_8009B0F4 & FILE_TRANSFER_REQUEST_BLOCKED_MASK) | D_8009B134) != 0) return 1;
+        if (((gFile_dwTransferState & FILE_TRANSFER_REQUEST_BLOCKED_MASK) | gFile_dwCancelRequestState) != 0) return 1;
         /* A pack is drawn in a Magic card's frame, which has no ATK or DEF:
            the art loaded is its cover's, or its own picture. */
-        if (!s.card_goal && support_card()) D_800EA0E8[0].field_30 = (s16)support_card();
+        if (!s.card_goal && support_card()) gCardPreview_Resources[0].card_id = (s16)support_card();
         Password_RecreateCardPreview(0);
         if (!s.card_goal && s.card_pack_art >= 0 && pictures[s.card_pack_art] && support_card())
             arm_picture(s.card_pack_art);
@@ -1601,7 +1636,7 @@ static int sound(int which)
 static void list_show(int turn_card)
 {
     const int locked = !unlocked(s.pack);
-    D_8016D424 = STATE_LIST;
+    gPassword_wShopState = STATE_LIST;
     s.step = 0;
     s.page = 0;
     show_name(s.pack, locked);
@@ -1631,7 +1666,7 @@ static int list_open(void)
 /* Back to the digits, as the game's state 4 goes back to them. */
 static void leave_to_digits(void)
 {
-    D_8016D424 = STATE_LEAVE;
+    gPassword_wShopState = STATE_LEAVE;
     s.step = 0;
     card_show(-1, -1, FLIP_STEP, -1);
 }
@@ -1643,7 +1678,7 @@ static void quit_screen(void)
     SD_SEPlayFull((u32)sound(PACK_SOUND_BACK));
     SD_BGMFadeOut();
     Fade_WaitOut();
-    D_8009B26C = D_8009B269;
+    gMain_bActiveModeState = gMain_bReturnMode;
     s.open = 0;
 }
 
@@ -1698,7 +1733,7 @@ static void reveal_next(int from)
             s.reveal = i;
             tier = tier_of(i);
             style = reveal_style(i);
-            D_8016D424 = STATE_REVEAL;
+            gPassword_wShopState = STATE_REVEAL;
             s.step = 0;
             s.wait = 0;
             card_show(s.result.cards[i], -1, style == PACK_REVEAL_FLIP ? FLIP_STEP : QUICK_STEP,
@@ -1706,7 +1741,7 @@ static void reveal_next(int from)
             return;
         }
     }
-    D_8016D424 = STATE_SUMMARY;
+    gPassword_wShopState = STATE_SUMMARY;
     s.step = 0;
     s.page = 0;
     compose_summary();
@@ -1736,7 +1771,7 @@ static void back_from_pack(int turn_card)
 
 static void update_list(void)
 {
-    const u16 pressed = gInput_wPad1Pressed, repeat = gInput_wPad1Repeat;
+    const u16 pressed = gInput_awPadPressed[0], repeat = gInput_awPadRepeat[0];
     if (card_busy()) return;
     if (repeat & PAD_DIRECTION_HORIZONTAL_MASK) {
         int next = next_listed(s.shop, s.pack, (repeat & PAD_DIRECTION_RIGHT) ? 1 : -1);
@@ -1769,7 +1804,7 @@ static void update_list(void)
     if (pressed & PAD_BUTTON_SQUARE) {
         SD_SEPlayFull(7);
         build_info();
-        D_8016D424 = STATE_INFO;
+        gPassword_wShopState = STATE_INFO;
         s.page = 0;
         compose_info();
         show_message();
@@ -1783,7 +1818,7 @@ static void update_list(void)
         SD_SEPlayFull(48);
         compose_confirm(s.pack);
         Password_CreateMessageBox(TEXT_CONFIRM_ID, 0);
-        D_8016D424 = STATE_CONFIRM;
+        gPassword_wShopState = STATE_CONFIRM;
         s.step = 0;
     }
 }
@@ -1806,7 +1841,7 @@ static void update_confirm(void)
     if (gDialog_bChoice == 0 && affordable(s.pack)) {
         SD_SEPlayFull((u32)sound(PACK_SOUND_BUY));
         buy();
-        D_8016D424 = STATE_PAY;
+        gPassword_wShopState = STATE_PAY;
         return;
     }
     back_from_pack(0);
@@ -1834,7 +1869,7 @@ static void update_pay(void)
 
 static void update_reveal(void)
 {
-    const u16 pressed = gInput_wPad1Pressed;
+    const u16 pressed = gInput_awPadPressed[0];
     if (card_busy()) return;
     if (s.step == 0) {
         compose_reveal(s.reveal);
@@ -1860,7 +1895,7 @@ static void update_reveal(void)
 
 static void update_pages(int info_page)
 {
-    const u16 pressed = gInput_wPad1Pressed, repeat = gInput_wPad1Repeat;
+    const u16 pressed = gInput_awPadPressed[0], repeat = gInput_awPadRepeat[0];
     int slots[PACK_COUNT_MAX];
     int rows = info_page ? info_count : summary_rows(slots);
     int pages = (rows + LINES_A_PAGE - 1) / LINES_A_PAGE;
@@ -1897,17 +1932,17 @@ static void update_leave(void)
     /* The digit cursor's arrows as the game left them: the game shows or
        hides ◄ and ► by the digit each frame, and never touches ▲ and ▼. */
     for (i = 0; i < 4; i++) {
-        if (D_8016D440[i]) D_8016D440[i]->flags |= DISPLAY_OBJECT_FLAG_RENDERABLE;
+        if (gPassword_apDigitCursorDecorations[i]) gPassword_apDigitCursorDecorations[i]->flags |= DISPLAY_OBJECT_FLAG_RENDERABLE;
     }
     Password_RefreshDigitDisplay();
     Password_CreateMessageBox(MESSAGE_ID, 0);
-    D_8016D424 = 0;
+    gPassword_wShopState = 0;
 }
 
 void PackShop_Update(int state)
 {
     if (!PackShop_Available() || !s.open) {
-        D_8016D424 = 0;   /* a state of packs with none: back to the digits */
+        gPassword_wShopState = 0;   /* a state of packs with none: back to the digits */
         return;
     }
     /* A state loaded with a picture up: VRAM has it, but only an upload
@@ -1925,14 +1960,14 @@ void PackShop_Update(int state)
     case STATE_SUMMARY: update_pages(0); break;
     case STATE_INFO: update_pages(1); break;
     case STATE_LEAVE: update_leave(); break;
-    default: D_8016D424 = 0; break;
+    default: gPassword_wShopState = 0; break;
     }
 }
 
 int PackShop_Triangle(void)
 {
     if (!PackShop_Available() || rules()->password != PACK_SHOP_BOTH) return 0;
-    if (!(gInput_wPad1Pressed & PAD_BUTTON_TRIANGLE)) return 0;
+    if (!(gInput_awPadPressed[0] & PAD_BUTTON_TRIANGLE)) return 0;
     own_progress();
     if (!list_open()) {
         SD_SEPlayFull(9);   /* nothing on sale yet */
@@ -1959,7 +1994,7 @@ int PackShop_Password(void)
     set_cursor_shown(0);
     show_name(pack, 0);
     compose_confirm(pack);
-    D_8016D424 = STATE_CONFIRM;
+    gPassword_wShopState = STATE_CONFIRM;
     s.step = 1;   /* the card turns first, then the question */
     card_show(0, pack, FLIP_STEP, 12);
     return 1;

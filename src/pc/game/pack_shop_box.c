@@ -8,17 +8,16 @@
  * game units all the same. */
 #include "types.h"
 #include "ygo_types.h"
-#include "game/func_8003B6AC.h"
-#include "game/text_box_lifecycle.h"
-#include "game/text_box_runtime.h"
+#include "game/text_helpers.h"
+#include "game/duel_effect_text.h"
 
 void PackShop_NameBox(s32 id)
 {
     DuelEffectChannel *box;
 
-    func_8003B6AC(2, 1);
+    DuelEffect_SetEntryRangeLayout(2, 1);
     box = (DuelEffectChannel *)TextBox_Create(2, id, 0xA8, 0x68, 0xA0, 0x10);
     if (box) {
-        func_80039A14((struct DuelEffectChannel *)box);
+        TextBox_BuildBlocking((struct DuelEffectChannel *)box);
     }
 }

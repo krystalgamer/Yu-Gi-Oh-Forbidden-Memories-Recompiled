@@ -1,6 +1,6 @@
 #include "../../types.h"
 #include "variant111_entry.h"
-#include "../../game/screen_projection.h"
+#include "../../game/model_slot_support.h"
 
 /* Header 111's entry: up to 64 textured quads start at a model part and,
  * spacing frames apart, run three legs of travel_duration frames each, with
@@ -46,14 +46,14 @@ s32 func_8013B004(u8 *context, s32 command)
             setVector(point, 0, 0, 0);
         }
         for (i = 0; i < 1; i++) {
-            work->texture[i] = func_80059A50(Model_GetActiveSlotIndex(), 1, &D_8013BD08[i]);
+            work->texture[i] = ModelTexture_PackPageClutCopy(Model_GetActiveSlotIndex(), 1, &D_8013BD08[i]);
         }
         work->elapsed = -config->delay;
         work->completed = 0;
         return 0;
     }
     config = work->config;
-    ot = func_80058F10();
+    ot = Graphics_GetDefaultOrderingTable();
     base = *(MATRIX *)Model_GetLightSourceMatrix();
     if (work->elapsed < 0) {
         work->elapsed += Model_GetFrameStep();

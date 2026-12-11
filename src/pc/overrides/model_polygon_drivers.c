@@ -55,11 +55,11 @@
 #include <stddef.h>
 #include <stdint.h>
 
-extern u32 D_8009AFAC, D_8009AFB0, D_8009AFB4, D_8009AFB8; /* templates: FT3, FT4, GT3, GT4 */
-extern u32 D_8009AFBC, D_8009AFC0, D_8009AFC4, D_8009AFC8; /* second-pass templates of the translucent bank */
-extern u32 D_8009AFD8, D_8009AFDC, D_8009AFE0;             /* tpage bits, second-pass CLUT, color cache */
-extern s8 D_8009AFE4, D_8009AFE5;                          /* lighting mode, translucent blend override */
-extern u32 D_800FE240;                                     /* LIBGS packet cursor */
+extern u32 gModel_dwPolyFt3Template, gModel_dwPolyFt4Template, gModel_dwPolyGt3Template, gModel_dwPolyGt4Template; /* templates: FT3, FT4, GT3, GT4 */
+extern u32 gModel_dwPolyFt3SemiTemplate, gModel_dwPolyFt4SemiTemplate, gModel_dwPolyGt3SemiTemplate, gModel_dwPolyGt4SemiTemplate; /* second-pass templates of the translucent bank */
+extern u32 gModel_dwTpageBlendRateBits, gModel_dwSecondPassClutBits, gModel_dwLitColorCacheBase;             /* tpage bits, second-pass CLUT, color cache */
+extern s8 gModel_bCurrentDrawMode, gModel_bBlendRateActive;                          /* lighting mode, translucent blend override */
+extern u32 gGraphics_pPacketWorkCursor;                                     /* LIBGS packet cursor */
 
 enum { RTPS = 0x0180001, RTPT = 0x0280030, NCLIP = 0x1400006, AVSZ3 = 0x158002d, AVSZ4 = 0x168002e,
        NCCS = 0x108041b, NCCT = 0x118043f };
@@ -116,8 +116,8 @@ static void exact_from_gte(Exact *exact, unsigned slot)
 
 static u32 *draw(u32 *scratch, const Driver *kind)
 {
-    static u32 *const templates[2][2] = {{&D_8009AFAC, &D_8009AFB4}, {&D_8009AFB0, &D_8009AFB8}};
-    static u32 *const second_templates[2][2] = {{&D_8009AFBC, &D_8009AFC4}, {&D_8009AFC0, &D_8009AFC8}};
+    static u32 *const templates[2][2] = {{&gModel_dwPolyFt3Template, &gModel_dwPolyGt3Template}, {&gModel_dwPolyFt4Template, &gModel_dwPolyGt4Template}};
+    static u32 *const second_templates[2][2] = {{&gModel_dwPolyFt3SemiTemplate, &gModel_dwPolyGt3SemiTemplate}, {&gModel_dwPolyFt4SemiTemplate, &gModel_dwPolyGt4SemiTemplate}};
     const u32 *primitive = (const u32 *)(uintptr_t)scratch[0];
     const u32 *table = (const u32 *)(uintptr_t)scratch[1];
     const unsigned shift = scratch[2] & 31;
@@ -130,15 +130,15 @@ static u32 *draw(u32 *scratch, const Driver *kind)
     const unsigned stride = (kind->quad ? (kind->gouraud ? 0x1c : 0x18) : (kind->gouraud ? 0x18 : 0x14)) +
                             (kind->window ? 4u : 0u);
     u32 color = *templates[kind->quad][kind->gouraud], second_color = color;
-    u32 page_bits = D_8009AFD8, second_clut = D_8009AFDC, *cache = (u32 *)(uintptr_t)D_8009AFE0;
-    const int mode = D_8009AFE4;
+    u32 page_bits = gModel_dwTpageBlendRateBits, second_clut = gModel_dwSecondPassClutBits, *cache = (u32 *)(uintptr_t)gModel_dwLitColorCacheBase;
+    const int mode = gModel_bCurrentDrawMode;
     const u32 *shared_colors = NULL;
     if (count && kind->translucent) {
         const u32 *first = (const u32 *)(polygon + (kind->window ? 4 : 0));
         color |= 0x02000000u;
         second_color = color;
-        if (D_8009AFE5 != 0 || (first[1] & 0x00600000u) != 0) {
-            if (D_8009AFE5 == 0) {
+        if (gModel_bBlendRateActive != 0 || (first[1] & 0x00600000u) != 0) {
+            if (gModel_bBlendRateActive == 0) {
                 page_bits = first[1] & 0x00600000u;
             }
             second_clut = 0;
@@ -314,7 +314,7 @@ static u32 *draw(u32 *scratch, const Driver *kind)
             }
         }
     }
-    D_800FE240 = (u32)(uintptr_t)packet;
+    gGraphics_pPacketWorkCursor = (u32)(uintptr_t)packet;
     return (u32 *)(uintptr_t)(scratch[0] + 8);
 }
 
@@ -386,9 +386,9 @@ SHARED(Model_DrawSharedTwoSidedSemiGt4WindowRecordPrimitives, 1, 0, 1, 1) /* 0x8
 u32 *Model_PrepareSharedPrimitiveCaches(u32 *scratch)
 {
     const u32 *primitive = (const u32 *)(uintptr_t)scratch[0];
-    const int mode = D_8009AFE4;
+    const int mode = gModel_bCurrentDrawMode;
     unsigned count;
-    Memories_GteWriteData(6, D_8009AFB4 & 0x00ffffffu);
+    Memories_GteWriteData(6, gModel_dwPolyGt3Template & 0x00ffffffu);
     if ((count = primitive[1]) != 0) {
         const u8 *source = (const u8 *)(uintptr_t)scratch[6] + primitive[2] * 8;
         u32 *result = (u32 *)((uintptr_t)scratch[7] + primitive[3] * 8);
@@ -413,7 +413,7 @@ u32 *Model_PrepareSharedPrimitiveCaches(u32 *scratch)
     }
     if (mode != 0 && (count = primitive[4]) != 0) {
         const u8 *source = (const u8 *)(uintptr_t)scratch[8] + primitive[5] * 8;
-        u32 *result = (u32 *)((uintptr_t)scratch[9] + primitive[6] * 8 + (D_8009AFE0 ? 4u : 0u));
+        u32 *result = (u32 *)((uintptr_t)scratch[9] + primitive[6] * 8 + (gModel_dwLitColorCacheBase ? 4u : 0u));
         for (; count; count--, source += 8, result += 2) {
             Memories_GteLoad(0, source);
             Memories_GteLoad(1, source + 4);
@@ -426,7 +426,7 @@ u32 *Model_PrepareSharedPrimitiveCaches(u32 *scratch)
 
 /* Outlines. `layout` is the polygon record being outlined (its vertex
  * indices sit where the polygon drivers find them). */
-extern u32 D_8009AFCC, D_8009AFD0, D_8009AFD4; /* quad and triangle polyline words, draw-mode word */
+extern u32 gModel_dwLineF3Template, gModel_dwLineF4Template, gModel_dwDrawModeTemplate; /* quad and triangle polyline words, draw-mode word */
 
 static u32 *outline(u32 *scratch, int quad, int gouraud, int window, int shared)
 {
@@ -439,8 +439,8 @@ static u32 *outline(u32 *scratch, int quad, int gouraud, int window, int shared)
     const u32 *projected = (const u32 *)(uintptr_t)scratch[7];
     const unsigned stride = (quad ? (gouraud ? 0x1c : 0x18) : (gouraud ? 0x18 : 0x14)) + (window ? 4u : 0u);
     const int corners = quad ? 4 : 3;
-    const u32 line = quad ? D_8009AFCC : D_8009AFD0;
-    unsigned count = (s32)D_8009AFE4 == 1 ? 0 : primitive[0] >> 16;
+    const u32 line = quad ? gModel_dwLineF3Template : gModel_dwLineF4Template;
+    unsigned count = (s32)gModel_bCurrentDrawMode == 1 ? 0 : primitive[0] >> 16;
     for (; count; count--, polygon += stride) {
         const u16 *half = (const u16 *)(polygon + (window ? 4 : 0));
         u32 screen[4], *entry, *out = packet + 1;
@@ -475,7 +475,7 @@ static u32 *outline(u32 *scratch, int quad, int gouraud, int window, int shared)
             continue;
         }
         Memories_GteCommand(quad ? AVSZ4 : AVSZ3);
-        *out++ = D_8009AFD4;
+        *out++ = gModel_dwDrawModeTemplate;
         *out++ = line;
         *out++ = screen[0];
         *out++ = screen[1];
@@ -497,7 +497,7 @@ static u32 *outline(u32 *scratch, int quad, int gouraud, int window, int shared)
         *entry = (u32)(uintptr_t)packet & 0x00ffffffu;
         packet = out;
     }
-    D_800FE240 = (u32)(uintptr_t)packet;
+    gGraphics_pPacketWorkCursor = (u32)(uintptr_t)packet;
     return (u32 *)(uintptr_t)(scratch[0] + 8);
 }
 

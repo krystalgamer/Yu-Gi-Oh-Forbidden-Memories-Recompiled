@@ -24,10 +24,7 @@
 #include "paths.h"
 #include "types.h"
 #include "game/display_object.h"
-#include "game/display_object_helpers.h"
-#include "game/display_object_config.h"
-#include "game/display_object_render_sprite_sheet.h"
-#include "game/display_object_update_command_stream.h"
+#include "game/display_object_system.h"
 #include "game/ordering_tables.h"
 #include "pc/cards/duel_ui.h"
 #include "pc/render/soft_gpu.h"
@@ -120,19 +117,19 @@ static int capture(int i, int selected, Entry *out)
     DisplayObject saved;
     int n, x0 = 1 << 20, y0 = 1 << 20, x1 = -(1 << 20), y1 = -(1 << 20), x, y;
     memset(out, 0, sizeof(*out));
-    if (!object || !object->field_54) return 0;
+    if (!object || !object->field_54.word) return 0;
     /* The variant's sheet worked out from the object's resource as the game
      * does when it is set, drawn into the capture, and the object put back
      * as it was, every byte. */
     memcpy(&saved, object, sizeof(saved));
-    DisplayObject_SetResourceVariant((DisplayObjectConfig *)object, i * 2 + !selected);
-    DisplayObject_UpdateCommandStream(object, 0, 0);
-    object->field_30.h.field_30 = 160;
-    object->field_30.h.field_32 = 120;
+    DisplayObject_SetResourceVariant((DisplayObject *)object, i * 2 + !selected);
+    DisplayObject_UpdateCommandStream(object);
+    object->xy.h.x = 160;
+    object->xy.h.y = 120;
     caught.count = 0;
-    if (object->field_4C) {
+    if (object->field_4C.word) {
         DisplayObject_Capture = &caught;
-        DisplayObject_RenderSpriteSheet(object, (s32)D_800E9D90[1], D_8009AF74[1]);
+        DisplayObject_RenderSpriteSheet(object, gGraphics_apOrderingTables[1], gDisplayObject_awOrderingTableDepthBases[1].base);
         DisplayObject_Capture = NULL;
     }
     memcpy(object, &saved, sizeof(saved));
