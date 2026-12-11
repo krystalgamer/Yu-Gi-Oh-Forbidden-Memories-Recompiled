@@ -198,6 +198,8 @@ static int removed_room;
 static int removed_all;                  /* {"remove": "all"}: no retail recipe makes anything */
 static EquipRule *equips;
 static int equip_count, equip_room;
+static unsigned equip_changes;          /* each rule added and each clear: Tables_Equip's index is made again */
+static unsigned tables_generation;      /* each clear and each mod's tables added (Tables_Generation) */
 /* An equip's bonus: for any monster, or one of a type or an attribute. */
 enum { BONUS_ANY, BONUS_TYPE, BONUS_ATTRIBUTE };
 typedef struct {
@@ -505,6 +507,7 @@ static void add_equip(int equip, EquipRule rule, unsigned order)
     rule.order = order;
     *slot = rule;
     equip_count++;
+    equip_changes++;
 }
 
 static void add_bonus(int equip, int kind, int value, int stats, long attack, long defense, unsigned order,
@@ -643,6 +646,59 @@ static void read_equips(const char *mod, const JsonValue *list)
     }
 }
 
+/* Tables_Equip's index: the rules' places by equip card, each card's in the
+ * order they came, so a question reads that card's rules only. A mod with
+ * thousands of them (More Cards 1.7: 10,056) is asked hundreds of times a
+ * frame by the fusion helper's search, which went through every rule each
+ * time: 58 ms a frame in the hand on a Helio G80. Made again at the first
+ * question after a change; without memory for it, every rule is read. */
+static int *equip_places, *equip_starts;
+static int equip_highest = -1;
+static unsigned equip_indexed = ~0u;
+
+static void index_equips(void)
+{
+    int i, *next;
+    if (equip_indexed == equip_changes) return;
+    equip_indexed = equip_changes;
+    free(equip_places);
+    free(equip_starts);
+    equip_places = equip_starts = NULL;
+    equip_highest = -1;
+    for (i = 0; i < equip_count; i++)
+        if (equips[i].equip > equip_highest) equip_highest = equips[i].equip;
+    if (equip_highest < 0) return;
+    equip_places = malloc((size_t)equip_count * sizeof(*equip_places));
+    equip_starts = calloc((size_t)equip_highest + 2, sizeof(*equip_starts));
+    next = malloc(((size_t)equip_highest + 1) * sizeof(*next));
+    if (!equip_places || !equip_starts || !next) {
+        free(equip_places);
+        free(equip_starts);
+        free(next);
+        equip_places = equip_starts = NULL;
+        equip_highest = -1;
+        return;
+    }
+    for (i = 0; i < equip_count; i++) equip_starts[equips[i].equip + 1]++;
+    for (i = 0; i <= equip_highest; i++) equip_starts[i + 1] += equip_starts[i];
+    memcpy(next, equip_starts, ((size_t)equip_highest + 1) * sizeof(*next));
+    for (i = 0; i < equip_count; i++) equip_places[next[equips[i].equip]++] = i;
+    free(next);
+}
+
+/* The latest entry that says anything decides; within it a card is surer
+ * than a type, and a type than "replace". An entry's rules are all of one
+ * equip card, so two rules of one entry are read in the order they came
+ * whether the index or the whole list is read. */
+static void equip_rule(const EquipRule *rule, int monster, int base_monster, int type, const EquipRule **best)
+{
+    int match = rule->kind == TARGET_ANY || (rule->kind == TARGET_TYPE && rule->target == type) ||
+                (rule->kind == TARGET_CARD && (rule->target == monster || rule->target == base_monster));
+    if (!match) return;
+    if (!*best || rule->order > (*best)->order || (rule->order == (*best)->order && rule->kind >= (*best)->kind))
+        *best = rule;
+}
+
 int Tables_Equip(int equip, int monster)
 {
     const EquipRule *best = NULL;
@@ -652,16 +708,22 @@ int Tables_Equip(int equip, int monster)
     effect_equip = Cards_EffectId(equip);       /* a rule for the equip it plays as holds for it */
     base_monster = Cards_BaseId(monster);
     type = Cards_Type(monster);
-    /* The latest entry that says anything decides; within it a card is
-     * surer than a type, and a type than "replace". */
-    for (i = 0; i < equip_count; i++) {
-        const EquipRule *rule = &equips[i];
-        int match;
-        if (rule->equip != equip && rule->equip != base_equip && rule->equip != effect_equip) continue;
-        match = rule->kind == TARGET_ANY || (rule->kind == TARGET_TYPE && rule->target == type) ||
-                (rule->kind == TARGET_CARD && (rule->target == monster || rule->target == base_monster));
-        if (!match) continue;
-        if (!best || rule->order > best->order || (rule->order == best->order && rule->kind >= best->kind)) best = rule;
+    index_equips();
+    if (equip_places) {
+        int cards[3] = {equip, base_equip, effect_equip}, k;
+        for (k = 0; k < 3; k++) {
+            int card = cards[k];
+            if (card < 0 || card > equip_highest || (k >= 1 && card == cards[0]) || (k == 2 && card == cards[1]))
+                continue;
+            for (i = equip_starts[card]; i < equip_starts[card + 1]; i++)
+                equip_rule(&equips[equip_places[i]], monster, base_monster, type, &best);
+        }
+    } else {
+        for (i = 0; i < equip_count; i++) {
+            const EquipRule *rule = &equips[i];
+            if (rule->equip != equip && rule->equip != base_equip && rule->equip != effect_equip) continue;
+            equip_rule(rule, monster, base_monster, type, &best);
+        }
     }
     return best ? best->allow : -1;
 }
@@ -2435,6 +2497,7 @@ static void forget_pools(void)
 
 void Tables_AddFrom(const char *mod, const char *directory, const JsonValue *manifest)
 {
+    tables_generation++;
     Fields_Build();
     forget_pools();
     pool_directory = directory;
@@ -2493,9 +2556,12 @@ void Tables_Add(const char *mod, const JsonValue *manifest)
     Tables_AddFrom(mod, NULL, manifest);
 }
 
+unsigned Tables_Generation(void) { return tables_generation; }
+
 void Tables_Clear(void)
 {
     int i;
+    tables_generation++;
     /* Edits of "all" share their lists: free each list once. */
     for (i = 0; i < edit_count; i++) {
         int shared = 0, j;
@@ -2507,6 +2573,7 @@ void Tables_Clear(void)
     }
     FusionTable_Clear();
     equip_count = ritual_count = edit_count = fixed_count = bonus_count = 0;
+    equip_changes++;
     overflow_starchips = chest_limit = 0;
     memset(shop_set, 0, sizeof(shop_set));
     memset(shop_from, 0, sizeof(shop_from));

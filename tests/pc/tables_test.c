@@ -181,6 +181,24 @@ static void refused_fusions(void)
     Json_Free(c);
 }
 
+/* Tables_Equip as it was before its index: every rule read. */
+static int every_rule(int equip, int monster)
+{
+    const EquipRule *best = NULL;
+    int i, base_equip = Cards_BaseId(equip), effect_equip = Cards_EffectId(equip);
+    if (!equip_count || !Cards_Valid(equip) || !Cards_Valid(monster)) return -1;
+    for (i = 0; i < equip_count; i++) {
+        const EquipRule *rule = &equips[i];
+        int match;
+        if (rule->equip != equip && rule->equip != base_equip && rule->equip != effect_equip) continue;
+        match = rule->kind == TARGET_ANY || (rule->kind == TARGET_TYPE && rule->target == Cards_Type(monster)) ||
+                (rule->kind == TARGET_CARD && (rule->target == monster || rule->target == Cards_BaseId(monster)));
+        if (!match) continue;
+        if (!best || rule->order > best->order || (rule->order == best->order && rule->kind >= best->kind)) best = rule;
+    }
+    return best ? best->allow : -1;
+}
+
 int main(void)
 {
     unsigned short retail[CARD_COUNT] = {0};
@@ -281,6 +299,19 @@ int main(void)
     assert(Tables_Equip(20, 6) == -1 && Tables_Equip(CARD_COUNT + 20, 12) == 1);
     add("b", "{\"equips\": [{\"card\": 20, \"replace\": true, \"add\": [6]}]}");
     assert(Tables_Equip(20, 6) == 1 && Tables_Equip(20, 12) == 0 && Tables_Equip(20, 7) == 0);
+    /* The index answers as reading every rule does: entries of an equip and
+     * of its copy (whose questions read both) interleaved, asked between
+     * mods, so the index is made again after each. */
+    add("c", "{\"equips\": [{\"card\": 742, \"add\": [12, \"Warrior\"], \"remove\": [5]},"
+             "{\"card\": 20, \"add\": [5, 13], \"remove\": [\"Dragon\"]},"
+             "{\"card\": 742, \"replace\": true, \"add\": [13, 9]}]}");
+    for (int equip = 20; equip <= 742; equip += 722)
+        for (int monster = 1; monster <= gCard_nCount; monster++) assert(Tables_Equip(equip, monster) == every_rule(equip, monster));
+    assert(Tables_Equip(742, 13) == 1 && Tables_Equip(742, 12) == 0 && Tables_Equip(20, 13) == 1 && Tables_Equip(20, 5) == 1);
+    add("d", "{\"equips\": [{\"card\": 20, \"add\": [\"Dragon\"]}]}");
+    assert(Tables_Equip(20, 13) == 1 && Tables_Equip(742, 12) == 1 && Tables_Equip(742, 9) == 1);
+    for (int equip = 20; equip <= 742; equip += 722)
+        for (int monster = 1; monster <= gCard_nCount; monster++) assert(Tables_Equip(equip, monster) == every_rule(equip, monster));
 
     /* Rituals: a new recipe, then removed by a later mod. */
     add("a", "{\"rituals\": [{\"card\": \"Black Luster Ritual\", \"tributes\": [1, 2, \"test:copy:1\"], \"result\": 12}]}");
