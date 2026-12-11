@@ -341,7 +341,6 @@ static u32 CardLayout_Tint(u32 rgb, s32 r, s32 g, s32 b)
 }
 #endif
 
-
 /* Regional values: the package size and the offset of its last image. The
    European package holds one 0x2A0-byte third image per text language
    (gText_bLanguageIndex, below), so the fourth image moves from 0x2AE0 to 0x3560

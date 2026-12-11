@@ -288,7 +288,6 @@ s32 Duel_RitualSpend(void)
 }
 #endif
 
-
 /* Zero-initialized storage this unit owns. Each build's generated
  * duel_effect_object_pool_commons subsegments place it at the retail
  * addresses. */
