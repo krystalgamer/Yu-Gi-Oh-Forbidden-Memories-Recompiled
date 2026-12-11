@@ -37,7 +37,15 @@ The matching build (`make match`, which needs the MIPS toolchain) is not
 needed: the retail addresses the link pins game variables to are in
 `config/pc/guest_addresses.txt`, which `build_game32.py` rewrites from the
 matching build's ELFs whenever they are present (commit it when it changes;
-a build from the file and one from the ELFs are byte-identical). The game's
+a build from the file and one from the ELFs are byte-identical). Upstream's
+matching build links one `.text` section that also holds the executable's
+data, so the code ends at its `text_TEXT_END` marker (0x800906E0): a name
+past it is data to pin, never a function to stub. Units upstream writes only
+for the MIPS build (the C polygon drivers that `asm_massage.py` rewrites) or
+for another region stay out of the host inventory
+(`build_config.NOT_HOST_UNITS`). A resident variable the port's native code
+names is pinned whatever its name (not only a `D_8` one), never a function.
+The game's
 executable, SLUS_014.11, is read out of the disc image
 (`src/pc/platform/game_files.c`); a path on the command line still names a
 separate copy.
