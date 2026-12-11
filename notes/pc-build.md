@@ -45,6 +45,11 @@ for the MIPS build (the C polygon drivers that `asm_massage.py` rewrites) or
 for another region stay out of the host inventory
 (`build_config.NOT_HOST_UNITS`). A resident variable the port's native code
 names is pinned whatever its name (not only a `D_8` one), never a function.
+Names released SDKs lent code mods are lent for good
+(`config/pc/released_exports.txt`, [modding.md](modding.md), "Later
+releases"). Save states from before the sync are refused with a message
+(`state.c` VERSION 4, the translated backend's STATE_VERSION 0x00040041):
+the game's data moved.
 The game's
 executable, SLUS_014.11, is read out of the disc image
 (`src/pc/platform/game_files.c`); a path on the command line still names a

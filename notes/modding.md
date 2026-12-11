@@ -3193,6 +3193,15 @@ releases' own mods are run in each new release before it goes out
 ([pc-release.md](pc-release.md)). A mod that uses something newer sets
 `min_api`, and checks `host->api` as `modapi.h` describes.
 
+When the decomp renames or folds a name a release lent (the sync with
+upstream, #520, did so for about 1,400), the old name stays lent:
+`config/pc/released_exports.txt` lists each one, made by retail address,
+as an alias of the symbol now at that address or pinned there. The build
+fails if an alias's symbol is gone, and `check_mod_abi.py` holds an alias
+to its symbol's declaration. Names still lent by their own name that no
+header declares any more are declared in `pc/mods/released_names.h`. New
+mods use the current names.
+
 ## What a mod may and may not do
 
 The host table has no network call in it, and no way to name a file outside
