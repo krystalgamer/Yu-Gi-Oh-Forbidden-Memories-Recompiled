@@ -1146,6 +1146,7 @@ def guest_names(root: Path = ROOT) -> set:
 def run(root: Path = ROOT):
     units = []
     macros: set = set()
+    host_only: dict = {}   # path -> the lines the PC build does not compile
     for path in sources(root):
         relative = path.relative_to(root).as_posix()
         text = path.read_text(encoding="utf-8", errors="surrogateescape")
@@ -1153,10 +1154,9 @@ def run(root: Path = ROOT):
             macros = macro_names(text)
             continue
         units.append(parse(relative, text))
+        host_only[relative] = host_only_lines(text)
     findings, counts, extra = check(units, macros, guest_names(root))
     # The console's code (inside `#ifndef MEMORIES_PC`) is not the PC build's.
-    host_only = {unit.path: host_only_lines(path.read_text(encoding="utf-8", errors="surrogateescape"))
-                 for unit, path in zip(units, [p for p in sources(root) if p.relative_to(root).as_posix() != MACRO_HEADER])}
     findings = [f for f in findings if f[1] not in host_only.get(f[0], ())]
     # The native port's own code (src/pc) is host code: its pointers are
     # native ones, and its longs are the host's. It is still read above, so
