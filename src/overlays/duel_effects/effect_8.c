@@ -14,6 +14,10 @@
 
 const VECTOR gDuelEffect_FieldColumnBurstInitialScale = { ONE, ONE, ONE, 0 };
 
+#ifdef MEMORIES_PC
+/* The PC build reads it in the module's retail image (pinned by name): a gated module keeps no data of its own. */
+extern DuelEffect8Config gDuelEffect_FieldColumnBurstConfigs[6];
+#else
 DuelEffect8Config gDuelEffect_FieldColumnBurstConfigs[6] = {
     { { 255, 144, 0, 0 }, 64, 8, 12, 16, 16, 128, 32, 32, 64, 4, 4, 32, 0, { 8, 16, 32 }, 8 },
     { { 96, 255, 96, 0 }, 64, 8, 12, 16, 16, 128, 32, 32, 64, 4, 4, 32, 0, { 8, 16, 32 }, 8 },
@@ -22,6 +26,7 @@ DuelEffect8Config gDuelEffect_FieldColumnBurstConfigs[6] = {
     { { 240, 240, 255, 0 }, 64, 8, 12, 16, 16, 128, 32, 32, 64, 4, 4, 32, 1, { 8, 16, 32 }, 8 },
     { { 255, 255, 192, 0 }, 64, 8, 12, 16, 16, 128, 32, 32, 64, 4, 4, 32, 1, { 8, 16, 32 }, 8 },
 };
+#endif
 
 void DuelEffect_RunFieldColumnBurst(void *buffer, s32 phase)
 {

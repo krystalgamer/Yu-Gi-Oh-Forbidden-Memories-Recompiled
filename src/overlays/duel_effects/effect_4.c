@@ -12,10 +12,15 @@
 
 const VECTOR gDuelEffect_CardFlashBurstInitialScale = { ONE, ONE, ONE, 0 };
 
+#ifdef MEMORIES_PC
+/* The PC build reads it in the module's retail image (pinned by name): a gated module keeps no data of its own. */
+extern DuelEffect4Config gDuelEffect_CardFlashBurstConfigs[2];
+#else
 DuelEffect4Config gDuelEffect_CardFlashBurstConfigs[2] = {
     { { 192, 192, 255, 0 }, 10, { 74, 80, 84 }, { 1, 3 }, 24, 64, 32, 5, 12, 48 },
     { { 255, 192, 255, 0 }, 10, { 74, 80, 84 }, { 1, 3 }, 24, 64, 32, 6, 12, 48 },
 };
+#endif
 
 void DuelEffect_RunCardFlashBurst(void *buffer, s32 phase)
 {

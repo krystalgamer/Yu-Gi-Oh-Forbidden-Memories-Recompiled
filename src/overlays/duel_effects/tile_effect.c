@@ -31,12 +31,22 @@
 #define TILE_IMAGE_HEIGHT 196
 #endif
 
+#ifdef MEMORIES_PC
+/* The PC build reads it in the module's retail image (pinned by name): a gated module keeps no data of its own. */
+extern GsIMAGE gDuelEffect_DestroyFlamesTextureImage;
+#else
 GsIMAGE gDuelEffect_DestroyFlamesTextureImage = { 2, 320, 256, 140, TILE_IMAGE_HEIGHT, NULL, 0, 0, 0, 0, NULL };
+#endif
 
+#ifdef MEMORIES_PC
+/* The PC build reads it in the module's retail image (pinned by name): a gated module keeps no data of its own. */
+extern TileEffectDescriptor gDuelEffect_DestroyFlamesConfigs[2];
+#else
 TileEffectDescriptor gDuelEffect_DestroyFlamesConfigs[2] = {
     { 14, 4, 55, 4 },
     { 14, 4, 55, 16 },
 };
+#endif
 
 void DuelEffect_RunDestroyFlames(void *buffer, s32 phase)
 {

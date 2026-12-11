@@ -14,6 +14,10 @@
 #include "primitive_semantic_views.h"
 #include "display_semantic_views.h"
 
+#ifdef MEMORIES_PC
+/* The PC build reads it in the module's retail image (pinned by name): a gated module keeps no data of its own. */
+extern RECT gDuelEffect_aNumberGlyphRects[12];
+#else
 RECT gDuelEffect_aNumberGlyphRects[12] = {
     { 240, 0, 15, 15 },
     { 224, 32, 15, 15 },
@@ -28,6 +32,7 @@ RECT gDuelEffect_aNumberGlyphRects[12] = {
     { 224, 0, 15, 15 },
     { 224, 16, 15, 15 },
 };
+#endif
 
 void DuelEffect_DrawLayeredTileQuad(CVECTOR *color, u16 size, s16 depth, SVECTOR *offset)
 {

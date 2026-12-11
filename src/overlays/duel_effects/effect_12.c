@@ -10,9 +10,14 @@
 
 const VECTOR gDuelEffect_StopDefenseBurstInitialScale = { ONE, ONE, ONE, 0 };
 
+#ifdef MEMORIES_PC
+/* The PC build reads it in the module's retail image (pinned by name): a gated module keeps no data of its own. */
+extern DuelEffect12Config gDuelEffect_StopDefenseBurstConfig;
+#else
 DuelEffect12Config gDuelEffect_StopDefenseBurstConfig = {
     { 192, 192, 255, 0 }, { 8, 16, 32 }, 8, 16, 8,
 };
+#endif
 
 void DuelEffect_RunStopDefenseBurst(void *buffer, s32 phase)
 {

@@ -21,6 +21,10 @@
 
 const VECTOR gDuelEffect_LifePointRecoveryInitialScale = { ONE, ONE, ONE, 0 };
 
+#ifdef MEMORIES_PC
+/* The PC build reads it in the module's retail image (pinned by name): a gated module keeps no data of its own. */
+extern DuelEffect5Config gDuelEffect_LifePointRecoveryConfigs[10];
+#else
 DuelEffect5Config gDuelEffect_LifePointRecoveryConfigs[10] = {
     { { 255, 255, 32 }, { 64, 255, 64 }, 2, 16, 16, { 1, 2 }, 12, { 66, 74, 76 }, 6, 16, 200, 16, 0 },
     { { 255, 160, 160 }, { 64, 255, 64 }, 3, 16, 24, { 1, 3 }, 16, { 72, 80, 82 }, 7, 16, 500, 24, 0 },
@@ -33,6 +37,7 @@ DuelEffect5Config gDuelEffect_LifePointRecoveryConfigs[10] = {
     { { 255, 48, 48 }, { 64, 255, 64 }, 5, 16, 40, { 1, 4 }, 24, { 84, 92, 94 }, 10, 16, 2000, 48, 0 },
     { { 255, 255, 192 }, { 64, 255, 64 }, 6, 16, 48, { 2, 4 }, 32, { 90, 98, 100 }, 12, 16, 5000, 64, 0 },
 };
+#endif
 
 void DuelEffect_RunLifePointRecovery(void *buffer, s32 phase)
 {
@@ -219,6 +224,10 @@ void DuelEffect_RunLifePointRecovery(void *buffer, s32 phase)
 
 const VECTOR gDuelEffect_ReflectedDirectDamageInitialScale = { ONE, ONE, ONE, 0 };
 
+#ifdef MEMORIES_PC
+/* The PC build reads it in the module's retail image (pinned by name): a gated module keeps no data of its own. */
+extern DuelEffect7Config gDuelEffect_ReflectedDirectDamageConfigs[5];
+#else
 DuelEffect7Config gDuelEffect_ReflectedDirectDamageConfigs[5] = {
     { { 128, 48, 0 }, { 255, 64, 64 }, 16, 2, 14, -60, 1, { 5, 16, 32 }, 16, 8, 4, -50 },
     { { 128, 48, 0 }, { 255, 64, 64 }, 6, 4, 14, -60, 2, { 6, 18, 36 }, 16, 12, 4, -100 },
@@ -226,6 +235,7 @@ DuelEffect7Config gDuelEffect_ReflectedDirectDamageConfigs[5] = {
     { { 128, 48, 0 }, { 255, 64, 64 }, 12, 4, 14, -60, 4, { 7, 20, 42 }, 16, 24, 4, -500 },
     { { 128, 48, 0 }, { 255, 64, 64 }, 16, 8, 14, -60, 4, { 8, 24, 48 }, 16, 32, 4, -1000 },
 };
+#endif
 
 void DuelEffect_RunReflectedDirectDamage(void *buffer, s32 phase)
 {

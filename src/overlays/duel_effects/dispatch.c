@@ -20,14 +20,48 @@
    The definitions stay common (this unit builds with
    gcc_2_8_1_g0_split_comm). Every layout places them, in its own order,
    with a dispatch_commons subsegment. */
+#ifdef MEMORIES_PC
+/* The PC build reads it in the module's retail image (pinned by name): a gated module keeps no data of its own. */
+extern u16 gDuelEffect_wBasePriority;
+#else
 u16 gDuelEffect_wBasePriority;
+#endif
+#ifdef MEMORIES_PC
+/* The PC build reads it in the module's retail image (pinned by name): a gated module keeps no data of its own. */
+extern SVECTOR gDuelEffect_DrawOffset;
+#else
 SVECTOR gDuelEffect_DrawOffset;
+#endif
+#ifdef MEMORIES_PC
+/* The PC build reads it in the module's retail image (pinned by name): a gated module keeps no data of its own. */
+extern DuelEffectTextureTable gDuelEffect_TexturePageClutPairs;
+#else
 DuelEffectTextureTable gDuelEffect_TexturePageClutPairs;
+#endif
+#ifdef MEMORIES_PC
+/* The PC build reads it in the module's retail image (pinned by name): a gated module keeps no data of its own. */
+extern struct DisplayObject *gDuelEffect_CardObjectScratchWords[21];
+#else
 struct DisplayObject *gDuelEffect_CardObjectScratchWords[21];
+#endif
+#ifdef MEMORIES_PC
+/* The PC build reads it in the module's retail image (pinned by name): a gated module keeps no data of its own. */
+extern GsOT *gDuelEffect_pOrderingTable;
+#else
 GsOT *gDuelEffect_pOrderingTable;
+#endif
 
+#ifdef MEMORIES_PC
+/* The PC build reads it in the module's retail image (pinned by name): a gated module keeps no data of its own. */
+extern GsIMAGE gDuelEffect_TextureImages[21];
+#else
 GsIMAGE gDuelEffect_TextureImages[21] = DUEL_EFFECT_TEXTURE_IMAGES;
+#endif
 
+#ifdef MEMORIES_PC
+/* The PC build reads it in the module's retail image (pinned by name): a gated module keeps no data of its own. */
+extern DuelEffectImageInputs gDuelEffect_TextureModesAndVariants;
+#else
 DuelEffectImageInputs gDuelEffect_TextureModesAndVariants = {
     .variant = {
         { 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 3, 1, 1, 1, 1 },
@@ -40,6 +74,7 @@ DuelEffectImageInputs gDuelEffect_TextureModesAndVariants = {
         },
     },
 };
+#endif
 
 void DuelEffect_DispatchRequest(s32 effect, s32 phase, void *buffer, DuelEffectRequest *context)
 {

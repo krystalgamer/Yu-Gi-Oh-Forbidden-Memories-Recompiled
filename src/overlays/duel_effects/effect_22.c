@@ -33,6 +33,10 @@
 
 const VECTOR gDuelEffect_RitualInitialScale = { ONE, ONE, ONE, 0 };
 
+#ifdef MEMORIES_PC
+/* The PC build reads it in the module's retail image (pinned by name): a gated module keeps no data of its own. */
+extern DuelEffect22Config gDuelEffect_RitualConfigs[24];
+#else
 DuelEffect22Config gDuelEffect_RitualConfigs[24] = {
     { { 255, 128, 240 }, { 128, 96, 117 }, 2, 128, { 1, 2 }, 40, { 1, 3 }, 160, 16, 669 },
     { { 255, 128, 240 }, { 128, 96, 117 }, 2, 128, { 1, 2 }, 40, { 1, 3 }, 160, 16, 670 },
@@ -59,6 +63,7 @@ DuelEffect22Config gDuelEffect_RitualConfigs[24] = {
     { { 128, 128, 255 }, { 64, 64, 128 }, 2, 128, { 1, 2 }, 40, { 1, 3 }, 160, 16, 665 },
     { { 255, 255, 192 }, { 128, 128, 96 }, 2, 128, { 1, 2 }, 40, { 1, 3 }, 160, 16, 666 },
 };
+#endif
 
 void DuelEffect_RunRitual(void *buffer, s32 phase)
 {

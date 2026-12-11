@@ -18,10 +18,15 @@
 
 const VECTOR gDuelEffect_ParticleContourBurstInitialScale = { ONE, ONE, ONE, 0 };
 
+#ifdef MEMORIES_PC
+/* The PC build reads it in the module's retail image (pinned by name): a gated module keeps no data of its own. */
+extern DuelEffect18Config gDuelEffect_ParticleContourBurstConfigs[2];
+#else
 DuelEffect18Config gDuelEffect_ParticleContourBurstConfigs[2] = {
     { { 192, 192, 255, 0 }, 10, { 74, 80, 84 }, { 1, 3 }, 24, 16, { 60, 90, 120 }, 1, 24 },
     { { 255, 255, 192, 0 }, 10, { 74, 80, 84 }, { 1, 3 }, 24, 16, { 60, 90, 120 }, 0, 24 },
 };
+#endif
 
 void DuelEffect_RunParticleContourBurst(void *buffer, s32 phase)
 {
@@ -148,6 +153,10 @@ void DuelEffect_RunParticleContourBurst(void *buffer, s32 phase)
 
 const VECTOR gDuelEffect_ContourBurstInitialScale = { ONE, ONE, ONE, 0 };
 
+#ifdef MEMORIES_PC
+/* The PC build reads it in the module's retail image (pinned by name): a gated module keeps no data of its own. */
+extern DuelEffect0Config gDuelEffect_ContourBurstConfigs[30];
+#else
 DuelEffect0Config gDuelEffect_ContourBurstConfigs[30] = {
     { { 255, 128, 255, 0 }, 10, { 74, 80, 84 }, { 1, 3 }, 24, 24 },
     { { 255, 96, 96, 0 }, 10, { 74, 80, 84 }, { 1, 3 }, 24, 24 },
@@ -180,6 +189,7 @@ DuelEffect0Config gDuelEffect_ContourBurstConfigs[30] = {
     { { 240, 240, 192, 0 }, 10, { 74, 80, 84 }, { 1, 3 }, 24, 24 },
     { { 240, 240, 240, 0 }, 10, { 74, 80, 84 }, { 1, 3 }, 24, 24 },
 };
+#endif
 
 void DuelEffect_RunContourBurst(void *buffer, s32 phase)
 {

@@ -17,6 +17,10 @@
 
 const VECTOR gDuelEffect_SelectedCardOverlayInitialScale = { ONE, ONE, ONE, 0 };
 
+#ifdef MEMORIES_PC
+/* The PC build reads it in the module's retail image (pinned by name): a gated module keeps no data of its own. */
+extern DuelEffect15Config gDuelEffect_SelectedCardOverlayConfigs[8];
+#else
 DuelEffect15Config gDuelEffect_SelectedCardOverlayConfigs[8] = {
     { { 255, 64, 0, 0 }, 3 },
     { { 255, 0, 255, 0 }, 2 },
@@ -27,6 +31,7 @@ DuelEffect15Config gDuelEffect_SelectedCardOverlayConfigs[8] = {
     { { 255, 255, 96, 0 }, 12 },
     { { 112, 112, 255, 0 }, 999 },
 };
+#endif
 
 void DuelEffect_RunSelectedCardOverlay(void *buffer, s32 phase)
 {

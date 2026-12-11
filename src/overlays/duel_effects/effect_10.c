@@ -13,8 +13,17 @@
 
 const VECTOR gDuelEffect_TerrainChangeInitialScale = { ONE, ONE, ONE, 0 };
 
+#ifdef MEMORIES_PC
+/* The PC build reads it in the module's retail image (pinned by name): a gated module keeps no data of its own. */
+extern GsIMAGE gDuelEffect_TerrainChangeTextureImages[21];
+#else
 GsIMAGE gDuelEffect_TerrainChangeTextureImages[21] = DUEL_EFFECT_TEXTURE_IMAGES;
+#endif
 
+#ifdef MEMORIES_PC
+/* The PC build reads it in the module's retail image (pinned by name): a gated module keeps no data of its own. */
+extern DuelEffect10Config gDuelEffect_TerrainChangeConfigs[6];
+#else
 DuelEffect10Config gDuelEffect_TerrainChangeConfigs[6] = {
     { { 0, 255, 0, 0 }, 4, 128, 4, 1, 90 },
     { { 208, 255, 128, 0 }, 4, 128, 4, 1, 90 },
@@ -23,6 +32,7 @@ DuelEffect10Config gDuelEffect_TerrainChangeConfigs[6] = {
     { { 0, 0, 255, 0 }, 4, 128, 4, 1, 90 },
     { { 192, 192, 192, 0 }, 4, 128, 4, 2, 90 },
 };
+#endif
 
 void DuelEffect_RunTerrainChange(void *buffer, s32 phase)
 {

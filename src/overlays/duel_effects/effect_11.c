@@ -15,10 +15,15 @@
 
 const VECTOR gDuelEffect_CardBreakupInitialScale = { ONE, ONE, ONE, 0 };
 
+#ifdef MEMORIES_PC
+/* The PC build reads it in the module's retail image (pinned by name): a gated module keeps no data of its own. */
+extern DuelEffect11Config gDuelEffect_CardBreakupConfig;
+#else
 DuelEffect11Config gDuelEffect_CardBreakupConfig = {
     8, 4, 16, 8, 16, 360, { 128, 96, 32, 0 }, 4, 32, 64, 32, 4, 32,
     64, 8, 12, 16, 16, 128, { 8, 16, 32 }, 8,
 };
+#endif
 
 void DuelEffect_RunCardBreakup(void *buffer, s32 phase)
 {

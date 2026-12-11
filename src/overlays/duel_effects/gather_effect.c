@@ -24,9 +24,14 @@
 
 const VECTOR gDuelEffect_GuardianStarBonusInitialScale = { ONE, ONE, ONE, 0 };
 
+#ifdef MEMORIES_PC
+/* The PC build reads it in the module's retail image (pinned by name): a gated module keeps no data of its own. */
+extern GatherEffectDescriptor gDuelEffect_GuardianStarBonusConfig;
+#else
 GatherEffectDescriptor gDuelEffect_GuardianStarBonusConfig = {
     160, 24, 16, { 90, 96, 100 }, 10, { 1, 3 }, 24,
 };
+#endif
 
 #ifdef VERSION_EUROPE
 #define GATHER_CURVE_HEIGHT 106

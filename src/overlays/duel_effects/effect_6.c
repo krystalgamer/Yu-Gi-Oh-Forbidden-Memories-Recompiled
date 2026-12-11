@@ -21,6 +21,10 @@
 
 const VECTOR gDuelEffect_DirectDamageInitialScale = { ONE, ONE, ONE, 0 };
 
+#ifdef MEMORIES_PC
+/* The PC build reads it in the module's retail image (pinned by name): a gated module keeps no data of its own. */
+extern DuelEffect6Config gDuelEffect_DirectDamageConfigs[6];
+#else
 DuelEffect6Config gDuelEffect_DirectDamageConfigs[6] = {
     { { 128, 48, 0 }, { 255, 255, 64 }, 16, 16, 14, -60, 1, { 5, 12, 18 }, 16, 8, 4, -50 },
     { { 128, 48, 0 }, { 255, 255, 64 }, 6, 32, 14, -60, 2, { 5, 12, 18 }, 16, 12, 4, -100 },
@@ -29,6 +33,7 @@ DuelEffect6Config gDuelEffect_DirectDamageConfigs[6] = {
     { { 128, 48, 0 }, { 255, 255, 64 }, 16, 64, 14, -60, 4, { 6, 18, 30 }, 16, 32, 4, -1000 },
     { { 128, 48, 0 }, { 255, 255, 64 }, 16, 64, 14, -60, 4, { 6, 18, 30 }, 16, 32, 4, 0 },
 };
+#endif
 
 void DuelEffect_RunDirectDamage(void *buffer, s32 phase)
 {

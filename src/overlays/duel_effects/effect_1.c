@@ -12,10 +12,15 @@
 
 const VECTOR gDuelEffect_FusionInitialScale = { ONE, ONE, ONE, 0 };
 
+#ifdef MEMORIES_PC
+/* The PC build reads it in the module's retail image (pinned by name): a gated module keeps no data of its own. */
+extern DuelEffect1Config gDuelEffect_FusionConfigs[2];
+#else
 DuelEffect1Config gDuelEffect_FusionConfigs[2] = {
     { { 192, 160, 255, 0 }, 16, 16, 32, 16, 32, { 1, 2 }, 48, 32, 80 },
     { { 255, 160, 255, 0 }, 16, 16, 32, 16, 32, { 1, 2 }, 48, 32, 80 },
 };
+#endif
 
 void DuelEffect_RunFusion(void *buffer, s32 phase)
 {

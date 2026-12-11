@@ -14,6 +14,10 @@
 
 const VECTOR gDuelEffect_AttackSlashInitialScale = { ONE, ONE, ONE, 0 };
 
+#ifdef MEMORIES_PC
+/* The PC build reads it in the module's retail image (pinned by name): a gated module keeps no data of its own. */
+extern DuelEffect2Config gDuelEffect_AttackSlashConfigs[7];
+#else
 DuelEffect2Config gDuelEffect_AttackSlashConfigs[7] = {
     { { 208, 208, 255 }, { 255, 255 }, { 64, 255 }, { 64, 64 }, 16, { 5, 13, 21 },
       { -174, 136, 58, 19 }, { 2, 4, 8, 6, 5 }, 16, 32, 0, { 0, 0 }, 0, 32 },
@@ -30,6 +34,7 @@ DuelEffect2Config gDuelEffect_AttackSlashConfigs[7] = {
     { { 208, 208, 255 }, { 0, 0 }, { 0, 0 }, { 0, 0 }, 8, { 0, 0, 0 },
       { -158, 120, 32, 3 }, { 2, 4, 8, 6, 5 }, 16, 64, 0, { 1, 3 }, 32, 32 },
 };
+#endif
 
 void DuelEffect_RunAttackSlash(void *buffer, s32 phase, s16 number)
 {

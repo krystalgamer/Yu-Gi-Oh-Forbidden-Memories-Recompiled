@@ -9,6 +9,10 @@
 
 const VECTOR gDuelEffect_SwordsFieldInitialScale = { ONE, ONE, ONE, 0 };
 
+#ifdef MEMORIES_PC
+/* The PC build reads it in the module's retail image (pinned by name): a gated module keeps no data of its own. */
+extern SVECTOR gDuelEffect_SwordsFieldTilePositions[10][2];
+#else
 SVECTOR gDuelEffect_SwordsFieldTilePositions[10][2] = {
     { { -152, 0, -108, 0 }, { -160, 0, 108, 0 } },
     { { -108, 0, -112, 0 }, { -106, 0, 112, 0 } },
@@ -21,6 +25,7 @@ SVECTOR gDuelEffect_SwordsFieldTilePositions[10][2] = {
     { { 118, 0, -110, 0 }, { 125, 0, 74, 0 } },
     { { 149, 0, -86, 0 }, { 143, 0, 75, 0 } },
 };
+#endif
 
 void DuelEffect_RunSwordsField(void *buffer, s32 phase)
 {

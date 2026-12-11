@@ -16,6 +16,10 @@
 #define CREDITS_ENTRY(group, flags, text) \
     { (group), (flags), { 0, 0 }, (u8 *)(text) }
 
+#ifdef MEMORIES_PC
+/* The PC build reads it in the module's retail image (pinned by name): a gated module keeps no data of its own. */
+extern CreditsEntry gCredits_aEntries[];
+#else
 CreditsEntry gCredits_aEntries[] = {
 #ifdef VERSION_JAPAN
     CREDITS_ENTRY(0, 0x01,
@@ -498,6 +502,7 @@ CreditsEntry gCredits_aEntries[] = {
     CREDITS_ENTRY(-1, 0x00, 0),
 #endif
 };
+#endif
 
 /* Palette rows for the three colour ramps; Japan uploads only the first. */
 const RECT gCredits_ClutRect0 = { 0x200, 0xF6, 0x10, 1 };
@@ -509,8 +514,18 @@ const RECT gCredits_ClutRect2 = { 0x200, 0xF8, 0x10, 1 };
 /* The presentation state, zero-initialized and common (this unit builds with
  * gcc_2_8_1_g0_split_comm); each layout's credits_commons subsegment places it
  * after the entry table. */
+#ifdef MEMORIES_PC
+/* The PC build reads it in the module's retail image (pinned by name): a gated module keeps no data of its own. */
+extern u8 gCredits_bFinished;
+#else
 u8 gCredits_bFinished;
+#endif
+#ifdef MEMORIES_PC
+/* The PC build reads it in the module's retail image (pinned by name): a gated module keeps no data of its own. */
+extern CreditsLine gCredits_aLines[2];
+#else
 CreditsLine gCredits_aLines[2];
+#endif
 
 #ifdef VERSION_JAPAN
 /* The Japanese package draws its rows from glyph bitmaps in VRAM, so it

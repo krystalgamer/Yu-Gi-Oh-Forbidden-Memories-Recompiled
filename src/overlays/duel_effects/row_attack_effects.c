@@ -18,10 +18,15 @@
 
 const VECTOR gDuelEffect_RowStrikeInitialScale = { ONE, ONE, ONE, 0 };
 
+#ifdef MEMORIES_PC
+/* The PC build reads it in the module's retail image (pinned by name): a gated module keeps no data of its own. */
+extern DuelEffect16Config gDuelEffect_RowStrikeConfig;
+#else
 DuelEffect16Config gDuelEffect_RowStrikeConfig = {
     { 255, 240, 160, 0 }, { 16, 8, 4, 2 }, 64, 32, { 24, 12, 2, 1 }, 64, 4,
     { 8, 16, 32 }, 8,
 };
+#endif
 
 void DuelEffect_RunRowStrike(void *buffer, s32 phase)
 {

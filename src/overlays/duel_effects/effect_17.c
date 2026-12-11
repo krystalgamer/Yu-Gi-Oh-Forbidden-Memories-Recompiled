@@ -17,10 +17,15 @@
 
 const VECTOR gDuelEffect_BoardDestructionInitialScale = { ONE, ONE, ONE, 0 };
 
+#ifdef MEMORIES_PC
+/* The PC build reads it in the module's retail image (pinned by name): a gated module keeps no data of its own. */
+extern DuelEffect17Config gDuelEffect_BoardDestructionConfigs[2];
+#else
 DuelEffect17Config gDuelEffect_BoardDestructionConfigs[2] = {
     { { 96, 128, 96 }, { 192, 255, 192 }, 160, 64, 64, 8, 0 },
     { { 128, 64, 64 }, { 255, 160, 160 }, 80, 96, 96, 16, 1 },
 };
+#endif
 
 void DuelEffect_RunBoardDestruction(void *buffer, s32 phase)
 {
