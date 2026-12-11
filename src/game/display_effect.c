@@ -53,7 +53,7 @@ void DisplayEffect_ResetRecordState(MenuRecord *record)
         (rand() & DISPLAY_EFFECT_DELAY_MASK) + DISPLAY_EFFECT_DELAY_BASE;
 }
 
-void DisplayEffect_ReleaseObjectRow(DisplayObject **objects)
+void DisplayEffect_ReleaseObjectRow(DisplayObject *G32 *objects)
 {
     s32 i;
 
@@ -244,7 +244,7 @@ s32 DisplayEffect_BuildResourceObjects(
     return 1;
 }
 
-void DisplayEffect_SetObjectRowBlend(DisplayObject **objects, u32 attribute, s32 depth_offset)
+void DisplayEffect_SetObjectRowBlend(DisplayObject *G32 *objects, u32 attribute, s32 depth_offset)
 {
     DisplayObject *e;
     s8 c;
@@ -411,7 +411,7 @@ void DisplayEffect_UpdateResourceAcquisition(MenuRecord *a)
 #endif
 
 void DisplayPositionGroup_SetChildPositions(
-    DisplayObject **children,
+    DisplayObject *G32 *children,
     s16 x,
     s16 y
 )
@@ -491,7 +491,7 @@ void DisplayEffect_UpdatePositionTween(MenuRecord *p)
 void DisplayEffect_FadeInRecord(MenuRecord *p) {
     DisplayObject *first;
     DisplayObject *G32 *row;
-    DisplayObject **cell;
+    DisplayObject *G32 *cell;
     s32 depth;
     s32 resource_index;
     s32 level;

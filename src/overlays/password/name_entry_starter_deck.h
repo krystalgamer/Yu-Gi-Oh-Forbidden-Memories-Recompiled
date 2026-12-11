@@ -12,7 +12,7 @@
 extern NameEntryStarterDeckPool
     gNameEntry_aStarterDeckPools[NAME_ENTRY_STARTER_DECK_POOL_COUNT];
 extern NameEntryStarterDeckPool
-    *G32 gNameEntry_apStarterDeckPools[NAME_ENTRY_STARTER_DECK_POOL_POINTER_COUNT];
+    *gNameEntry_apStarterDeckPools[NAME_ENTRY_STARTER_DECK_POOL_POINTER_COUNT];
 
 /* NameEntry_BuildStarterDeck keeps a u16 cursor after selecting a typed pool:
  * it starts at draw_count and advances to weights with `entry++`, which the

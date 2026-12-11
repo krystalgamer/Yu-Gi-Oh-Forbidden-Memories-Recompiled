@@ -12753,7 +12753,7 @@ s32 Duel_SelectEquipPair(void) {
     DuelCardRecord *targets[DUEL_FIELD_ROW_SIZE + 1];
     DuelCardRecord *equips[DUEL_FIELD_ROW_SIZE + 1];
     DuelCardRecord **target_entry;
-    DuelCardRecord *G32 *equip_entry;
+    DuelCardRecord **equip_entry;
     DuelCardRecord *equip;
     DuelCardRecord *target;
     s32 free_slot;
@@ -12764,7 +12764,7 @@ s32 Duel_SelectEquipPair(void) {
         Duel_CollectFieldCardsByType(targets, DUEL_FIELD_ROW_SIZE, -1);
         equip = equips[0];
         if (equip != 0) {
-            equip_entry = equips;
+            equip_entry = (DuelCardRecord **)equips; /* host locals, not guest storage */
             do {
                 target = targets[0];
                 if (target != 0) {
@@ -12796,7 +12796,7 @@ s32 Duel_SelectEquipPair(void) {
         Duel_CollectFieldCardsBelowType(targets, 0, CARD_TYPE_MAGIC);
         equip = equips[0];
         if (equip != 0) {
-            equip_entry = equips;
+            equip_entry = (DuelCardRecord **)equips;
             do {
                 target = targets[0];
                 if (target != 0) {

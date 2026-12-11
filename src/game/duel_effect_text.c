@@ -3213,7 +3213,7 @@ void Text_SetOutputLimit(DuelEffectChannel *object)
 #endif
 }
 
-u8 **Text_PushStagedString(DuelEffectChannel *channel) {
+u8 *G32 *Text_PushStagedString(DuelEffectChannel *channel) {
     DuelEffectChannel *stream_channel = channel;
 #ifdef VERSION_JAPAN
     s32 string_id = (s16)gText_StagedStringId;

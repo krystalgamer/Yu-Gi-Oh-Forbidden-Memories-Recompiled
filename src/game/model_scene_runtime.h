@@ -175,7 +175,7 @@ typedef struct ModelPrimitiveGroup {
 void Model_RemapPrimitiveHandlers(
     s32 (*fn)(s32),
     ModelHandlerRunEntry *entry,
-    void **arg2,
+    void *G32 *arg2,
     s32 count
 );
 

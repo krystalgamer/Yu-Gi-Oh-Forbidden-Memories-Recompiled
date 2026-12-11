@@ -63,6 +63,6 @@ extern DisplayObjectWorkSlots gDisplayObject_apWorkSlots;
 /* Copies the five slot pointers and appends a null terminator, the same list
  * shape Duel_CollectFieldRowCardObjects and Duel_CollectMatchingFieldCardObjects
  * produce. */
-void DisplayObject_CopyWorkSlots(DisplayObject **destination);
+void DisplayObject_CopyWorkSlots(DisplayObject *G32 *destination);
 
 #endif

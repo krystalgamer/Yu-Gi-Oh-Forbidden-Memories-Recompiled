@@ -36,7 +36,7 @@ extern u8 gFreeDuel_bReturnFlags;
 void FreeDuel_Init(DuelistPortrait *src);
 
 void FreeDuel_PlaceCursor(DisplayObject *w, s32 arm);
-DisplayObject **FreeDuel_GetSparkleSlot(void);
+DisplayObject *G32 *FreeDuel_GetSparkleSlot(void);
 DisplayObject *FreeDuel_SpawnSparkle(void);
 void FreeDuel_UpdateScrollbar(void);
 void FreeDuel_UpdateCursorTween(void);

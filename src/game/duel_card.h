@@ -100,7 +100,7 @@ extern DuelCardRecord gDuel_aCardRecords[];
  * Six entries are always enough: five addresses plus the terminator. Both
  * traced overlay call sites pass a nonzero back_row, so the front row has no
  * traced caller; notes/duel-card-record.md records them. */
-void Duel_CollectFieldRowCardObjects(struct DisplayObject **output, s32 back_row);
+void Duel_CollectFieldRowCardObjects(struct DisplayObject *G32 *output, s32 back_row);
 /* Writes a zero-terminated list of occupied cards' object addresses.
  * Negative selectors scan both sides. Other selectors scan the front row of
  * the side gDuel_bActiveSide does not select: 0..20 match the object's 0x68 card
@@ -112,7 +112,7 @@ void Duel_CollectFieldRowCardObjects(struct DisplayObject **output, s32 back_row
  * unsplit duel overlay and share one fixed output buffer at 0x8015B838, whose
  * 0x58 zero bytes of room match that 21-word worst case;
  * notes/duel-card-record.md records them. */
-void Duel_CollectMatchingFieldCardObjects(struct DisplayObject **output, s32 selector);
+void Duel_CollectMatchingFieldCardObjects(struct DisplayObject *G32 *output, s32 selector);
 
 /* Packed per-card attribute word, indexed by card id minus one. Callers
  * unpack it with CARD_STAT_TYPE_SHIFT / CARD_STAT_TYPE_MASK for the card

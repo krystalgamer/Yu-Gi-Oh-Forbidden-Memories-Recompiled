@@ -583,7 +583,7 @@ void Model_SetSlotRootTransform(ModelSlot *slot_state, int translation_x, int tr
 
 #include "model_handler_registry.h"
 
-void Model_RemapPrimitiveHandlers(s32 (*remap_handler)(s32), ModelHandlerRunEntry *descriptor, void **arg2,
+void Model_RemapPrimitiveHandlers(s32 (*remap_handler)(s32), ModelHandlerRunEntry *descriptor, void *G32 *arg2,
                    s32 descriptor_count)
 {
     s32 remaining_descriptors;

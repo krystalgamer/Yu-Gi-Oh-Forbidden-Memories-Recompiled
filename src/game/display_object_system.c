@@ -1441,7 +1441,7 @@ void DisplayObjectStream_ReadNextCommand(
     if (op >= 0xF0) {
         table = gDisplayObjectStream_apfnCommandHandlers;
         do {
-            if (CALL32(s32 (*)(DisplayObjectStreamState *, const u8 *), table[op ^ 0xFF])(object, p) == -1) {
+            if (CALL32(s32 (*)(DisplayObject *, const u8 *), table[op ^ 0xFF])(object, p) == -1) {
                 return;
             }
             p = object->field_50.current + (u16)object->field_58.stream.command_offset;

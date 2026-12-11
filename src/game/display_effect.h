@@ -18,7 +18,7 @@ s32 DisplayEffect_MarkInitialized(MenuRecord *record);
 /* Partial state/position/delay reset, with one RNG call on every invocation. */
 void DisplayEffect_ResetRecordState(MenuRecord *record);
 /* Exactly three addressable slots, released and nulled from index 2 to 0. */
-void DisplayEffect_ReleaseObjectRow(struct DisplayObject **objects);
+void DisplayEffect_ReleaseObjectRow(struct DisplayObject *G32 *objects);
 /* Deactivate the fixed record and clear only its three primary object slots.
  * This does not free arena storage, clear the step or reset shared selectors. */
 void DisplayEffect_ReleaseRecord(MenuRecord *record);
@@ -82,7 +82,7 @@ int DisplayEffect_HasResourceEntry(
 /* Exactly three nullable slots, descending. Replaces blend bits, narrows
  * depth to s8 and adjusts CLUT y; zero retains GsALON, restores neutral RGB
  * and decrements CLUT y rather than selecting an opaque/idempotent mode. */
-void DisplayEffect_SetObjectRowBlend(DisplayObject **objects, u32 attribute, s32 depth_offset);
+void DisplayEffect_SetObjectRowBlend(DisplayObject *G32 *objects, u32 attribute, s32 depth_offset);
 
 #define DISPLAY_EFFECT_VRAM_SLOT_COUNT 5
 
@@ -157,7 +157,7 @@ void DisplayEffect_UpdatePositionTween(MenuRecord *record);
  * MenuRecord grid row, walking it from index 2 down to 0. Fewer than three
  * objects is normal rather than an error. */
 void DisplayPositionGroup_SetChildPositions(
-    struct DisplayObject **children,
+    struct DisplayObject *G32 *children,
     s16 x,
     s16 y
 );

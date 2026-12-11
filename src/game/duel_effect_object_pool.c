@@ -661,7 +661,7 @@ s32 Duel_CheckRitual(DuelRitualResult *out, s32 ritualId)
     return p[DUEL_RITUAL_TRIBUTE_COUNT];
 }
 
-void Duel_CollectFieldRowCardObjects(DisplayObject **output, s32 back_row)
+void Duel_CollectFieldRowCardObjects(DisplayObject *G32 *output, s32 back_row)
 {
     s32 base =
         gDuel_bActiveSide ? DUEL_FIELD_ROW_SIZE : DUEL_FIELD_SIDE_GRID_SLOT_COUNT;
@@ -680,7 +680,7 @@ void Duel_CollectFieldRowCardObjects(DisplayObject **output, s32 back_row)
     *output = 0;
 }
 
-void Duel_CollectMatchingFieldCardObjects(DisplayObject **output, s32 selector)
+void Duel_CollectMatchingFieldCardObjects(DisplayObject *G32 *output, s32 selector)
 {
     DuelCardRecord *entry;
     s32 base;
@@ -727,7 +727,7 @@ void Duel_CollectMatchingFieldCardObjects(DisplayObject **output, s32 selector)
     *output = 0;
 }
 
-void DisplayObject_CopyWorkSlots(DisplayObject **destination)
+void DisplayObject_CopyWorkSlots(DisplayObject *G32 *destination)
 {
     s32 i;
     DisplayObject *G32 *source;

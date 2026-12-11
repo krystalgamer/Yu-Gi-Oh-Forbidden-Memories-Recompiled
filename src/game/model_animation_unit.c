@@ -40,7 +40,7 @@ void Model_LinkSlotAnimationUnit(GsTYPEUNIT *object, ModelSlot *entry)
     /* animation_sequences mirrors GsSEQ as ModelSlotPart (model.h), and the
        SDK's GsTYPEUNIT.ptr is unsigned long * where GsLinkAnim takes u32 *. */
     linked_sequence_count = GsLinkAnim(
-        (GsSEQ **)&entry->animation_sequences[entry->animation_sequence_count],
+        (GsSEQ *G32 *)&entry->animation_sequences[entry->animation_sequence_count],
         (u32 *)object->ptr
     );
     if (GsScanAnim((u32 *)object->ptr, 0)) {

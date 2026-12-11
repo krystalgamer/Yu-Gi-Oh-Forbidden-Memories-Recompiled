@@ -598,7 +598,7 @@ void FreeDuel_Init(DuelistPortrait *src)
 #undef FREE_DUEL_INIT_FIRST_ICON_PALETTE_Y
 #undef FREE_DUEL_INIT_SECOND_ICON_PALETTE_Y
 
-DisplayObject **FreeDuel_GetSparkleSlot(void)
+DisplayObject *G32 *FreeDuel_GetSparkleSlot(void)
 {
     s32 i;
 
