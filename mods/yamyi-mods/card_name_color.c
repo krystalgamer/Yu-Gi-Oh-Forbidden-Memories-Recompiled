@@ -49,6 +49,8 @@
 #include "psyq/libgpu.h"
 #include "game/duel_effect_states.h"
 #include "game/duel_effect_text.h"
+#include "game/main_mode_runners.h"
+#include "game/library_graphics.h"
 #include "pc/mods/modapi.h"
 
 #include <ctype.h>
@@ -1003,8 +1005,7 @@ enum { TABLES_POOL_DECK, TABLES_POOL_POW };
 
 const unsigned short *Tables_PoolFor(int duelist, int pool,
                                      const unsigned short *retail);
-extern u8 gMain_bActiveModeState[];
-extern u8 gLibrary_State[];
+
 void Library_UpdateScreen(void);
 s32 Library_GetGridCursorCardId(u8 *state);
 /* Bit 0x80 is whether the grid draws the card's cell at all (Library_DrawCardGrid),
@@ -1157,7 +1158,7 @@ static void build_rows(int id)
  * so the panel cannot outlive the screen or blink out under one. */
 static int cursor_card(void)
 {
-    const unsigned mode = gMain_bActiveModeState[0];
+    const unsigned mode = gMain_bActiveModeState;
     int id;
 
     if (!opt_drops)
@@ -1165,14 +1166,14 @@ static int cursor_card(void)
     if ((mode & MAIN_MODE_MASK) != MAIN_MODE_LIBRARY ||
         (mode & MAIN_MODE_ENTERED) == 0)
         return 0;
-    if ((gLibrary_State[0] & 0xF) != LIBRARY_GRID)
+    if ((((u8 *)&gLibrary_State)[0] & 0xF) != LIBRARY_GRID)
         return 0;
-    id = (int)Library_GetGridCursorCardId(gLibrary_State);
+    id = (int)Library_GetGridCursorCardId((u8 *)&gLibrary_State);
     if (id < 1 || id > gCard_nCount)
         return 0;
     /* Nothing is said about a card the Library itself does not show yet: the
      * panel would be telling the player what is in a cell they cannot see. */
-    if ((Library_GetCardFlags(gLibrary_State, id) & 0x80) == 0)
+    if ((Library_GetCardFlags((unsigned char *)&gLibrary_State, id) & 0x80) == 0)
         return 0;
     return id;
 }
