@@ -218,13 +218,26 @@ FIXED_MEMORY = {
 }
 
 
+# The model polygon drivers upstream writes as C for the MIPS build only: GCC
+# output that tools/project/asm_massage.py rewrites into the hand-written
+# originals (the .massage folders beside them), over the GTE's registers. The
+# port's native forms are src/pc/overrides/model_polygon_drivers.c, under the
+# same names, so these units are not compiled for a host.
+MIPS_ONLY_UNITS = {
+    "src/game/polygon_renderers.c",
+    "src/game/shared_polygon_renderers.c",
+    "src/game/wireframe_renderers.c",
+}
+
+
 def game_sources():
     """Return the shared resident and overlay inventory for every target."""
     groups = {
         "resident": sorted(
-            path.relative_to(ROOT).as_posix()
+            unit
             for directory in ("src/game", "src/pc/game")
-            for path in (ROOT / directory).glob("*.c")
+            for unit in (path.relative_to(ROOT).as_posix() for path in (ROOT / directory).glob("*.c"))
+            if unit not in MIPS_ONLY_UNITS
         )
     }
     groups.update(
