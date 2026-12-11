@@ -37,7 +37,7 @@ int Glyphs_Base(int code);
  * added letter's is its retail letter's), and for ':', which that font
  * lacks, one that is not 0, so that the glyph is kept and drawn. */
 int Glyphs_TinyIndex(uint32_t word);
-/* For func_80035E20: if `sjis` is an added letter's or ':', where its 8x8
+/* For TextBox_DrawEntries: if `sjis` is an added letter's or ':', where its 8x8
  * picture is (as Glyphs_Cell), made from the 8x8 font in VRAM the first
  * time. Returns 0 for any other glyph, which the font has as it is. */
 int Glyphs_TinyCell(uint32_t sjis, int *tpage, int *u, int *v);
@@ -46,7 +46,7 @@ int Glyphs_TinyCell(uint32_t sjis, int *tpage, int *u, int *v);
  * its plain one; anything else as its character. */
 uint32_t Glyphs_SortCharacter(int code);
 
-/* For func_80035E20: if `sjis` is an added glyph's, where its picture is
+/* For TextBox_DrawEntries: if `sjis` is an added glyph's, where its picture is
  * (texture page with the bank's bits, and u, v in it) for the small
  * (8x12) or large (16x16) font, made from the retail font on `font_page`
  * the first time. Returns 0 for a retail glyph. */

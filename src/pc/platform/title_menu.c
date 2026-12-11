@@ -167,7 +167,7 @@ static void cursor_to_entry(int id)
     run.cursor[menu] = row < 0 ? 0 : row;
 }
 
-/* A slide has begun (MainMenu_StartFrontendEntryTransition, D_80184596
+/* A slide has begun (MainMenu_StartFrontendEntryTransition, gMainMenu_bTransitionMode
  * in or out): where each item drawn here goes, from and to. */
 static void begin_slide(int menu)
 {
@@ -308,7 +308,7 @@ static int choose(int menu, int item)
         if (menu == 0 && (!config()->press_start || config()->layers[2].hidden)) {
             SD_SEPlay(SE_BUZZ, 0xFF, 0);
         } else {
-            /* The game's own way back (frontend_update.c, D_80184595): the
+            /* The game's own way back (frontend_update.c, gMainMenu_bBackRequested): the
              * second menu to the first, the first to PUSH START BUTTON. */
             SD_SEPlay(SE_BACK, 0xFF, 0);
             gMain_bMenuID = (u8)base_of(menu);

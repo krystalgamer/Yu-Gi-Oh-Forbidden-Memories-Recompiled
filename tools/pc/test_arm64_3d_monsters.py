@@ -83,12 +83,12 @@ def main():
             assert game.u16(0x800F284C) < 512, 'camera did not return above the field'
             pictures.append(game.shot('terrain.png').read_bytes())
             if args.stress:
-                original = game.peek('D_801A7AD8', 30 * 28)
+                original = game.peek('gDuel_aCardRecords', 30 * 28)
                 scene_pictures = {}
                 timings = []
                 for count in (1, 3, 4, 5, 10):
                     cards = STRESS_CARDS[:count]
-                    game.poke('D_801A7AD8', field_records(original, cards, STRESS_SLOTS[:count]))
+                    game.poke('gDuel_aCardRecords', field_records(original, cards, STRESS_SLOTS[:count]))
                     log_start = (folder / 'game.log').stat().st_size
                     game.step(30)  # exclude initial disc reads from the steady measurement
                     if enabled:
@@ -115,7 +115,7 @@ def main():
                 # Both runs advance the same scenes and VBlanks. These checks
                 # follow all timing batches so they do not warm the model cache.
                 for card in STRESS_CARDS:
-                    game.poke('D_801A7AD8', field_records(original, (card,), (7,)))
+                    game.poke('gDuel_aCardRecords', field_records(original, (card,), (7,)))
                     game.step(30)
                     scene_pictures[f'model-{card}'] = game.shot(f'model-{card}.png').read_bytes()
                 stress_pictures[enabled] = scene_pictures

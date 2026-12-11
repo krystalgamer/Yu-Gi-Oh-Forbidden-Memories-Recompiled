@@ -33,7 +33,7 @@ PARTS = (
     ("library", "Library icon", ("library_icon",), (0, 0, 24, 32), False, False),
     ("digits", "Digit strip", ("digits", "image"), (0, 0, 10, 12), False, False),
     ("title", "Card name", ("title",), (12, 14, 96, 14), True, False),
-    # With no ``art`` object, func_80028B08 keeps the retail artwork quad:
+    # With no ``art`` object, CardPreview_DrawDetailPanel keeps the retail artwork quad:
     # +0x13,+0x32 and 0x66×0x60.  A custom rectangle is full-bleed only and
     # is therefore an opt-in, not this editor's default.
     ("art", "Artwork", ("art",), (19, 50, 102, 96), True, True),

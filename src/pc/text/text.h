@@ -21,7 +21,7 @@ void Text_SortCards(void);
 /* The text for string `id`: a mod's, else `retail`. */
 const unsigned char *Text_Resolve(int id, const unsigned char *retail);
 
-/* A menu with choices is laid out in one go: func_80039794 steps its text
+/* A menu with choices is laid out in one go: TextBox_UpdateChannels steps its text
  * with no frame in between until the last choice line is down. A line
  * wider than the box wraps by itself, and if that row pushes the menu past
  * the box's height first, the text waits for a button that nothing in that

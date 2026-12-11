@@ -1,4 +1,4 @@
-/* Runs the original func_80038898 through the structured LLVM compiler.
+/* Runs the original Text_OpenCampaignMap through the structured LLVM compiler.
  * Full game boot, callbacks, invalid command handling and other globals are
  * deliberately outside this proof. */
 #include "ygo_types.h"
@@ -13,7 +13,7 @@
 #include <stdlib.h>
 
 static MemoriesMemory *memory;
-extern void func_80038898(DuelEffectChannel *object);
+extern void Text_OpenCampaignMap(DuelEffectChannel *object);
 _Static_assert(sizeof(((TextStreamOwner *)0)->streams[0]) == 4, "stored pointer width");
 _Static_assert(offsetof(TextStreamOwner, stream_index) == 0x58, "stream layout");
 _Static_assert(offsetof(DuelEffectChannel, stream_58) == 0x58, "channel layout");
@@ -50,12 +50,12 @@ int main(void)
         TranslatedUnit_Resolve(original_address, 2)[1] = (u8)(0x70 + i);
         TranslatedUnit_Resolve(0x8009B26Cu, 1)[0] = 0xff;
         TranslatedUnit_Resolve(0x8009B363u, 1)[0] = 0xff;
-        func_80038898(channel);
+        Text_OpenCampaignMap(channel);
         assert((uintptr_t)owner->streams[3] == original_address + 1u);
         assert((uintptr_t)owner->streams[2] == 0x80019900u);
         assert(TranslatedUnit_Resolve(0x0009B26Cu, 1)[0] == 5);
         assert(TranslatedUnit_Resolve(0xa009B363u, 1)[0] == 0x20 + i);
-        func_80038898(channel);
+        Text_OpenCampaignMap(channel);
         assert((uintptr_t)owner->streams[3] == original_address + 2u);
         assert(TranslatedUnit_Resolve(0x8009B363u, 1)[0] == 0x70 + i);
     }
@@ -63,6 +63,6 @@ int main(void)
     GuestRuntime_Reset();
 #endif
     free(memory);
-    puts("Real func_80038898: guest stream increment and pinned globals passed (3 aliases)");
+    puts("Real Text_OpenCampaignMap: guest stream increment and pinned globals passed (3 aliases)");
     return 0;
 }

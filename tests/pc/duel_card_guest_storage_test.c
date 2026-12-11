@@ -11,11 +11,11 @@ u8 *Duel_SetupCardRecord(s32 slot, s32 id) {
     assert((slot == 2 || slot == 0x82) && id == 77);
     return (u8 *)(uintptr_t)0x801a7b10;
 }
-DuelCardDisplayObject *func_80024C1C(s32 id, s32 x, s32 y) {
+DuelCardDisplayObject *Duel_CreateFieldCardObject(s32 id, s32 x, s32 y) {
     assert(id == 123 && x == -40 && y == 82); calls++;
     return (DuelCardDisplayObject *)(uintptr_t)0x801b1000;
 }
-extern void func_80024D34(s32, s32);
+extern void Duel_SetupFieldCardFromDeck(s32, s32);
 int main(void) {
     MemoriesMemory *m = calloc(1, sizeof(*m)); assert(m && !GuestRuntime_Bind(m));
     u8 *slot = Memories_Resolve(m, 0x801a7b10, 28, 4);
@@ -28,7 +28,7 @@ int main(void) {
         s16 *position = Memories_Resolve(m, 0x800908a0 + 4*index, 4, 2);
         position[0] = -40; position[1] = 82;
         Memories_WriteLE32(slot+4, 0x801b2000);
-        func_80024D34(side ? 0x82 : 2, 77);
+        Duel_SetupFieldCardFromDeck(side ? 0x82 : 2, 77);
         assert(Memories_ReadLE32(slot) == 0x801b1000);
         assert(Memories_ReadLE32(slot+4) == 0x801b2000);
         assert(obj->card_index == index);

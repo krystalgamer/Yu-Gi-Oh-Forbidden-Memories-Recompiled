@@ -4,7 +4,7 @@
 #include <assert.h>
 #include <stdlib.h>
 #include <stdio.h>
-unsigned char D_8009B261;
+unsigned char gDuelEffect_bRequestFinished;
 static int calls;
 static DuelEffectRequest *wanted;
 unsigned Memories_PresentedFrames(void){return 0;}
@@ -17,5 +17,5 @@ void duel_effects__func_80146258(int id,int phase,void*buffer,DuelEffectRequest*
 {
  assert(id==-7 && phase==-123 && (uintptr_t)buffer==0x80018000u && request==wanted);calls++;
 }
-extern void func_801462B0(short,short,int,DuelEffectRequest*);
-int main(void){DuelEffectRequest request={0};wanted=&request;func_801462B0(-7,-123,(int)0x80018000u,&request);assert(calls==1);puts("Exact effect import ABI delegates to real retail-verification gate");}
+extern void DuelEffect_DispatchRequest(short,short,int,DuelEffectRequest*);
+int main(void){DuelEffectRequest request={0};wanted=&request;DuelEffect_DispatchRequest(-7,-123,(int)0x80018000u,&request);assert(calls==1);puts("Exact effect import ABI delegates to real retail-verification gate");}

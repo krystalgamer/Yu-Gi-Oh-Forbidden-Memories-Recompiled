@@ -66,7 +66,7 @@ def spell_run(executable, out, retail, converted, hard_mode):
             game.goto("duel", opponent=opponent, deck=[5, 4, 6, 7, 8, 9, 10])
             game.duel_ready(before_deal=lambda g: g.arrange_deck(0, [5, 4, 6, 7, 8]))
             # Give healing a reason to activate and removal a real target.
-            game.poke(game.address("D_800E9FF0") + SIDE_SIZE + 0x12, struct.pack("<HH", 4000, 4000))
+            game.poke(game.address("gDuel_aSideStates") + SIDE_SIZE + 0x12, struct.pack("<HH", 4000, 4000))
             game.play_card(0, face_up=True)
             assert game.decks()[1] == [cid] * 40, game.decks()[1]
             game.end_turn()

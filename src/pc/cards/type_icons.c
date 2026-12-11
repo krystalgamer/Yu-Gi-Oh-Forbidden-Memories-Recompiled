@@ -32,7 +32,7 @@ static unsigned retry_clock, failed_at[TYPE_LIMIT], hd_failed_at[TYPE_LIMIT];
 static unsigned char hd_made[TYPE_LIMIT], hd_tried[TYPE_LIMIT];
 static unsigned pending;
 
-/* func_80037DA4 marks the icon it is about to add with the card's real
+/* Text_ExpandSelectedCardInfo marks the icon it is about to add with the card's real
  * type, the way Stars_MarkIcon does for a guardian star; DuelEffect_AppendEntry
  * takes the mark into the entry's otherwise-unused code as TYPE_ICON_CODE |
  * (type - 24), or 0 where the disc's own icon stands (type_icons.h). */

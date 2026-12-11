@@ -11,9 +11,9 @@ WIDE_WORDS = {
     'OpenEvent', 'CloseEvent', 'EnableEvent',
     'DisableEvent', 'TestEvent', 'SetRCnt', 'GetRCnt', 'StartRCnt', 'StopRCnt',
     'SetMem', 'InitPAD', 'ChangeClearPAD', 'Krom2RawAdd',
-    'Model_QueueTintRequest', 'Model_QueueTintRequestForParts', 'func_80059AF8',
+    'Model_QueueTintRequest', 'Model_QueueTintRequestForParts', 'Model_QueueTintRequestForAllParts',
 }
-COLOR_WORDS = {'Model_QueueTintRequest', 'Model_QueueTintRequestForParts', 'func_80059AF8'}
+COLOR_WORDS = {'Model_QueueTintRequest', 'Model_QueueTintRequestForParts', 'Model_QueueTintRequestForAllParts'}
 UNSIGNED_LONG_FIRST = {'OpenEvent', 'SetRCnt', 'GetRCnt', 'StartRCnt', 'StopRCnt'}
 VARIADIC_WORDS = {'Model_SetSlotProperties', 'Model_QueueTintRequestForParts', 'FntPrint'}
 

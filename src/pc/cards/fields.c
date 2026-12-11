@@ -174,7 +174,7 @@ void Fields_Start(int field)
     Fields_Activate(field);
     active_pending = 0;
 }
-/* func_80024DC8 (a new duel's common setup, every entry point) calls this
+/* Main_StartDuel (a new duel's common setup, every entry point) calls this
  * the moment it resets gDuel_bTerrain: the field bank otherwise has no
  * signal that a new duel even started, and active_field would carry a
  * previous duel's field (even its id, were a later mod to reuse it).

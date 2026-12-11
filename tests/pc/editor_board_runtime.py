@@ -256,7 +256,7 @@ def start_duel(g, terrain, deck, hand=None):
     """A duel against OPPONENT on `terrain` (gDuel_bTerrain set while the
     deck screen shows, before the duel's package is read)."""
     g.goto("duel", opponent=OPPONENT, deck=deck)
-    g.wait_until(lambda g: g.u8("D_8009B26E") == 0x80, 3000, what="the deck screen")
+    g.wait_until(lambda g: g.u8("gMain_bModeRunnerStep") == 0x80, 3000, what="the deck screen")
     g.poke("gDuel_bTerrain", bytes([terrain]))
     g.duel_ready(before_deal=(lambda g: g.arrange_deck(0, hand)) if hand else None)
 
@@ -270,9 +270,9 @@ def starts(executable, out, mods, shots, scale, mod_on):
     with game(executable, out, mods, f"starts-{tag}", mod_on, scale) as g:
         for terrain, name in ((0, "normal"), (1, "forest"), (2, "wasteland")):
             g.goto("duel", opponent=OPPONENT, deck=list(range(1 + terrain, 41 + terrain)))
-            g.wait_until(lambda g: g.u8("D_8009B26E") == 0x80, 3000, what="the deck screen")
+            g.wait_until(lambda g: g.u8("gMain_bModeRunnerStep") == 0x80, 3000, what="the deck screen")
             g.poke("gDuel_bTerrain", bytes([terrain]))
-            g.press_until(lambda g: g.u8("D_8009B26E") != 0x80, "circle", every=60, timeout=3000, what="the field")
+            g.press_until(lambda g: g.u8("gMain_bModeRunnerStep") != 0x80, "circle", every=60, timeout=3000, what="the field")
             # The last duel's hand stays in memory until this one starts (Game.duel_ready).
             g.wait_until(lambda g: g.phase() == DUEL_PHASES["startup"] and
                          all(slot < 0 for slot in g.duel()[0]["hand_slots"]), 3000, what="the duel's start")
@@ -433,7 +433,7 @@ def same_without(executable, out, mods):
             for i in range(60):
                 g.step(30)
                 hashes.append(g.hash())
-                if g.u32("D_80184558"):
+                if g.u32("gMainMenu_pTitleLogo"):
                     break
                 if i % 4 == 3:
                     g.press("start")

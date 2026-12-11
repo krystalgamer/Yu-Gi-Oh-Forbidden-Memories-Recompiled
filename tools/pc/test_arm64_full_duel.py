@@ -49,13 +49,13 @@ FIELD_ACTION_STATE = 0x8009B174
 def attack_normal_field(game, session, *, animated):
     # The retail field handler rejects attacks on the opening turn and while
     # Swords of Revealing Light is active (DuelSideState + 0x19).
-    if game.u16("D_8009B16C") & 0x1000 or game.peek("D_800E9FF0", 0x20)[0x19]:
+    if game.u16("gDuel_wOutcomeFlags") & 0x1000 or game.peek("gDuel_aSideStates", 0x20)[0x19]:
         return
     for column in range(5):
         if session.over(game) or game.turn() != 0:
             return
         records = dict(zip(MONSTER_RECORDS, game.duel()[0]["monsters"]))
-        record = game.peek("D_800907D8", 20)[10 + column]
+        record = game.peek("gDuel_abFieldGridCardRecordIndices", 20)[10 + column]
         monster = records.get(record)
         if not monster or monster["used_this_turn"] or monster["defense_position"]:
             continue

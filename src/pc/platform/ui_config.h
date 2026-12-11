@@ -43,7 +43,7 @@ typedef struct {
 
 /* The card bar's parts, in "ui"."duel"."card_bar" (UiConfig_PartNames):
  * the words, numbers and icons the game writes over the bar as one text
- * (func_80023144), each moved within the bar, colored or hidden as it is
+ * (DuelField_CreateCardInfoTextBox), each moved within the bar, colored or hidden as it is
  * drawn (duel_ui.c). Places are from where the game puts them, in the
  * game's pixels. */
 enum {

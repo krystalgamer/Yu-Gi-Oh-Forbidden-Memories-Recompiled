@@ -5,12 +5,12 @@
 #include <assert.h>
 #include <stdlib.h>
 #include <stdio.h>
-extern void func_8004D58C(s32, u8 *);
-extern s32 func_8004D134(s32, u16 *, u8 *, s32 *, s32 *);
+extern void Model_ResetSlotAnimationTables(s32, u8 *);
+extern s32 tent_Model_RebaseTexturedPrimitives(s32, u16 *, u8 *, s32 *, s32 *);
 extern int GsLinkAnim(u32 *G32 *, u32 *);
 static unsigned driver_calls;
 void GsU_00000000(void) { driver_calls++; }
-void *func_800603DC(u32 type) { assert(type == 0x02000000); return GsU_00000000; }
+void *Model_GetImagePrimitiveHandler(u32 type) { assert(type == 0x02000000); return GsU_00000000; }
 int DrawSync(int mode) { assert(!mode); return 0; }
 /* What a mod's model is checked by (src/pc/cards/battle_models.h): nothing here. */
 void BattleModels_Page(unsigned authored) { (void)authored; }
@@ -30,14 +30,14 @@ int main(void) {
     Memories_WriteLE32(section + 16, 0x801b0500);
     Memories_WriteLE32(flags, 2); Memories_WriteLE32(flags + 4, 0x100); Memories_WriteLE32(flags + 8, 0);
     ModelSlot *slot = (ModelSlot *)area(0x800f2c40, sizeof(ModelSlot));
-    func_8004D58C(0, (u8 *)(uintptr_t)0x801b0000);
+    Model_ResetSlotAnimationTables(0, (u8 *)(uintptr_t)0x801b0000);
     assert((uintptr_t)slot->field_DD8 == 0x801b0400 && (uintptr_t)slot->field_DDC == 0x801b0500);
     assert(slot->field_BEC[0] == 1);
     assert(slot->field_2C8[9][57] == 0xffff && slot->field_750[9].max == 0);
     block[15] = 2;
     Memories_WriteLE32(section + 4, 0x801b0600);
     Memories_WriteLE32(section + 8, 0x801b0700);
-    func_8004D58C(0, (u8 *)(uintptr_t)0x801b0000);
+    Model_ResetSlotAnimationTables(0, (u8 *)(uintptr_t)0x801b0000);
     assert((uintptr_t)slot->field_DE0 == 0x801b0600 && (uintptr_t)slot->field_DE4 == 0x801b0700);
     /* Scratch pointers are adjacent u32 values, as written by GsScanUnit. */
     u8 *scratch = area(0x1f800000, 32), *hdr = area(0x801b0800, 16), *base = area(0x801b0900, 32);
@@ -45,7 +45,7 @@ int main(void) {
     Memories_WriteLE32(scratch + 20, 0x801b0900); Memories_WriteLE32(scratch + 24, 0xdeadbeef);
     hdr[2] = 1; base[12] = 3;
     u16 kind = 9; s32 best = 0, total = 0;
-    assert(func_8004D134(0, &kind, (u8 *)(uintptr_t)0x1f800000, &best, &total) == 1);
+    assert(tent_Model_RebaseTexturedPrimitives(0, &kind, (u8 *)(uintptr_t)0x1f800000, &best, &total) == 1);
     assert(best == 3 && total == 0x20);
     assert(Memories_ReadLE32(hmd + 20) == 0x80100094 && Memories_ReadLE32(scratch + 24) == 0xdeadbeef);
     assert(!GuestRuntime_RegisterFunction(0x80089e20, GsU_00000000));

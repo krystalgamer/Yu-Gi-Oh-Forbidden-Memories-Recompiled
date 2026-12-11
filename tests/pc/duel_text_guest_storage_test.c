@@ -4,8 +4,8 @@
 #include <assert.h>
 #include <stdio.h>
 #include <stdlib.h>
-extern void func_80037DA4(DuelEffectChannel *);
-extern void func_800384E4(DuelEffectChannel *);
+extern void Text_ExpandSelectedCardInfo(DuelEffectChannel *);
+extern void Text_SetFastPrintMode(DuelEffectChannel *);
 /* These branches are deliberately not used by the stream advance case. */
 int Cards_BaseId(int id) { (void)id; abort(); }
 int Cards_Type(int id) { (void)id; abort(); }
@@ -18,7 +18,7 @@ int Stars_NoStarUsed(void) { abort(); }
 void Stars_MarkIcon(int id) { (void)id; abort(); }
 void TypeIcons_MarkIcon(int type) { (void)type; abort(); }
 const u8 *Text_Resolve(int id, const u8 *retail) { (void)id; (void)retail; abort(); }
-void func_80036C14(DuelEffectChannel *p, s32 id) { (void)p; (void)id; abort(); }
+void DuelEffect_AppendEntry(DuelEffectChannel *p, s32 id) { (void)p; (void)id; abort(); }
 /* Color rendering is covered by its own native contract; keep these hooks
  * inert while this test exercises the translated stream pointer updates. */
 void CardTextColors_Apply(DuelEffectChannel *channel, int part, int star)
@@ -33,10 +33,10 @@ int main(void) {
     channel->stream_58 = 0;
     Memories_WriteLE32(words, 0x801b2000); Memories_WriteLE32(words + 4, 0x801b125c);
     stream[0] = 0x10;
-    func_80037DA4((DuelEffectChannel *)(uintptr_t)0x801b1000);
+    Text_ExpandSelectedCardInfo((DuelEffectChannel *)(uintptr_t)0x801b1000);
     assert(Memories_ReadLE32(words) == 0x801b2001 && Memories_ReadLE32(words + 4) == 0x801b125c);
     stream[1] = 1;
-    func_800384E4((DuelEffectChannel *)(uintptr_t)0x801b1000);
+    Text_SetFastPrintMode((DuelEffectChannel *)(uintptr_t)0x801b1000);
     assert(Memories_ReadLE32(words) == 0x801b2002 && Memories_ReadLE32(words + 4) == 0x801b125c);
     assert(channel->flags_34 & 0x1000);
     GuestRuntime_Reset(); free(memory); puts("Real duel text commands advance four-byte streams and preserve adjacent pointers");

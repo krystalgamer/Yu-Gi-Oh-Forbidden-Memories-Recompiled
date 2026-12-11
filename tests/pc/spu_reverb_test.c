@@ -21,7 +21,7 @@
  *  6. Setting a mode zeroes the depth, even in a call that also sets it.
  *
  * `spu_reverb_test exe` instead compares the tables with the retail exe's
- * own (D_80093118, D_80093148) on the disc (MEMORIES_DISC, a raw
+ * own (_spu_rev_startaddr, _spu_rev_param) on the disc (MEMORIES_DISC, a raw
  * 2352-byte-sector image); without one it is skipped (77).
  * `spu_reverb_test print` prints the digests instead of checking them. */
 #include "types.h"

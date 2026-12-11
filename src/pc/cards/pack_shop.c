@@ -1,6 +1,6 @@
 /* The card packs on the Password screen (pack_shop.h, notes/card-packs.md).
  *
- * States past the game's five, in the same machine (D_8016D424's low bits):
+ * States past the game's five, in the same machine (gPassword_wShopState's low bits):
  *
  *   5  LIST     the pack in the digits' panel between ◄ ►, its picture on the
  *               big card, its lines in the message box; ←/→ packs, ↑/↓
@@ -378,7 +378,7 @@ static void add_full_picture(const char *path, const unsigned char *record)
  * game's kind of texture (8 bits a texel through a 256-color palette,
  * entry 0 clear, as the title's pictures are, title_images.c), put in VRAM
  * the Password screen leaves unused, and drawn by the card view's own
- * drawing (func_80028B08) in the place of the card's art, plates and frame,
+ * drawing (CardPreview_DrawDetailPanel) in the place of the card's art, plates and frame,
  * so it turns over as a card does and the card's back stays the card's. At
  * an internal resolution above the console's the PNG itself is drawn
  * (TexturePack_AddMadeSeeThrough).
@@ -405,7 +405,7 @@ typedef struct {
 } Picture;
 static Picture *pictures[PACKS_MAX];
 /* The big card while it shows a picture: its frame and art objects
- * (D_800EA0E8[0]), and the picture in VRAM; nothing when it shows none. */
+ * (gCardPreview_Resources[0]), and the picture in VRAM; nothing when it shows none. */
 static const void *picture_frame, *picture_art;
 static int picture_resident = -1, picture_pending;
 /* A state loaded with pack `picture_rearm`'s picture up: the card's objects

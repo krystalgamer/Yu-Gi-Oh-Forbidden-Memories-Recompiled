@@ -1,6 +1,6 @@
 /* The CPU's view of "combat" monster effects (monster_effects_duel.h:
  * MonsterEffects_AiStats, MonsterEffects_AiBattleEdge), the AI snapshot and
- * the attack search that use it (func_80027DF8, AiScript_FindKiller), and
+ * the attack search that use it (Ai_ExportSideSnapshot, AiScript_FindKiller), and
  * that view held against the battle itself. Compile as 32-bit for the
  * game's display-object layout. */
 #ifdef NDEBUG
@@ -16,16 +16,16 @@
 
 /* The duel's state the effects read. */
 MonsterEffectsState gMonsterEffects;
-DuelCardRecord D_801A7AD8[30];
-DuelSideState D_800E9FF0[2];
-DuelSideState *D_8009B1C8;
-u8 D_8009B1D5, D_8009B1B8, D_800907D8[40];
-u8 *D_8009B22C;
-u16 D_8009B162, gDuel_wSceneStateFlags, gDuel_wCardEffectFlags;
+DuelCardRecord gDuel_aCardRecords[30];
+DuelSideState gDuel_aSideStates[2];
+DuelSideState *gDuel_pActiveSideState;
+u8 gDuel_bActiveSide, gDuel_bSelectedTrapSlot, gDuel_abFieldGridCardRecordIndices[40];
+u8 *gDuel_pActiveFieldGrid;
+u16 gDuel_wDisplayTransitionFlags, gDuel_wSceneStateFlags, gDuel_wCardEffectFlags;
 u8 gDuel_bEffectState, gDuel_bQuitDialogState;
-s16 D_8009B22A;
-DisplayObject *D_800E9EF0[2];
-u16 D_8009B178[2];
+s16 gDuel_wSelectedTrapCardId;
+DisplayObject *gDisplayObject_apWorkSlots[2];
+u16 gDuel_awSavedRecordFlags[2];
 AiActiveCard gDuel_aActiveCards[112];
 DuelDeckCardRecord gDuel_aDeckCardRecords[80];
 DuelCardStagingDeckView D_8015C424_cards;
@@ -79,9 +79,9 @@ static DuelCardDisplayObject card_objects[30];
 static void put(int side, int zone, int card, int face_up)
 {
     int record = side * 15 + 5 + zone;
-    D_801A7AD8[record].object = &card_objects[record];
-    D_801A7AD8[record].card_id = (s16)card;
-    D_801A7AD8[record].flags = DUEL_CARD_FLAG_OCCUPIED | (face_up ? 0 : DUEL_CARD_FLAG_FACE_DOWN);
+    gDuel_aCardRecords[record].object = &card_objects[record];
+    gDuel_aCardRecords[record].card_id = (s16)card;
+    gDuel_aCardRecords[record].flags = DUEL_CARD_FLAG_OCCUPIED | (face_up ? 0 : DUEL_CARD_FLAG_FACE_DOWN);
     gMonsterEffects.card[record] = (short)card;
     gMonsterEffects.face_up[record] = (unsigned char)face_up;
 }
@@ -104,20 +104,20 @@ static MonsterEffect each(MonsterEffect e, int whose, int type)
 static int stats(int attack, int defense) { return defense << 16 | attack; }
 static int ai(int side, int zone, int attack, int defense)
 {
-    return MonsterEffects_AiStats(&D_801A7AD8[side * 15 + 5 + zone], stats(attack, defense));
+    return MonsterEffects_AiStats(&gDuel_aCardRecords[side * 15 + 5 + zone], stats(attack, defense));
 }
 static void setup(void)
 {
     memset(&gMonsterEffects, 0, sizeof(gMonsterEffects));
-    memset(D_801A7AD8, 0, sizeof(D_801A7AD8));
+    memset(gDuel_aCardRecords, 0, sizeof(gDuel_aCardRecords));
     memset(effects, 0, sizeof(effects));
     memset(effect_count, 0, sizeof(effect_count));
     memset(gDuel_aActiveCards, 0, sizeof(gDuel_aActiveCards));
     gMonsterEffects.ready = 1;
     gDuel_wSceneStateFlags = PHASE_FIELD;
-    D_8009B1D5 = CPU;
-    memset(D_800E9FF0, -1, sizeof(D_800E9FF0));     /* no hand */
-    D_800E9FF0[0].deck_draw_cursor = D_800E9FF0[1].deck_draw_cursor = DECK_SIZE;
+    gDuel_bActiveSide = CPU;
+    memset(gDuel_aSideStates, -1, sizeof(gDuel_aSideStates));     /* no hand */
+    gDuel_aSideStates[0].deck_draw_cursor = gDuel_aSideStates[1].deck_draw_cursor = DECK_SIZE;
     types[GIANT] = types[STEER] = types[WARRIOR] = TYPE_WARRIOR;
     types[DRAGON_FOE] = types[WINGED] = types[BABY] = TYPE_DRAGON;
 }
@@ -158,13 +158,13 @@ static void random_duel(void)
             if (!rnd(2)) continue;
             put(side, zone, 1 + rnd(6), rnd(2));
             /* Well inside 0 and the cap: their clamps are the battle's alone. */
-            D_801A7AD8[side * 15 + 5 + zone].attack = (s16)(4000 + rnd(10) * 100);
-            D_801A7AD8[side * 15 + 5 + zone].defense = (s16)(4000 + rnd(10) * 100);
+            gDuel_aCardRecords[side * 15 + 5 + zone].attack = (s16)(4000 + rnd(10) * 100);
+            gDuel_aCardRecords[side * 15 + 5 + zone].defense = (s16)(4000 + rnd(10) * 100);
         }
     }
 }
 
-/* What the CPU works out from the snapshot (func_80027DF8) and the edge, as
+/* What the CPU works out from the snapshot (Ai_ExportSideSnapshot) and the edge, as
  * FindKiller does, against what MonsterEffects_Battle then gives the two. */
 static void preview_against_battle(void)
 {
@@ -174,13 +174,13 @@ static void preview_against_battle(void)
         int a = rnd(DUEL_FIELD_ROW_SIZE), t = rnd(DUEL_FIELD_ROW_SIZE), against_defense = rnd(2);
         int turn = rnd(2), attacker, target, foreseen, packed_a, packed_t, real;
         random_duel();
-        D_8009B1D5 = (u8)turn;
+        gDuel_bActiveSide = (u8)turn;
         attacker = turn * 15 + 5 + a;
         target = (turn ^ 1) * 15 + 5 + t;
-        if (!D_801A7AD8[attacker].card_id || !D_801A7AD8[target].card_id) continue;
-        if (against_defense) D_801A7AD8[target].flags |= DUEL_CARD_FLAG_DEFENSE_POSITION;
-        func_80027DF8(&gDuel_aActiveCards[AI_SLOT_OWN_MONSTER_FIRST], turn);
-        func_80027DF8(&gDuel_aActiveCards[AI_SLOT_OPPONENT_MONSTER_FIRST], turn ^ 1);
+        if (!gDuel_aCardRecords[attacker].card_id || !gDuel_aCardRecords[target].card_id) continue;
+        if (against_defense) gDuel_aCardRecords[target].flags |= DUEL_CARD_FLAG_DEFENSE_POSITION;
+        Ai_ExportSideSnapshot(&gDuel_aActiveCards[AI_SLOT_OWN_MONSTER_FIRST], turn);
+        Ai_ExportSideSnapshot(&gDuel_aActiveCards[AI_SLOT_OPPONENT_MONSTER_FIRST], turn ^ 1);
         foreseen = gDuel_aActiveCards[AI_SLOT_OWN_MONSTER_FIRST + a].attack -
             (against_defense ? gDuel_aActiveCards[AI_SLOT_OPPONENT_MONSTER_FIRST + t].defense
                              : gDuel_aActiveCards[AI_SLOT_OPPONENT_MONSTER_FIRST + t].attack) +
@@ -188,13 +188,13 @@ static void preview_against_battle(void)
                                         against_defense);
         attacker_object.field_6A = (s16)attacker;
         target_object.field_6A = (s16)target;
-        D_800E9EF0[0] = &attacker_object;
-        D_800E9EF0[1] = &target_object;
-        D_8009B178[1] = D_801A7AD8[target].flags;
+        gDisplayObject_apWorkSlots[0] = &attacker_object;
+        gDisplayObject_apWorkSlots[1] = &target_object;
+        gDuel_awSavedRecordFlags[1] = gDuel_aCardRecords[target].flags;
         gDuel_wSceneStateFlags = PHASE_BATTLE;
         MonsterEffects_Battle();
-        packed_a = Duel_CalcCardStats(&D_801A7AD8[attacker]);
-        packed_t = Duel_CalcCardStats(&D_801A7AD8[target]);
+        packed_a = Duel_CalcCardStats(&gDuel_aCardRecords[attacker]);
+        packed_t = Duel_CalcCardStats(&gDuel_aCardRecords[target]);
         real = (packed_a & 0xFFFF) - (against_defense ? packed_t >> 16 : packed_t & 0xFFFF);
         assert(foreseen == real);
         battles++;
@@ -250,7 +250,7 @@ int main(void)
     assert(MonsterEffects_AiBattleEdge(2, 57, 0) == 0);        /* Baby Dragon is no Warrior */
     assert(MonsterEffects_AiBattleEdge(1, 58, 0) == 0 && MonsterEffects_AiBattleEdge(6, 57, 0) == 0);
     /* Seen from the other side's turn the slots swap. */
-    D_8009B1D5 = PLAYER;
+    gDuel_bActiveSide = PLAYER;
     assert(MonsterEffects_AiBattleEdge(2, 56, 0) == 1000 && MonsterEffects_AiBattleEdge(56, 2, 0) == -1000);
 
     /* for_each: counted with both of the battle's monsters face up, as the

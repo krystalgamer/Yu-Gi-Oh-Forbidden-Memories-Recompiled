@@ -1,7 +1,7 @@
 /* Custom artwork for the cards mods add (cards.h, notes/more-cards.md).
  *
  * A card's art record on the disc (7 sectors in WA_MRG.MRG, read by
- * func_80029164) is, in its first 0x3060 bytes:
+ * CardPreview_RequestResourceTransfer) is, in its first 0x3060 bytes:
  *
  *   +0x0000  102 x 96 art, one byte per pixel      (indices 1-255)
  *   +0x2640  its CLUT, 256 BGR555 entries          (entry 0 unused, 0x8000)

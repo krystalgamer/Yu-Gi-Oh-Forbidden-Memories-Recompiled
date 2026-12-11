@@ -29,21 +29,21 @@
  * disturbed:
  *
  * - `Model_LoadMonsterMerge`'s id arithmetic picks the MODEL.MRG record;
- * - the record's seventeen phases are what `func_80056D7C` programs, so its
+ * - the record's seventeen phases are what `Model_LoadMonsterMergeStage` programs, so its
  *   copies are replayed here against this monster's arena instead of the two
  *   fixed duel arenas. The phases that a slot flagged `0x80` skips (the
  *   sequence bank and the 50-sector block) are skipped here too;
  * - the phases that upload to VRAM upload for real, because the palette phase
  *   of the setup below reads them back through the GPU. The duel's pixels are
  *   put back afterwards and the monster's block is kept in its bank;
- * - `func_80056828` then runs the same eleven setup phases the game runs,
- *   including `func_8004CB0C`'s parse of the HMD data in the arena. With the
+ * - `Model_AdvanceSlotLoad` then runs the same eleven setup phases the game runs,
+ *   including `Model_InitSlot`'s parse of the HMD data in the arena. With the
  *   three command words at -1 (which the `0x80` flag leaves behind) no
  *   per-monster control module is ever called, so none is loaded.
  *
- * Drawing is `func_800540B4` and `func_800556E8`, the pair the Library's card
- * model view already drives, with the slot placed by `func_8005A4C4` at the
- * card's own field coordinates (`D_800908A0`, the table the duel projects its
+ * Drawing is `Model_DrawSlot` and `Model_UpdateSlotAnimation`, the pair the Library's card
+ * model view already drives, with the slot placed by `Model_SetSlotRootTransform` at the
+ * card's own field coordinates (`gDuel_aCardSlotGroundPositions`, the table the duel projects its
  * card sprites from).
  */
 #include "types.h"
@@ -99,7 +99,7 @@ extern u32 gGraphics_pPacketWorkCursor;         /* GsSetWorkBase */
 
 /* One monster's private RAM. 96 sectors of model data, then the module
  * destinations the record's phases write and the two data words
- * func_8004CB0C stores in the slot, which is everything the two duel arenas
+ * Model_InitSlot stores in the slot, which is everything the two duel arenas
  * hold for a slot. Mapped where a guest pointer is negative, as PS1 code
  * expects of a real address. */
 #define ARENA_VARIANT 0x30000u
@@ -353,7 +353,7 @@ static const u8 *upload_blocks(const u8 *at, int sectors, int x)
     return at;
 }
 
-/* Replay func_80056D7C's seventeen phases for slot 0 into this monster's
+/* Replay Model_LoadMonsterMergeStage's seventeen phases for slot 0 into this monster's
  * arena. `position` is the record's alternate selector, which chooses between
  * the two stance variants. */
 /* `slot_index` chooses the VRAM column (slot 1's block sits 0x100 to the
@@ -493,7 +493,7 @@ static int load_monster(Monster *monster, int card, int position)
     store_rect(ROW_X, ROW_Y, ROW_W, 1, saved_row);
     run_record(monster, record, position);
 
-    /* func_80056828's first phase takes the payload from the slot-0 arena
+    /* Model_AdvanceSlotLoad's first phase takes the payload from the slot-0 arena
      * word; point it at this monster's. The call is synchronous, so nothing
      * else can see the substitution. */
     payload_base = gRuntime_pSharedWorkBase;
@@ -648,12 +648,12 @@ static u8 *scratch;
 
 /* Sorting a monster into the game's own model ordering table is all the
  * drawing there is: the frame it belongs to has not been sent to the GPU yet.
- * D_800E9D90[2] is the table func_800540B4 uses for slots 0 and 1 (its own
+ * gGraphics_apOrderingTables[2] is the table Model_DrawSlot uses for slots 0 and 1 (its own
  * name for it is D_800E9D98[0], the same word), which the
  * battle presentation draws its duellists into.
  *
  * The field's cards and a model measure depth differently in that table: a
- * card is sorted at a sixteenth of its distance (func_80015EF4), a model's
+ * card is sorted at a sixteenth of its distance (Duel_RenderFieldCard3D), a model's
  * primitives at a quarter of theirs. So the monster is sorted at the model's
  * own depth scale into a table of its own (the scratch area; nothing else is
  * in it), which keeps its parts in the order the battle presentation draws
@@ -741,7 +741,7 @@ static void sort_monster(Monster *monster, GsOT *into, int at)
     if (gGraphics_pPacketWorkCursor - (u32)(uintptr_t)from > monster->packet_bytes) {
         monster->packet_bytes = gGraphics_pPacketWorkCursor - (u32)(uintptr_t)from;
     }
-    entries = TAGS_BYTES / 4; /* func_800540B4 leaves the length at 12 */
+    entries = TAGS_BYTES / 4; /* Model_DrawSlot leaves the length at 12 */
 
     /* The table's entries run from the far end down to entry 0; chain the
      * packets through them, leaving the empty entries out. */
@@ -858,7 +858,7 @@ static int packet_height(const u32 *from, const u32 *to)
 
 /* Where the body sits around the model's own origin. A duel model is built
  * around the point between the two duellists, so slot 0's body stands some
- * 250 units up the field from the origin func_8005A4C4 places, and nothing in
+ * 250 units up the field from the origin Model_SetSlotRootTransform places, and nothing in
  * the record says by how much -- the parts do, once their world matrices are
  * built. y is the feet, which is y at its largest because it grows downwards. */
 static void measure_body(Monster *monster)
@@ -1002,7 +1002,7 @@ static void draw_monster(Monster *monster, int x, int z, int yaw, int share, int
 
 /* With `board` the monsters stay on past FIELD_PITCH, through the tilt up to
  * the field seen from overhead, where a zone or an attack is chosen and the
- * cards are drawn flat on the screen (record flag 0x400, func_80015DFC), and
+ * cards are drawn flat on the screen (record flag 0x400, Duel_DrawProjectedFieldCardFrame), and
  * there too: through the same camera, so each is seen from above facing the
  * way it faces on the field, and it stands on its flat card, which the duel
  * projects to that very spot. That camera comes much nearer, so from
@@ -1024,7 +1024,7 @@ static void draw_monster(Monster *monster, int x, int z, int yaw, int share, int
 #define BOARD_CARD_FEET 0x26
 #define BOARD_PANEL_TOP 0xAC
 /* A flat card goes into the model table at its display object's priority
- * (func_80016784, GsSortFastSprite); its monster goes BOARD_DEPTH_STEPS
+ * (Duel_DrawCardFrame, GsSortFastSprite); its monster goes BOARD_DEPTH_STEPS
  * nearer, over it, as draw_battle puts one over a big card. */
 #define BOARD_DEPTH_STEPS 2
 
@@ -1060,13 +1060,13 @@ typedef struct {
 
 /* The battle presentation (DuelScene_UpdateBattle, scene state 9) lays the
  * attacker's card and the defender's side by side, big, over the faded field:
- * D_800E9EF0[2] on the left and [3] on the right, made from the field cards
- * D_800E9EF0[0] and [1]. Each monster stands on its big card here, the two
+ * gDisplayObject_apWorkSlots[2] on the left and [3] on the right, made from the field cards
+ * gDisplayObject_apWorkSlots[0] and [1]. Each monster stands on its big card here, the two
  * turned towards each other, and the cards are dimmed under them.
  *
  * The big cards are sprites in ordering table 1, the interface's, sorted
  * DisplayObject_SetDepthOffset(-10) behind its usual depth, with the picture
- * and the print one entry nearer (func_80028B08). The model table is not
+ * and the print one entry nearer (CardPreview_DrawDetailPanel). The model table is not
  * drawn at all once the field has faded out behind them
  * (Fade_StartOutKeepOverlayAndHideSecondaryTables), so a monster goes into
  * table 1 whole, BATTLE_DEPTH_STEPS nearer than its card: over the picture,
@@ -1351,12 +1351,12 @@ static int battle_lost(int side)
 
 /* The attack (attack_on, with `battle`): when the battle reaches step 7, before
  * any damage number, the monsters on the big cards play the rows the arena
- * plays (func_8004EB00): the attacker its attack row, field_DFE + 3, and the
+ * plays (Model_UpdateAnimatedBattle): the attacker its attack row, field_DFE + 3, and the
  * defender a reaction at that row's midpoint, which is when the arena's path
- * for a monster with no control module starts one (func_800559D4). Meanwhile
+ * for a monster with no control module starts one (Model_UpdateSlotControl). Meanwhile
  * update_battle holds the battle at step 7 until the last blow lands; then the
  * game shows its flash, numbers and flames as ever, over the reactions. The
- * case is the exchange step 3 resolved: D_8009B1B0[side] is -1 for a card
+ * case is the exchange step 3 resolved: gDuel_abBattleOutcome[side] is -1 for a card
  * destroyed and 1 for one hit that stays. A weaker attacker is answered with
  * the defender's own attack, as in the arena. The monsters played on are
  * entries of their own (tag side + 1), dropped when the presentation ends.
@@ -1407,8 +1407,8 @@ typedef struct {
     int gap;                        /* field units from body to body when it strikes */
     int turn;                       /* the camera's swing, all the way in */
     /* On the field alone (fight_alone), with no attack cards after it: */
-    int wins[DUEL_SIDE_COUNT];      /* D_8009B1B0 as step 3 will store it */
-    int damage[DUEL_SIDE_COUNT];    /* D_8009B1A4 as step 3 will store it */
+    int wins[DUEL_SIDE_COUNT];      /* gDuel_abBattleOutcome as step 3 will store it */
+    int damage[DUEL_SIDE_COUNT];    /* gDuel_awBattleDamage as step 3 will store it */
     int due[DUEL_SIDE_COUNT];       /* its blow has landed: its number shows */
     int shown[DUEL_SIDE_COUNT];     /* its number has been asked for */
     DuelEffectRequest *number[DUEL_SIDE_COUNT]; /* the number's effect, while it runs */
@@ -1478,7 +1478,7 @@ static void attack_struck(void)
     }
 }
 
-/* Start `row` on side `side`'s slot, which is in D_800F2C40[0]. */
+/* Start `row` on side `side`'s slot, which is in gModel_aSlots[0]. */
 static void attack_play(int side, ModelSlot *slot, int row)
 {
     int speed = tunable("attack_speed", ATTACK_SPEED), step;
@@ -1522,7 +1522,7 @@ static int attack_progress(int side, const ModelSlot *slot)
         return attack.last[side] >= 0 ? 2 : 0;
     }
     length = slot->animation_duration_rows[row].max << 4;
-    /* The hit row stops itself a step short of its end (func_800556E8). */
+    /* The hit row stops itself a step short of its end (Model_UpdateSlotAnimation). */
     progress = at >= length || slot->playback_state == MODEL_ROW_STOPPED ||
                        (attack.last[side] >= 0 && at < attack.last[side])
                    ? 2
@@ -1616,7 +1616,7 @@ static void attack_begin(Monster *const monsters[DUEL_SIDE_COUNT])
     say("attack: case %d\n", attack.outcome);
 }
 
-/* One side's turn in the pass, its slot in D_800F2C40[0]. */
+/* One side's turn in the pass, its slot in gModel_aSlots[0]. */
 static void attack_side(int side, ModelSlot *slot, int yaw)
 {
     int progress, striking;
@@ -1995,7 +1995,7 @@ static int eased(int progress)
 /* The attack on the field (`attack` 2 or 3, fight_on). The quick battle lifts
  * both field cards in its first call (their records lose
  * DUEL_CARD_FLAG_OCCUPIED, and each card's display object becomes
- * D_800E9EF0[side], field_6A its record) and flies them up to the screen while
+ * gDisplayObject_apWorkSlots[side], field_6A its record) and flies them up to the screen while
  * its own camera comes back from overhead to the view the duel is played
  * from. Step 1 ends there, and the next call makes the big cards: the battle
  * is held at that call while the two fight on the field. The cards in the air
@@ -2005,7 +2005,7 @@ static int eased(int progress)
  * cards (attack_side), and goes home again unless it was destroyed. Once both
  * have done the battle goes on, and the two stay where they are until the
  * field fades out behind the big cards. The outcome is not stored until step
- * 3, but it is func_8001EFD4's, which only reads (the CPU calls it for its
+ * 3, but it is Duel_CompareBattleStrength's, which only reads (the CPU calls it for its
  * field scans). */
 #define FIELD_TAG 3      /* the fighters' entries: side + FIELD_TAG */
 #define FIGHT_APPEAR 12  /* frames the two take to grow on their zones */
@@ -2056,7 +2056,7 @@ static int fight_outcome(void)
     if (forced >= CASE_DESTROYED && forced <= CASE_TIE) {
         return forced;
     }
-    /* As step 3 reads it into D_8009B1B0. */
+    /* As step 3 reads it into gDuel_abBattleOutcome. */
     result = Duel_CompareBattleStrength(gDisplayObject_apWorkSlots.slots[0], gDisplayObject_apWorkSlots.slots[1]);
     if (result > 0) {
         return CASE_DESTROYED;
@@ -2070,9 +2070,9 @@ static int fight_outcome(void)
     return (gDuel_awSavedRecordFlags[1] & DUEL_CARD_FLAG_DEFENSE_POSITION) ? CASE_BLOCKED : CASE_COUNTER;
 }
 
-/* What step 3 will store, D_8009B1B0 (-1 destroyed, 1 struck and stays, 0
- * untouched) and D_8009B1A4 (the number on its card), from the same
- * func_8001EFD4 result. */
+/* What step 3 will store, gDuel_abBattleOutcome (-1 destroyed, 1 struck and stays, 0
+ * untouched) and gDuel_awBattleDamage (the number on its card), from the same
+ * Duel_CompareBattleStrength result. */
 static void fight_tally(void)
 {
     int defence = gDisplayObject_apWorkSlots.slots[1] && (gDuel_awSavedRecordFlags[1] & DUEL_CARD_FLAG_DEFENSE_POSITION);
@@ -2151,20 +2151,20 @@ static int fight_turn(int dx, int dz)
  * arena. It draws from the arena's effect sheet, which the duel's card
  * thumbnails cover in VRAM, so the sheet goes into the attacker's bank.
  *
- * It is called the arena's way (func_800559D4), but told the arena's world:
+ * It is called the arena's way (Model_UpdateSlotControl), but told the arena's world:
  * - time: on each frame its animation index moves it adds Model_GetFrameStep,
  *   the VBlanks a frame took: 2 in the 30 fps arena, 1 on the 60 fps field,
  *   where it ran at half speed and Blue-Eyes never fired. It is handed 2.
  * - space: it works at the arena's scale around slot 0's arena pose, aims at
  *   the other slot's body center (field_DD0, through
- *   Model_CopySlotU16Values) and draws camera-facing billboards sized in
+ *   Model_CopySlotPosition) and draws camera-facing billboards sized in
  *   view space. So for the call the attacker stands at that pose, both body
  *   centers are carried into it through the inverse of its field root matrix
  *   T (field_D18: rotation times its scale s, and its position), and the
  *   world-screen matrix (GsWSMATRIX, which GsGetLs reads too) is WS T scaled
  *   by 1/s: the field's screen positions at the arena's depth, so everything
  *   comes out s times its arena size, as the monster does.
- * - camera: its camera requests are refused (D_8009B07B and D_8009B07C).
+ * - camera: its camera requests are refused (gModel_bCameraHoldState and gModel_bHandlerCallbackState).
  * Its answer (field_E0E) times the fight: 4, 3 or 1, the blow lands; 2, it
  * is over. The reactions it starts in slot 1 go with the copy put there for
  * the call: the fight plays the defender's own. */
@@ -2867,7 +2867,7 @@ static void draw_frame(void)
              * round to face the opponent. The facing is fixed to the side
              * that owns the zone, not to whose turn it is: the turn switch
              * swings the camera a half turn round the mat over 48 frames
-             * and flips D_8009B1D5 a third of the way through, and choosing
+             * and flips gDuel_bActiveSide a third of the way through, and choosing
              * by that snapped every monster round mid-swing and left the
              * player's showing their backs for the opponent's turn. */
             standing[count].yaw = side == DUEL_SIDE_PLAYER ? MODEL_ANGLE_HALF_TURN : 0;
@@ -2921,12 +2921,12 @@ static void draw_frame(void)
 }
 
 /* The card under a summoned monster. Duel_DrawFieldCards draws each field
- * card through func_80015EF4, which takes its color from the card's display
+ * card through Duel_RenderFieldCard3D, which takes its color from the card's display
  * object: for FLASH_FRAMES frames after the card has landed that color rises
  * to full, then the card is not drawn at all while the monster stands on it.
  * This runs in the game's frame, before draw_frame (GsDrawOt), so it reads
  * what the last frame left in summons[]. A card drawn the other way (flag
- * 0x400, func_80015DFC: the field seen from overhead, where no monster is
+ * 0x400, Duel_DrawProjectedFieldCardFrame: the field seen from overhead, where no monster is
  * drawn) stays as it is. */
 static void *original_card;
 
@@ -2987,7 +2987,7 @@ int MemoriesModInit(const MemoriesModHost *from, MemoriesMod *mod)
      * monster, over its card. */
     if (from->api >= 4 && !original_card &&
         !host->hook(host, (void *)Duel_RenderFieldCard3D, (void *)draw_card, &original_card)) {
-        say("the summon cannot hide cards: func_80015EF4 could not be hooked\n");
+        say("the summon cannot hide cards: Duel_RenderFieldCard3D could not be hooked\n");
     }
     /* Without this hook the rows still play; the battle only does not wait
      * for the blow. */

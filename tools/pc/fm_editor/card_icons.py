@@ -1,8 +1,8 @@
 """The card's own small pictures off the disc, for the Cards tab's form: the
 attribute balls (Light ... Wind, then Magic and Trap) and the level star of
-the big card (func_80028B08: the card view package's sheet, here the
+the big card (CardPreview_DrawDetailPanel: the card view package's sheet, here the
 Library's in WA_MRG.MRG), and the sword and shield the duel's info bar puts
-before ATK and DEF (its 8x8 letters ♂ and ♀, func_80035E20).
+before ATK and DEF (its 8x8 letters ♂ and ♀, TextBox_DrawEntries).
 
 Each sheet is 4 bits a texel, 128 bytes a row; a palette entry is 15-bit
 color, 0 transparent."""

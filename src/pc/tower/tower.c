@@ -82,7 +82,7 @@ int Tower_Unlocked(void)
  * duel (or its 3D battle, mode 1) against the floor's opponent, on its way
  * back to the tower. A jump out of the duel leaves `armed` set, but the
  * next duel is armed by somebody else, who sets its own way back
- * (D_8009B368) and opponent. */
+ * (gDuel_bPostDuelMainMode) and opponent. */
 static const TowerFloor *fought(void)
 {
     const TowerConfig *tower = Tower_Config();

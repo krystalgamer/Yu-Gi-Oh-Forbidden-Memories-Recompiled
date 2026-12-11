@@ -15,7 +15,7 @@
  *   window     the 0x02xx types carry a texture-window command as the first
  *              word of each polygon; the packet is wrapped in it and a reset
  *   translucent the second bank (0x80063F90 on) forces semi-transparency and
- *              chooses the blend mode from D_8009AFE5 and the first polygon
+ *              chooses the blend mode from gModel_bBlendRateActive and the first polygon
  *
  * Polygon records are halfwords: uv0, clut, uv1, tpage, uv2, then
  *   flat triangle     pad, normal, v0, v1, v2
@@ -25,12 +25,12 @@
  * Vertices and normals are 8-byte SVECTORs in the sections the scratch area
  * points at.
  *
- * Lighting mode D_8009AFE4: 0 takes colors from the cache at D_8009AFE0
+ * Lighting mode gModel_bCurrentDrawMode: 0 takes colors from the cache at gModel_dwLitColorCacheBase
  * (one word per normal), 1 only fills that cache (nothing is drawn, nothing
  * is culled), anything else lights every polygon and, when a cache is set,
  * refreshes it.
  *
- * A translucent template (bit 25 of the color word) with D_8009AFDC set draws
+ * A translucent template (bit 25 of the color word) with gModel_dwSecondPassClutBits set draws
  * each polygon a second time, flat in the template color, with that CLUT and
  * blend mode 2.
  *

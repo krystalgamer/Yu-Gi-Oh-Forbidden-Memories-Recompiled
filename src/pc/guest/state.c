@@ -1005,7 +1005,7 @@ void Memories_StatePoint(unsigned presented_frames)
 {
     static const MemoriesStateActions actions = {save, load_requested};
     if (!from_game_code()) return;
-    Memories_StateNoteGap(*(const volatile uint8_t *)(uintptr_t)(MEMORIES_GUEST_RAM + 0x9B26Cu)); /* D_8009B26C */
+    Memories_StateNoteGap(*(const volatile uint8_t *)(uintptr_t)(MEMORIES_GUEST_RAM + 0x9B26Cu)); /* gMain_bActiveModeState */
     Memories_StateProcess(&requests, presented_frames, &actions);
 }
 

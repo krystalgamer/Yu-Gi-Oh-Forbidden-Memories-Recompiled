@@ -23,10 +23,10 @@ def main():
             {
                 "DisplayEffect_HasResourceEntry",
                 "DisplayEffect_BuildResourceObjects",
-                "func_8003A440",
+                "DisplayEffect_SetObjectRowBlend",
             },
         ),
-        ("display_effect_lifecycle", {"func_80039F90"}),
+        ("display_effect_lifecycle", {"DisplayEffect_ReleaseObjectRow"}),
     ]:
         raw = read_guest_source(ROOT / f"src/game/{source}.c", out)
         target = out / (source + ".ll")

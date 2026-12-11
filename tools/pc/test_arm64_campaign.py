@@ -48,7 +48,7 @@ def run(binary, disc, language, folder):
                 game.press_until(lambda g: g.mode() == 3, 'cross', every=50, timeout=20000)
         # The retail scene offers another person or exit. Cross on the
         # first item can revisit this prompt; advancement requires Exit.
-        game.press_until(lambda g: g.u32('D_8009B290') == 0x801A85EB and
+        game.press_until(lambda g: g.u32('gScript_StreamCursor') == 0x801A85EB and
                          g.u8('gDialog_bChoiceCount') == 2, 'cross', every=50, timeout=6000)
         game.step(300); game.shot('village-complete.png')
         before = game.peek(FLAGS, 256)
@@ -69,7 +69,7 @@ def run(binary, disc, language, folder):
         assert game.peek(FLAGS, 256) == progressed, 'campaign flags lost on reentry'
         # This is the rematch branch (Jono recalls losing), distinct from
         # the first-visit tournament script. Languages use the same script.
-        assert game.u32('D_8009B290') == 0x801A8277
+        assert game.u32('gScript_StreamCursor') == 0x801A8277
         records.append({'exit_flag': 0x6F, 'reentry_script': '0x277', 'flags': progressed.hex()})
         (folder / 'records.json').write_text(json.dumps(records, indent=2) + '\n')
     print(f'Campaign language {language}: Jono/three villagers, Exit advancement, '

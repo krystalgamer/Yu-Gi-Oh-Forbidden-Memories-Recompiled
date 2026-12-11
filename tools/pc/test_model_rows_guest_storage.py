@@ -20,7 +20,7 @@ def main():
     ir = out / "rows.ll"
     ir.write_text(
         translate(
-            select_functions(raw, {"func_8004D58C", "func_8004D134"}),
+            select_functions(raw, {"Model_ResetSlotAnimationTables", "tent_Model_RebaseTexturedPrimitives"}),
             address_map(ROOT / "config/pc/guest_addresses.txt"),
         )
     )

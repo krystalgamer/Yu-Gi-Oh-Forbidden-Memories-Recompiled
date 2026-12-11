@@ -1315,7 +1315,7 @@ def main():
                       for places in [resident_elf] + [module_elf[o] for o in others])}
         if name in GATED_MODULES:
             # Everything it defines: a resident call by the retail name (the
-            # credits' func_801807B0) must still reach the gate at that address.
+            # credits' Credits_InitPresentation) must still reach the gate at that address.
             clash |= defined | common
         # clang's weak copies of the AArch64 branch thunks are in every object and must stay the one name the
         # port's strong thunks replace (check_arm_branches).
@@ -1355,7 +1355,7 @@ def main():
     # retail .sdata the matching build keeps them in) are game variables as
     # much as .data's: in a host section of their own they were in no save
     # state, so a state loaded in the opening movie decoded into the wrong
-    # one of its two buffers (D_8009B066) from then on. ELF renames them
+    # one of its two buffers (gMovie_bInputSlot) from then on. ELF renames them
     # with .data (below); here they go after it ($n), where no variable
     # that was there before moves, and states from before keep loading
     # (state.c takes a shorter variables chunk as the start of these).
@@ -1386,7 +1386,7 @@ def main():
     game_defined, tentative, undefined = symbols([obj(s) for s in game])
     for source in game:
         # Names an earlier build renamed away in this object (below): still
-        # wanted, or the rebuilt table loses them (func_8001352C, for one).
+        # wanted, or the rebuilt table loses them (ViewState_ApplyOrbit, for one).
         if os.path.exists(obj(source) + ".aliased"):
             with open(obj(source) + ".aliased") as handle:
                 undefined.update(handle.read().split())
@@ -1485,7 +1485,7 @@ def main():
     # Overlay entry points and data live outside the resident image.
     stubs += [name for name in unknown if name in undefined]
     # Some pinned names are functions of a loadable module that the C calls
-    # by name (func_8016AA6C: name entry, in the shared 0x80168000 bank). A
+    # by name (NameEntry_Main: name entry, in the shared 0x80168000 bank). A
     # direct call to a guest address never reaches the indirect-branch
     # thunks, so each of those becomes a host entry that sends its address
     # through their resolver instead, which picks the resident module's

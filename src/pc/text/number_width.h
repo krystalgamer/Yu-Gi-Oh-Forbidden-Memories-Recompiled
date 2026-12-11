@@ -3,7 +3,7 @@
 /* A number a string prints in a field of four digits or more ({f8 03 ...})
  * that has more digits than the field: ATK, DEF or LP past 9999, or
  * starchips past 999999, which a mod's "limits" allow (pc/cards/tables.h).
- * func_80038148 keeps all the digits, and what the string lays out round the
+ * Text_PushFormattedDecimal keeps all the digits, and what the string lays out round the
  * field must not move: the card's bar puts its type and stars right after
  * ATK and DEF, and the Password screen's starchip box ends where six digits
  * end. So the digits are drawn closer together, in the field's own width: 5

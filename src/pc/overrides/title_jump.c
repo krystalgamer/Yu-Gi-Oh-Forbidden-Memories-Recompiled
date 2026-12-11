@@ -52,7 +52,7 @@ static int entry_of(int target)
 
 /* From the idle debug menu, between two mode runners. An entry is taken as
  * the menu takes Cross on it: the cursor on it and its step asked for
- * (D_8009B2EB = entry + 1), which the menu's next frame runs. A duel is armed
+ * (gDebugMenu_bStep = entry + 1), which the menu's next frame runs. A duel is armed
  * as the Free Duel screen arms one (screen_runtime.c), against `opponent`,
  * with the deck set first through MEMORIES_DEBUG_DECK's path; it comes back
  * to the Free Duel menu. The credits have no entry: their mode is set, as

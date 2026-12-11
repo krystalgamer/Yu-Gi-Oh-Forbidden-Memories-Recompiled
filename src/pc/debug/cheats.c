@@ -24,8 +24,8 @@ int Cheats_SaveLoaded(void)
 
 /* Build Deck, and its screen before a duel (Main_RunDuel's first step,
  * 0x80 once set up, as deck_menu.c's duel_chest), copy the trunk into their
- * workspace as they open (func_800323F8) and write that copy back over it
- * as they close (func_800339D0): cards given in between are not listed,
+ * workspace as they open (BuildDeck_InitScreen) and write that copy back over it
+ * as they close (BuildDeck_UpdateExitConfirmation): cards given in between are not listed,
  * and leaving takes them back. */
 int Cheats_ChestOnScreen(void)
 {
@@ -85,7 +85,7 @@ int Cheats_UnlockAllFreeDuelists(void)
 }
 
 /* SaveDataState.starchips (0x801D07E0), which the duel's reward caps at
- * 999999 (func_800218F0) and the Password screen spends. That screen copies
+ * 999999 (DuelScene_UpdateResultRewards) and the Password screen spends. That screen copies
  * the balance for display when it opens and at each payment step, so a
  * change made while it is open shows from the next of those. */
 int Cheats_SetStarchips(unsigned value)

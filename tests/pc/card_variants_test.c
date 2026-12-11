@@ -66,7 +66,7 @@ int Memories_DiscFileInfo(const char *path, int *lba, unsigned *size)
     return -1;
 }
 int Memories_DiscFileStart(const char *path) { (void)path; return -1; }
-const MemoriesModExport Memories_ModExports[] = {{"D_80010000", (void *)0x80010000u}};
+const MemoriesModExport Memories_ModExports[] = {{"gRuntime_pSharedWorkBase", (void *)0x80010000u}};
 const unsigned Memories_ModExportCount = 1;
 
 /* --- what cards.c reaches that these checks never get to -------------- */

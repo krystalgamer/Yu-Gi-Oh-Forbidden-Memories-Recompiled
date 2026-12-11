@@ -2155,7 +2155,7 @@ int Tables_FreeDuelRecordCap(void)
 
 int Tables_TwoPlayerRecordCap(void)
 {
-    return limit_two_player_record ? limit_two_player_record : 9999;   /* func_800218F0 */
+    return limit_two_player_record ? limit_two_player_record : 9999;   /* DuelScene_UpdateResultRewards */
 }
 
 long Tables_Limit(const char *name)

@@ -16,7 +16,7 @@ and the view slides between them by gGraphics_sViewportX, 0 on the Chest and
     a peek by name reads it;
   * a read or write past the variable's end is an error, not the next
     variable, and a name nothing knows is a KeyError;
-  * a pinned global (D_8009B26C, the mode) still reads by name as at its
+  * a pinned global (gMain_bActiveModeState, the mode) still reads by name as at its
     retail address, which the game's table gives;
   * a variable native code defines outside game_data (gRand_dwSeed, which
     runs on after a poke) and a module's (gCampaignMap_Location, an ovl_*
@@ -44,7 +44,7 @@ sys.path.insert(0, str(ROOT / "tools/pc"))
 from yfm_control import ControlError, Game  # noqa: E402
 
 SETTINGS = {"mod.3d-monsters": 0, "mod.hand-camera": 0, "deck_slots": 0}
-MODE = 0x8009B26C   # D_8009B26C, pinned: the active mode
+MODE = 0x8009B26C   # gMain_bActiveModeState, pinned: the active mode
 
 checks: list[tuple[str, bool]] = []
 
@@ -114,7 +114,7 @@ def main() -> int:
               isinstance(game.locate("gCampaignMap_Location"), str) and game.u8("gCampaignMap_Location") == 9
               and game.peek(0x8016960C, 1) != bytes([9]))
         check("a pinned global is at the retail address the build gives",
-              game.locate("D_8009B26C") == MODE)
+              game.locate("gMain_bActiveModeState") == MODE)
         # Another module's (password's; which modules have ovl_* sections of
         # their own differs by target, the build's markers say).
         game.poke("gPassword_ModuleState", bytes([5]))
@@ -133,7 +133,7 @@ def main() -> int:
         check("a retail name the build does not define reads from guest RAM (the life points, 8000)",
               isinstance(game.locate("gDuel_wPlayerLifePoint"), int) and game.u16("gDuel_wPlayerLifePoint") == 8000)
         check("a pinned global still reads by name, as at its retail address",
-              game.u8("D_8009B26C") == game.peek(MODE, 1)[0] != 0)
+              game.u8("gMain_bActiveModeState") == game.peek(MODE, 1)[0] != 0)
     failed = [what for what, ok in checks if not ok]
     print(f"{len(checks) - len(failed)}/{len(checks)} checks hold")
     return 1 if failed else 0

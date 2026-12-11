@@ -8,7 +8,7 @@
  * The size command matters as much as the color: 0x04 with 1 is the 8x8 the
  * card counts are drawn in, which is a sheet of its own and not the font --
  * its entries never take the glyph path, so HD text cannot set them
- * (func_80035E20, hd_text.h). 2 is the letters every other box uses.
+ * (TextBox_DrawEntries, hd_text.h). 2 is the letters every other box uses.
  *
  * It sits along the top of the picture, above the FREE DUEL artwork: the
  * button to go back at the left, the page in the middle, the button to go on
@@ -45,7 +45,7 @@
 enum { WHITE = 0x00, GOLD = 0x01 };
 
 /* 0xF8 commands: the color, and the cell size (1 is the counts' 8x8 sheet,
- * 2 the font's letters). duel_effect_command.c: func_800382A8 sets the box's
+ * 2 the font's letters). duel_effect_command.c: Text_SetFontMode sets the box's
  * step from the size and marks it, which is why it cannot be guessed at. */
 #define COMMAND_COLOR 0x0A
 #define COMMAND_SIZE 0x04

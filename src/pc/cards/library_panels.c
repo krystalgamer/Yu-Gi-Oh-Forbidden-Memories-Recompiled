@@ -26,7 +26,7 @@
 
 
 
-#define PANEL_PITCH 178          /* a section row, in pixels (func_80029590) */
+#define PANEL_PITCH 178          /* a section row, in pixels (Library_CreateGridSectionSprites) */
 #define PANEL_TOP 8
 #define PANEL_LEFT 8
 #define PANEL_COLUMN 160         /* the second panel of a row is at x 168 */

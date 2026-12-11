@@ -2,7 +2,7 @@
  * text channel 2, where the screen draws its digits, made again with a
  * pack's name in the game's normal letters.
  *
- * A game unit, because the channel's reset (func_8003B6AC) is still the
+ * A game unit, because the channel's reset (DuelEffect_SetEntryRangeLayout) is still the
  * game's own code rather than C, which only game code reaches. It has no
  * variables, so nothing in the game's data moves; it sorts after the other
  * game units all the same. */

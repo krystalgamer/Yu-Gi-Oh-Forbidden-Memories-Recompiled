@@ -9,19 +9,19 @@
 #include <string.h>
 #include "../../src/game/duel_trap_resolution.c"
 
-u8 D_8009B1D5, D_8009B1B8, D_800907D8[40], D_8015C424[0x20000];
-s16 D_8009B22A;
+u8 gDuel_bActiveSide, gDuel_bSelectedTrapSlot, gDuel_abFieldGridCardRecordIndices[40], gDuel_abCardStagingBuffer[0x20000];
+s16 gDuel_wSelectedTrapCardId;
 /* PE retains references from the unused presentation function. These must
  * never run: the disc-backed runtime test covers presentation separately. */
-u16 D_8009B162, D_8009B1D0, D_8009B210;
-DuelSideState D_800E9FF0[2];
-ViewState D_800F2848;
-void func_80022D94(s32 frames, s32 x, s32 z, s32 y, s32 value)
+u16 gDuel_wDisplayTransitionFlags, gDuel_wStepCounter, gDuel_wTrapPresentationMode;
+DuelSideState gDuel_aSideStates[2];
+ViewState gViewState_Current;
+void Duel_StartViewTween(s32 frames, s32 x, s32 z, s32 y, s32 value)
 { (void)frames; (void)x; (void)z; (void)y; (void)value; assert(0); }
 DuelEffectRequest *DuelEffect_CreateRequest(s32 id) { (void)id; assert(0); return NULL; }
 void DuelCard_RemoveFromField(DuelCardRecord *card) { card->flags = 0; card->object = NULL; }
 void SD_SEPlayFull(u32 sound) { (void)sound; assert(0); }
-DuelCardRecord D_801A7AD8[30];
+DuelCardRecord gDuel_aCardRecords[30];
 static DisplayObject objects[30];
 static int effects[1024], thresholds[1024], attack, replace_id, played_card, played_side;
 int Cards_TrapId(int id) { return effects[id]; }
@@ -47,27 +47,27 @@ s32 Duel_CalcCardStats(DuelCardRecord *card) { (void)card; return attack; }
 static void reset(void)
 {
     int i;
-    memset(D_801A7AD8, 0, sizeof(D_801A7AD8));
-    memset(D_800E9FF0, 0, sizeof(D_800E9FF0));
+    memset(gDuel_aCardRecords, 0, sizeof(gDuel_aCardRecords));
+    memset(gDuel_aSideStates, 0, sizeof(gDuel_aSideStates));
     memset(effects, 0, sizeof(effects));
     for (i = 0; i < 1024; i++) thresholds[i] = -1;
     for (i = 0; i < 30; i++) objects[i].field_6A = i;
-    for (i = 0; i < 5; i++) D_800907D8[i] = i;
+    for (i = 0; i < 5; i++) gDuel_abFieldGridCardRecordIndices[i] = i;
     replace_id = played_card = played_side = 0;
-    D_8009B1D5 = 0;
+    gDuel_bActiveSide = 0;
 }
 static void put(int slot, int id, int effect, int threshold)
 {
-    D_801A7AD8[slot].flags = DUEL_CARD_FLAG_OCCUPIED;
-    D_801A7AD8[slot].card_id = id;
-    D_801A7AD8[slot].object = &objects[slot];
+    gDuel_aCardRecords[slot].flags = DUEL_CARD_FLAG_OCCUPIED;
+    gDuel_aCardRecords[slot].card_id = id;
+    gDuel_aCardRecords[slot].object = &objects[slot];
     effects[id] = effect;
     thresholds[id] = threshold;
 }
 static int select_trap(void)
 {
-    D_8009B22A = 0;
-    D_8009B1B8 = 255;
+    gDuel_wSelectedTrapCardId = 0;
+    gDuel_bSelectedTrapSlot = 255;
     return Duel_SelectAttackTrap((u8 *)&objects[29]);
 }
 int main(void)
@@ -86,12 +86,12 @@ int main(void)
                 slot++;
             }
             attack = attacks[a];
-            result = select_trap(); effect = D_8009B22A; selected = D_8009B1B8;
+            result = select_trap(); effect = gDuel_wSelectedTrapCardId; selected = gDuel_bSelectedTrapSlot;
             for (slot = 0; slot < 5; slot++) {
-                int id = D_801A7AD8[slot].card_id;
+                int id = gDuel_aCardRecords[slot].card_id;
                 if (!id) continue;
                 thresholds[id] = gDuel_abTrapAttackThresholds[id - 681] * 100;
-                assert(select_trap() == result && D_8009B22A == effect && D_8009B1B8 == selected);
+                assert(select_trap() == result && gDuel_wSelectedTrapCardId == effect && gDuel_bSelectedTrapSlot == selected);
                 thresholds[id] = -1;
             }
         }
@@ -99,21 +99,21 @@ int main(void)
     reset();
     put(0, 1, 681, 1500); put(1, 723, 681, 1000);
     attack = 1500;
-    assert(select_trap() && D_8009B1B8 == 0); /* later ineligible copy cannot hide this one */
+    assert(select_trap() && gDuel_bSelectedTrapSlot == 0); /* later ineligible copy cannot hide this one */
     attack = 1000;
-    assert(select_trap() && D_8009B1B8 == 1); /* retail's last-slot tie */
+    assert(select_trap() && gDuel_bSelectedTrapSlot == 1); /* retail's last-slot tie */
     attack = 1501;
     assert(!select_trap());
     put(2, 2, 682, 2000);
-    assert(select_trap() && D_8009B22A == 682 && D_8009B1B8 == 2);
+    assert(select_trap() && gDuel_wSelectedTrapCardId == 682 && gDuel_bSelectedTrapSlot == 2);
     put(3, 3, 690, -1); attack = 2001;
-    assert(select_trap() && D_8009B22A == 690 && D_8009B1B8 == 3);
+    assert(select_trap() && gDuel_wSelectedTrapCardId == 690 && gDuel_bSelectedTrapSlot == 3);
     effects[3] = 0; /* a former trap converted to a monster never springs */
     assert(!select_trap());
     thresholds[1] = 0; attack = 0;
-    assert(select_trap() && D_8009B22A == 681);
+    assert(select_trap() && gDuel_wSelectedTrapCardId == 681);
     thresholds[1] = 65535; attack = 65535;
-    assert(select_trap() && D_8009B1B8 == 0);
+    assert(select_trap() && gDuel_bSelectedTrapSlot == 0);
     /* A per-card replacement springs under its inherited threshold but does
      * not select the retail attack-trap handler. It is consumed and queued
      * for the actual field owner. */
@@ -121,8 +121,8 @@ int main(void)
     put(0, 900, 681, 1500); attack = 1500; replace_id = 900;
     assert(!select_trap());
     assert(played_card == 900 && played_side == 0);
-    assert(!(D_801A7AD8[0].flags & DUEL_CARD_FLAG_OCCUPIED));
-    assert(D_800E9FF0[0].rank.traps_triggered == 1);
+    assert(!(gDuel_aCardRecords[0].flags & DUEL_CARD_FLAG_OCCUPIED));
+    assert(gDuel_aSideStates[0].rank.traps_triggered == 1);
     puts("trap selection: retail parity, inclusive thresholds, copies and Fake Trap passed");
     return 0;
 }

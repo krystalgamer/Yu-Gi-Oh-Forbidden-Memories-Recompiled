@@ -267,7 +267,7 @@ static s32 run(void)
     return d.result;
 }
 
-/* Same materialization contract as func_8001BAF0, choosing the least valuable
+/* Same materialization contract as Duel_ApplyAiHandSelection, choosing the least valuable
  * unreserved held card instead of the first. Every swap stays within this
  * side's existing combined-deck records; no card is created or discarded. */
 static void swap_selection(void)

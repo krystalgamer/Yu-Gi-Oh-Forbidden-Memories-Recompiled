@@ -1,6 +1,6 @@
 #ifndef MEMORIES_PC_TEXT_MENU_CUT_H
 #define MEMORIES_PC_TEXT_MENU_CUT_H
-/* A menu with choices is laid out in one go: func_80039794 steps its text
+/* A menu with choices is laid out in one go: TextBox_UpdateChannels steps its text
  * with no frame in between while flags_34 & 0x1000 is up, until the last
  * choice line is down (Text_TryCompleteChoiceLayout). A menu with more
  * lines than its box has rows under where it starts reaches a new line

@@ -14,9 +14,9 @@
  * BattleModels_Check: whether the bigger model in slot `slot`'s arena fits,
  * parsed once in the third arena first: its parts, its packets in a half, its
  * work area in the arena. Model_LoadMonsterMerge loads the base otherwise.
- * BattleModels_Parsed: func_8004CB0C's counts, which the slot keeps as u16.
+ * BattleModels_Parsed: Model_InitSlot's counts, which the slot keeps as u16.
  * BattleModels_TooManyParts: GsLinkAnim would pass MODEL_SLOT_PART_COUNT.
- * BattleModels_Page: func_8004D134 relocates a polygon's page word, as the
+ * BattleModels_Page: tent_Model_RebaseTexturedPrimitives relocates a polygon's page word, as the
  * model authored it; the check refuses a page that is neither the record's
  * nor one of the model's own texture pages (Mods_ModelPages), which its slot
  * then samples from a texture bank of its own.
@@ -25,7 +25,7 @@
  * (the rest is not uploaded, and the check refuses the model).
  * BattleModels_BeginFrame: Graphics_BeginFrame set the frame's work base;
  * the slots' halves start over too.
- * BattleModels_BeginSort / EndSort: around func_800540B4; 0 for a slot of
+ * BattleModels_BeginSort / EndSort: around Model_DrawSlot; 0 for a slot of
  * another model, -1 for one whose packets would not fit (it is not drawn).
  * BattleModels_Insufficient: Model_HasInsufficientBufferSpace for such a
  * slot, or -1 for another. BattleModels_State: the arenas in a save state. */

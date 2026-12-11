@@ -1,13 +1,13 @@
 /* Card Name Color - API 4 mod
  *
  * Card names and card descriptions are built by the same text box. The
- * F8 text command handled by func_80037DA4 distinguishes them:
+ * F8 text command handled by Text_ExpandSelectedCardInfo distinguishes them:
  *
  *   bit 0x20 = card name
  *   bit 0x40 = card description
  *
- * Hooking func_80039A14() is too late: by then the name and description share
- * the same field_54 colour. This hooks func_80037DA4(), changes field_54 only
+ * Hooking TextBox_BuildBlocking() is too late: by then the name and description share
+ * the same field_54 colour. This hooks Text_ExpandSelectedCardInfo(), changes field_54 only
  * after a name command, and restores the colour that was in effect before the
  * name when the following description command is encountered.
  *
@@ -158,12 +158,12 @@ typedef struct {
 static SavedNameColor saved_colors[TRACKED_BOXES];
 
 /*
- * The core card_text_colors system now runs inside func_80037DA4().
+ * The core card_text_colors system now runs inside Text_ExpandSelectedCardInfo().
  *
  * Our hook deliberately wraps that implementation:
  *
  *   1. restore our previous name override
- *   2. call the game's original func_80037DA4()
+ *   2. call the game's original Text_ExpandSelectedCardInfo()
  *      - CardTextColors_Restore() runs there
  *      - CardTextColors_Apply() applies manifest colours
  *   3. for a card-name command, save whatever colour the core selected
@@ -977,9 +977,9 @@ static int tier_score(int duelist, int pool, int weight)
  * reflected -- the same call the game's own drop picker makes. Its array is
  * indexed by card id; the disc's row is indexed by id - 1.
  *
- * Main_Loop dispatches on the low five bits of D_8009B26C (main_modes.c), so
+ * Main_Loop dispatches on the low five bits of gMain_bActiveModeState (main_modes.c), so
  * the Library is the running screen exactly while those bits are
- * MAIN_MODE_LIBRARY and the 0x40 "already entered" bit is set. D_800EA1E8's
+ * MAIN_MODE_LIBRARY and the 0x40 "already entered" bit is set. gLibrary_State's
  * low nibble is then the screen's own state, and 1 is the card grid. Both are
  * read directly, so nothing depends on how often a callback happens to run:
  * mod->frame is called from GsDrawOt -- once per draw list, not once per game
@@ -999,7 +999,7 @@ enum { TABLES_POOL_DECK, TABLES_POOL_POW };
 #define MAIN_MODE_LIBRARY 4
 #define MAIN_MODE_MASK    0x1F
 #define MAIN_MODE_ENTERED 0x40
-#define LIBRARY_GRID      1        /* func_8002BAB4's state for the card grid */
+#define LIBRARY_GRID      1        /* Library_UpdateScreen's state for the card grid */
 
 const unsigned short *Tables_PoolFor(int duelist, int pool,
                                      const unsigned short *retail);
@@ -1007,7 +1007,7 @@ extern u8 gMain_bActiveModeState[];
 extern u8 gLibrary_State[];
 void Library_UpdateScreen(void);
 s32 Library_GetGridCursorCardId(u8 *state);
-/* Bit 0x80 is whether the grid draws the card's cell at all (func_80029EC4),
+/* Bit 0x80 is whether the grid draws the card's cell at all (Library_DrawCardGrid),
  * which is the same test the screen makes before it will open one. */
 unsigned int Library_GetCardFlags(unsigned char *base, int index);
 /* The port's menu bar, which the overlay canvas includes. */
@@ -1463,7 +1463,7 @@ int YamyiColors_Init(const MemoriesModHost *from, MemoriesMod *mod)
     token = host->hook(host, (void *)Text_ExpandSelectedCardInfo,
                        (void *)process_text_command, &original_func_80037DA4);
     if (!token) {
-        host->log(host, "card-name-color: failed to hook func_80037DA4");
+        host->log(host, "card-name-color: failed to hook Text_ExpandSelectedCardInfo");
         return 0;
     }
 

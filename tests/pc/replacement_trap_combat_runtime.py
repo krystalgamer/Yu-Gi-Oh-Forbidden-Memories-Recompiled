@@ -76,7 +76,7 @@ def run(executable, out):
             game.play_card(0, face_up=True)
             if defended:
                 # Keep the weak attacker safe while the CPU sets its defender.
-                player_record = game.address("D_801A7AD8") + 5 * 0x1c
+                player_record = game.address("gDuel_aCardRecords") + 5 * 0x1c
                 game.poke(player_record + 0x16, struct.pack("<H", game.u16(player_record + 0x16) | 0x800))
             game.end_turn()
             assert any(c and c["id"] == traps[opponent] for c in game.duel()[1]["spells"]), game.duel()
@@ -94,7 +94,7 @@ def run(executable, out):
                 defender = game.duel()[1]["monsters"][0]
                 assert defender and defender["id"] == 3, game.duel()
                 # Attack-position zero ATK makes damage match the direct case.
-                record = game.address("D_801A7AD8") + 20 * 0x1c
+                record = game.address("gDuel_aCardRecords") + 20 * 0x1c
                 game.poke(record + 0x16, struct.pack("<H", game.u16(record + 0x16) & ~0x1800))
                 game.poke(record + 0x0e, struct.pack("<h", 0))
                 game.poke(player_record + 0x16, struct.pack("<H", game.u16(player_record + 0x16) & ~0x1800))

@@ -88,7 +88,7 @@ static void commands(void)
           c.length == 4 && data[0] == 0xe8 && data[1] == 0x03 && data[2] == 0 && data[3] == 0);
     CHECK(parse("peek @gGraphics_sViewportX 2", &c) == 0 && c.kind == CONTROL_PEEK && c.length == 2 &&
           !strcmp(c.symbol, "gGraphics_sViewportX") && c.offset == 0);
-    CHECK(parse("peek @D_8009B066+1a 4", &c) == 0 && !strcmp(c.symbol, "D_8009B066") && c.offset == 0x1a);
+    CHECK(parse("peek @gMovie_bInputSlot+1a 4", &c) == 0 && !strcmp(c.symbol, "gMovie_bInputSlot") && c.offset == 0x1a);
     CHECK(parse("peek @name#2+0x10 1", &c) == 0 && !strcmp(c.symbol, "name#2") && c.offset == 0x10);
     CHECK(parse("peek 801D0200 80", &c) == 0 && c.symbol == NULL && c.offset == 0);
     CHECK(parse("poke @gGraphics_sViewportX+0 2800", &c) == 0 && c.kind == CONTROL_POKE && c.length == 2 &&

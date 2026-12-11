@@ -287,7 +287,7 @@ static void packing(void)
     frames[2].base = shown[2];
     CHECK(Busts_Pack(w, h, frames, 3, sheet, bank));
     /* Four expressions the codes may name (two bits): the fourth is the
-     * first's, never an offset of 0 (func_8003AD6C would build nothing). */
+     * first's, never an offset of 0 (DisplayEffect_CrossfadeResources would build nothing). */
     for (e = 0; e < 4; e++) CHECK(word(bank, e * 2) != 0);
     CHECK(word(bank, 6) == word(bank, 0));
     /* Each body is its picture, texel for texel. */

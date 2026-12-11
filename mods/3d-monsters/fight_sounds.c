@@ -5,22 +5,22 @@
  * each with a note record), sectors 225-274 the ADPCM samples it puts in SPU
  * RAM at 0xD810 (+0x19000 for the second slot), and sector 275 starts with
  * the slot's sound_entries, which the load copies even when it is quiet.
- * In the arena func_8005106C plays an entry when the slot's row is the
+ * In the arena Model_PlaySlotAnimationSounds plays an entry when the slot's row is the
  * entry's and its time passes the entry's: SD_SEPlay(0x4000 | id), which
  * the driver turns through the bank into the note's voice.
  *
  * In the duel none of that can be loaded where the arena has it: the bank
  * goes to 0x801A8000, which holds the opponent's AI script, registering it
- * drops every sound id the duel registered (func_8004763C), and the samples
+ * drops every sound id the duel registered (SD_ResetPendingEntries), and the samples
  * would go over the duel's own in SPU RAM, which the duel and its music
  * leave all but 39 KB of. So the sounds are decoded here and played by the
  * host (host->sound_add, API 12), on the sound-effect channels the audio
  * replacement mixes (src/pc/audio/replace.c), under the sound-effect volume.
  * Each note plays as the driver's sound-effect voice would play it
- * (func_8004803C): at its own pitch against the voices' sample note 0x3C00,
+ * (SD_StartSoundEffectVoice): at its own pitch against the voices' sample note 0x3C00,
  * at its volume, and keyed off after its timer (timer << 2 ticks, one a
  * VBlank). The rows' XA entries (0x8000), the arena's voice clips off the
- * disc, are the game's own to play, as the arena plays them: func_80045334
+ * disc, are the game's own to play, as the arena plays them: SD_EnqueueCdSeek
  * readies one on the row's first frame, SD_SEPlay starts it at its time. */
 #include "fight_sounds.h"
 #include "game/sound.h"
@@ -40,7 +40,7 @@
 #define ENTRY_XA 0x8000
 #define SAMPLE_NOTE 0x3C00        /* the sound-effect voices' (sd_init_voice_state.c) */
 #define PITCH_ONE 0x1000          /* the SPU's pitch for 44.1 kHz */
-#define TICKS_PER_TIMER 4         /* func_8004803C: voice_timer = timer << 2 */
+#define TICKS_PER_TIMER 4         /* SD_StartSoundEffectVoice: voice_timer = timer << 2 */
 #define TICKS_PER_SECOND 60
 #define RELEASE_DIVISOR 200       /* the fade at a timer's end: 5 ms */
 
@@ -261,7 +261,7 @@ static void play_span(Side *s, int row, int from, int to, int first)
         if (time < from || time >= to || !s->sound[j]) {
             continue;
         }
-        /* func_8004803C: (note volume * 0xFF) >> 1 against the voice's 0x3FFF. */
+        /* SD_StartSoundEffectVoice: (note volume * 0xFF) >> 1 against the voice's 0x3FFF. */
         host->sound_play(host, s->sound[j], s->volume[j] * 2 > 255 ? 255 : s->volume[j] * 2, 0);
         say("sound: row %d, note %d at %d\n", row, j, time);
     }

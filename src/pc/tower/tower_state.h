@@ -79,7 +79,7 @@ void Tower_SceneFrame(void);
 s32 Tower_SceneBusy(void);
 /* The game's hooks (#ifdef MEMORIES_PC): ScriptImage_RequestTransfer asks
  * whether `id` is a mod's scene and puts it in VRAM itself when it is (1);
- * func_8003A560 asks for character `id`'s cache slot to be filled from a
+ * DisplayEffect_UpdateResourceAcquisition asks for character `id`'s cache slot to be filled from a
  * mod's picture before it would read the disc. Both do nothing without a
  * tower's story on the screen -- but for a campaign character a duelist's
  * "replace_bust" takes over (busts.h, Busts_Replacing), filled from its

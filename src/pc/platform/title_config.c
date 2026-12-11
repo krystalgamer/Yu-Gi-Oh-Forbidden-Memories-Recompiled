@@ -21,7 +21,7 @@
 enum { SPACING = 32, FIRST_MIDDLE = 50 + 2 * SPACING, SECOND_MIDDLE = 42 + 5 * SPACING / 2, TOP = 16, MOST = 188,
        HALF = 14 };
 /* About a minute at the title's 60 frames a second before the retail
- * counter, 3000 of D_8009B0D8's ticks, plays the movie again. */
+ * counter, 3000 of gGraphics_nBaseFrameStep's ticks, plays the movie again. */
 enum { FRAMES_PER_SECOND = 60 };
 
 const char *const TitleConfig_LayerNames[TITLE_LAYERS] = {"logo", "copyright", "prompt"};

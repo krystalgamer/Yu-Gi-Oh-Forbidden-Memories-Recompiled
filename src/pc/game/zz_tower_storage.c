@@ -33,10 +33,10 @@ TowerState gTower = {{0}};
 static const u8 pool_ids[TOWER_POOL_SIZE] = TOWER_POOL_IDS;
 
 /* A story's stage, as the campaign sets one: its scene package (the stone
- * frame's texture and its display object D_8009B2A0, the portraits, the
+ * frame's texture and its display object gCampaign_PrimaryDisplayObject, the portraits, the
  * scene slots), then the scene by its image id (ScriptImage_RequestTransfer,
  * as Script_OpLoadImageScene loads one) and its display objects. Off: the
- * characters and the portrait gone at once (F6 id 82, func_80039FD4), the
+ * characters and the portrait gone at once (F6 id 82, DisplayEffect_ReleaseRecord), the
  * scene's objects and the frame released, the title's wall back. The
  * caller fades around it. */
 void Tower_Scene(s32 on, s32 image)   /* off: `image` 1 brings the wall back */
@@ -140,11 +140,11 @@ s32 Tower_UploadScene(s32 id)
     return 1;
 }
 
-/* func_8003A560, before it reads character `id` off the disc: one the disc
+/* DisplayEffect_UpdateResourceAcquisition, before it reads character `id` off the disc: one the disc
  * keeps empty that a story gave a mod's picture (gTower.pool: a tower's
  * PNG, or a duelist's bust record), or a campaign character a duelist's
  * "replace_bust" took over (busts.h), is put in a cache slot of
- * D_80010000's, as the disc's are kept once read (the image, the two
+ * gRuntime_pSharedWorkBase's, as the disc's are kept once read (the image, the two
  * palette rows, the parts bank), so the game finds it there and draws it
  * as it draws its own. A slot of a character on neither side is the one
  * taken. Without a replacing bust and a story on the screen it does
@@ -186,7 +186,7 @@ void Tower_FillCharacter(s32 id)
 
 /* A box on text channel 0, its entries' layout reset first as the
  * campaign's dialogue does (Script_OpShowDialog): here because that reset
- * (func_8003B6AC) is still the game's own code, which only game code
+ * (DuelEffect_SetEntryRangeLayout) is still the game's own code, which only game code
  * reaches, as pack_shop_box.c says. */
 void *Tower_CreateBox(s32 id, s32 x, s32 y, s32 width, s32 height, s32 flags)
 {

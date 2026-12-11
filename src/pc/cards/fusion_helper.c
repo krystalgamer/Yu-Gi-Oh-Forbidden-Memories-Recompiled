@@ -48,7 +48,7 @@ static FusionCard card(int id)
     return result;
 }
 
-/* Not the duel's own `D_801D5800 & 0xFFFF0000` bank arithmetic: clang can
+/* Not the duel's own `gText_GlobalStringOffsets & 0xFFFF0000` bank arithmetic: clang can
  * fold that to 0 for the pinned symbol (it did in the Windows build, leaving
  * a blank name). Cards_NameUtf8 uses the bank's address. */
 static void name(int id, char out[256])

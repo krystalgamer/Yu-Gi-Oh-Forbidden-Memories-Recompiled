@@ -103,9 +103,9 @@ def run(executable, out, limit=0, start=1, hard_mode=False):
             traps = [c for c in game.duel()[1]["spells"] if c]
             assert len(traps) == 1 and traps[0]["id"] == cid and traps[0]["face_down"], game.duel()
             if effect == 688:
-                game.poke(game.address("D_800E9FF0") + 0x12, struct.pack("<HH", 5000, 5000))
+                game.poke(game.address("gDuel_aSideStates") + 0x12, struct.pack("<HH", 5000, 5000))
             before = game.duel()
-            rank_before = game.u8(game.address("D_800E9FF0") + 0x20 + 6)
+            rank_before = game.u8(game.address("gDuel_aSideStates") + 0x20 + 6)
             slot = next(i for i, c in enumerate(before[0]["hand"]) if c and c["id"] == trigger)
             if effect == 689:
                 game._hand_to(slot)
@@ -134,11 +134,11 @@ def run(executable, out, limit=0, start=1, hard_mode=False):
                 elif effect == 688:
                     assert after[0]["lp"] == 4500, after
                 elif effect == 689:
-                    modifier = struct.unpack("<h", game.peek(game.address("D_801A7AD8") + 5 * 28 + 0x12, 2))[0]
+                    modifier = struct.unpack("<h", game.peek(game.address("gDuel_aCardRecords") + 5 * 28 + 0x12, 2))[0]
                     assert after[0]["monsters"][0]["attack"] + modifier == 500, (after, modifier)
                 elif effect == 690:
                     assert after[0]["monsters"][0], after
-            assert game.u8(game.address("D_800E9FF0") + 0x20 + 6) == rank_before + int(fired)
+            assert game.u8(game.address("gDuel_aSideStates") + 0x20 + 6) == rank_before + int(fired)
             print(f"CPU set card {cid}; effect {effect}, threshold {threshold}: passed", flush=True)
         if hard_mode:
             assert "ai-hard-mode: opponent=" in game.log_path.read_text(errors="replace"), "hard-mode planner did not run"

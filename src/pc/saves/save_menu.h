@@ -16,7 +16,7 @@
 #include "save_slots.h"
 #include "pc/platform/menu.h"
 
-/* The dialog steps of the retail table D_80090F9C. */
+/* The dialog steps of the retail table gMemCardDialog_apfnSteps. */
 enum {
     SAVE_MENU_LOAD = 0,            /* load the player's save */
     SAVE_MENU_LOAD_PAIR = 1,       /* load one side of a two-player trade or duel */

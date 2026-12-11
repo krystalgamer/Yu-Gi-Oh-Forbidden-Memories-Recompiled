@@ -23,7 +23,7 @@
 #define ADDED_MAX 672                /* small cells in one page: 32 x 21 of 8x12 */
 /* The 8x8 font (the results' headings): its pictures at (704, 0), a glyph's
  * cell at u (index & 15) * 8 + 0x80, v (index >> 4) * 8 of that page, the
- * index being bits 20-27 of the glyph's word (func_80035E20). */
+ * index being bits 20-27 of the glyph's word (TextBox_DrawEntries). */
 #define TINY_PAGE 0xB
 #define TINY_COLON 0xBC              /* the index ':' stands in with: the 8x8 font's '·' */
 
@@ -288,7 +288,7 @@ typedef struct {
     unsigned char pixels[16][16];   /* 4-bit indices into the text palettes */
 } Cell;
 
-/* Where the retail font has a glyph in its page, as func_80035E20 finds it:
+/* Where the retail font has a glyph in its page, as TextBox_DrawEntries finds it:
  * letters and digits by their Shift-JIS, punctuation by its list. */
 static int retail_cell(unsigned sjis, int large, int *u, int *v)
 {

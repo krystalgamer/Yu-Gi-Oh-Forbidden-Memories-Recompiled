@@ -22,7 +22,7 @@ def main():
     for source, functions in [
         ("src/game/sd_arm_busy_callback.c", {"SD_ArmBusyCallback"}),
         ("src/game/sound_init.c", {"SD_ResetMusicTrackBuffer"}),
-        ("src/game/func_8004ADE8.c", {"func_8004ADE8"}),
+        ("src/game/func_8004ADE8.c", {"SD_KeyOnSecondaryNote"}),
     ]:
         original = source
         selected = select_functions(read_guest_source(original, out), functions)

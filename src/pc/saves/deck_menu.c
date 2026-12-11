@@ -43,7 +43,7 @@ extern u8 gDuel_bEffectState; /* duel_effect.h: the card viewer and the like */
 
 /* The campaign's card shop (the only way to Build Deck in the present, which
  * has no map): Script_OpSavePrompt, scene-script command 13 in the low bits
- * of D_8009B27C (script_state.h). Its menu waits for a choice once opened
+ * of gScript_wCommandWord (script_state.h). Its menu waits for a choice once opened
  * (0x4000) and while no other state of it runs: sliding in, the memory card,
  * the incomplete-deck notice, the title confirm, leaving, and their steps. */
 extern u16 gScript_wCommandWord;
@@ -169,7 +169,7 @@ static int screen_allowed(int where)
     return mode == MODE_CAMPAIGN_MAP || mode == MODE_FREE_DUEL;
 }
 
-/* Main_RunDuel's first step (D_8009B26E 0) is Build Deck's screen before
+/* Main_RunDuel's first step (gMain_bModeRunnerStep 0) is Build Deck's screen before
  * the duel: set up (0x80), it runs until left, and the duel follows. */
 static int duel_chest(void) { return (gMain_bActiveModeState & 0x1F) == MODE_DUEL && gMain_bModeRunnerStep == 0x80; }
 
@@ -179,7 +179,7 @@ static void card_name(int id, char *out, size_t size)
     size_t n = 0;
     if (!text) {
         /* The game's own lookup: the global bank, string 0x8000 + id. Not
-         * its arithmetic here: at -O2 clang folds `(uintptr_t)D_801D5800 &
+         * its arithmetic here: at -O2 clang folds `(uintptr_t)gText_GlobalStringOffsets &
          * 0xFFFF0000` (a pinned symbol) to 0 and keeps only the offset. */
         text = (const unsigned char *)(uintptr_t)Text_LookupString(0, 0x8000 + Cards_BaseId(id));
     }
@@ -426,7 +426,7 @@ int DeckMenu_DuelChestLeft(void)
 
 /* The screen asked for in Build Deck (F6 on a pane): the deck was already
  * picked as it opened, so it is left the way Circle leaves it, the step
- * func_800339D0 that writes the deck back (and asks first when it is not
+ * BuildDeck_UpdateExitConfirmation that writes the deck back (and asks first when it is not
  * forty cards), and entered again to the list (DeckMenu_BuildDeckLeft). */
 static void back_to_list(void)
 {

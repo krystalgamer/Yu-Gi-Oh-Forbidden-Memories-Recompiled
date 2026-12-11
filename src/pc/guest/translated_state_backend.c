@@ -619,7 +619,7 @@ void Memories_NativeStatePoint(unsigned frames)
 {
     static const MemoriesStateActions actions = {save_requested, load_requested};
     if (!boundary()) return;
-    Memories_StateNoteGap(((const uint8_t *)GuestRuntime_Memory())[0x9B26Cu]); /* D_8009B26C */
+    Memories_StateNoteGap(((const uint8_t *)GuestRuntime_Memory())[0x9B26Cu]); /* gMain_bActiveModeState */
     Memories_StateProcess(&requests, frames, &actions);
 }
 int Memories_NativeStateStartupDone(void) { return requests.startup_done; }

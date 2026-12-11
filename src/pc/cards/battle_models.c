@@ -22,11 +22,11 @@ extern u8 gGraphics_bPacketBufferIndex;    /* the frame's half of the packet buf
 #define PACKETS(slot) (0x80100000u + (unsigned)(slot) * 0x40000u)
 #define PACKET_AREA 0x35000u              /* the record's model data and what follows it */
 #define HALF (PACKET_AREA / 2)
-#define WORK_PARTS (MODEL_SLOT_PART_COUNT * 0x14)   /* func_80056828's phase 4, at most */
+#define WORK_PARTS (MODEL_SLOT_PART_COUNT * 0x14)   /* Model_AdvanceSlotLoad's phase 4, at most */
 /* A model's own texture pages: its slot samples texture bank 17 or 18
  * (soft_gpu.h; not 16, which a stray bit 10 alone would name), which holds
  * the slot's VRAM block (256x256 halfwords at slot * 256, 256), its palette
- * rows and the pages. A page is 64x256 halfwords where func_8004D134 puts
+ * rows and the pages. A page is 64x256 halfwords where tent_Model_RebaseTexturedPrimitives puts
  * the page its polygons were authored on: column - 10 + slot * 4. The disc's
  * models use authored columns 10-13 of the lower row; a model's pages are,
  * in order, 14 and 15 of the lower row, then 10 to 15 of the upper. */
@@ -35,7 +35,7 @@ extern u8 gGraphics_bPacketBufferIndex;    /* the frame's half of the packet buf
 #define PAGE_H 256
 static const unsigned char page_places[][2] = {{14, 1}, {15, 1}, {10, 0}, {11, 0}, {12, 0}, {13, 0}, {14, 0}, {15, 0}};
 
-/* What func_8004CB0C counted of the model each arena holds, for the cursor
+/* What Model_InitSlot counted of the model each arena holds, for the cursor
  * of the half each slot draws into. */
 static struct {
     s32 packets[ARENAS], normals[ARENAS];
@@ -223,7 +223,7 @@ int BattleModels_Check(int slot)
                       "it fights as its base", slot, hmd_size);
         return 0;
     }
-    /* func_8004CB0C takes 60 units and drops the rest, as a byte. */
+    /* Model_InitSlot takes 60 units and drops the rest, as a byte. */
     units = *(u32 *)(check + 0xC);
     if (units > 0x3C) {
         LOG(LOG_MODS, "battle slot %d: a bigger model has %u units (60 at most); it fights as its base", slot,

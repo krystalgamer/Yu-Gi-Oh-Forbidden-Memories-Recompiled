@@ -22,7 +22,7 @@
  *   SAVE     a checkpoint reached: SAVE? YES/NO, then the game's own save
  *            (the memory card dialog, the port's slot menu)
  *   DUEL     the floor's duel armed as the Free Duel screen arms one; the
- *            game comes back here after it (D_8009B368)
+ *            game comes back here after it (gDuel_bPostDuelMainMode)
  *   LEAVE    the title's second menu, the tower's button under the cursor
  */
 #include "tower.h"
@@ -59,7 +59,7 @@ extern u16 gDuel_awPlayerDeck[];
 #define TEXT_START 16                   /* gTower.text[0] is the {end} a choice jumps to */
 #define LETTER 8                        /* a letter's width in a box */
 #define DIALOG_LINES 3                  /* a page of the dialogue box */
-#define SECOND_MENU 5                   /* D_8009B26D: the title opens on its second menu */
+#define SECOND_MENU 5                   /* gMain_bRequestedMenuID: the title opens on its second menu */
 #define TOWER_DEFAULT_SONG 0x2C0        /* the Free Duel screen's (SD_BGMPlay(0x72C0)) */
 #define SE_CHOOSE 0x30                  /* the Free Duel screen's for a duel chosen */
 #define SE_BUZZ 9
@@ -73,8 +73,8 @@ extern u16 gDuel_awPlayerDeck[];
 enum { DIALOG_X = 0x10, DIALOG_Y = 0xB0, DIALOG_W = 0x120, DIALOG_H = 0x30 };
 enum { MENU_X = 0x18, MENU_W = 0x110 };
 /* TextBox_CreateFlagged's flags: 0x20 the dark window behind it
- * (func_800391E4 builds it), 0x08 kept up at its end until a button, which
- * func_80039794 clears. (Not 0x1000, which says a menu's choices are being
+ * (TextBox_RefreshDisplayObjects builds it), 0x08 kept up at its end until a button, which
+ * TextBox_UpdateChannels clears. (Not 0x1000, which says a menu's choices are being
  * laid out.) A story's line ends in a page wait instead, and a choice is
  * its own button. */
 #define BOX_WINDOW 0x20
@@ -398,14 +398,14 @@ static void tell(int which, int floor, int then)
  *   F6 id 20 / 21  speaking (its mouth moves with the words) / not
  *   F6 id 80       out
  *   F6 41+n 00/80  a small portrait in and out beside the box
- *   F7 05 id       another scene, crossfaded (func_8003767C, Script_OpShowImage)
- *   F7 0B x y n    the view panned (func_8003771C, Script_UpdateViewportTween)
+ *   F7 05 id       another scene, crossfaded (Text_StageScriptImage, Script_OpShowImage)
+ *   F7 0B x y n    the view panned (Text_StartViewportTween, Script_UpdateViewportTween)
  *
  * The scene's crossfade copies the screen to VRAM (448, 256)-(767, 415),
  * across the right side's character (640-831, 256-511), so a right
  * character goes out before another scene and comes back after it, as the
  * campaign's own scripts order it. One text, because a new box resets the
- * display-effect records (TextBox_BuildStep's func_80039E9C) and would
+ * display-effect records (TextBox_BuildStep's DisplayEffect_ResetMenuRecords) and would
  * leave the characters' objects behind. */
 
 typedef struct {
@@ -933,7 +933,7 @@ static void step_save(void)
 }
 
 /* The floor's duel, armed as the Free Duel screen arms one
- * (screen_runtime.c): func_80024DC8 clears the field and the way back, and
+ * (screen_runtime.c): Main_StartDuel clears the field and the way back, and
  * sets the duel's mode; then the floor's field, and the way back here
  * rather than to the Free Duel screen, whose return flag 0x80 would count
  * the result on its grid (gFreeDuel_bReturnFlags is left alone). */

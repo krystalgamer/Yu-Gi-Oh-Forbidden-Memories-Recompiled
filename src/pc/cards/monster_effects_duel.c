@@ -46,7 +46,7 @@ extern u16 gDuel_wDisplayTransitionFlags;
 #define SPLASH_DAMAGE 6         /* the direct damage cards' */
 
 /* The splashes' configs in the WA effect bank (src/overlays/duel_effects
- * effect_5.c, effect_6.c: D_8015B450 and D_8015B30C, at these addresses in
+ * effect_5.c, effect_6.c: gDuelEffect_LifePointRecoveryConfigs and gDuelEffect_DirectDamageConfigs, at these addresses in
  * the NA bank), one per card in their families. The number each shows is
  * a word of its own entry (DuelEffect5Config.number, an s32 at +0x1C;
  * DuelEffect6Config.column_value, an s16 at +0x1C). */

@@ -411,7 +411,7 @@ static int in_duel(void)
 /* Which element the object is: the panel (both halves, UI_LP_OPPONENT) and
  * the FIELD box by the duel's own pointers to them and what they show, the
  * card bar and the cursors by what they show (Duel_InitScene,
- * func_80018150, DuelScene_UpdateHandActions, func_800234E4). */
+ * Duel_CreateFieldCardPanel, DuelScene_UpdateHandActions, Duel_CreateFieldCursorObject). */
 static int element_of(const DisplayObject *o)
 {
     if (o == gDuel_pLifePointsPanel && o->resource_root_index == 4 && o->texture_page == 11) return UI_LP_OPPONENT;
@@ -641,7 +641,7 @@ int DuelUi_DrawDigits(int side, DisplayObject *panel, void *digit_sprite, int va
 
 /* --- the card bar's parts --------------------------------------------------- */
 
-/* The strings func_80023144 writes the bar with: the hand's and the
+/* The strings DuelField_CreateCardInfoTextBox writes the bar with: the hand's and the
  * field's, a monster's and another card's, with the Swords' turns and the
  * GUARDIAN STAR line over them (0x52 to 0x55). */
 enum { BAR_TEXT_FIRST = 0x50, BAR_TEXT_LAST = 0x55 };
@@ -650,7 +650,7 @@ enum { BAR_TEXT_FIRST = 0x50, BAR_TEXT_LAST = 0x55 };
 enum { SJIS_SWORD = 0x8189, SJIS_SHIELD = 0x818A };
 /* An icon past the type icons: the stars' are 0x18 to 0x21 (star + 0x17);
  * a word is 0x17 with the card's type, 0x14 to 0x17, beside it
- * (func_80035E20). */
+ * (TextBox_DrawEntries). */
 enum { STAR_ICON_FIRST = 0x18, KIND_TYPE_FIRST = 0x14 };
 
 /* Per channel: the depth of the name's stream while it is read (0 for

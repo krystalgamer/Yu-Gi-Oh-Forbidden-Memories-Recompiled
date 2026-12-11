@@ -5,7 +5,7 @@
         --settings mod.3d-monsters=0 mod.hand-camera=0
 
 Spellbinding Circle (349), effect 13, against Simon Muran, as test_duel_effects.py's
-"spellbinding" scenario plays it: its bolt (func_8014FABC, bolt_vertices.c)
+"spellbinding" scenario plays it: its bolt (DuelEffect_InitJaggedColumnVertices, bolt_vertices.c)
 built its vertex steps from an s32 address plus a 64-bit offset, which the
 64-bit build sign-extended out of guest RAM, so the 64-bit game crashed as
 the card resolved. Both widths must draw every frame the same. Kept to

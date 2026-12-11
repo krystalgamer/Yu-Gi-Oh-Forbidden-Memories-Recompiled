@@ -6,8 +6,8 @@
 #include <stdlib.h>
 #include <stdio.h>
 extern s32 DisplayEffect_BuildResourceObjects(MenuRecord *, DisplayObject *G32 *, s32);
-extern void func_8003A440(u8 *G32 *, u32, s32);
-extern void func_80039F90(void *G32 *);
+extern void DisplayEffect_SetObjectRowBlend(u8 *G32 *, u32, s32);
+extern void DisplayEffect_ReleaseObjectRow(void *G32 *);
 static unsigned allocated, released;
 static u32 object_address(unsigned i) { return 0x801c0000 + i * 0x100; }
 s32 DisplayObject_FindFreeGeneralSlot(void) { return allocated; }
@@ -44,12 +44,12 @@ int main(void) {
         (DisplayObject *G32 *)(uintptr_t)guest, 0) == 1);
     assert(allocated == 3);
     for (unsigned i = 0; i < 3; i++) assert(Memories_ReadLE32(row + 4 + 4*i) == object_address(i));
-    func_8003A440((u8 *G32 *)(uintptr_t)guest, 0, 7);
+    DisplayEffect_SetObjectRowBlend((u8 *G32 *)(uintptr_t)guest, 0, 7);
     for (unsigned i = 0; i < 3; i++) {
         DisplayObject *obj = Memories_Resolve(memory, object_address(i), sizeof(*obj), 4);
         assert(obj->field_16 == 7 && obj->field_0C == 0x808080);
     }
-    func_80039F90((void *G32 *)(uintptr_t)guest);
+    DisplayEffect_ReleaseObjectRow((void *G32 *)(uintptr_t)guest);
     assert(released == 3);
     for (unsigned i = 0; i < 3; i++) assert(!Memories_ReadLE32(row + 4 + 4*i));
     assert(Memories_ReadLE32(row) == 0xdeadbeef && Memories_ReadLE32(row + 16) == 0xcafebabe);

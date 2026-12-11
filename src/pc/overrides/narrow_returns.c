@@ -2,7 +2,7 @@
  * callers read (tools: an IR comparison of declared and defined return
  * types over src/game and the linked overlays found only these):
  *
- *   Ai_GetHandSize        defined s8, read as s32 by ai_script_control_flow.c
+ *   Ai_GetHandSearchCount        defined s8, read as s32 by ai_script_control_flow.c
  *                         (the declaration there saves the retail build two
  *                         sign extensions)
  *   MemCard_FindLoadedEntry  defined void, read as s32 by func_8003DC1C.c,

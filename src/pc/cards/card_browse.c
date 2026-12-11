@@ -1,11 +1,11 @@
 /* Browsing cards in the card viewer (card_browse.h).
  *
  * The viewer (DuelEffect_UpdateCardViewerState) opens by loading the card
- * into resource slot 3 (func_80029164 starts the disc read, whose callback
- * puts its art in VRAM), making the card's picture (func_800291E0) and a
+ * into resource slot 3 (CardPreview_RequestResourceTransfer starts the disc read, whose callback
+ * puts its art in VRAM), making the card's picture (CardPreview_CreateResourceObjects) and a
  * text box of its description, then sliding them in; while they slide it
  * waits for the read, then fades the card in, then shows it until Circle.
- * Closing lets the card go with func_80029528(3) and destroys the text box.
+ * Closing lets the card go with DuelEffect_ReleaseResourceObjects(3) and destroys the text box.
  *
  * Another card is shown the same way without the slides: the card and its
  * text box are let go as closing does, the opening's steps are taken again
@@ -31,14 +31,14 @@
  * browsing.
  *
  * Build Deck (mode 7): the active pane's list (build_deck_pane_input.c).
- * The pane is idle while the viewer is up (func_800339D0 only runs it when
+ * The pane is idle while the viewer is up (BuildDeck_UpdateExitConfirmation only runs it when
  * DuelEffect_UpdateState is).
  *
  * The pre-duel chest (mode 3, Main_RunDuel's own step 0, "which deck first"
  * before a campaign duel): Build Deck's own screen, reused in place
- * (main_run_duel.c calls the same func_800323F8 Build Deck does, so
+ * (main_run_duel.c calls the same BuildDeck_InitScreen Build Deck does, so
  * gBuildDeck_pState is the same list, and move_build_deck_cursor needs no
- * change) -- only while it is actually open and interactive, D_8009B26E ==
+ * change) -- only while it is actually open and interactive, gMain_bModeRunnerStep ==
  * 0x80 (deck_menu.c's own duel_chest()), never during the duel proper,
  * which reuses the same main mode but a different step. */
 #define GINPUT_PAD1_REPEAT_SIZED_VOLATILE /* both pads: [0] and [1] */
@@ -82,7 +82,7 @@ extern u8 gMain_bModeRunnerStep; /* main_run_duel.c: Main_RunDuel's own step, 0x
 #define VIEWER_TEXT_W 0xA8
 #define VIEWER_TEXT_H 0xC0
 #define VIEWER_TEXT_STYLE 0x15
-/* The viewer's state byte (D_8009B248): 0x40 while its pieces slide and it
+/* The viewer's state byte (gDuel_bEffectHandlerFlags): 0x40 while its pieces slide and it
  * waits for the card's read, 0x20 once the card has faded in, 0x10 while
  * closing. */
 #define VIEWER_WAITING 0x40
@@ -176,7 +176,7 @@ static u16 vary_duel_chest(int step)
 }
 
 /* The pre-duel chest: Build Deck's own list and cursor (gBuildDeck_pState is
- * never cleared between the two, main_run_duel.c's own func_800323F8 call),
+ * never cleared between the two, main_run_duel.c's own BuildDeck_InitScreen call),
  * so move_build_deck_cursor needs no change -- only guarded to the chest's
  * own step, since Main_RunDuel reuses MAIN_MODE_DUEL for the duel proper
  * too, where gBuildDeck_pState is still whatever the chest last left it

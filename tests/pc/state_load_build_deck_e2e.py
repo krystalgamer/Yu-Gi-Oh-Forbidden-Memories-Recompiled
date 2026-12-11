@@ -41,7 +41,7 @@ sys.path.insert(0, str(ROOT / "tools/pc"))
 from yfm_control import Game  # noqa: E402
 
 SETTINGS = {"mod.3d-monsters": 0, "mod.hand-camera": 0, "deck_slots": 0}
-DECK_SCREEN = 0x80    # D_8009B26E on the deck screen before a duel (yfm_control.duel_ready)
+DECK_SCREEN = 0x80    # gMain_bModeRunnerStep on the deck screen before a duel (yfm_control.duel_ready)
 
 checks: list[tuple[str, bool]] = []
 
@@ -110,7 +110,7 @@ def main() -> int:
         game.step(120)
         case(game, "build-deck")
         game.goto("duel", opponent=3, deck="1-40")
-        game.wait_until(lambda g: g.u8("D_8009B26E") == DECK_SCREEN, 6000, what="the deck screen before the duel")
+        game.wait_until(lambda g: g.u8("gMain_bModeRunnerStep") == DECK_SCREEN, 6000, what="the deck screen before the duel")
         game.step(120)
         case(game, "before-duel")
     failed = [what for what, ok in checks if not ok]

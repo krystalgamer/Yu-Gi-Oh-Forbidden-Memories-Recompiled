@@ -157,7 +157,7 @@ static int native_variant(void *context, int command)
         if (impact->age < 6) {
             result = Model_UpdateSparkEffect(&impact->effect, command);
             impact->age++;
-            /* func_8006F1B4 fades its subject to black as part of a longer
+            /* Model_UpdateSparkEffect fades its subject to black as part of a longer
              * presentation; an impact must leave the defender visible until
              * its own dying animation. */
             Model_SetSlotTintTarget(gModel_bActiveSlotIndex, 0, 0x80, 0x80, 0x80);

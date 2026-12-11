@@ -20,14 +20,14 @@
  * Drawing is a single POLY_FT4 per face-up monster, its four corners placed
  * in screen space from two world points (the card's own field position, and
  * that position lifted by the fitted height) run through RotTransPers under
- * the frame's own world-screen matrix (D_800FE148, GsSetRefView2's own),
- * exactly as func_80015EF4 projects a field card's ground sprite. The same
+ * the frame's own world-screen matrix (gGraphics_LightSourceMatrix, GsSetRefView2's own),
+ * exactly as Duel_RenderFieldCard3D projects a field card's ground sprite. The same
  * call's returned depth is at RotTransPers' own native resolution, a quarter
- * as fine as the card scale func_80015EF4 sorts a field card's own upright
+ * as fine as the card scale Duel_RenderFieldCard3D sorts a field card's own upright
  * quad at (its own comment on a model's primitives); draw_one() divides it
  * down the same single step the 3D Monsters mod's sort_monster does
- * (`nearest / 4`) before it sorts the cutout into D_800E9D90[2] -- the same
- * table func_80015EF4 sorts that upright quad into, and the one the 3D
+ * (`nearest / 4`) before it sorts the cutout into gGraphics_apOrderingTables[2] -- the same
+ * table Duel_RenderFieldCard3D sorts that upright quad into, and the one the 3D
  * Monsters mod's own field-standing draw_monster() uses too (as
  * D_800E9D98[0], its own comment's name for the same table): shared with the
  * field's own card geometry, not borrowed for being unused, so a cutout
@@ -145,7 +145,7 @@ static int load_art(Art *art, int card)
             return 0;
         }
         /* A card past the disc's 722 has no record of its own; it stands as
-         * the retail card it is a copy of, exactly as func_80029164 reads it
+         * the retail card it is a copy of, exactly as CardPreview_RequestResourceTransfer reads it
          * for the card-detail panel. */
         base = Cards_BaseId(card);
         sectors = host->disc_read(host, mrg_start + (base - 1) * ART_SECTORS + CARD_COUNT, ART_SECTORS, record);
@@ -154,7 +154,7 @@ static int load_art(Art *art, int card)
             return 0;
         }
         /* A mod's own "art" artwork over the base's, exactly as the
-         * card-detail panel gets it (func_800289BC). */
+         * card-detail panel gets it (CardPreview_HandleResourceTransfer). */
         Cards_PatchArtRecord(card, record);
         pixels = (const u16 *)(record + CARD_ART_PIXELS);
         clut = (const u16 *)(record + CARD_ART_CLUT);
@@ -203,7 +203,7 @@ static Art *acquire(int card)
 }
 
 /* A world point to screen, under the frame's own world-screen matrix, as
- * func_80015EF4 projects a field card's flattened ground sprite. Returns
+ * Duel_RenderFieldCard3D projects a field card's flattened ground sprite. Returns
  * RotTransPers' own depth: SZ already shifted the way a model's is (its own
  * comment, "a quarter of its distance"), ready for GsSortPoly. */
 static int project(int x, int y, int z, int *sx, int *sy)
@@ -480,18 +480,18 @@ static void draw_one(int index, int world_height)
     prim.u3 = CARD_ART_WIDTH - 1;
     prim.v3 = CARD_ART_HEIGHT - 1;
 
-    /* D_800E9D90[0] (what this used to target) is a real, but tiny, table in
+    /* gGraphics_apOrderingTables[0] (what this used to target) is a real, but tiny, table in
      * this state -- 4 depth slots, confirmed live (table_length 2) -- meant
      * for something else entirely; every cutout's depth saturated at its
      * ceiling regardless of position, so draw order came down to insertion
-     * order, not depth, against anything sharing that slot. D_800E9D90[2] is
-     * what func_80015EF4 actually sorts a field card's own upright quad into,
+     * order, not depth, against anything sharing that slot. gGraphics_apOrderingTables[2] is
+     * what Duel_RenderFieldCard3D actually sorts a field card's own upright quad into,
      * and what the 3D Monsters mod's field-standing draw_monster() uses too
      * (its own D_800E9D98[0]) -- a real-sized table shared with the field's
      * own geometry, so a cutout sorts correctly against the card under it. */
     table = gGraphics_apOrderingTables[2];
     /* RotTransPers's raw depth is at a model's own native resolution, a
-     * quarter as fine as this table's card scale (func_80015EF4's own
+     * quarter as fine as this table's card scale (Duel_RenderFieldCard3D's own
      * comment on a model's primitives); the 3D Monsters mod's sort_monster
      * divides its own raw "nearest" the same single step, `nearest / 4`,
      * before using it here. */

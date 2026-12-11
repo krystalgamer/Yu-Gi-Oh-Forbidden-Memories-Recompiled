@@ -6,11 +6,11 @@ layout): a header, a primitive header section, a coordinate section and
 blocks of primitives. Block 0 uploads the textures and their palettes
 (GsU_02000001: image rectangle, offset; palette rectangle, offset); block 1
 holds the terrain as fog-shaded textured triangles (type 0x0002000D,
-func_80033DB0: twelve halfwords uv0, clut, uv1, tpage, uv2, pad, then
-normal and vertex for each corner) and quads (0x00020015, func_80034830:
+Model_DrawFogTexturedTriangles: twelve halfwords uv0, clut, uv1, tpage, uv2, pad, then
+normal and vertex for each corner) and quads (0x00020015, Model_DrawFogTexturedQuads:
 fourteen halfwords uv0, clut, uv1, tpage, uv2, n0, uv3, v0, n1, v1, n2, v2,
 n3, v3). CampaignMap_SetLocation scales the model by 1365/4096 and turns
-it by its coordinate's rotation (func_8005922C).
+it by its coordinate's rotation (Model_UpdateCoordinateUnitMatrix).
 
 A place's camera is ViewState_ApplyOrbit's: the viewpoint is `distance`
 from the target (x, 0, z), raised by `pitch` and turned by `heading`, with

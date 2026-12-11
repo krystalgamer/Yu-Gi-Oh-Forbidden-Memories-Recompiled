@@ -338,9 +338,9 @@ def prepare_guest_units(jobs, groups, natives, ordinary, path_for, address_table
     # as upstream's fixed branch table does. The module's own definitions
     # retain their prefixed names for the gate's native dispatch.
     credits_imports = {
-        "func_801807B0": "Memories_CreditsInit",
-        "func_80180A24": "Memories_CreditsUpdate",
-        "func_80181C4C": "Memories_CreditsLines",
+        "Credits_InitPresentation": "Memories_CreditsInit",
+        "Credits_UpdateLines": "Memories_CreditsUpdate",
+        "Credits_StartLineGroup": "Memories_CreditsLines",
     }
     for group, sources in groups.items():
         if group != "credits":
@@ -589,7 +589,7 @@ def generate_function_tables(
             "DuelEffect_UpdateRequests",
             "Memories_DuelEffectControl",
         }
-        if "func_801462B0" in direct_overlay_bridges
+        if "DuelEffect_DispatchRequest" in direct_overlay_bridges
         else set()
     )
     declarations = "".join(

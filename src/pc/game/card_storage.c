@@ -36,7 +36,7 @@ BuildDeckTransitionState gBuildDeck_aWorkspace[2] = {{0}};
 
 /* The Library's screen record (library_runtime.h): its motion and object
  * fields up to +0x54, then four bytes per card id. On the console that is
- * 0xB60 bytes of the 0xBA0 up to D_800EAD88. */
+ * 0xB60 bytes of the 0xBA0 up to gDuelEffect_aRequests. */
 u8 gLibrary_State[0x54 + 4 * CARD_TABLE_ID_END + 0x40] __attribute__((aligned(8))) = {0};
 
 /* The Library grid's cursor (card_grid.h), wider than the console's s8. */

@@ -95,7 +95,7 @@ void MonsterEffects_TrackBattleParticipants(int attacker, int defender);
 int MonsterEffects_BattleAbortMask(void);
 /* Explicit field removal, distinct from lifting a record for battle. */
 void MonsterEffects_Removed(int record);
-/* Placement committed a card to `record` (func_8001B170, the ritual):
+/* Placement committed a card to `record` (DuelScene_UpdateCardMove, the ritual):
  * `equip` when it put a field monster back on its zone (an equip, or a
  * fusion onto it). */
 void MonsterEffects_Placed(int record, int equip);

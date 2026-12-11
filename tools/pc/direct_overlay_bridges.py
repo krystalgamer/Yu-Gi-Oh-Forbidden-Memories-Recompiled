@@ -1,14 +1,14 @@
 """Typed direct imports whose actual target depends on the loaded PS1 bank."""
 from llvm_guest import inspect, validate_c_abi
-ENTRIES = {'func_8016AA6C': (0x8016AA6C, False),
-           'func_8016866C': (0x8016866C, True),
-           'func_80168FB4': (0x80168FB4, False),
-           'func_801462B0': (0x801462B0, 'effect')}
+ENTRIES = {'NameEntry_Main': (0x8016AA6C, False),
+           'CampaignMap_SetLocation': (0x8016866C, True),
+           'FreeDuel_Entry': (0x80168FB4, False),
+           'DuelEffect_DispatchRequest': (0x801462B0, 'effect')}
 
 def validate_signature(name, signature, aapcs64=False):
     validate_c_abi(name, signature)
     expected = ([('i16', True), ('i16', True), ('i32', False), ('ptr', False)]
-                if name == 'func_801462B0' else
+                if name == 'DuelEffect_DispatchRequest' else
                 [('i32', False)] if ENTRIES[name][1] else [])
     actual = [(parameter['kind'], parameter['signext'])
               for parameter in signature['parameters']]
@@ -30,10 +30,10 @@ def validate_declaration(name, module_ir):
     validate_signature(name, signature)
 
 def emit_bridge(name):
-    if name == 'func_801462B0':
+    if name == 'DuelEffect_DispatchRequest':
         return ('#include "game/duel_effect_request.h"\n'
                 'extern void Memories_DuelEffectControl(short, short, int, DuelEffectRequest *);\n'
-                'void func_801462B0(short id, short state, int buffer, DuelEffectRequest *request) '
+                'void DuelEffect_DispatchRequest(short id, short state, int buffer, DuelEffectRequest *request) '
                 '{ Memories_DuelEffectControl(id, state, buffer, request); }\n')
     address, takes_index = ENTRIES[name]
     argument = 'int32_t index' if takes_index else 'void'

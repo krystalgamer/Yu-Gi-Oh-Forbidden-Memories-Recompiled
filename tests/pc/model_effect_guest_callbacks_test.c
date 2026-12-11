@@ -4,10 +4,10 @@
 #include <assert.h>
 #include <stdlib.h>
 #include <stdio.h>
-extern void func_8004EB00(void);
+extern void Model_UpdateAnimatedBattle(void);
 static unsigned called;
 static unsigned updates;
-void func_8005A188(s32 index) { assert(index == 1); updates++; }
+void Model_LockOrbitDirection(s32 index) { assert(index == 1); updates++; }
 int Cards_ModelStatsIndex(int model) { assert(model == 1); return model; }
 static s32 first(s32 data, s32 mode) { assert(data == 0x801b0000 && mode == -1); called=1; return 0; }
 static s32 middle(s32 data, s32 mode) { abort(); }
@@ -20,8 +20,8 @@ int main(void) {
  ModelSlot *slots=Memories_Resolve(m,0x800f2c40,3*sizeof(ModelSlot),4);
  slots[1].field_DF8=1; slots[0].field_DEC=(s32)0x801b0000;
  s8 *state=Memories_Resolve(m,0x8009af9a,1,1);
- *state=5; func_8004EB00(); assert(called==1 && *state==5);
- slots[0].field_E0F=6; *state=22; called=0; func_8004EB00(); assert(called==4 && *state==22);
+ *state=5; Model_UpdateAnimatedBattle(); assert(called==1 && *state==5);
+ slots[0].field_E0F=6; *state=22; called=0; Model_UpdateAnimatedBattle(); assert(called==4 && *state==22);
  assert(table[4]==0xdeadbeef && updates==2); GuestRuntime_Reset();free(m);
  puts("Actual model effect controller copies four guest callbacks and dispatches first/last entries");
 }

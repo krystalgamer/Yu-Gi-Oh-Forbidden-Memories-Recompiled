@@ -68,7 +68,7 @@ void SpuReverb_ModeRegisters(uint32_t word, uint16_t regs[32])
     int delay = (int)(word >> 8 & 0xff), feedback = (int)(word >> 16 & 0xff);
     if (mode >= SPU_REVERB_MODES) mode = 0;
     memcpy(regs, SpuReverb_Presets[mode].regs, sizeof(SpuReverb_Presets[mode].regs));
-    /* SpuSetReverbModeParam's delay time and feedback (func_80075DE0): at
+    /* SpuSetReverbModeParam's delay time and feedback (SpuSetReverbModeParam): at
      * their defaults (127, and 127 for Echo, 0 for Delay) they give the
      * table's own values. */
     if (mode == 7 || mode == 8) {

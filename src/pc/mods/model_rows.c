@@ -31,10 +31,10 @@ static unsigned state_loads;
 /* Where an update's entry may be read in the work area (`context`), which
  * each kind is handed as its argument (src/game/model_control.c,
  * model_load_step.c; notes/high-memory-load-addresses.md):
- * - a primary gets the slot's +0xDE8 word, D_8001001C or D_80010020:
+ * - a primary gets the slot's +0xDE8 word, gModel_Slot0PrimaryDataAddress or gModel_Slot1PrimaryDataAddress:
  *   0x80135000 or 0x80175000, up to the variant's at 0x80136000 or 0x80176000,
  *   0x1000 bytes (the disc's primary rows read their entry at 0);
- * - a variant gets the +0xDEC word, D_80010024 or D_80010028: 0x80136000 or
+ * - a variant gets the +0xDEC word, gModel_Slot0VariantDataAddress or gModel_Slot1VariantDataAddress: 0x80136000 or
  *   0x80176000, up to the variant module itself at 0x8013B000 or 0x8017B000,
  *   0x5000 bytes. 70 of the native variant shapes read their entry past
  *   0x1000, the furthest at 0x4A64 (shape 446: past 0x4000, over the primary

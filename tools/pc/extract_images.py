@@ -6,7 +6,7 @@ words from a known sector and uploads them as rectangles, with the palette
 in another rectangle (notes/mrg-files.md). So an image is defined by its
 loader, and this tool replays the loaders it knows, family by family:
 
-  cards      the 722 cards' artwork (func_800289BC: WA_MRG.MRG sector
+  cards      the 722 cards' artwork (CardPreview_HandleResourceTransfer: WA_MRG.MRG sector
              (n-1)*7 + 722, seven sectors; the 102x96 8-bit picture, its
              256-entry palette, the strip under it and the strip beside it)
 
@@ -286,7 +286,7 @@ class Extractor:
         return added
 
     def cards(self, names: dict[int, str]) -> None:
-        """func_800289BC: seven sectors per card from WA sector 722."""
+        """CardPreview_HandleResourceTransfer: seven sectors per card from WA sector 722."""
         for card in range(1, 723):
             base = ((card - 1) * 7 + 722) * SECTOR
             stem = f"{card:04d}"
@@ -343,7 +343,7 @@ class Extractor:
         # Main_LoadBootImageStage (WA sector 0x1F85, 34): 32 sectors at (0, 256); palette 256x4 at (256, 240).
         sheet(WA, 0xFC2800, 32, 0, 0x100, "sheets/boot/b", "boot image (title)",
               cluts4(0xFD2800, 0, 0x20) + cluts4(0xB60000, 0xA00, 0xA20))
-        # func_8002F4C0 (story dialogue UI, WA 0xFD3800): 48 sectors at (448, 256); palette 256x2 at (0, 244).
+        # DuelResult_LoadPackageStage (story dialogue UI, WA 0xFD3800): 48 sectors at (448, 256); palette 256x2 at (0, 244).
         sheet(WA, 0xFD3800, 48, 0x1C0, 0x100, "sheets/story/ui", "story dialogue UI",
               rows8(0xFEB800, 0) + cluts4(0xFEB800, 0x200))
         # Campaign_LoadScenePackageStage: 16 sectors at (832, 0); palette 256x1 at (256, 240) from 0xF33800.
@@ -366,11 +366,11 @@ class Extractor:
         # GameOver_LoadPackageStage: 48 sectors at (0, 256); palette 256x4 at (0, 240) from 0x10C3800.
         sheet(WA, 0x10AB800, 48, 0, 0x100, "sheets/gameover/a", "game over image",
               rows8(0x10C3800, 0) + cluts4(0x10C3800, 0))
-        # func_80020BE4 (duel results): 32 sectors at (0, 256); palette 256x4 at (0, 248) from 0xEE5800.
+        # DuelResult_LoadOutroPackageStage (duel results): 32 sectors at (0, 256); palette 256x4 at (0, 248) from 0xEE5800.
         sheet(WA, 0xED5800, 32, 0, 0x100, "sheets/results/a", "duel results image",
               rows8(0xEE5800, 0) + cluts4(0xEE5800, 0))
-        # func_80032328 (Build Deck, func_800323F8; Trade; duel rewards): WA sector 0x2189 through
-        # func_80032184, 64 sectors at (768, 256), 8 at (832, 0); palette 256x16 at (256, 240)
+        # CardList_LoadSharedGraphics (Build Deck, BuildDeck_InitScreen; Trade; duel rewards): WA sector 0x2189 through
+        # CardList_LoadSharedGraphicsStage, 64 sectors at (768, 256), 8 at (832, 0); palette 256x16 at (256, 240)
         # from 0x10E8800. Readings from a Build Deck dump (chest and deck panes, sort orders,
         # the card view).
         sheet(WA, 0x10C4800, 64, 0x300, 0x100, "sheets/deck/a", "Build Deck image A",
@@ -378,7 +378,7 @@ class Extractor:
               + [(4, 0x10E8800 + clut, 3) for clut in (0x1180, 0x11E0, 0x1E20, 0x1E40)])
         sheet(WA, 0x10E4800, 8, 0x340, 0, "sheets/deck/b", "Build Deck image B",
               cluts4(0x10E8800, 0xE00, 0xE20))
-        # func_8002BD0C (Library): 64 sectors at (768, 256), palette 256x16 at (256, 240) from 0xF06800;
+        # Library_LoadPackageStage (Library): 64 sectors at (768, 256), palette 256x16 at (256, 240) from 0xF06800;
         # 48 sectors at (576, 256), palette 256x2 at (256, 246) from 0xF20800.
         sheet(WA, 0xEE6800, 64, 0x300, 0x100, "sheets/library/a", "library image A",
               rows8(0xF06800, 0, 1, 2) + cluts4(0xF06800, 0))
@@ -412,7 +412,7 @@ class Extractor:
             palette = base + 157 * SECTOR
             sheet(WA, base + 141 * SECTOR, 16, 0x1C0, 0x100, f"sheets/map/{name}", f"campaign map strip ({name})",
                   cluts4(palette, 0, 0x20, 0x40, 0x60), "map")
-        # func_8003A01C (display_effect_resource_setup.c): 65 records of 50 sectors from WA sector 15182,
+        # DisplayEffect_LoadResourceStage (display_effect_resource_setup.c): 65 records of 50 sectors from WA sector 15182,
         # 48 sectors at (832 or 640, 256), a palette 256x2 at (512, 240 + 2k) from the 49th, a display
         # resource bank in the 50th. Drawn in the duel (a duelist's presentation).
         for index in range(65):

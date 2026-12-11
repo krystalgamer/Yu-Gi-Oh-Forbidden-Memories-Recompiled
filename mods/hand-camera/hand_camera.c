@@ -3,7 +3,7 @@
  * actions), where the console leaves the shoulder buttons unused, L1 and R1
  * turn the duel camera around the mat and L3 and R3 zoom it (L2 and R2 are
  * the game's own top-down look at the opponent's field). Both move the
- * view state's own numbers (D_800F2848: angle, a 0x1000-unit turn, and
+ * view state's own numbers (gViewState_Current: angle, a 0x1000-unit turn, and
  * field_00, the distance) and re-apply ViewState_ApplyOrbit, which the game
  * itself only does while one of its own camera tweens runs; the mat, the
  * card sprites and the 3D Monsters mod all follow.

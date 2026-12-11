@@ -11,14 +11,14 @@
  * most, with their stored pointers 4 bytes wide (G32, src/port_ptr.h). A
  * mod that declares one of them itself without G32 would compile, read
  * 8-byte entries out of a table of 4-byte ones and fail at run time; with
- * these first it is a compile error ("redeclaration of 'D_800E9D90' with a
+ * these first it is a compile error ("redeclaration of 'gGraphics_apOrderingTables' with a
  * different type"). Include the header instead of declaring the table. The
  * three tables ordering_tables.h names with views (D_800E9D94, D_800E9D98,
- * D_800E9D9C) are its scalar ones here: index D_800E9D90 instead. */
+ * D_800E9D9C) are its scalar ones here: index gGraphics_apOrderingTables instead. */
 #ifndef MEMORIES_PC_MODS_PRELUDE64_H
 #define MEMORIES_PC_MODS_PRELUDE64_H
 #include <stddef.h>
 #define _SIZE_T
-#include "game/ordering_tables.h"   /* D_800E9D90..D_800E9D9C: the frame's ordering tables */
-#include "game/main_services.h"     /* D_800E9DB0: the frame service callbacks */
+#include "game/ordering_tables.h"   /* gGraphics_apOrderingTables..D_800E9D9C: the frame's ordering tables */
+#include "game/main_services.h"     /* gMain_apFrameServiceCallbacks: the frame service callbacks */
 #endif

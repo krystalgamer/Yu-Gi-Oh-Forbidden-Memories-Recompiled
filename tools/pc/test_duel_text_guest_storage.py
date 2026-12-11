@@ -20,7 +20,7 @@ def main():
     ir = out / "text.ll"
     ir.write_text(
         translate(
-            select_functions(raw, {"func_80037DA4", "func_800384E4"}),
+            select_functions(raw, {"Text_ExpandSelectedCardInfo", "Text_SetFastPrintMode"}),
             address_map(ROOT / "config/pc/guest_addresses.txt"),
         )
     )

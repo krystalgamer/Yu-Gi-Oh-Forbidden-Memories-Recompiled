@@ -75,7 +75,7 @@ int AudioReplace_AddClip(int mod, const char *mod_id, const int16_t *samples, si
 /* Plays `mod`'s clip once on a sound-effect channel, as AudioReplace_Sfx
  * plays a replaced sound effect; one already playing starts again where it
  * plays, as the driver gives a sound effect its own voice again
- * (func_800482B0). Nonzero when it started. */
+ * (SD_AllocateSoundEffectVoice). Nonzero when it started. */
 int AudioReplace_PlayClip(int mod, int handle, int volume, int pan);
 /* Stops and frees `mod`'s clip. Not from the clock or the mixer. */
 void AudioReplace_FreeClip(int mod, int handle);

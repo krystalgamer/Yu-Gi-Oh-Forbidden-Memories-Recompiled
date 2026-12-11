@@ -20,7 +20,7 @@
  * through and its eyes close in, drawn over it where they differ from it;
  * one it lacks is its picture alone, so it neither speaks nor blinks.
  *
- * What the game draws is the disc's kind of character (func_8003A560's
+ * What the game draws is the disc's kind of character (DisplayEffect_UpdateResourceAcquisition's
  * cache slot, func_8003A560.h): a 384 x 256 sheet at 8 bits whose first 256
  * columns the parts are cut from, two rows of 256 colors and a parts bank
  * (DisplayEffect_BuildResourceObjects): per expression a body, eyes and a
@@ -82,7 +82,7 @@ int Busts_Character(int bust);
  * two rows of 256 colors) and parts bank, NULL when there is none. */
 const unsigned char *Busts_Record(int record, const unsigned short **clut, const unsigned char **bank);
 /* The record standing for campaign character `character` ("replace_bust"),
- * -1 none: func_8003A560 fills its cache slot from it (zz_tower_storage.c). */
+ * -1 none: DisplayEffect_UpdateResourceAcquisition fills its cache slot from it (zz_tower_storage.c). */
 int Busts_Replacing(int character);
 
 /* --- the record maker, on pictures already made (busts.c; the tests) --- */

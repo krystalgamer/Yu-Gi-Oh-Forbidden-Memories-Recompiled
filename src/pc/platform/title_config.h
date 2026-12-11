@@ -8,7 +8,7 @@
 struct JsonValue;
 
 /* The three sprites, in "title" order: the logo, the copyright line and
- * PUSH START BUTTON (D_80184558, D_8018455C, D_80184560); the eleven
+ * PUSH START BUTTON (gMainMenu_pTitleLogo, gMainMenu_pCopyrightNotice, gMainMenu_pStartPrompt); the eleven
  * entries in the game's order, the first menu's five then the second's six
  * (main_menu_selection.h), then the buttons the mods add. */
 enum { TITLE_LAYERS = 3, TITLE_ENTRIES = 11, TITLE_FIRST_MENU = 5, TITLE_MAX_LINES = 16, TITLE_LINE_TEXT = 96,

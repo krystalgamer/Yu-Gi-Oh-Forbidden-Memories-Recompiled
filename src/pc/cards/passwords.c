@@ -8,7 +8,7 @@
 #include "types.h"
 #include "ygo_types.h"
 #include "game/card_constants.h"
-/* The viewer's description box links as D_8009B250 (duel_card_viewer.h). */
+/* The viewer's description box links as gDuel_pCardViewerTextBox (duel_card_viewer.h). */
 #define DUEL_CARD_VIEWER_ADDRESS_ALIASES
 #include "game/duel_card_viewer.h"
 #include "game/duel_effect_states.h"
@@ -164,7 +164,7 @@ void CardPassword_UpdateViewer(void)
     u8 flags;
     DuelEffect_UpdateCardViewerState();
     flags = gDuel_bEffectHandlerFlags;
-    /* Past the opening (the description box is there, D_8009B250), with
+    /* Past the opening (the description box is there, gDuel_pCardViewerTextBox), with
      * 0x20 once the face has turned up; 0x40 the slides, 0x10 the closing
      * (DuelEffect_UpdateCardViewerState). */
     if (gDuel_pCardViewerTextBox && (Settings_Get(SET_CARD_PASSWORDS) || gDuel_pCardViewerTextBox->status.f.initial_string_id == CARD_PASSWORD_TEXT_ID)) {
@@ -178,7 +178,7 @@ void CardPassword_RunLibraryMenu(void)
     const u8 *state = (const u8 *)&gLibrary_State;
     DuelEffectChannel *box = &gText_aChannels[0];
     Main_RunLibraryMenu();
-    /* The card page (func_8002ACA4), with its description box on channel
+    /* The card page (Library_UpdateCardView), with its description box on channel
      * 0, at rest at step 5: after the card has turned and the grid has
      * gone, until Circle (6, the way back) or the 3D model (4). */
     if ((state[0] & 0xF) == 2 && (Settings_Get(SET_CARD_PASSWORDS) || box->status.f.initial_string_id == CARD_PASSWORD_TEXT_ID)) {

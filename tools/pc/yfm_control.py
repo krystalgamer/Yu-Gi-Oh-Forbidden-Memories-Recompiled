@@ -101,20 +101,20 @@ JUMP_MODES = {"title": MODE["menu"], "debug": MODE["debug"], "duel": MODE["duel"
 # fallbacks from the headers named, is only for an executable too old to be
 # asked, which warns.
 FALLBACK = {
-    "D_8009B26C": 0x8009B26C,             # main_mode_state.h: the active mode and its flags
+    "gMain_bActiveModeState": 0x8009B26C,             # main_mode_state.h: the active mode and its flags
     "gDuel_bOpponentID": 0x8009B361,      # the duellist the next duel is against
-    "D_800E9FF0": 0x800E9FF0,             # duel_side_state.h: DuelSideState[2], 0x20 each
-    "D_801A7AD8": 0x801A7AD8,             # duel_card.h: DuelCardRecord[30], 0x1C each
-    "D_800907D8": 0x800907D8,             # duel_grid.h: the field grid, u8[2][20] record indices
+    "gDuel_aSideStates": 0x800E9FF0,             # duel_side_state.h: DuelSideState[2], 0x20 each
+    "gDuel_aCardRecords": 0x801A7AD8,             # duel_card.h: DuelCardRecord[30], 0x1C each
+    "gDuel_abFieldGridCardRecordIndices": 0x800907D8,             # duel_grid.h: the field grid, u8[2][20] record indices
     "gDuel_awPlayerDeck": 0x801D0200,     # save_data.h: the player's deck, u16[40] card ids
     "gLibrary_abCardChest": 0x801D0250,   # save_data.h: copies in the chest, u8 by card id - 1
     "gLibrary_dwStarchips": 0x801D07E0,   # save_data.h: SaveDataState.starchips, u32
     "gSaveData_aPlayerNameSjis": 0x801D060C,  # save_data.h: the player's name, Shift JIS
     "gDuel_wSceneStateFlags": 0x8009B23A, # duel_scene_state.h: the duel's phase in the low four bits
     "gDuel_wSelectedCardID": 0x8009B338,  # the card under the duel's cursor
-    "D_8009B1D5": 0x8009B1D5,             # duel_side_state.h: whose turn, 0 the player
+    "gDuel_bActiveSide": 0x8009B1D5,             # duel_side_state.h: whose turn, 0 the player
     "gDuel_aDeckCardRecords": 0x801A7E20, # duel_deck_card.h: both decks, 6 bytes a card
-    "D_8009B26E": 0x8009B26E,             # a mode's step; 0x80 in a duel: the deck screen before it
+    "gMain_bModeRunnerStep": 0x8009B26E,             # a mode's step; 0x80 in a duel: the deck screen before it
 }
 # Overlay modules (tools/pc/build_game32.py, MODULES): the load address and
 # the identifier word an image starts with while it is resident.
@@ -122,7 +122,7 @@ MODULES = {"main_menu": (0x80180000, 0x0F), "credits": (0x80180000, 0x10), "free
            "overworld": (0x80168000, 0x14), "password": (0x80168000, 0x15), "duel_effects": (0x80146000, 0x18)}
 SIDE_SIZE, RECORD_SIZE, HAND_SIZE, DECK_SIZE, CARDS = 0x20, 0x1C, 5, 40, 722
 # duel_field_layout.c: a side's card records are 15 in a row from 15 * side:
-# five hand slots (D_800907CC), then the field (D_800907D8): five monster
+# five hand slots (gDuel_abHandCardRecordIndices), then the field (gDuel_abFieldGridCardRecordIndices): five monster
 # zones and five spell and trap zones.
 HAND_RECORDS, MONSTER_RECORDS, SPELL_RECORDS = range(0, 5), range(5, 10), range(10, 15)
 
@@ -592,7 +592,7 @@ class Game:
 
     def mode(self) -> int:
         """The active main mode (MODE), without its flags."""
-        return self.u8("D_8009B26C") & 0x1F
+        return self.u8("gMain_bActiveModeState") & 0x1F
 
     def resident(self, module: str) -> bool:
         """Whether an overlay module (MODULES) is loaded now."""
@@ -684,12 +684,12 @@ class Game:
         if target == "title":
             # The title's own loop runs before Main_Loop starts a mode: the
             # byte has no flags (0 at boot, MAIN_MODE_MENU after a jump).
-            self.wait_until(lambda g: g.u8("D_8009B26C") in (0, wanted) and g.resident("main_menu"), timeout,
+            self.wait_until(lambda g: g.u8("gMain_bActiveModeState") in (0, wanted) and g.resident("main_menu"), timeout,
                             what="the title")
         elif target == "debug":
-            self.wait_until(lambda g: g.u8("D_8009B26C") == 0xC0, timeout, what="the debug menu")
+            self.wait_until(lambda g: g.u8("gMain_bActiveModeState") == 0xC0, timeout, what="the debug menu")
         else:
-            self.wait_until(lambda g: g.u8("D_8009B26C") & 0x9F == 0x80 | wanted, timeout, what=target)
+            self.wait_until(lambda g: g.u8("gMain_bActiveModeState") & 0x9F == 0x80 | wanted, timeout, what=target)
         return {"vblanks": self.vblank - start}   # all the jump took
 
     def duel_ready(self, timeout: int = 6000, before_deal: Callable[["Game"], object] | None = None) -> int:
@@ -698,8 +698,8 @@ class Game:
         runs once both decks are shuffled and before a card is dealt (the
         one frame for arrange_deck and the like)."""
         start = self.vblank
-        self.wait_until(lambda g: g.u8("D_8009B26E") == 0x80, timeout, what="the deck screen")
-        self.press_until(lambda g: g.u8("D_8009B26E") != 0x80, "circle", every=60, timeout=timeout,
+        self.wait_until(lambda g: g.u8("gMain_bModeRunnerStep") == 0x80, timeout, what="the deck screen")
+        self.press_until(lambda g: g.u8("gMain_bModeRunnerStep") != 0x80, "circle", every=60, timeout=timeout,
                          what="the duel field")
         # The duel's start (phase 1, no card dealt): the last duel's hand and
         # decks stay in memory until then, and its decks until the new ones
@@ -748,8 +748,8 @@ class Game:
         return self.u16("gDuel_wSceneStateFlags") & 0xF
 
     def turn(self) -> int:
-        """Whose turn it is: 0 the player, 1 the opponent (D_8009B1D5)."""
-        return self.u8("D_8009B1D5")
+        """Whose turn it is: 0 the player, 1 the opponent (gDuel_bActiveSide)."""
+        return self.u8("gDuel_bActiveSide")
 
     def duel_over(self) -> bool:
         return self.mode() != MODE["duel"] or self.phase() in (DUEL_PHASES["result"], DUEL_PHASES["rewards"],
@@ -1004,7 +1004,7 @@ class Game:
         """What the game holds now: the mode, the opponent, the save's deck,
         chest and starchips, and in a duel both sides (duel_side_state.h):
         LP, the cards in hand and on the field (by card id; None empty)."""
-        mode = self.u8("D_8009B26C")
+        mode = self.u8("gMain_bActiveModeState")
         deck = struct.unpack(f"<{DECK_SIZE}H", self.peek("gDuel_awPlayerDeck", 2 * DECK_SIZE))
         chest = self.peek("gLibrary_abCardChest", CARDS)
         result: dict[str, object] = {
@@ -1024,9 +1024,9 @@ class Game:
         """The field as the player sees it, four rows of five card ids (None
         empty): the opponent's spell and trap row, their monsters, the
         player's monsters, the player's spells and traps. Laid out by the
-        game's own grid (D_800907D8[0], duel_grid.h: a record index a slot)."""
-        grid = self.peek("D_800907D8", 20)
-        records = self.peek("D_801A7AD8", 30 * RECORD_SIZE)
+        game's own grid (gDuel_abFieldGridCardRecordIndices[0], duel_grid.h: a record index a slot)."""
+        grid = self.peek("gDuel_abFieldGridCardRecordIndices", 20)
+        records = self.peek("gDuel_aCardRecords", 30 * RECORD_SIZE)
         def card(index: int) -> int | None:
             card_id, flags = struct.unpack_from("<h8xH", records, index * RECORD_SIZE + 0x0C)
             return card_id if card_id > 0 and flags & CARD_OCCUPIED else None
@@ -1039,8 +1039,8 @@ class Game:
         `flags` is the record's word (duel_card_layout.h: 0x8000 occupied,
         0x4000 used this turn, 0x1000 face down, 0x0800 defense position);
         a zone or slot without 0x8000 is empty."""
-        sides = self.peek("D_800E9FF0", 2 * SIDE_SIZE)
-        records = self.peek("D_801A7AD8", 30 * RECORD_SIZE)
+        sides = self.peek("gDuel_aSideStates", 2 * SIDE_SIZE)
+        records = self.peek("gDuel_aCardRecords", 30 * RECORD_SIZE)
 
         def card(index: int) -> dict[str, int] | None:
             at = index * RECORD_SIZE

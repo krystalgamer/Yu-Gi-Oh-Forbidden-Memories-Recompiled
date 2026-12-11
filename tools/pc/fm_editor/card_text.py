@@ -233,7 +233,7 @@ class RetailFont:
             raise ValueError("the game files have no font where the retail disc has it")
 
     def icon(self, n: int):
-        """Icon `n` of "{f8 0B NN}" as func_80035E20 draws it in card text:
+        """Icon `n` of "{f8 0B NN}" as TextBox_DrawEntries draws it in card text:
         (16, 16, RGBA bytes), or None past ICON_NAMES or when the disc has
         none there."""
         if n not in self._icons:

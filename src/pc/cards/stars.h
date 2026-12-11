@@ -124,10 +124,10 @@ const char *Stars_Name(int star);
 const char *Stars_Icon(int star);
 int Stars_IconOwnPalette(int star);
 
-/* Icons (star_icons.c). func_80037DA4 marks the icon it is about to add
+/* Icons (star_icons.c). Text_ExpandSelectedCardInfo marks the icon it is about to add
  * with its star, DuelEffect_AppendEntry takes the mark into the entry's
  * code (retail leaves an icon's code unused) as STARS_ICON_CODE | star, or
- * 0 where the disc's icon stands; func_80035E20 then asks Stars_IconCell
+ * 0 where the disc's icon stands; TextBox_DrawEntries then asks Stars_IconCell
  * where the icon is. Only stars past 10 and stars a mod gives an icon are
  * marked. */
 #define STARS_ICON_CODE 0xE500u   /* no Shift-JIS character: E5 then 00-0F */

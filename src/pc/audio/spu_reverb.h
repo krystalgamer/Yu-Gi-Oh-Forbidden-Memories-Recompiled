@@ -41,8 +41,8 @@
 #define SPU_REVERB_OFF_BASE 0xFFFEu
 
 /* The library's tables in the retail exe (LIBSPU): each mode's work-area
- * start in 8-byte units (D_80093118), and the 68 bytes SpuSetReverbModeParam
- * copies (D_80093148): a register mask (0, every register) and the 32
+ * start in 8-byte units (_spu_rev_startaddr), and the 68 bytes SpuSetReverbModeParam
+ * copies (_spu_rev_param): a register mask (0, every register) and the 32
  * registers 1F801DC0h..1F801DFEh. tests/pc/spu_reverb_test.c compares them
  * with the disc's exe and with psx-spx's tables. */
 typedef struct {

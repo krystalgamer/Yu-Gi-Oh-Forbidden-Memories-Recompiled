@@ -27,7 +27,7 @@ whose address it takes may be called by the game, or through a pointer,
 with anything the module handed the game or left in its memory):
 
   texture       its only use is its address handed to the texture packing
-                (ModelTexture_PackPageClut, func_80059A50): a GsIMAGE header,
+                (ModelTexture_PackPageClut, ModelTexture_PackPageClutCopy): a GsIMAGE header,
                 which the game's own native code reads in either backend
   value         read and computed with, and nothing below
   divisor       a divisor or a remainder's, or the dividend of a division by a
@@ -93,9 +93,9 @@ GAME = tag("game", "memory")   # a value read from the game's memory; tag("game"
 # any other game function, or a global of the game, at a divisor, index,
 # shift or address in a module that hands the game its data locks the row.
 PURE = frozenset({"rand", "ccos", "csin", "rcos", "rsin", "ratan2", "SquareRoot0", "SquareRoot12",
-                  "Model_GetFrameStep", "Model_GetActiveSlotIndex", "GetClut", "GetTPage", "func_80058F10",
+                  "Model_GetFrameStep", "Model_GetActiveSlotIndex", "GetClut", "GetTPage", "Graphics_GetDefaultOrderingTable",
                   # the texture packing: its result is its arguments' (carried), it keeps nothing
-                  "ModelTexture_PackPageClut", "func_80059A50", "ModelTexture_PackPageClutCopy"})
+                  "ModelTexture_PackPageClut", "ModelTexture_PackPageClutCopy", "ModelTexture_PackPageClutCopy"})
 COPIES = ("memcpy", "memmove", "bcopy", "__builtin_memcpy", "__builtin_memmove", "__builtin___memcpy_chk",
           "__builtin___memmove_chk")
 
@@ -108,10 +108,10 @@ ORDER = ("divisor", "index", "bound", "pointer", "shift", "copy", "address", "un
 CLASSES = frozenset(ORDER)
 # The game's functions that pack a texture page and CLUT from a GsIMAGE
 # header (src/game/model_texture_upload.c, src/game/model_scene_runtime.c;
-# ModelTexture_PackPageClutCopy is func_80059A50): the argument that is the
+# ModelTexture_PackPageClutCopy is ModelTexture_PackPageClutCopy): the argument that is the
 # header. Both backends hand them the same header, and they are the game's
 # native code either way.
-TEXTURE = {"ModelTexture_PackPageClut": 2, "func_80059A50": 2, "ModelTexture_PackPageClutCopy": 2}
+TEXTURE = {"ModelTexture_PackPageClut": 2, "ModelTexture_PackPageClutCopy": 2, "ModelTexture_PackPageClutCopy": 2}
 GSIMAGE = 0x1C
 DATA_VALUE = ("slotword", "slotdynword", "tablefield")
 DATA_POINTER = ("slot", "slotdyn", "tableptr")

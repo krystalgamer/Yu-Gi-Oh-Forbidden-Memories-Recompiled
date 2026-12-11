@@ -4,11 +4,11 @@
 #include <assert.h>
 #include <stdlib.h>
 #include <stdio.h>
-extern s32 func_80045208(u16,s32);
-extern void func_80045334(s32);
+extern s32 SD_EnqueueCdPlay(u16,s32);
+extern void SD_EnqueueCdSeek(s32);
 static SDCommand captured;
 static int enqueues,resets,pans;
-void func_800464F0(void) { resets++; }
+void SD_DropQueuedCdPlayCommands(void) { resets++; }
 void SD_ResetCdPan(void) { pans++; }
 s32 SD_EnqueueCommand(SDCommand *command) { captured=*command; enqueues++;return 1; }
 int main(void) {
@@ -23,10 +23,10 @@ int main(void) {
   for(unsigned bank=0;bank<3;bank++)state->bank_0518[bank]=(u8 *G32)(uintptr_t)address;
   for(unsigned kind=0;kind<3;kind++) {
    u16 code=(u16)(0x8007+kind*0x1000);
-   assert(func_80045208(code,0x80)==1);
+   assert(SD_EnqueueCdPlay(code,0x80)==1);
    assert(captured.command==0x24 && captured.field_0002==7 && captured.field_0004==4);
    assert((u32)captured.field_000C==address+8 && captured.field_0008==(s32)(0x50+kind*0x10));
-   func_80045334(code);assert(captured.command==0x21 && captured.field_0004==4);
+   SD_EnqueueCdSeek(code);assert(captured.command==0x21 && captured.field_0004==4);
    assert((u32)captured.field_000C==address+8 && Memories_ReadLE32(table+4)==0x230002);
   }
  }

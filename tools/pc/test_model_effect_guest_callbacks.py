@@ -19,7 +19,7 @@ def main():
     out.mkdir(parents=True, exist_ok=True)
     raw = read_guest_source(ROOT / "src/game/model_intro_controller.c", out)
     ir = translate(
-        select_functions(raw, {"func_8004EB00"}),
+        select_functions(raw, {"Model_UpdateAnimatedBattle"}),
         address_map(ROOT / "config/pc/guest_addresses.txt"),
     )
     (out / "controller.ll").write_text(ir)
@@ -28,7 +28,7 @@ def main():
         n
         for n in names
         if not n.startswith(("llvm.", "GuestRuntime_"))
-        and n not in ("func_8005A188", "Cards_ModelStatsIndex")
+        and n not in ("Model_LockOrbitDirection", "Cards_ModelStatsIndex")
     )
     (out / "unused.c").write_text(
         "#include <stdlib.h>\n"
