@@ -275,10 +275,19 @@ typedef union {
  * game code and mods use. A positional initializer warns under -Wall
  * (-Wmissing-braces); a designated one ({.b0 = ..}) does not. */
 typedef struct {
+#ifdef MEMORIES_PC
+    /* GCC 2.8.1 has no anonymous unions: the matching build keeps the plain
+     * fields. */
     union { u8 r; u8 b0; };
     union { u8 g; u8 b1; };
     union { u8 b; u8 b2; };
     union { u8 blend_mode; u8 b3; };
+#else
+    u8 r;
+    u8 g;
+    u8 b;
+    u8 blend_mode;
+#endif
 } ModelTintColor;
 
 /* One 4-byte record of a slot's animation command list. A non-negative
