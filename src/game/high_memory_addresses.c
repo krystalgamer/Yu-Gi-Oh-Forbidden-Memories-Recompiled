@@ -8,6 +8,11 @@
    shared_work_base.h is not included: its readers were compiled against a
    plain u8 * view of the first word, which DuelEffect_AllocateRequest's
    load order needs. See notes/high-memory-load-addresses.md. */
+#ifndef MEMORIES_PC
+/* The PC port reads these words in the executable's image at their retail
+ * addresses (pinned by name, high_memory_addresses.h): a mod may point one
+ * elsewhere for a call (3D Monsters parses its models with
+ * gRuntime_pSharedWorkBase at its own arenas), as on the console. */
 u8 *const gRuntime_pSharedWorkBase = (u8 *)0x80100000;
 u8 *const gModel_pSlot1PayloadBase = (u8 *)0x80140000;
 u8 *const gModel_pAuxiliaryPayload = (u8 *)0x80180000;
@@ -26,3 +31,4 @@ void *const gModel_pCreditsMusicTrackBuffer = (void *)0x80185F00;
 #else
 void *const gModel_pCreditsMusicTrackBuffer = (void *)0x80185CD4;
 #endif
+#endif /* !MEMORIES_PC */
