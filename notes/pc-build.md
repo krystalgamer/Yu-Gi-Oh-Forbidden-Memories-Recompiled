@@ -81,6 +81,20 @@ Two builds into one folder at the same time are still not supported (there
 is no lock): they write the same objects, and the one that ends last names
 its checkout in `checkout.txt` whatever the other compiled after it started.
 
+A compiler cache speeds up full rebuilds and other worktrees:
+`MEMORIES_CC_LAUNCHER=ccache python3 tools/pc/build_game32.py` puts it in
+front of the game's C compiles (its units, `stubs.c`, `mod_exports.c`,
+`version.c`, `guest_branches.c`; not the mods, the compiler gate, the
+assembler, the link or binutils); unset, the commands are the same as
+without it. The value is split at spaces (a launcher and its options), so
+name a launcher whose path has a space through `PATH` instead. For the CMake tests:
+`-DCMAKE_C_COMPILER_LAUNCHER=ccache`. With ccache's `base_dir` set to a
+folder above the worktrees (and `hash_dir = false`), a worktree at another
+path hits the same entries. On Windows the alias renames read every game
+object's undefined names with one `nm -A -u`, not one `nm` per object: a
+rebuild with nothing to compile went from 268 s to 134 s (x64, on this
+project's Windows machine).
+
 ### Mod objects (`tmp/pc/mod-build`)
 
 Every build compiles the code mods in `mods/` (`build_mods` in
