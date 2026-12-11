@@ -3,6 +3,10 @@
 
 #include "../types.h"
 #include "../port_ptr.h"
+#ifdef MEMORIES_PC
+/* GsARGUNIT_NORMAL, so a mod can include this header alone. */
+#include "../psyq/libhmd.h"
+#endif
 
 /*
  * HMD primitive drivers: each consumes one primitive block and returns the

@@ -54,6 +54,7 @@ import ptr32_stores
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 ELF = "tmp/project-build/SLUS_014.11.elf"
 ADDRESSES = "config/pc/guest_addresses.txt"
+RELEASED_EXPORTS = "config/pc/released_exports.txt"   # names released SDKs lent that upstream renamed
 # --target windows on Linux cross-compiles with the llvm-mingw that
 # build_win32_deps.py fetches; the rest of this file only asks WINDOWS. Read
 # before argparse because the flags and tools below depend on it.
@@ -1484,6 +1485,18 @@ def main():
                  "config/pc/model_gate_names.txt): " + ", ".join(unplaced[:20]))
     # Overlay entry points and data live outside the resident image.
     stubs += [name for name in unknown if name in undefined]
+    # Names released SDKs lent code mods that upstream has since renamed or
+    # folded (#520): kept lent for good (config/pc/released_exports.txt), as
+    # an alias of the symbol now at that retail address or pinned there.
+    released_aliases = {}
+    for line in open(RELEASED_EXPORTS, encoding="utf-8"):
+        parts = line.split()
+        if not parts or parts[0].startswith("#"):
+            continue
+        if parts[1] == "=":
+            released_aliases[parts[0]] = parts[2]
+        elif parts[0] not in game_defined | native_defined | set(pinned):
+            pinned[parts[0]] = host_address(int(parts[2], 16))
     # Some pinned names are functions of a loadable module that the C calls
     # by name (NameEntry_Main: name entry, in the shared 0x80168000 bank). A
     # direct call to a guest address never reaches the indirect-branch
@@ -1578,8 +1591,14 @@ def main():
     run([CC, *NATIVE_CFLAGS, "-c", f"{options.build}/stubs.c", "-o", f"{options.build}/stubs.o"])
     if A64:
         check_arm_branches([obj(s) for s in game + NATIVE] + [guest_branches])
-    write_mod_exports(options.build, game_defined | native_defined | tentative | set(pinned) | set(branches) | set(stubs),
-                      aliases)
+    lent = game_defined | native_defined | tentative | set(pinned) | set(branches) | set(stubs)
+    # A released name must stay lent: an alias whose symbol this build no
+    # longer has would drop out of the table and fail old mods at load.
+    lost = sorted(f"{name} = {target}" for name, target in released_aliases.items() if target not in lent)
+    if lost:
+        raise SystemExit(f"{RELEASED_EXPORTS}: these symbols are gone, so the released names are not lent:\n  "
+                         + "\n  ".join(lost))
+    write_mod_exports(options.build, lent, {**released_aliases, **aliases})
     version = write_version(options.build, force=not ours)
     output = f"{options.build}/memories-pc"
     if WINDOWS:

@@ -2,6 +2,10 @@
 #define FRENCH_MODEL_VARIANT337_ENTRY_CALLS_H
 
 #include "../../types.h"
+#ifdef MEMORIES_PC
+/* Variant337EntryConfig and Variant337EntryState, so a mod can include this header alone. */
+#include "e503_h320_entry_pal.h"
+#endif
 
 /* The header-337 entry's data block and helper calls. They live apart from
  * e503_h320_entry_pal.h, whose layout types other families include. */

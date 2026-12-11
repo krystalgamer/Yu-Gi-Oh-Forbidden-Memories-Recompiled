@@ -9157,9 +9157,15 @@ void DuelScene_UpdateResultRewards(void)
    the index where the index lands on an odd halfword (0x8009AF2A in the North
    American build) and three where it lands on a word, as in the four
    language builds. */
+#ifdef MEMORIES_PC
+/* The port pins the three at their retail addresses (duel_scene.h declares
+   them): one block, as released SDKs lent it to code mods
+   (gDebugEffect_abPreviewState, config/pc/released_exports.txt). */
+#else
 u8 gDebugEffect_bEditedOperand = 0;
 u8 gDebugEffect_abOperands[2] = {0};
 u8 gDebugEffect_bPage = 0;
+#endif
 
 /* Held, the first speeds up the orbit and view steps and the second the
  * movement. The Japanese release swaps Cross and Circle, so a regional build

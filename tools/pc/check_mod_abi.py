@@ -268,8 +268,30 @@ def reachable(names, surface):
     return seen
 
 
-def compare(old, new, exports_old, exports_new):
-    """Every difference, as (kind, name, what)."""
+RELEASED_EXPORTS = "config/pc/released_exports.txt"
+
+
+def released_names():
+    """config/pc/released_exports.txt: {released name: the symbol it is now
+    an alias of} and the released names pinned at their retail address."""
+    aliases, pinned = {}, set()
+    if os.path.exists(RELEASED_EXPORTS):
+        for line in open(RELEASED_EXPORTS, encoding="utf-8"):
+            words = line.split()
+            if not words or words[0].startswith("#"):
+                continue
+            if words[1] == "=":
+                aliases[words[0]] = words[2]
+            else:
+                pinned.add(words[0])
+    return aliases, pinned
+
+
+def compare(old, new, exports_old, exports_new, renamed=None, pinned=()):
+    """Every difference, as (kind, name, what). A released name lent now as
+    an alias (`renamed`) is held to the declaration of the symbol it stands
+    for; one pinned at its retail address has no declaration to hold."""
+    renamed = renamed or {}
     found = [("header", header, "no longer compiles on its own, as it did") for header in new["skipped"]
              if header not in old["skipped"]]
     for name in sorted(exports_old - exports_new):
@@ -277,20 +299,30 @@ def compare(old, new, exports_old, exports_new):
     checked = sorted(n for n in exports_old & exports_new if n in old["decls"])
     for name in checked:
         kind = "function" if old["decls"][name][0] == "FunctionDecl" else "variable"
-        if name not in new["decls"]:
+        declared = name
+        if name not in new["decls"] and name in renamed:
+            # A module's symbol is lent as module__name and declared as name.
+            declared = next((n for n in (renamed[name], renamed[name].split("__", 1)[-1]) if n in new["decls"]),
+                            renamed[name])
+        if declared not in new["decls"]:
+            if name in pinned:
+                continue
             found.append((kind, name, "no longer declared in the SDK's headers"))
             continue
         before = canonical(old["decls"][name][1], old["typedefs"])
-        after = canonical(new["decls"][name][1], new["typedefs"])
+        after = canonical(new["decls"][declared][1], new["typedefs"])
         if before != after:
             found.append((kind, name, f"was {before}, now {after}"))
     for record in sorted(reachable(checked, old)):
         # Named by its tag alone: one word, as mod_compat.txt names it.
         shown = record.split(" ", 1)[1] if record.startswith(("struct ", "union ")) else record
-        if record not in new["records"]:
+        # The same type under the other spelling of its name: a typedef of
+        # an unnamed record that became `typedef struct X {...} X`, or back.
+        now = next((key for key in (record, shown, "struct " + shown, "union " + shown) if key in new["records"]), None)
+        if now is None:
             found.append(("record", shown, "is gone"))
-        elif old["records"][record] != new["records"][record]:
-            before, after = old["records"][record].splitlines(), new["records"][record].splitlines()
+        elif old["records"][record].splitlines()[1:] != new["records"][now].splitlines()[1:]:
+            before, after = old["records"][record].splitlines()[1:], new["records"][now].splitlines()[1:]
             first = next((i for i, (a, b) in enumerate(zip(before, after)) if a != b), min(len(before), len(after)))
             was = before[first] if first < len(before) else "(nothing)"
             now = after[first] if first < len(after) else "(nothing)"
@@ -677,7 +709,8 @@ def compare_target(options, target, baselines, accepted, digests, compiler):
         with open(os.path.join(release, "sdk", listed)) as handle:
             exports_old = set(handle.read().split())
         old = sdk_surface(os.path.join(release, "sdk"), compiler, target)
-        found = compare(old, current, exports_old, exports_new)
+        renamed, pinned = released_names()
+        found = compare(old, current, exports_old, exports_new, renamed, pinned)
         work = None
         if options.run:
             executable = options.executable or os.path.join(options.build, "memories-pc" +
@@ -703,7 +736,10 @@ def compare_target(options, target, baselines, accepted, digests, compiler):
                   "remove it", file=sys.stderr)
             failed = True
         compared = len([n for n in exports_old & exports_new if n in old["decls"]])
-        print(f"check_mod_abi: {tag}: {len(exports_old)} exports, {compared} declarations, "
+        held = len([n for n in exports_old & exports_new if n in old["decls"] and n in pinned])
+        print(f"check_mod_abi: {tag}: {len(exports_old)} exports, {compared} declarations "
+              f"({len([n for n in exports_old & exports_new if n in renamed])} by the symbol they now stand for, "
+              f"{held} pinned with none to compare), "
               f"{len(reachable([n for n in exports_old & exports_new if n in old['decls']], old))} records and "
               f"{len(old['enums'])} enumerators compared; {len(old['skipped'])} headers do not compile alone")
     return 1 if failed else 0
