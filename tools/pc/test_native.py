@@ -485,6 +485,9 @@ def main():
         "-Wno-language-extension-token",
         "-Wno-gnu-folding-constant",
         "-Wno-pointer-to-int-cast",
+        # The headers upstream grouped bring Psy-Q's old declarations (CMakeLists.txt, MEMORIES_GAME_HEADER_WARNINGS).
+        "-Wno-strict-prototypes",
+        "-Wno-incompatible-library-redeclaration",
         "-DMEMORIES_PC",
         "-fms-extensions",
         "-isysroot",
