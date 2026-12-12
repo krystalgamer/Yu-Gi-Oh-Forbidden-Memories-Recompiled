@@ -10,6 +10,7 @@
 #include "pc/debug/crash_test.h"
 #include "pc/platform/settings.h"
 #include "pc/platform/paths.h"
+#include "pc/saves/save_transfer.h"
 #include "pc/platform/mods_window.h"
 #include "pc/debug/recorder.h"
 #include "pc/mods/mods.h"
@@ -300,6 +301,9 @@ int main(int argc, char **argv)
     if (Memories_ModulesInit() != 0) {
         return 1;
     }
+    /* Saves imported before the restart (File > Import saves...) go in before anything reads the player's, a
+     * recording from boot among them. */
+    SaveTransfer_Apply(Paths_UserDir());
     /* A replay to play is read here, before Platform_Open loads the settings and applies the mods, and before
      * the text is built: it plays with the settings it was recorded with (recorder.h). The markers a restart
      * left are taken here too, by the game's own process: the monitor returned above and never gets this far. */

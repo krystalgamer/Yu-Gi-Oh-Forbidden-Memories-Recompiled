@@ -1473,6 +1473,7 @@ under it:
 | `saves/*.mcr`, `*.mcd`, `*.gme`, `*.mcs`, ... | memory card files to import, renamed `*.imported` once imported (see "Saves") |
 | `states/slot1.state` ... | save states (`MEMORIES_STATE_DIR`) |
 | `screenshots/` | F12 and **File > Screenshot** (`MEMORIES_SCREENSHOT_DIR`) |
+| `exports/`, `imports/`, `backups/` | the saves transfer: an exported progress file, an import staged for the next start, and the progress an import replaced (**File > Export saves...** and **Import saves...**, "Moving your progress to another phone or PC" below) |
 | `mods/` | mods the player installed (`notes/modding.md`) |
 | `mods-folder.txt` | the path of a mods folder the player chose, read but never written to (`MEMORIES_MODS_FOLDER` names another for one run; `notes/modding.md`, "Your own mods folder") |
 | `mod-data/<id>/` | whatever a mod stores, the only place one may write |
@@ -1535,6 +1536,59 @@ folder access's notification on every launch and looks like ransomware to
 antivirus heuristics. Help > System info opens `system-info.txt` before it
 reads the facts, so what it shows answers the question when nothing had been
 saved yet.
+
+### Moving your progress to another phone or PC
+
+A player's progress is a handful of files in the user directory, which on a
+phone sits under `Android/data/<package>/files` -- a folder no file manager
+opens since Android 11. So the game moves it itself: **File > Export
+saves...** writes the saved progress as one file, and **File > Import
+saves...** takes one back. (`src/pc/saves/save_transfer.c` and its test
+`pc_save_transfer`.)
+
+The progress is what `paths.h` lists (`Paths_ProgressName`): the save slots
+`saves/slotNN.sav`, what they keep beside them (`cards/`, `packs/`,
+`duelists/`, `decks/`, `tower/`, one file per save or per slot token), the
+memory cards `memcard1.mcd` and `memcard2.mcd`, and each mod's
+`mod-data/<id>/` folder, which may hold progress of its own. Nothing else
+travels: not the settings, the controls, the save states, the screenshots,
+the disc image, the cache, or the mods themselves.
+
+The file is a `.yfmsaves` zip: `saves.txt`, a manifest (the format number,
+the mods applied, and each file's SHA-256 and size), and the files under
+`progress/`. A file may come from anywhere, so an import checks all of it
+before it touches anything: the hardened zip reader of the mods import (no
+name that leaves its folder, no link, sizes and CRCs), at most 2000 entries,
+64 MB unpacked and 16 MB a file, only the progress names (a mod-data id of
+letters, digits, `_` and `-`), and every checksum as the manifest says. A
+damaged slot travels as it is, as the slot menu shows it. The files are
+unpacked into `imports/staged/`, the question says which saves they are, and
+`imports/pending.txt` is written when the player agrees; nothing of the
+progress is changed yet.
+
+The next start applies it, before anything reads the saves: every progress
+name (the import's or not) moves to `backups/<stamp>/`, each staged one
+moves into place, and the marker goes last. It only rolls forward, so a
+crash or a power cut anywhere leaves either the old set (backed up) or the
+new one, never a mix: on the next start, a name still staged is the old one
+(backed up), and one no longer staged is in place already (never backed up
+again). A move the system refuses for rights (a folder another app made) is
+retried after `Paths_RenewFolder`, as a save's is. When the first move of all
+fails nothing was changed, and the import is dropped; when a later one does,
+the game starts, a notice says so, and the next start goes on. The three newest backup
+folders are kept, as are the three newest files in `exports/`.
+
+Only what is saved goes into an export: progress since the last save is not
+in the file, and the question says so. An import replaces the progress at
+the next start, so the game restarts when the player agrees. The notice after
+it says where the old progress is, and which of the file's mods are not on
+here (their cards are missing until they are).
+
+On Android an export is offered with **Share** (the system's share sheet,
+`ReportProvider` serving `exports/` only -- never `backups/` or `imports/`)
+and **Save to Downloads**; an import opens the system's document picker, and
+the file is copied into `imports/` on a thread of its own before it is read.
+On a desktop both are the system's file dialogs.
 
 ### Settings: the stored value and the one the game sees (`platform/settings.c`)
 
@@ -6775,6 +6829,10 @@ untouched: with a mouse every path is the old one, pixel for pixel.
   be a plain `<mods>/<name>`, never a link ([Mod
   manager](mods-window.md)). Nothing in it is Android-specific code:
   `ModsWindow_SetImport` is what turns the button on.
+- **Moving your saves** File > Export saves... and Import saves... ("Moving
+  your progress to another phone or PC" above): an export is offered with
+  Share and Save to Downloads; an import's document is copied into
+  `imports/` on a thread of its own, checked, and applied by a restart.
 - **HD pack...** In the Mods panel's top bar, left of Save: downloads the
   latest release's HD pack (`yfm-redecomp-hd-mod-<tag>.zip`) from GitHub and
   installs it through the importer, off, as an import ([Mod

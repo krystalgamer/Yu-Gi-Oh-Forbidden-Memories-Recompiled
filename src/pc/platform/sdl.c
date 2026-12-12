@@ -12,6 +12,7 @@
 #include "paths.h"
 #include "menu.h"
 #include "pc/saves/deck_menu.h"
+#include "pc/saves/save_transfer.h"
 #include "pc/render/present_pass.h"
 #include "mods_window.h"
 #include "pc/mods/hd_pack.h"
@@ -507,6 +508,85 @@ int Platform_ChosenReplay(char *path, size_t size, char *why, size_t why_size)
     }
     if (!replay_pick.result) return -1;
     snprintf(path, size, "%s", replay_pick.path);
+    return 1;
+}
+
+/* File > Import saves... and Export saves... (platform.h): as Platform_ChooseReplay, each with its own answer. */
+typedef struct SavesPick {
+    SDL_AtomicInt done;
+    int result, open;
+    char path[1024], error[256];
+} SavesPick;
+static SavesPick saves_in, saves_out;
+
+static void SDLCALL saves_picked(void *userdata, const char *const *files, int filter)
+{
+    SavesPick *pick = userdata;
+    (void)filter;
+    if (!files) {
+        snprintf(pick->error, sizeof(pick->error), "%s", SDL_GetError());
+        pick->result = -1;
+    } else if (files[0] && strlen(files[0]) < sizeof(pick->path)) {
+        snprintf(pick->path, sizeof(pick->path), "%s", files[0]);
+        pick->result = 1;
+    } else if (files[0]) {
+        snprintf(pick->error, sizeof(pick->error), "its path is too long");
+        pick->result = -1;
+    }
+    SDL_SetAtomicInt(&pick->done, 1);   /* published last: SDL may call from another thread */
+}
+
+static const SDL_DialogFileFilter saves_filters[] = {{"Saves (.yfmsaves)", "yfmsaves"}};
+
+static int saves_open(SavesPick *pick)
+{
+    if (saves_in.open || saves_out.open) return 0;
+    memset(pick, 0, sizeof(*pick));
+    return pick->open = 1;
+}
+
+static int saves_answer(SavesPick *pick, char *path, size_t size, char *why, size_t why_size)
+{
+    if (!pick->open || !SDL_GetAtomicInt(&pick->done)) return 0;
+    pick->open = 0;
+    if (pick->result < 0) snprintf(why, why_size, "Could not choose a file: %s.", pick->error);
+    if (pick->result != 1) return pick->result < 0 ? -2 : -1;
+    snprintf(path, size, "%s", pick->path);
+    return 1;
+}
+
+void Platform_ChooseSavesImport(void)
+{
+    if (saves_open(&saves_in)) SDL_ShowOpenFileDialog(saves_picked, &saves_in, window, saves_filters, 1, NULL, false);
+}
+
+int Platform_ChosenSavesImport(char *path, size_t size, char *why, size_t why_size)
+{
+    return saves_answer(&saves_in, path, size, why, why_size);
+}
+
+void Platform_ChooseSavesExport(void)
+{
+    char folder[1024], name[64], suggestion[1100];
+    if (!saves_open(&saves_out)) return;
+    SaveTransfer_NewName(name, sizeof(name));
+    if (Paths_User(folder, sizeof(folder), "exports") || Paths_MakeDirs(folder)) snprintf(suggestion, sizeof(suggestion), "%s", name);
+    else snprintf(suggestion, sizeof(suggestion), "%s/%s", folder, name);
+    SDL_ShowSaveFileDialog(saves_picked, &saves_out, window, saves_filters, 1, suggestion);
+}
+
+int Platform_ChosenSavesExport(char *path, size_t size, char *why, size_t why_size)
+{
+    size_t length;
+    int answer = saves_answer(&saves_out, path, size, why, why_size);
+    if (answer != 1) return answer;
+#ifdef _WIN32
+    for (char *at = path; *at; at++)
+        if (*at == '\\') *at = '/';   /* as the game's own paths are (save_transfer.c) */
+#endif
+    /* Not every system's dialog adds the filter's extension. */
+    length = strlen(path);
+    if ((length < 9 || SDL_strcasecmp(path + length - 9, ".yfmsaves")) && length + 10 < size) strcat(path, ".yfmsaves");
     return 1;
 }
 #endif /* Android's are android.c's: the system's picker, the document copied into replays/received/ */
