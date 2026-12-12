@@ -770,7 +770,7 @@ jobs:
               for file in files:
                   archive.write(
                       file,
-                      f"reward-pool-selector/{file.name}"
+                      file.name
                   )
 
           print("Android mod ZIP created successfully.")
