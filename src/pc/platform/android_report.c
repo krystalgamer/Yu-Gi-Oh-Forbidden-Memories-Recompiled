@@ -891,13 +891,15 @@ int Android_DownloadsOffered(void)
 }
 
 /* A file Share or Save sends: its name, and for Share ReportProvider's path for it, which serves replays/<name> and
- * replays/received/<name> of the user folder only (the name %XX-escaped past letters, digits, '.', '_' and '-'). */
+ * replays/received/<name>, and the saves exports/<name>, of the user folder only (the name %XX-escaped past letters,
+ * digits, '.', '_' and '-'). */
 static int file_call(Java *call, int share, const char *path, const char *mime, const char *subject, char *why,
                      size_t why_size)
 {
     static char address[1400], title[160];
     const char *user = Paths_UserDir(), *slash = strrchr(path, '/'), *rest;
     size_t length = user ? strlen(user) : 0, used = 0;
+    int replay;
     memset(call, 0, sizeof(*call));
     call->share = share;
     call->path = path;
@@ -907,10 +909,12 @@ static int file_call(Java *call, int share, const char *path, const char *mime, 
     snprintf(title, sizeof(title), "Share %s", call->name);
     call->title = title;
     call->what = "replay";
-    if (!length || strncmp(path, user, length) || strncmp(path + length, "/replays/", 9)) {
-        snprintf(why, why_size, "Only the game's replays can be shared from here.");
+    replay = length && !strncmp(path, user, length) && !strncmp(path + length, "/replays/", 9);
+    if (!length || strncmp(path, user, length) || (!replay && strncmp(path + length, "/exports/", 9))) {
+        snprintf(why, why_size, "Only the game's replays and saves can be shared from here.");
         return 0;
     }
+    if (!replay) call->what = "saves";
     for (rest = path + length + 1; *rest && used + 4 < sizeof(address); rest++) {
         unsigned char c = (unsigned char)*rest;
         if ((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '.' || c == '_' ||
@@ -937,7 +941,8 @@ int Android_ShareFile(const char *path, const char *mime, const char *subject, c
         snprintf(why, why_size, "%s", call.why[0] ? call.why : "Something went wrong.");
         return 0;
     }
-    fprintf(stderr, "memories-pc: replay %s: to the share sheet as content://" AUTHORITY "/%s\n", call.name, call.address);
+    fprintf(stderr, "memories-pc: %s %s: to the share sheet as content://" AUTHORITY "/%s\n", call.what, call.name,
+            call.address);
     return 1;
 }
 
@@ -957,7 +962,7 @@ int Android_SaveToDownloads(const char *path, const char *mime, char *saved, siz
         return 0;
     }
     snprintf(saved, saved_size, "%s", call.saved[0] ? call.saved : call.name);
-    fprintf(stderr, "memories-pc: replay %s: saved to Downloads as %s\n", call.name, saved);
+    fprintf(stderr, "memories-pc: %s %s: saved to Downloads as %s\n", call.what, call.name, saved);
     return 1;
 }
 #endif
