@@ -961,6 +961,11 @@ def write_sdk(build, target="i386"):
     for listed in own:
         with open(f"{sdk}/{listed}", "w") as handle:
             handle.write(names)
+    # Header paths released SDKs shipped that this tree no longer has
+    # (config/pc/sdk_header_aliases.txt, tools/pc/sdk_headers.py): a mod
+    # written against one keeps compiling whichever target it is built for.
+    import sdk_headers
+    sdk_headers.stage(pathlib.Path(sdk, "include"))
     # The translated game's tables, which build_mod.py puts a mod through
     # the guest pass with (aarch64-translated: build_arm64.py writes them),
     # and the desktop SDKs carry too (tools/pc/package.py).
