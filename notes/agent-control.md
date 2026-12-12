@@ -329,7 +329,9 @@ build with the old combination; the eight smoke cases unchanged.
     VBlanks without one (`state point gap`). `replay.py play` and `run` take
     `--memory`: a scripted replay's `save` and `load` go through these two
     (a name a slot), so that `state-load-cpu`, `-rng` and `-mips-stack` check the
-    memory path with the same hashes.
+    memory path with the same hashes (`-mips-stack` only on a reference build,
+    given as the executable or in `MEMORIES_REFERENCE_EXE`; without one it
+    skips).
   - `checkpoints`: `ok checkpoints N unique U every E newest F vblank V`: a player's replay in
     play keeps a save state in memory every E VBlanks (`MEMORIES_REPLAY_CHECKPOINT_EVERY`: 600 by
     default on Windows and Linux, 0 elsewhere; 0 is off; notes/replays.md, "Jumping in a replay"): N are kept, U is the bytes of
@@ -617,7 +619,9 @@ CI can hold retail inputs.
   in", and passes with it), `state-load-mips-stack` (scripted: record 330's
   3D battle from a state, record 320's, then 330's from the same state
   again must draw the same frames; it failed from +679 before "Port: save
-  states carry the interpreter's stack", and passes with it), and
+  states carry the interpreter's stack", and passes with it; it runs the
+  reference build with every module interpreted, as no shipped game has the
+  interpreter), and
   `x64-data-mods` (recorded with two data
   mods, a card pack and a recolored texture pack, made by its `mods.py`:
   the 64-bit build's data mods gate), `dark-hole` and `spellbinding` (the
@@ -816,7 +820,9 @@ If the API cannot express these cleanly, the API is wrong.
 - **`fx.py`:** `tools/pc/test_duel_effects.py` (162 lines; the review's
   `fx.py`, `scenarios.py`, `stateedit.py` and the state-making script were
   219, with a story-input prefix and twenty saved states besides). One game
-  a side, native and `MEMORIES_DUEL_EFFECTS=interpreter`, run side by side;
+  a side, native and `MEMORIES_DUEL_EFFECTS=interpreter` (on the reference
+  build: the game with the MIPS interpreter, which no shipped game has;
+  `tools/pc/reference_build.py` builds it when it is missing), run side by side;
   each of the twenty scenarios is a `goto("duel", opponent=1, deck=...)`
   and the duel actions, the review's state edits done in the one frame
   between the shuffle and the deal (`duel_ready(before_deal=...)`:

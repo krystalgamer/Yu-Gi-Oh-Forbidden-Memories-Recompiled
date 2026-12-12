@@ -222,3 +222,25 @@ accept v0.3.0 variable Controls_HostActions grew by the Record replay row at its
 accept v0.1.2 record MonitorShared grew by restart_control_port at its end
 accept v0.2.0 record MonitorShared grew by restart_control_port at its end
 accept v0.3.0 record MonitorShared grew by restart_control_port at its end
+# The MIPS interpreter left the shipped game (notes/pc-build.md, "The
+# reference build"; a reference build for tests keeps it): the four functions
+# and the variable of it that v0.1.2, v0.2.0 and v0.3.0 lent are lent no more. They were
+# the game's own way into the interpreter (the model modules, the effect bank,
+# the credits and the guest-call fault handler), never a mod's: no shipped mod
+# and no baseline release's mod imports any of them (their objects' undefined
+# symbols), and no mod source in this tree names one.
+accept v0.1.2 export Memories_MipsCall was the MIPS interpreter's, which no shipped game has; no mod imports it
+accept v0.1.2 export Memories_MipsInOverlay was the MIPS interpreter's, which no shipped game has; no mod imports it
+accept v0.1.2 export Memories_MipsThunk was the MIPS interpreter's, which no shipped game has; no mod imports it
+accept v0.1.2 export Memories_MipsThunkTarget was the MIPS interpreter's, which no shipped game has; no mod imports it
+accept v0.1.2 export Memories_MipsTry was the MIPS interpreter's, which no shipped game has; no mod imports it
+accept v0.2.0 export Memories_MipsCall was the MIPS interpreter's, which no shipped game has; no mod imports it
+accept v0.2.0 export Memories_MipsInOverlay was the MIPS interpreter's, which no shipped game has; no mod imports it
+accept v0.2.0 export Memories_MipsThunk was the MIPS interpreter's, which no shipped game has; no mod imports it
+accept v0.2.0 export Memories_MipsThunkTarget was the MIPS interpreter's, which no shipped game has; no mod imports it
+accept v0.2.0 export Memories_MipsTry was the MIPS interpreter's, which no shipped game has; no mod imports it
+accept v0.3.0 export Memories_MipsCall was the MIPS interpreter's, which no shipped game has; no mod imports it
+accept v0.3.0 export Memories_MipsInOverlay was the MIPS interpreter's, which no shipped game has; no mod imports it
+accept v0.3.0 export Memories_MipsThunk was the MIPS interpreter's, which no shipped game has; no mod imports it
+accept v0.3.0 export Memories_MipsThunkTarget was the MIPS interpreter's, which no shipped game has; no mod imports it
+accept v0.3.0 export Memories_MipsTry was the MIPS interpreter's, which no shipped game has; no mod imports it
