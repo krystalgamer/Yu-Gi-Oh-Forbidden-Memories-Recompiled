@@ -23,6 +23,7 @@
  * the game's lookups of the retail ones (Text_Resolve) then give. */
 #include "game/card_constants.h"
 struct MonsterEffect;
+struct MemoriesState;
 
 /* The number of cards this run has: CARD_COUNT without a card mod. */
 extern int gCard_nCount;
@@ -330,10 +331,14 @@ int Cards_HaveVariants(void);
  * left out of the label), or of a name too long for the cursor row, as it
  * shows now; NULL for any other card, and whenever it is not set.
  * Cards_RowScroll(id) is called every frame with the card under the cursor
- * (0 for none) and says whether the cursor row's text has to be made again. */
+ * (0 for none) and says whether the cursor row's text has to be made again.
+ * Its place in the scroll (the card, the letter, the frames waited) is kept
+ * in a save state (Cards_RowScrollState, chunk "row-scroll"), so a load goes
+ * on from the picture the state was saved with. */
 void Cards_RowNames(int mode);
 const unsigned char *Cards_RowNameText(int id);
 int Cards_RowScroll(int id);
+void Cards_RowScrollState(struct MemoriesState *state);
 
 /* The Library with its variants folded (SET_LIBRARY_FOLD_VARIANTS): a retail
  * card's variants are not cells of the grid; the card is one cell, and its

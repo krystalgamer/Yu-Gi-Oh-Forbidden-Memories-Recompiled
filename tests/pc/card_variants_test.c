@@ -16,7 +16,8 @@ static unsigned test_stats[722];
 static short test_sort_keys[722];
 static unsigned char test_level_attr[723];
 static unsigned short test_name_offsets[723];
-static unsigned char test_text_bank[16] = {0xFF};
+/* Every card's name: longer than a Build Deck row (16 letters), so that it scrolls. */
+static unsigned char test_text_bank[28] = "ABCDEFGHIJKLMNOPQRSTUVWXYZ\xFF";
 static unsigned test_glyphs[256];
 #define RETAIL_STATS ((uintptr_t)test_stats)
 #define RETAIL_SORT_KEYS ((uintptr_t)test_sort_keys)
@@ -27,6 +28,8 @@ static unsigned test_glyphs[256];
 
 #include "../../src/pc/cards/cards.c"
 #include "pc/debug/symbols.h"
+#include "pc/guest/state.h"
+#include "pc/guest/state_io.h"
 #include "pc/mods/exports.h"
 #include "scratch.h"
 #include <assert.h>
@@ -156,6 +159,37 @@ const char *Language_Code(int which) { (void)which; return "en-us"; }
 /* The custom type icon bank (type_icons.c): neither mod here declares a
  * "card_types" icon, so a no-op stands in for it. */
 void TypeIcons_Clear(void) {}
+
+/* A state's chunks in memory, as a replay's or the control channel's state is
+ * (state_io.c's memory sink, with the 16-byte header a state starts with):
+ * `how` 1 saves `write`'s chunk, 0 loads it, 2 loads it with a byte cut off its
+ * end (another layout), 3 loads a state that has none of it. Returns 1 if the
+ * load found the chunk, 0 if not. */
+typedef struct MemoriesStateFolder { MemoriesStateMemory sink; } MemoriesStateFolder;
+
+static int state_chunk(MemoriesStateFolder *folder, int how, void (*write)(MemoriesState *))
+{
+    static const uint32_t header[2] = {3, 0};
+    MemoriesState state = {0};
+    size_t size = 0;
+    if (how == 1) {
+        Memories_StateMemoryOpen(&folder->sink, NULL, 0);
+        Memories_StateWrite(&folder->sink.state, "YFMSTATE", 8);
+        Memories_StateWrite(&folder->sink.state, header, sizeof(header));
+        write(&folder->sink.state);
+        return 0;
+    }
+    state.loading = 1;
+    state.image = folder->sink.buffer;
+    state.image_size = how == 3 ? 16 : folder->sink.used - (how == 2 ? 1 : 0);   /* 3: the header alone */
+    write(&state);
+    return Memories_StateFindChunk(&state, "row-scroll", &size) != NULL;
+}
+
+static void state_chunks_free(MemoriesStateFolder *folder)
+{
+    free(folder->sink.buffer);
+}
 
 /* --- fixtures -------------------------------------------------------- */
 
@@ -343,6 +377,40 @@ int main(void)
     Settings_Set(SET_LIBRARY_FOLD_VARIANTS, 1);
     Cards_LibraryBegin();
     assert(Cards_LibraryEntryCount() == gCard_nCount - 4);
+
+
+    /* The Build Deck row's scroll (Cards_RowScrollState) in a save state: a state
+     * saved mid-scroll loads with the same letter and the wait; an older state
+     * without the chunk, or one with a chunk cut short, starts it over.
+     * The real chunk reader and writer run (state_io.c, state_chunk). */
+    {
+        MemoriesStateFolder folder;
+        int i;
+        Cards_RowNames(2);
+        assert(!Cards_RowScroll(1));   /* the cursor comes to the row */
+        for (i = 0; i < ROW_PAUSE_START - 1; i++) assert(!Cards_RowScroll(1));
+        assert(Cards_RowScroll(1) && row_scroll.offset == 1 && row_scroll.wait == 0);
+        for (i = 0; i < ROW_STEP - 1; i++) assert(!Cards_RowScroll(1));
+        assert(Cards_RowScroll(1) && row_scroll.offset == 2);
+        assert(Cards_RowNameText(1) && Cards_RowNameText(1)[0] == 'C');   /* the name from its third letter */
+        assert(!state_chunk(&folder, 1, Cards_RowScrollState));   /* saved */
+        for (i = 0; i < 3 * ROW_STEP; i++) Cards_RowScroll(1);
+        assert(row_scroll.offset > 2);
+        assert(state_chunk(&folder, 0, Cards_RowScrollState));   /* loaded: the letter is back */
+        assert(row_scroll.id == 1 && row_scroll.offset == 2 && row_scroll.wait == 0);
+        assert(Cards_RowNameText(1)[0] == 'C');
+        for (i = 0; i < ROW_STEP - 1; i++) assert(!Cards_RowScroll(1));
+        assert(Cards_RowScroll(1) && row_scroll.offset == 3);   /* and on as the saving game did */
+        assert(!state_chunk(&folder, 3, Cards_RowScrollState));   /* a state from before the chunk */
+        assert(row_scroll.id == 0 && row_scroll.offset == 0 && row_scroll.wait == 0);
+        row_scroll.id = 1;
+        row_scroll.offset = 4;
+        row_scroll.wait = 1;
+        state_chunk(&folder, 2, Cards_RowScrollState);   /* cut short: not used */
+        assert(row_scroll.id == 0 && row_scroll.offset == 0 && row_scroll.wait == 0);
+        Cards_RowNames(0);
+        state_chunks_free(&folder);
+    }
 
     printf("card variants: ok\n");
     return 0;
