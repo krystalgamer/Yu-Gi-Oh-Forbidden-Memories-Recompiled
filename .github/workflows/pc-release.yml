@@ -741,6 +741,48 @@ jobs:
             tmp/pc/android-arm64-v8a/source
           if-no-files-found: error
           retention-days: 14
+
+      - name: Build Reward Pool Selector for Android
+        run: |
+          MEMORIES_MOD_CC="$ANDROID_NDK_ROOT/toolchains/llvm/prebuilt/linux-x86_64/bin/clang" \
+          python tools/pc/build_mod.py mods/reward-pool-selector \
+            --target aarch64-translated \
+            --game tmp/pc/android-arm64-v8a
+
+          python - <<'PY'
+          from pathlib import Path
+          from zipfile import ZipFile, ZIP_DEFLATED
+
+          folder = Path("mods/reward-pool-selector")
+          files = [
+              folder / "mod.json",
+              folder / "reward-pool-selector.aarch64-translated.o",
+          ]
+
+          for file in files:
+              if not file.is_file():
+                  raise SystemExit(f"Missing build output: {file}")
+
+          Path("dist").mkdir(exist_ok=True)
+
+          with ZipFile("dist/reward-pool-selector-android.zip",
+                       "w", ZIP_DEFLATED) as archive:
+              for file in files:
+                  archive.write(
+                      file,
+                      file.name
+                  )
+
+          print("Android mod ZIP created successfully.")
+          PY
+
+      - name: Upload Reward Pool Selector
+        uses: actions/upload-artifact@v4
+        with:
+          name: reward-pool-selector-android
+          path: dist/reward-pool-selector-android.zip
+          if-no-files-found: error
+          retention-days: 14
       # A bundled code mod through the game's own guest pass (the NDK's clang
       # 21, LLVM 21), for diffing against the same mod through the SDK's pass
       # (sdk-mod-ir-*, the package job): *.raw.ll from clang, *.ll from the
