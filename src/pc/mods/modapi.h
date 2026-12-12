@@ -94,6 +94,8 @@
  *  30  draw_text_px, text_width_px: overlay text at any size in pixels; and, for text and pictures a mod makes
  *      itself inside the game's picture, the exported Menu_TextBitmap and TexturePack_BankImageFromRgba
  *      (notes/modding.md)
+ *  32  a card's "finish" (notes/more-cards.md)
+ *      only; no host layout or event change
  * A data mod declares its required version with min_api in mod.json. */
 #include "mod_types.h"
 
