@@ -653,6 +653,38 @@ def generate_mod_exports(
     exports.update(
         {alias: target for alias, target in aliases.items() if target in linked_defs}
     )
+    # The names released SDKs lent, as build_game32.py keeps them (#520):
+    # each OLD = NEW alias is lent as NEW, which a translated mod reaches
+    # through the same export and pin tables (a function with NEW's
+    # signature, a variable at NEW's address). A NEW that is pinned rather
+    # than defined is lent at its address, under OLD too.
+    import released_exports
+    released_aliases, released_pins = released_exports.read()
+    for name, address in released_pins.items():
+        pin_maps["native"].setdefault(name, address)
+
+    def lent_name(name):
+        """`name` as this build lends it, or None: a module's symbol is
+        lent as module__name and pinned as name (check_mod_abi does the
+        same for declarations)."""
+        short = name.split("__", 1)[1] if "__" in name else None
+        for candidate in (name, short):
+            if candidate and (candidate in exports.values() or candidate in pin_maps["native"]):
+                return candidate
+        return None
+
+    lost = sorted(f"{name} = {target}" for name, target in released_aliases.items() if not lent_name(target))
+    if lost:
+        raise SystemExit(f"{released_exports.PATH}: these symbols are gone, so the released names are not lent:\n  "
+                         + "\n  ".join(lost))
+    for name, target in released_aliases.items():
+        found = lent_name(target)
+        if found in exports.values():
+            exports[name] = found   # the same function or object as NEW
+        elif found in pin_maps["native"]:
+            # Data at a guest address: a translated mod resolves it through
+            # the pin table, so OLD is pinned at NEW's address.
+            pin_maps["native"].setdefault(name, pin_maps["native"][found])
     symbols = sorted(set(exports.values()))
     export_table = "#include <stdint.h>\ntypedef struct { const char *name; void *address; } MemoriesModExport;\n"
     prefix = "" if ANDROID_BIN else "_"  # ELF names have no Mach-O underscore
@@ -688,6 +720,10 @@ def generate_mod_exports(
         for name, signature in inspect(text)["signatures"].items():
             if signature["definition"]:
                 signatures[name] = signature
+    # A released name that stands for a function gets its target's
+    # signature, so a mod built against an old SDK still checks it.
+    signatures = {**signatures, **{name: signatures[target] for name, target in released_aliases.items()
+                                  if target in signatures}}
     (build / "mod_signatures.json").write_text(json.dumps(signatures, indent=2) + "\n")
     return export_object
 
@@ -713,13 +749,25 @@ def write_mod_translation(build, address_tables):
         )
     )
     aliases.update(rand="Mods_ModRand", srand="Mods_ModSrand")
+    # A released name a mod may still use is renamed to what it stands for
+    # now, as build_game32.py's export table lends it (#520).
+    import released_exports
+    released_aliases, released_pins = released_exports.read()
     runtime = sorted(HOST_LIBC | CHECKED_LIBC | {"malloc", "calloc", "realloc", "free"})
+    pins = mod_pins(summary, address_tables.values())
+    for name, address in released_pins.items():
+        pins.setdefault(name, address)
+    for name, target in released_aliases.items():
+        if target in pins:
+            pins.setdefault(name, pins[target])
+        elif "__" in target and target.split("__", 1)[1] in pins:
+            pins.setdefault(name, pins[target.split("__", 1)[1]])
     table = {
         "format": 1,
         "game_fingerprint": (build / "build-fingerprint.txt").read_text().strip(),
-        "aliases": aliases,
+        "aliases": {**released_aliases, **aliases},
         "runtime": {name: "GuestRuntime_" + name for name in runtime},
-        "pins": mod_pins(summary, address_tables.values()),
+        "pins": pins,
         # abs and labs too: a mod is compiled freestanding, where clang
         # calls them instead of expanding them as macOS's builtins.
         "system_math": sorted(SYSTEM_MATH_IMPORTS | {"abs", "labs"}),
