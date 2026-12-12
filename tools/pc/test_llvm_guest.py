@@ -492,16 +492,16 @@ class OverlaySignatureTests(unittest.TestCase):
     def test_effect_signature_uses_llvm_types_and_attributes(self):
         # Attribute ordering/numbering is irrelevant to the signature.
         validate_declaration('DuelEffect_DispatchRequest', '''
-declare void @DuelEffect_DispatchRequest(i16 signext noundef, i16 signext, i32, ptr) #7
+declare void @DuelEffect_DispatchRequest(i32 noundef, i32, ptr noundef, ptr) #7
 attributes #7 = { nounwind }
 ''')
 
     def test_effect_signature_mismatches_rejected(self):
         for declaration in (
-            'declare void @DuelEffect_DispatchRequest(i16, i16 signext, i32, ptr)',
-            'declare void @DuelEffect_DispatchRequest(i16 signext, i16 signext, i64, ptr)',
-            'declare void @DuelEffect_DispatchRequest(i16 signext, i16 signext, i32, ptr, ...)',
-            'declare i32 @DuelEffect_DispatchRequest(i16 signext, i16 signext, i32, ptr)',
+            'declare void @DuelEffect_DispatchRequest(i16 signext, i16 signext, i32, ptr)',
+            'declare void @DuelEffect_DispatchRequest(i32, i32, i64, ptr)',
+            'declare void @DuelEffect_DispatchRequest(i32, i32, ptr, ptr, ...)',
+            'declare i32 @DuelEffect_DispatchRequest(i32, i32, ptr, ptr)',
         ):
             with self.subTest(declaration=declaration):
                 with self.assertRaisesRegex(ValueError, 'Unsupported direct overlay entry signature'):
@@ -510,7 +510,7 @@ attributes #7 = { nounwind }
     def test_overlay_special_abi_attributes_rejected(self):
         with self.assertRaisesRegex(ValueError, 'Unsupported native ABI attributes.*argument 3 byval'):
             validate_declaration('DuelEffect_DispatchRequest',
-                'declare void @DuelEffect_DispatchRequest(i16 signext, i16 signext, i32, ptr byval(i32))')
+                'declare void @DuelEffect_DispatchRequest(i32, i32, ptr, ptr byval(i32))')
 
 
 class NativeABITests(unittest.TestCase):
