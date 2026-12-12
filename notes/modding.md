@@ -3501,3 +3501,9 @@ gives the 16 BGR555 entries instead, for code that puts them somewhere itself.
 
 The ramps are made as the game starts, from the disc's white ramp, so turning
 a mod with `palette_ramps` on or off, or changing them, takes a restart.
+
+## Old header paths still work
+
+The game's headers were merged and renamed over time, so a header a released SDK had (v0.1.2 to v0.3.1-preview.3) may no longer exist here under that name. The SDK keeps every old path as a small compatibility header: it includes the header that declares what the old one declared, so `#include "game/duel_rewards.h"` still compiles even where `Duel_SelectCardDrop` now lives in `game/duel_scene.h`.
+
+What it does not bring back: a renamed struct member, or a type that changed shape, so a source that names one still has to change; and the 9 old headers whose names no current header declares are empty (they compile, and declare nothing). Move a mod to the current header when you touch it: the old paths are there so that old sources keep building, not to be used by new code.

@@ -1671,6 +1671,11 @@ if(Python3_Interpreter_FOUND)
         add_test(NAME pc_mod_libc_lent
             COMMAND "${Python3_EXECUTABLE}" tools/pc/test_mod_libc_lent.py
             WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}")
+        # The released SDKs' header paths the SDK still has (tools/pc/sdk_headers.py,
+        # config/pc/sdk_header_aliases.txt): a compatibility header each, and none dropped.
+        add_test(NAME pc_sdk_headers
+            COMMAND "${Python3_EXECUTABLE}" tools/pc/test_sdk_headers.py
+            WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}")
         # The SDK's one-click build (tools/pc/sdk): the pins the launchers carry,
         # the embeddable Python's sys.path, and both launchers run on a fake SDK with
         # archives made in the test (nothing downloaded, no compiler started).
