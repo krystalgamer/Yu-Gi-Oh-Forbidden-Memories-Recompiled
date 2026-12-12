@@ -4115,7 +4115,7 @@ void TextBox_BuildStep(DuelEffectChannel *object)
     u8 *script;
     DuelEffectGlyphEntry *entry;
     s32 op;
-    void (*G32 *handlers)(DuelEffectChannel *);
+    void (*TRANSLATED_G32 *handlers)(DuelEffectChannel *);
 #ifdef MEMORIES_PC
     int pal_shift, pal_advance, pal_done;
 #endif

@@ -88,7 +88,7 @@ extern u8 gMemCardWork_OperationState;
  * consume the root through their own MenuRecord view and ignore argument 2.
  * Defined after gDisplayEffect_apfnSteps in display_effect.c.
  * The low-nibble selector is not evidence of a sixteen-entry table. */
-extern void (*G32 gDialog_apfnTransitionSteps[MEM_CARD_WORK_CALLBACK_COUNT])(
+extern void (*TRANSLATED_G32 gDialog_apfnTransitionSteps[MEM_CARD_WORK_CALLBACK_COUNT])(
     MemCardWorkRoot *root, MemCardWorkSlot *slot
 );
 

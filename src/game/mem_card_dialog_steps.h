@@ -7,6 +7,6 @@
  *
  * Left unsized deliberately: its index is the u8 gMemCardDialog_StepIndex, which nothing
  * at the call site bounds to the five defined entries. */
-extern void (*G32 gMemCardDialog_apfnSteps[])(void);
+extern void (*TRANSLATED_G32 gMemCardDialog_apfnSteps[])(void);
 
 #endif

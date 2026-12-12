@@ -58,7 +58,7 @@ void (*TRANSLATED_G32 gText_SecondaryCommandHandlers[])(DuelEffectChannel *) = {
 #endif
 };
 
-void (*G32 gText_apfnPrimaryCommands[])(DuelEffectChannel *) = {
+void (*TRANSLATED_G32 gText_apfnPrimaryCommands[])(DuelEffectChannel *) = {
     Text_ExtendGlyphCode,
     Text_ExtendGlyphCode,
     Text_ExtendGlyphCode,
@@ -77,7 +77,7 @@ void (*G32 gText_apfnPrimaryCommands[])(DuelEffectChannel *) = {
     Text_EndStream,
 };
 
-void (*G32 gDuelEffect_EntryHandlers[])(DuelEffectEntry *, DuelEffectChannel *) = {
+void (*TRANSLATED_G32 gDuelEffect_EntryHandlers[])(DuelEffectEntry *, DuelEffectChannel *) = {
     (void (*)(DuelEffectEntry *, DuelEffectChannel *))DuelEffect_UpdateGlyphConceal,
     (void (*)(DuelEffectEntry *, DuelEffectChannel *))DuelEffect_UpdateGlyphReveal,
     (void (*)(DuelEffectEntry *, DuelEffectChannel *))DuelEffect_UpdateGlyphConceal,

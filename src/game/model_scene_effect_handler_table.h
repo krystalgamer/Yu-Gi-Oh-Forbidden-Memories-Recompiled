@@ -32,7 +32,7 @@
  * body reaches gModel_pBackgroundRecord, gModel_wPresentationBgmCommand and gModel_bPresentationPhase through %gp_rel -- so the
  * declaration is moved verbatim, array form and all, because the form is what
  * the addressing depends on. */
-extern s32 (*G32 const gModel_apfnEffectHandlers[4])(s32, s32);
+extern s32 (*TRANSLATED_G32 const gModel_apfnEffectHandlers[4])(s32, s32);
 
 /* The whole table as one record, for that single four-word copy. */
 typedef struct {

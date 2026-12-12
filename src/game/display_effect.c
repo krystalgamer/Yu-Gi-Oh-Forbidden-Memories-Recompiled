@@ -801,7 +801,7 @@ void (*TRANSLATED_G32 gDisplayEffect_apfnSteps[])(MenuRecord *) = {
     DisplayEffect_FadeInRecord,
 };
 
-void (*G32 gDialog_apfnTransitionSteps[MEM_CARD_WORK_CALLBACK_COUNT])(
+void (*TRANSLATED_G32 gDialog_apfnTransitionSteps[MEM_CARD_WORK_CALLBACK_COUNT])(
     MemCardWorkRoot *root, MemCardWorkSlot *slot
 ) = {
     Dialog_UpdateMessageTransition,
