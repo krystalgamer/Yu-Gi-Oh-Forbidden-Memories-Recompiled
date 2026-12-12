@@ -95,7 +95,7 @@ GAME = tag("game", "memory")   # a value read from the game's memory; tag("game"
 PURE = frozenset({"rand", "ccos", "csin", "rcos", "rsin", "ratan2", "SquareRoot0", "SquareRoot12",
                   "Model_GetFrameStep", "Model_GetActiveSlotIndex", "GetClut", "GetTPage", "Graphics_GetDefaultOrderingTable",
                   # the texture packing: its result is its arguments' (carried), it keeps nothing
-                  "ModelTexture_PackPageClut", "ModelTexture_PackPageClutCopy", "ModelTexture_PackPageClutCopy"})
+                  "ModelTexture_PackPageClut", "ModelTexture_PackPageClutCopy"})
 COPIES = ("memcpy", "memmove", "bcopy", "__builtin_memcpy", "__builtin_memmove", "__builtin___memcpy_chk",
           "__builtin___memmove_chk")
 
@@ -107,11 +107,10 @@ ORDER = ("divisor", "index", "bound", "pointer", "shift", "copy", "address", "un
          "unread")
 CLASSES = frozenset(ORDER)
 # The game's functions that pack a texture page and CLUT from a GsIMAGE
-# header (src/game/model_texture_upload.c, src/game/model_scene_runtime.c;
-# ModelTexture_PackPageClutCopy is ModelTexture_PackPageClutCopy): the argument that is the
-# header. Both backends hand them the same header, and they are the game's
-# native code either way.
-TEXTURE = {"ModelTexture_PackPageClut": 2, "ModelTexture_PackPageClutCopy": 2, "ModelTexture_PackPageClutCopy": 2}
+# header (src/game/model_texture_upload.c, src/game/model_scene_runtime.c):
+# the argument that is the header. Both backends hand them the same header,
+# and they are the game's native code either way.
+TEXTURE = {"ModelTexture_PackPageClut": 2, "ModelTexture_PackPageClutCopy": 2}
 GSIMAGE = 0x1C
 DATA_VALUE = ("slotword", "slotdynword", "tablefield")
 DATA_POINTER = ("slot", "slotdyn", "tableptr")
