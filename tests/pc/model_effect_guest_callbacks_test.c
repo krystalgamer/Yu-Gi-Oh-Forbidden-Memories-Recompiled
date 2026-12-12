@@ -18,10 +18,10 @@ int main(void) {
  for(unsigned i=0;i<4;i++) {table[i]=0x8006a000+4*i; assert(!GuestRuntime_RegisterFunction(table[i],(void (*)(void))(i==0 ? first : i==3 ? last : middle)));}
  table[4]=0xdeadbeef;
  ModelSlot *slots=Memories_Resolve(m,0x800f2c40,3*sizeof(ModelSlot),4);
- slots[1].field_DF8=1; slots[0].field_DEC=(s32)0x801b0000;
+ slots[1].model_id=1; slots[0].variant_module_data_address=(s32)0x801b0000;
  s8 *state=Memories_Resolve(m,0x8009af9a,1,1);
  *state=5; Model_UpdateAnimatedBattle(); assert(called==1 && *state==5);
- slots[0].field_E0F=6; *state=22; called=0; Model_UpdateAnimatedBattle(); assert(called==4 && *state==22);
+ slots[0].active_animation_command_row=6; *state=22; called=0; Model_UpdateAnimatedBattle(); assert(called==4 && *state==22);
  assert(table[4]==0xdeadbeef && updates==2); GuestRuntime_Reset();free(m);
  puts("Actual model effect controller copies four guest callbacks and dispatches first/last entries");
 }

@@ -1,16 +1,16 @@
 #include "types.h"
 #include "game/model.h"
-#include "game/model_handler_registry.h"
+#include "game/model_primitive_handler.h"
 #include "pc/guest/translated_runtime.h"
 #include <assert.h>
 #include <stdlib.h>
 #include <stdio.h>
 extern void Model_ResetSlotAnimationTables(s32, u8 *);
 extern s32 tent_Model_RebaseTexturedPrimitives(s32, u16 *, u8 *, s32 *, s32 *);
-extern int GsLinkAnim(u32 *G32 *, u32 *);
+extern PSXLONG GsLinkAnim(GsSEQ *G32 *, u32 *);
 static unsigned driver_calls;
-void GsU_00000000(void) { driver_calls++; }
-void *Model_GetImagePrimitiveHandler(u32 type) { assert(type == 0x02000000); return GsU_00000000; }
+u32 *GsU_00000000(GsARGUNIT *unit) { (void)unit; driver_calls++; return 0; }
+u32 *(*Model_GetImagePrimitiveHandler(u32 type))(GsARGUNIT *) { assert(type == 0x02000000); return GsU_00000000; }
 int DrawSync(int mode) { assert(!mode); return 0; }
 /* What a mod's model is checked by (src/pc/cards/battle_models.h): nothing here. */
 void BattleModels_Page(unsigned authored) { (void)authored; }
@@ -31,14 +31,14 @@ int main(void) {
     Memories_WriteLE32(flags, 2); Memories_WriteLE32(flags + 4, 0x100); Memories_WriteLE32(flags + 8, 0);
     ModelSlot *slot = (ModelSlot *)area(0x800f2c40, sizeof(ModelSlot));
     Model_ResetSlotAnimationTables(0, (u8 *)(uintptr_t)0x801b0000);
-    assert((uintptr_t)slot->field_DD8 == 0x801b0400 && (uintptr_t)slot->field_DDC == 0x801b0500);
-    assert(slot->field_BEC[0] == 1);
-    assert(slot->field_2C8[9][57] == 0xffff && slot->field_750[9].max == 0);
+    assert((uintptr_t)slot->animation_commands == (ModelAnimationCommand *G32)0x801b0400 && (uintptr_t)slot->animation_parameter_base == 0x801b0500);
+    assert(slot->extended_animation_part_mask[0] == 1);
+    assert(slot->animation_command_indices[9][57] == 0xffff && slot->animation_duration_rows[9].max == 0);
     block[15] = 2;
     Memories_WriteLE32(section + 4, 0x801b0600);
     Memories_WriteLE32(section + 8, 0x801b0700);
     Model_ResetSlotAnimationTables(0, (u8 *)(uintptr_t)0x801b0000);
-    assert((uintptr_t)slot->field_DE0 == 0x801b0600 && (uintptr_t)slot->field_DE4 == 0x801b0700);
+    assert((uintptr_t)slot->animation_snapshot_buffer == 0x801b0600 && (uintptr_t)slot->field_DE4 == 0x801b0700);
     /* Scratch pointers are adjacent u32 values, as written by GsScanUnit. */
     u8 *scratch = area(0x1f800000, 32), *hdr = area(0x801b0800, 16), *base = area(0x801b0900, 32);
     Memories_WriteLE32(scratch, 0x801b0800); Memories_WriteLE32(scratch + 4, 0x80100094);
@@ -48,18 +48,18 @@ int main(void) {
     assert(tent_Model_RebaseTexturedPrimitives(0, &kind, (u8 *)(uintptr_t)0x1f800000, &best, &total) == 1);
     assert(best == 3 && total == 0x20);
     assert(Memories_ReadLE32(hmd + 20) == 0x80100094 && Memories_ReadLE32(scratch + 24) == 0xdeadbeef);
-    assert(!GuestRuntime_RegisterFunction(0x80089e20, GsU_00000000));
+    assert(!GuestRuntime_RegisterFunction(0x80089e20, (void (*)(void))GsU_00000000));
     u8 *primitive = area(0x801b1000, 12), *event = area(0x801b1100, 8);
     Memories_WriteLE32(primitive + 4, 0xdeadbeef);
     Memories_WriteLE32(event, 0x02000000); Memories_WriteLE32(event + 4, 0x801b1000);
     Memories_WriteLE32(scratch, 0x801b1200); area(0x801b1200, 4);
-    Model_ProcessType2Unit(0, (ModelTypeUnit *)(uintptr_t)0x801b1100, (u8 *)(uintptr_t)0x1f800000);
+    Model_ProcessType2Unit(0, (GsTYPEUNIT *)(uintptr_t)0x801b1100, (GsARGUNIT *)(uintptr_t)0x1f800000);
     assert(driver_calls == 1 && Memories_ReadLE32(primitive) == 0x80089e20);
     assert(Memories_ReadLE32(primitive + 4) == 0xdeadbeef);
     u8 *animation = area(0x801b1300, 32), *sequences = area(0x801b1400, 16);
     animation[6] = 2; animation[12] = 2; animation[20] = 2;
     Memories_WriteLE32(sequences + 8, 0xcafebabe);
-    assert(GsLinkAnim((u32 *G32 *)(uintptr_t)0x801b1400, (u32 *)(uintptr_t)0x801b1300) == 2);
+    assert(GsLinkAnim((GsSEQ *G32 *)(uintptr_t)0x801b1400, (u32 *)(uintptr_t)0x801b1300) == 2);
     assert(Memories_ReadLE32(sequences) == 0x801b1308 && Memories_ReadLE32(sequences + 4) == 0x801b1310);
     assert(Memories_ReadLE32(sequences + 8) == 0xcafebabe);
     GuestRuntime_Reset(); free(memory); puts("Real HMD row/channel readers preserve adjacent guest words");

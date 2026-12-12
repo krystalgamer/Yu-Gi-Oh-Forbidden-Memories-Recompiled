@@ -20,9 +20,10 @@ def main():
     out.mkdir(parents=True, exist_ok=True)
     units = []
     for source, functions in [
-        ("src/game/sd_arm_busy_callback.c", {"SD_ArmBusyCallback"}),
-        ("src/game/sound_init.c", {"SD_ResetMusicTrackBuffer"}),
-        ("src/game/func_8004ADE8.c", {"SD_KeyOnSecondaryNote"}),
+        # Upstream folds these into the sound units (#520).
+        ("src/game/sound_output_state.c", {"SD_ArmBusyCallback"}),
+        ("src/game/sound_music.c", {"SD_ResetMusicTrackBuffer"}),
+        ("src/game/sound_sequence_events.c", {"SD_KeyOnSecondaryNote"}),
     ]:
         original = source
         selected = select_functions(read_guest_source(original, out), functions)

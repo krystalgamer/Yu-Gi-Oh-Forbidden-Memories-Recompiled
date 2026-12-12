@@ -15,7 +15,8 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--sanitize", action="store_true")
     args = parser.parse_args()
-    raw = ROOT / "src/overlays/main_menu/frontend_background.c"
+    # Upstream folds the frontend background into frontend.c (#520).
+    raw = ROOT / "src/overlays/main_menu/frontend.c"
     out = ROOT / "tmp/menu-entry-guest-storage"
     out.mkdir(parents=True, exist_ok=True)
     selected = select_functions(

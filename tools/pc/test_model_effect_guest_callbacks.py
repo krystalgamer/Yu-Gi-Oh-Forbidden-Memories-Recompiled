@@ -17,18 +17,22 @@ def main():
     a = p.parse_args()
     out = ROOT / "tmp/model-effect-guest-callbacks"
     out.mkdir(parents=True, exist_ok=True)
-    raw = read_guest_source(ROOT / "src/game/model_intro_controller.c", out)
+    # Upstream folds the intro controller into model.c (#520).
+    raw = read_guest_source(ROOT / "src/game/model.c", out)
     ir = translate(
         select_functions(raw, {"Model_UpdateAnimatedBattle"}),
         address_map(ROOT / "config/pc/guest_addresses.txt"),
     )
     (out / "controller.ll").write_text(ir)
     names = set(inspect(ir)["declarations"])
+    # printf and sprintf are host libc names (guest_build.HOST_LIBC): upstream's
+    # headers declare them, so the stub may not redefine them.
     unused = sorted(
         n
         for n in names
         if not n.startswith(("llvm.", "GuestRuntime_"))
-        and n not in ("Model_LockOrbitDirection", "Cards_ModelStatsIndex")
+        and n not in ("Model_LockOrbitDirection", "Cards_ModelStatsIndex",
+                      "printf", "sprintf")
     )
     (out / "unused.c").write_text(
         "#include <stdlib.h>\n"

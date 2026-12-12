@@ -39,12 +39,12 @@ int main(void)
     Memories_WriteLE32(callback + 4, 0xdecafbad);
     assert(GuestRuntime_RegisterFunction(0x8004544cu, SD_ClearBusyFlag) == 0);
     SD_ArmBusyCallback();
-    assert(state->busy == 1);
+    assert(state->s_bSD_BUSY == 1);
     assert(Memories_ReadLE32(global) == state_address);
     assert(Memories_ReadLE32(global + 4) == 0x801e1650u);
     assert(Memories_ReadLE32(callback) == 0x8004544cu);
     assert(Memories_ReadLE32(callback + 4) == 0xdecafbadu);
-    music = Memories_Resolve(memory, state_address + offsetof(SDValue, music_track), 8, 4);
+    music = Memories_Resolve(memory, state_address + offsetof(SDValue, s_pwSD_MUSIC_TRACK), 8, 4);
     assert(music);
     Memories_WriteLE32(music + 4, 0xaabbccddu);
     SD_ResetMusicTrackBuffer();

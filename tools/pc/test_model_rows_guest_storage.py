@@ -16,7 +16,8 @@ def main():
     a = p.parse_args()
     out = ROOT / "tmp/model-rows-guest-storage"
     out.mkdir(parents=True, exist_ok=True)
-    raw = read_guest_source(ROOT / "src/game/model_slot_row_tables.c", out)
+    # Upstream folds the slot row tables into model_slot_setup.c (#520).
+    raw = read_guest_source(ROOT / "src/game/model_slot_setup.c", out)
     ir = out / "rows.ll"
     ir.write_text(
         translate(
@@ -26,7 +27,7 @@ def main():
     )
     units = [str(ir)]
     for source, names in [
-        ("src/game/model_handler_registry.c", {"Model_ProcessType2Unit"}),
+        ("src/game/model_primitive_handler.c", {"Model_ProcessType2Unit"}),
         ("src/pc/sdk/libgs_unit.c", {"GsLinkAnim"}),
     ]:
         unit = out / (Path(source).name + ".ll")
