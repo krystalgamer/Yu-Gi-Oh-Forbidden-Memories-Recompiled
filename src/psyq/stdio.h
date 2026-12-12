@@ -32,7 +32,8 @@ typedef unsigned int size_t;  /* result type of the sizeof operator (ANSI) */
 extern "C" {
 #endif
 extern int printf(const char *fmt, ...); /**/
-extern int sprintf(char *buffer, const char *fmt, ...);
+/* In parentheses: a host's own header may have a macro of the name (macOS). */
+extern int (sprintf)(char *buffer, const char *fmt, ...);
 
 #ifndef MEMORIES_PC
 /* Native build: a unit may have the host's <stdio.h> too (the port's own

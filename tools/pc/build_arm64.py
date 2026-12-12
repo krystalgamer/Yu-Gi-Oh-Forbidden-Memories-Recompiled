@@ -271,6 +271,11 @@ def compile_sources(jobs, ordinary, path_for, cc, flags, game_extra, args):
     failures = [s for s, g, status in emitted if status]
     if failures:
         print("IR failures:", len(failures))
+        # The first few logs' ends: a CI run shows nothing else of them.
+        for source in failures[:5]:
+            log = path_for("logs", source, ".emit.log")
+            if log.exists():
+                print("\n".join(log.read_text(encoding="utf-8", errors="replace").splitlines()[:12]))
         print("\n".join(failures))
     return failures
 
