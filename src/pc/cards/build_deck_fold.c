@@ -1,5 +1,11 @@
 #include "build_deck_fold.h"
 
+#include "pc/guest/state.h"
+#ifdef MEMORIES_TRANSLATED
+#include "pc/guest/translated_runtime.h"
+#endif
+
+#include <stdint.h>
 #include <string.h>
 
 #include "cards.h"
@@ -8,18 +14,49 @@
 
 #define WORKSPACES 2   /* the screen's two panes' workspaces (a trade has two chests) */
 
-static const void *owners[WORKSPACES];
+static uint32_t owners[WORKSPACES];   /* the workspaces' guest addresses (owner_address), 0: none yet */
 static unsigned short picked[WORKSPACES][CARD_TABLE_ID_END];   /* [workspace][head]: the card on show, 0: the head */
 static int next_slot;
 
+/* A workspace's guest address: the workspaces are the game's own (fixed sections or
+ * the translated build's arena), so this is what stays the same in another process,
+ * where a host pointer may not. As DeckMenu_ShopState's base (deck_shop.c). */
+static uint32_t owner_address(const void *workspace)
+{
+#ifdef MEMORIES_TRANSLATED
+    return GuestRuntime_EncodePointer((void *)workspace);
+#else
+    return (uint32_t)(uintptr_t)workspace;
+#endif
+}
+
+/* The picks in a save state (chunk "deck-fold"): which card each row shows, by workspace. They are not a
+ * cache of the game's data: L3 and R3 are what changes them, and the game does not know a variant was
+ * picked, so a load without them showed the entry's head where the saving game showed the picked card.
+ * A workspace's slot is given out in the order the game first asks in this process, so the owners and the
+ * next slot go with the picks: without them, slot_of would clear the picks just loaded, or give them to the
+ * other pane. Without the chunk (an older state), or with one of another size, the rows show their heads. */
+void BuildDeckFold_State(MemoriesState *state)
+{
+    MemoriesStateField fields[] = {
+        {owners, sizeof(owners)}, {&next_slot, sizeof(next_slot)}, {picked, sizeof(picked)}};
+    if (!Memories_StateChunk(state, "deck-fold", fields, 3) && Memories_StateLoading(state)) {
+        memset(owners, 0, sizeof(owners));
+        memset(picked, 0, sizeof(picked));
+        next_slot = 0;
+    }
+}
+
 static int slot_of(const void *workspace)
 {
+    uint32_t owner = owner_address(workspace);
     int i;
     for (i = 0; i < WORKSPACES; i++) {
-        if (owners[i] == workspace) return i;
+        if (owners[i] == owner) return i;
     }
-    i = next_slot++ % WORKSPACES;
-    owners[i] = workspace;
+    i = (int)((unsigned)next_slot % WORKSPACES);   /* it may come from a damaged state */
+    next_slot = (i + 1) % WORKSPACES;
+    owners[i] = owner;
     memset(picked[i], 0, sizeof(picked[i]));
     return i;
 }

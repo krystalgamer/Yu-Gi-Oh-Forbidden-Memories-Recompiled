@@ -35,6 +35,7 @@
 #include "pc/platform/loading.h"
 #include "pc/debug/log.h"
 #include "pc/guest/low_memory.h"
+#include "pc/guest/state.h"
 #include "pc/render/texture_dump.h"
 #include "pc/render/texture_pack.h"
 #include "pc/rng.h"
@@ -2386,7 +2387,14 @@ static int row_full(int id, unsigned char *out, int *labelled)
     return units;
 }
 
-static int row_scroll_id, row_scroll_offset, row_scroll_wait;
+/* The cursor row's scroll (cards.h): which card's name scrolls, the letter it
+ * starts at and the frames waited since the last step. Kept in a state
+ * ("row-scroll"), so that a load in Build Deck goes on from the letter the
+ * saving game showed, not from the start of the name. */
+typedef struct RowScroll {
+    int id, offset, wait;
+} RowScroll;
+static RowScroll row_scroll;
 
 const unsigned char *Cards_RowNameText(int id)
 {
@@ -2400,7 +2408,7 @@ const unsigned char *Cards_RowNameText(int id)
     /* A name no longer than the row is the game's own, unless a label goes with it; a longer name of the cursor
        row is a window of it. */
     if (!units || (!labelled && !(row_names == 2 && units > ROW_LETTERS))) return NULL;
-    skip = row_names == 2 && id == row_scroll_id && units > ROW_LETTERS ? row_scroll_offset : 0;
+    skip = row_names == 2 && id == row_scroll.id && units > ROW_LETTERS ? row_scroll.offset : 0;
     if (skip > units - ROW_LETTERS) skip = units - ROW_LETTERS;
     out = buffers[next++ % ROW_NAME_BUFFERS];
     for (p = full; skip > 0 && *p != 0xFF; skip--) p += *p >= 0xF1 && *p <= 0xF5 ? 2 : 1;
@@ -2416,22 +2424,32 @@ const unsigned char *Cards_RowNameText(int id)
 int Cards_RowScroll(int id)
 {
     unsigned char full[ROW_FULL_SIZE];
-    int labelled, last, was = row_scroll_offset;
-    if (id != row_scroll_id) {
-        row_scroll_id = id;
-        row_scroll_offset = 0;
-        row_scroll_wait = 0;
+    int labelled, last, was = row_scroll.offset;
+    if (id != row_scroll.id) {
+        row_scroll.id = id;
+        row_scroll.offset = 0;
+        row_scroll.wait = 0;
         return was != 0;   /* the row that scrolled is made plain again */
     }
     last = (id ? row_full(id, full, &labelled) : 0) - ROW_LETTERS;
     if (last <= 0) return 0;
-    row_scroll_wait++;
-    if (row_scroll_wait < (row_scroll_offset == 0 ? ROW_PAUSE_START : row_scroll_offset >= last ? ROW_PAUSE_END : ROW_STEP)) {
+    row_scroll.wait++;
+    if (row_scroll.wait < (row_scroll.offset == 0 ? ROW_PAUSE_START : row_scroll.offset >= last ? ROW_PAUSE_END : ROW_STEP)) {
         return 0;
     }
-    row_scroll_wait = 0;
-    row_scroll_offset = row_scroll_offset >= last ? 0 : row_scroll_offset + 1;
+    row_scroll.wait = 0;
+    row_scroll.offset = row_scroll.offset >= last ? 0 : row_scroll.offset + 1;
     return 1;
+}
+
+/* The scroll in a state: an older state has no chunk, and the scroll starts
+ * over, as it did before this was kept. */
+void Cards_RowScrollState(MemoriesState *state)
+{
+    MemoriesStateField field = {&row_scroll, sizeof(row_scroll)};
+    if (!Memories_StateChunk(state, "row-scroll", &field, 1) && Memories_StateLoading(state)) {
+        row_scroll.id = row_scroll.offset = row_scroll.wait = 0;
+    }
 }
 
 void Cards_MarkSeen(int id)

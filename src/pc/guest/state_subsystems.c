@@ -23,6 +23,7 @@
 #include "pc/cards/pack_shop.h"
 #include "pc/cards/cards.h"
 #include "pc/cards/battle_models.h"
+#include "pc/cards/build_deck_fold.h"
 #include "pc/text/language.h"
 #include "pc/text/text.h"
 #include "pc/platform/menu.h"
@@ -252,6 +253,8 @@ void Memories_StateSubsystems(MemoriesState *state)
         if (Memories_StateLoading(state)) SoftGpu_PictureFromVram();
     }
     card_art_shown(state);   /* after the tags: the made pictures are found again among the rest */
+    Cards_RowScrollState(state); /* the Build Deck row's scroll, so a load shows the same letter */
+    BuildDeckFold_State(state);  /* and which variant each of its rows shows */
     Memories_StateChunk(state, "gte", gte, 1);
     {
         /* The game's random seed (src/pc/rng.c, which `rand` and `srand`
