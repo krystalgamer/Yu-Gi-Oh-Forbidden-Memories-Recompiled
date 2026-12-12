@@ -96,6 +96,13 @@ if(WIN32)
 else()
     set(MEMORIES_GAME_UNIT_LINK -Wl,--gc-sections -Wl,--unresolved-symbols=ignore-all -Wl,--allow-multiple-definition)
 endif()
+# A test's stand-in and the unit's own variable of the same name are two on purpose: AddressSanitizer does not look at
+# the unit's globals (it stops at the pair).
+if(MEMORIES_SANITIZERS AND CMAKE_C_COMPILER_ID STREQUAL "GNU")
+    list(APPEND MEMORIES_GAME_UNIT_OPTIONS "--param=asan-globals=0")
+elseif(MEMORIES_SANITIZERS)
+    list(APPEND MEMORIES_GAME_UNIT_OPTIONS "SHELL:-mllvm -asan-globals=0")
+endif()
 function(memories_link_game_units target)
     target_sources(${target} PRIVATE ${ARGN})
     set_source_files_properties(${ARGN} PROPERTIES COMPILE_OPTIONS "${MEMORIES_GAME_UNIT_OPTIONS}")
