@@ -3,6 +3,8 @@
 #include "fusion_helper.h"
 #include "fusion.h"
 #include "cards.h"
+#include "fields.h"
+#include "pc/tower/tower.h"
 #include "rules.h"
 #include "tables.h"
 #include "pc/platform/settings.h"
@@ -20,6 +22,8 @@
 #include <string.h>
 
 extern unsigned char gMain_bActiveModeState, gMain_bModeRunnerStep, gDuel_bSceneSubStep;
+/* The card types a terrain bonus can be for: retail's and a mod's (tables.c). */
+#define FUSION_HELPER_TYPES 256
 static struct { int x, y, w, h; } viewport;
 static struct {
     int visible, unsupported, picked, status;
@@ -123,14 +127,47 @@ static void update(void)
         Hooks_IsHooked((const void *)DuelScene_UpdateCardPlacement) || Hooks_IsHooked((const void *)Duel_GetTerrainBoost) ||
         Hooks_IsHooked((const void *)Duel_CalcCardStats);
     if (view.unsupported) return;
-    {
-        FusionLine none, ahead;
-        Fusion_SetCaps(Tables_StatCap(0), Tables_StatCap(1));
-        Fusion_Plan(&rules, hand, NULL, 0, 0, &none, &view.target);
-        Fusion_Plan(&rules, hand, prefix, picked, 0, &view.current, &ahead);
-    }
     view.picked = picked;
-    view.status = Fusion_Toward(&rules, hand, prefix, picked, view.target.card, &view.route);
+    {
+        /* The search is asked for at every frame shown (Signature, then
+         * Draw), and with a mod's thousands of rules it costs milliseconds
+         * on a phone: its answer is kept while what it reads is the same.
+         * That is the hand and the picks, the caps, the field (a fused
+         * card's terrain bonus, for every type a mod may add), the tower
+         * floor's rules and the mods' tables. */
+        static struct {
+            FusionCard hand[FUSION_HAND];
+            int prefix[FUSION_HAND], picked, caps[2], field, tower, boosts[FUSION_HELPER_TYPES];
+            unsigned tables;
+        } key, kept;
+        static int have;
+        static FusionLine target, current, route;
+        static int status;
+        int type;
+        memset(&key, 0, sizeof(key));
+        memcpy(key.hand, hand, sizeof(key.hand));
+        memcpy(key.prefix, prefix, sizeof(key.prefix));
+        key.picked = picked;
+        key.caps[0] = Tables_StatCap(0);
+        key.caps[1] = Tables_StatCap(1);
+        key.field = Fields_Active();
+        key.tower = Tower_DuelRules();
+        for (type = 0; type < FUSION_HELPER_TYPES; type++) key.boosts[type] = Duel_GetTerrainBoost(type);
+        key.tables = Tables_Generation();
+        Fusion_SetCaps(key.caps[0], key.caps[1]); /* Draw's describe reads them too */
+        if (!have || memcmp(&key, &kept, sizeof(key))) {
+            FusionLine none, ahead;
+            Fusion_Plan(&rules, hand, NULL, 0, 0, &none, &target);
+            Fusion_Plan(&rules, hand, prefix, picked, 0, &current, &ahead);
+            status = Fusion_Toward(&rules, hand, prefix, picked, target.card, &route);
+            memcpy(&kept, &key, sizeof(kept)); /* every byte, as memcmp reads them */
+            have = 1;
+        }
+        view.target = target;
+        view.current = current;
+        view.route = route;
+        view.status = status;
+    }
     name(view.target.card.id, view.name);
     name(view.current.card.id, view.current_name);
 }

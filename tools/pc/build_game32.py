@@ -301,6 +301,10 @@ def c_name(symbol):
         return symbol
     return symbol[1:] if symbol.startswith("_") else None
 
+# A compiler launcher such as ccache in front of every C compile (not the
+# assembler, the link or the binutils): MEMORIES_CC_LAUNCHER=ccache.
+COMPILE = [*os.environ.get("MEMORIES_CC_LAUNCHER", "").split(), CC]
+
 def run(command):
     result = build_process.run(command)
     if result.returncode:
@@ -398,7 +402,7 @@ def compile_unit(job):
         # (tools/pc/ptr32_stores.py). One optimization pipeline still runs,
         # in the second step.
         ir = obj[:-2] + ".ll"
-        run([CC, *flags, "-S", "-emit-llvm", "-Xclang", "-disable-llvm-passes", source, "-o", ir])
+        run([*COMPILE, *flags, "-S", "-emit-llvm", "-Xclang", "-disable-llvm-passes", source, "-o", ir])
         with open(ir, encoding="utf-8") as handle:
             text = handle.read()
         try:
@@ -407,9 +411,9 @@ def compile_unit(job):
             sys.exit(f"{source}: {error}")
         with open(ir, "w", encoding="utf-8", newline="\n") as handle:
             handle.write(text)
-        run([CC, *flags, "-Wno-unused-command-line-argument", "-c", ir, "-o", obj])
+        run([*COMPILE, *flags, "-Wno-unused-command-line-argument", "-c", ir, "-o", obj])
     else:
-        run([CC, *flags, "-c", source, "-o", obj])
+        run([*COMPILE, *flags, "-c", source, "-o", obj])
     if os.path.exists(obj + ".aliased"):
         os.remove(obj + ".aliased")  # the fresh object names them itself (see main)
     if WINDOWS and not X64:
@@ -604,7 +608,7 @@ def write_guest_branches(build, branches):
             push = "subq $8, %rsp\\n    movl $0x{0:08X}, (%rsp)" if X64 else "pushl $0x{0:08X}"
             handle.writelines(f'__asm__(".text\\n.globl {PREFIX}{name}\\n{PREFIX}{name}:\\n    ' + push.format(address) +
                               f'\\n    jmp {PREFIX}Memories_GuestBranchDirect\\n");\n' for name, address in sorted(branches.items()))
-    run([CC, *NATIVE_CFLAGS, "-c", f"{build}/guest_branches.c", "-o", f"{build}/guest_branches.o"])
+    run([*COMPILE, *NATIVE_CFLAGS, "-c", f"{build}/guest_branches.c", "-o", f"{build}/guest_branches.o"])
     return f"{build}/guest_branches.o"
 
 MOD_INTERNALS = ("Mods_", "Json_", "ObjectLoader_")  # the mod system itself (src/pc/mods)
@@ -642,7 +646,7 @@ def write_mod_exports(build, names, aliases):
     flags = list(NATIVE_CFLAGS)
     if ANDROID_COMPAT in flags:
         del flags[flags.index(ANDROID_COMPAT) - 1:flags.index(ANDROID_COMPAT) + 1]   # and its -include
-    run([CC, *flags, "-fno-builtin", "-w", "-c", f"{build}/mod_exports.c", "-o", f"{build}/mod_exports.o"])
+    run([*COMPILE, *flags, "-fno-builtin", "-w", "-c", f"{build}/mod_exports.c", "-o", f"{build}/mod_exports.o"])
 
 def with_source_addressed(lines):
     """The file's lines with the sections of the modules that have no retail
@@ -1130,7 +1134,7 @@ def write_version(build, force=False):
             handle.write(text)
     stale = not os.path.exists(f"{build}/version.o") or os.path.getmtime(f"{build}/version.o") < os.path.getmtime(path)
     if force or stale:
-        run([CC, *NATIVE_CFLAGS, "-c", path, "-o", f"{build}/version.o"])
+        run([*COMPILE, *NATIVE_CFLAGS, "-c", path, "-o", f"{build}/version.o"])
     return f"{build}/version.o"
 
 X64_GATE = "tools/pc/x64_compiler_gate.c"
@@ -1519,12 +1523,23 @@ def main():
         if aliases:
             with open(f"{options.build}/aliases.txt", "w") as handle:
                 handle.writelines(f"{PREFIX}{name} {PREFIX}{target}\n" for name, target in sorted(aliases.items()))
+            # One listing of every game object's undefined names, as the
+            # weakening on Linux takes them: an `nm -u` per object (about 550)
+            # cost about a minute of every Windows build. -A puts the object
+            # at the head of each line; C names hold no ':'.
+            undefined = {obj(source): set() for source in game}
+            for line in run([NM, "-A", "-u", *sorted(undefined)]).splitlines():
+                path, _, rest = line.rpartition(":")
+                if path not in undefined:
+                    sys.exit(f"{NM} -A named an object the build does not know: {line}")
+                if rest.split():
+                    undefined[path].add(rest.split()[-1])
             for source in game:
                 # The rename is in place, so the object no longer shows the
                 # names: .aliased keeps them for the next build's alias list
                 # (and so the mod exports), until the object is recompiled.
                 # An object renamed before keeps its earlier names too.
-                hits = {name[len(PREFIX):] for name in run([NM, "-u", obj(source)]).split()} & set(aliases)
+                hits = {name[len(PREFIX):] for name in undefined[obj(source)]} & set(aliases)
                 if hits:
                     if os.path.exists(obj(source) + ".aliased"):
                         with open(obj(source) + ".aliased") as handle:
@@ -1589,7 +1604,7 @@ def main():
                       for kind in ("data", "bss")]
             handle.write(f'    {{"{name}", 0x{bank:08X}u, 0x{identifier:X}u, {", ".join(ranges)}}},\n')
         handle.write(f"}};\nconst unsigned Memories_ModuleCount = {len(shared)};\n")
-    run([CC, *NATIVE_CFLAGS, "-c", f"{options.build}/stubs.c", "-o", f"{options.build}/stubs.o"])
+    run([*COMPILE, *NATIVE_CFLAGS, "-c", f"{options.build}/stubs.c", "-o", f"{options.build}/stubs.o"])
     if A64:
         check_arm_branches([obj(s) for s in game + NATIVE] + [guest_branches])
     lent = game_defined | native_defined | tentative | set(pinned) | set(branches) | set(stubs)

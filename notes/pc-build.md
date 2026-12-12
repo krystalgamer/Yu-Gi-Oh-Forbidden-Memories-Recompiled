@@ -94,6 +94,20 @@ Two builds into one folder at the same time are still not supported (there
 is no lock): they write the same objects, and the one that ends last names
 its checkout in `checkout.txt` whatever the other compiled after it started.
 
+A compiler cache speeds up full rebuilds and other worktrees:
+`MEMORIES_CC_LAUNCHER=ccache python3 tools/pc/build_game32.py` puts it in
+front of the game's C compiles (its units, `stubs.c`, `mod_exports.c`,
+`version.c`, `guest_branches.c`; not the mods, the compiler gate, the
+assembler, the link or binutils); unset, the commands are the same as
+without it. The value is split at spaces (a launcher and its options), so
+name a launcher whose path has a space through `PATH` instead. For the CMake tests:
+`-DCMAKE_C_COMPILER_LAUNCHER=ccache`. With ccache's `base_dir` set to a
+folder above the worktrees (and `hash_dir = false`), a worktree at another
+path hits the same entries. On Windows the alias renames read every game
+object's undefined names with one `nm -A -u`, not one `nm` per object: a
+rebuild with nothing to compile went from 268 s to 134 s (x64, on this
+project's Windows machine).
+
 ### Mod objects (`tmp/pc/mod-build`)
 
 Every build compiles the code mods in `mods/` (`build_mods` in
@@ -4985,7 +4999,16 @@ an entry the row shows (the card itself at first); everything else is in
   variants): `Cards_RowScroll` is called each frame from the pane's input,
   waits (`ROW_PAUSE_START`), moves a letter every `ROW_STEP` frames, waits at
   the end and starts again, and each step makes the page's text boxes again
-  with the name's window from that letter;
+  with the name's window from that letter. Its place in the scroll (the card,
+  the letter, the frames waited) is in a save state (chunk `row-scroll`,
+  `Cards_RowScrollState`): a state saved while a name scrolled loads with the
+  same letter, where before it started over, and an older state without the
+  chunk loads with the scroll reset. The folded chest's row shows a picked
+  variant of an entry (build_deck_fold.c), which only L3/R3 change and the game
+  does not know: its picks are kept too (chunk `deck-fold`, with each
+  workspace's guest address and the next slot, since a slot follows the order
+  the game asks in), so a load shows the card that was on screen; without the
+  chunk a row shows the entry's head;
 - `BuildDeck_ReturnCardToChest` and `BuildDeck_TakeCardFromChest` set the
   entry's row again after every move.
 
@@ -5286,7 +5309,10 @@ bit-identical. How (details in `src/pc/guest/state.h`):
   pack bought twice from one state, loaded in place in between, dealt
   other cards; a state without the chunk loads as before, with the seed
   left as it is), and the mods' own rand seed (chunk `mod-rng`, the one
-  sequence `mod_libc.c` gives every mod). A chunk whose layout changed is
+  sequence `mod_libc.c` gives every mod), the cards whose art went out last
+  (chunk `card-art-shown`), the Build Deck cursor row's scroll (chunk
+  `row-scroll`, cards.h) and the folded chest's picks (`deck-fold`,
+  build_deck_fold.h). A chunk whose layout changed is
   reported and skipped, leaving that subsystem as it is. Nothing native is
   stored by address; timers, the disc file, the window and the audio device
   belong to the process. The exception is text the port compiles (a

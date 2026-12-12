@@ -835,7 +835,7 @@ if(BUILD_TESTING)
     add_test(NAME pc_attributes COMMAND memories_attributes_test)
     # A card's "stars" through cards.c's own add_entry, on a stand-in for the
     # disc's tables (notes/modding.md, "No star").
-    add_executable(memories_cards_stars_test tests/pc/cards_stars_test.c src/pc/platform/loading.c src/pc/cards/fusion_table.c src/pc/cards/card_art_cache.c tests/pc/attribute_icons_stub.c tests/pc/fields_texture_pack_stub.c src/pc/cards/stars.c src/pc/cards/attributes.c src/pc/cards/fields.c
+    add_executable(memories_cards_stars_test tests/pc/cards_stars_test.c src/pc/guest/state_io.c src/pc/platform/loading.c src/pc/cards/fusion_table.c src/pc/cards/card_art_cache.c tests/pc/attribute_icons_stub.c tests/pc/fields_texture_pack_stub.c src/pc/cards/stars.c src/pc/cards/attributes.c src/pc/cards/fields.c
                    src/pc/mods/json.c src/pc/cards/monster_effects.c tests/pc/effect_groups_stub.c)
     target_include_directories(memories_cards_stars_test PRIVATE src)
     target_link_libraries(memories_cards_stars_test PRIVATE Threads::Threads)
@@ -859,7 +859,7 @@ if(BUILD_TESTING)
     # Two mods' "cards" in the load order the settings give, through the real
     # mod loader and cards.c's Cards_Build: once as the folders sort, once
     # with the second moved first (notes/more-cards.md).
-    add_executable(memories_cards_order_test tests/pc/cards_order_test.c src/pc/cards/fusion_table.c src/pc/cards/card_art_cache.c tests/pc/battle_models_stub.c tests/pc/attribute_icons_stub.c tests/pc/fields_texture_pack_stub.c src/pc/cards/stars.c src/pc/cards/attributes.c src/pc/cards/fields.c ${MOD_TEST_SOURCES}
+    add_executable(memories_cards_order_test tests/pc/cards_order_test.c src/pc/guest/state_io.c src/pc/cards/fusion_table.c src/pc/cards/card_art_cache.c tests/pc/battle_models_stub.c tests/pc/attribute_icons_stub.c tests/pc/fields_texture_pack_stub.c src/pc/cards/stars.c src/pc/cards/attributes.c src/pc/cards/fields.c ${MOD_TEST_SOURCES}
                    src/pc/cards/monster_effects.c tests/pc/effect_groups_stub.c)
     target_link_libraries(memories_cards_order_test PRIVATE Threads::Threads)
     target_include_directories(memories_cards_order_test PRIVATE src)
@@ -872,8 +872,9 @@ if(BUILD_TESTING)
     add_test(NAME pc_cards_order_moved COMMAND memories_cards_order_test b-first)
     add_test(NAME pc_cards_order_gone COMMAND memories_cards_order_test gone)
     # A card's variants (cards.c, notes/more-cards.md): the family index, the
-    # roll by each variant's own chance, and the deck limit's family count.
-    add_executable(memories_card_variants_test tests/pc/card_variants_test.c src/pc/cards/fusion_table.c src/pc/cards/card_art_cache.c tests/pc/battle_models_stub.c tests/pc/attribute_icons_stub.c tests/pc/fields_texture_pack_stub.c src/pc/cards/stars.c src/pc/cards/attributes.c src/pc/cards/fields.c ${MOD_TEST_SOURCES}
+    # roll by each variant's own chance, the deck limit's family count, and the
+    # Build Deck row's scroll through a save state's chunk (state_io.c).
+    add_executable(memories_card_variants_test tests/pc/card_variants_test.c src/pc/cards/fusion_table.c src/pc/cards/card_art_cache.c src/pc/guest/state_io.c tests/pc/battle_models_stub.c tests/pc/attribute_icons_stub.c tests/pc/fields_texture_pack_stub.c src/pc/cards/stars.c src/pc/cards/attributes.c src/pc/cards/fields.c ${MOD_TEST_SOURCES}
                    src/pc/cards/monster_effects.c tests/pc/effect_groups_stub.c)
     target_include_directories(memories_card_variants_test PRIVATE src)
     target_compile_definitions(memories_card_variants_test PRIVATE MEMORIES_PC)
@@ -895,7 +896,7 @@ if(BUILD_TESTING)
     # a retail type renamed, the whole 24-255 bank, a retail card converted
     # to and from a custom monster type, a name collision, two mods
     # redefining one id, and a name the game has no letters for.
-    add_executable(memories_card_types_test tests/pc/card_types_test.c src/pc/cards/fusion_table.c src/pc/cards/card_art_cache.c tests/pc/battle_models_stub.c tests/pc/attribute_icons_stub.c tests/pc/fields_texture_pack_stub.c src/pc/cards/stars.c src/pc/cards/attributes.c src/pc/cards/fields.c ${MOD_TEST_SOURCES}
+    add_executable(memories_card_types_test tests/pc/card_types_test.c src/pc/guest/state_io.c src/pc/cards/fusion_table.c src/pc/cards/card_art_cache.c tests/pc/battle_models_stub.c tests/pc/attribute_icons_stub.c tests/pc/fields_texture_pack_stub.c src/pc/cards/stars.c src/pc/cards/attributes.c src/pc/cards/fields.c ${MOD_TEST_SOURCES}
                    src/pc/cards/monster_effects.c tests/pc/effect_groups_stub.c)
     target_link_libraries(memories_card_types_test PRIVATE Threads::Threads)
     target_include_directories(memories_card_types_test PRIVATE src)

@@ -27,6 +27,9 @@ void Tables_Add(const char *mod, const struct JsonValue *manifest);
  * of the mod's instead of being written out in the manifest. */
 void Tables_AddFrom(const char *mod, const char *directory, const struct JsonValue *manifest);
 void Tables_Clear(void);
+/* Changes at every Tables_Clear and Tables_AddFrom: what a cache of answers
+ * made from these tables keys on (the fusion helper's). */
+unsigned Tables_Generation(void);
 
 /* A fusion rule for these two cards (in either order, or for their retail
  * bases): 1 with its result in *result, which is 0 when the rule forbids

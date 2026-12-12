@@ -40,4 +40,10 @@ int BuildDeckFold_Step(const void *workspace, const unsigned char *chest, const 
 /* After a count changed: the card on show is one the player still has, else the first that is. */
 void BuildDeckFold_Settle(const void *workspace, const unsigned char *chest, const unsigned char *deck, int head);
 
+/* The picks in a save state (chunk "deck-fold"): which card each row shows, by
+ * workspace, with the workspaces' guest addresses; a state without the chunk
+ * shows the heads. */
+struct MemoriesState;
+void BuildDeckFold_State(struct MemoriesState *state);
+
 #endif
