@@ -48,6 +48,7 @@
 #include "paths.h"
 #include "game_files.h"
 #include "mods_window.h"
+#include "pc/saves/save_transfer.h"
 #include "pc/guest/image.h"
 #include <SDL3/SDL.h>
 #include <android/log.h>
@@ -1209,6 +1210,77 @@ int Platform_ReceiveReplayFile(const char *path, char *why, size_t why_size)
         return 0;
     }
     return receive_start(moved, NULL, 1, why, why_size);
+}
+
+/* --- File > Import saves... (platform.h) --- */
+
+/* The picked document is copied to imports/incoming.yfmsaves on a thread, as a replay is (a provider may fetch it
+ * from the network): the state is published last. */
+static Picked saves_pick;
+static struct {
+    SDL_AtomicInt state;   /* RECEIVE_* */
+    SDL_Thread *thread;
+    char path[1200], why[400];
+    unsigned done, total;
+} saves_copy;
+
+static int SDLCALL saves_copy_thread(void *unused)
+{
+    static unsigned char buffer[1 << 16];
+    static const int cancel;
+    char folder[1024];
+    int ok = 0;
+    (void)unused;
+    if (Paths_User(folder, sizeof(folder), "imports") || Paths_MakeDirs(folder))
+        snprintf(saves_copy.why, sizeof(saves_copy.why), "Could not make the imports folder.");
+    else {
+        snprintf(saves_copy.path, sizeof(saves_copy.path), "%s/incoming.yfmsaves", folder);
+        ok = fetch_document(saves_pick.uri, saves_copy.path, folder, SAVE_TRANSFER_BYTES,
+                            "That file is too large to be a saves file.", "the saves file", "the imports folder", buffer,
+                            sizeof(buffer), saves_copy.why, sizeof(saves_copy.why), &saves_copy.done, &saves_copy.total,
+                            &cancel);
+    }
+    SDL_SetAtomicInt(&saves_copy.state, ok ? RECEIVE_COPIED : RECEIVE_FAILED);
+    return 0;
+}
+
+static int saves_picking;
+void Platform_ChooseSavesImport(void)
+{
+    /* Any document, as for a replay: what it holds is checked (save_transfer.h). */
+    static const SDL_DialogFileFilter filters[] = {{"Saves (.yfmsaves)", "*"}};
+    if (saves_picking || SDL_GetAtomicInt(&saves_copy.state) != RECEIVE_IDLE) return;
+    saves_pick.result = 0;
+    SDL_SetAtomicInt(&saves_pick.done, 0);
+    saves_picking = 1;
+    SDL_ShowOpenFileDialog(picked, &saves_pick, NULL, filters, 1, NULL, false);
+}
+
+int Platform_ChosenSavesImport(char *path, size_t size, char *why, size_t why_size)
+{
+    int state;
+    if (saves_picking && SDL_GetAtomicInt(&saves_pick.done)) {
+        saves_picking = 0;
+        if (saves_pick.result < 0) {
+            snprintf(why, why_size, "Could not open the file picker: %s", SDL_GetError());
+            return -2;
+        }
+        if (!saves_pick.result) return -1;
+        saves_copy.why[0] = '\0';
+        SDL_SetAtomicInt(&saves_copy.state, RECEIVE_COPYING);
+        if (!(saves_copy.thread = SDL_CreateThread(saves_copy_thread, "saves-copy", NULL))) {
+            SDL_SetAtomicInt(&saves_copy.state, RECEIVE_IDLE);
+            snprintf(why, why_size, "Could not copy that file: %s", SDL_GetError());
+            return -2;
+        }
+    }
+    state = SDL_GetAtomicInt(&saves_copy.state);
+    if (state != RECEIVE_COPIED && state != RECEIVE_FAILED) return 0;
+    SDL_WaitThread(saves_copy.thread, NULL);
+    SDL_SetAtomicInt(&saves_copy.state, RECEIVE_IDLE);
+    snprintf(why, why_size, "%s", saves_copy.why);
+    snprintf(path, size, "%s", saves_copy.path);
+    return state == RECEIVE_COPIED ? 1 : -2;
 }
 
 /* open-replay.txt (OpenWith.java): a .yfmreplay opened with the game, by its document's name. */
