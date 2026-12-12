@@ -1488,15 +1488,11 @@ def main():
     # Names released SDKs lent code mods that upstream has since renamed or
     # folded (#520): kept lent for good (config/pc/released_exports.txt), as
     # an alias of the symbol now at that retail address or pinned there.
-    released_aliases = {}
-    for line in open(RELEASED_EXPORTS, encoding="utf-8"):
-        parts = line.split()
-        if not parts or parts[0].startswith("#"):
-            continue
-        if parts[1] == "=":
-            released_aliases[parts[0]] = parts[2]
-        elif parts[0] not in game_defined | native_defined | set(pinned):
-            pinned[parts[0]] = host_address(int(parts[2], 16))
+    import released_exports
+    released_aliases, released_pins = released_exports.read(RELEASED_EXPORTS)
+    for name, address in released_pins.items():
+        if name not in game_defined | native_defined | set(pinned):
+            pinned[name] = host_address(address)
     # Some pinned names are functions of a loadable module that the C calls
     # by name (NameEntry_Main: name entry, in the shared 0x80168000 bank). A
     # direct call to a guest address never reaches the indirect-branch

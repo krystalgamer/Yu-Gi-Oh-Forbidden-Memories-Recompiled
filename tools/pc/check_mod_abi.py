@@ -274,17 +274,11 @@ RELEASED_EXPORTS = "config/pc/released_exports.txt"
 def released_names():
     """config/pc/released_exports.txt: {released name: the symbol it is now
     an alias of} and the released names pinned at their retail address."""
-    aliases, pinned = {}, set()
-    if os.path.exists(RELEASED_EXPORTS):
-        for line in open(RELEASED_EXPORTS, encoding="utf-8"):
-            words = line.split()
-            if not words or words[0].startswith("#"):
-                continue
-            if words[1] == "=":
-                aliases[words[0]] = words[2]
-            else:
-                pinned.add(words[0])
-    return aliases, pinned
+    if not os.path.exists(RELEASED_EXPORTS):
+        return {}, set()
+    import released_exports
+    aliases, pinned = released_exports.read(RELEASED_EXPORTS)
+    return aliases, set(pinned)
 
 
 def compare(old, new, exports_old, exports_new, renamed=None, pinned=()):
