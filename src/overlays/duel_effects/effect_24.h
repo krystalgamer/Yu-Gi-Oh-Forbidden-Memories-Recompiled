@@ -2,20 +2,18 @@
 #define MEMORIES_DECOMP_DUEL_EFFECT_24_H
 
 #include "../../types.h"
-#include "../../game/duel_effect_request.h"
-#include "../../game/func_80058E1C.h"
-#include "../../game/model_state_setters.h"
+#include "../../game/duel_effect_object_pool.h"
+#include "../../game/model_slot_getters.h"
+#include "../../game/model_scene_runtime.h"
 #include "../../psyq/string.h"
 #include "../../psyq/rand.h"
-#include "utility_helpers.h"
+#include "effect_geometry.h"
 #include "packet_helpers.h"
-#include "layered_drawing.h"
+#include "effect_drawing.h"
 #include "color_helpers.h"
 #include "display_quads.h"
 #include "../../game/display_object.h"
 #include "../../game/display_object_work_slots.h"
-#define D_8009B264_VISIBLE
-#include "../../unmatched.h"
 
 typedef struct {
     SVECTOR targets[5];
@@ -43,10 +41,5 @@ typedef struct {
     CVECTOR flash_color;
     CVECTOR line_color;
 } DuelEffect24Work;
-
-extern VECTOR D_80146148;
-extern u32 D_8015B7A0[21];
-
-void func_8014D3E8(void *buffer, s32 phase);
 
 #endif

@@ -17,13 +17,16 @@ def main():
     a = p.parse_args()
     out = ROOT / "tmp/duel-ritual-guest-storage"
     out.mkdir(parents=True, exist_ok=True)
-    raw = read_guest_source(ROOT / "src/game/duel_ritual_effect.c", out)
+    # Upstream folds the ritual effect into duel_scene.c (#520).
+    raw = read_guest_source(ROOT / "src/game/duel_scene.c", out)
     selected = select_functions(raw, {"DuelEffect_ApplyRitual"})
     ir = out / "ritual.ll"
     ir.write_text(
         translate(selected, address_map(ROOT / "config/pc/guest_addresses.txt"))
     )
     # Every dependency outside the publication branch must stay unexecuted.
+    # printf and qsort are host libc names (guest_build.HOST_LIBC): upstream's
+    # headers declare them, so the stub may not redefine them.
     names = set(inspect(selected)["declarations"])
     stubs = out / "unused.c"
     stubs.write_text(
@@ -31,7 +34,8 @@ def main():
         + "\n".join(
             f"void {name}(void) {{ abort(); }}"
             for name in sorted(names)
-            if name not in {"DuelEffect_MarkInitialized", "StoreImage", "rand"}
+            if name not in {"DuelEffect_MarkInitialized", "StoreImage", "rand",
+                            "printf", "qsort"}
             and not name.startswith("llvm.")
         )
     )

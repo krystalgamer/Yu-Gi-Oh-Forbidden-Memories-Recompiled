@@ -1,6 +1,8 @@
 #ifndef MEMORIES_DECOMP_OPTIONS_H
 #define MEMORIES_DECOMP_OPTIONS_H
 
+#include "options_state.h"
+
 #include "../types.h"
 #include "display_object.h"
 
@@ -37,7 +39,7 @@ extern s8 gOptions_bOutputType;
  * wrong: both bounds were the same lever for absolute addressing and
  * neither asserted a size. Neither bound is in the tree any more: sound.h
  * carries gSD_bOutputType in one header under a guard, and the [9] beside
- * D_8009B0A3 was measured away, since both of that symbol's array
+ * gGraphics_abOrderingTableLengths[3] was measured away, since both of its unsized-array
  * consumers compile at a plain gcc_2_8_1_g8 profile, where an incomplete
  * array is already outside small data.
  *
@@ -55,19 +57,27 @@ extern s8 gOptions_bOutputType;
  * a `f8` field at 0x08. The canonical DisplayObject names the same halfword
  * `flags` at the same offset, so the local type is gone and both globals are
  * DisplayObject * here. */
-extern DisplayObject *G32 D_8009B380;
-extern DisplayObject *G32 D_8009B388;
+extern DisplayObject *G32 gOptions_pOutputCursor;
+extern DisplayObject *G32 gOptions_pSelectionCursor;
 
 /* Builds the options screen and seeds the state above: it sets
  * gOptions_bState to 1, copies gSD_bOutputType into gOptions_bOutputType
  * (clamping a negative to 0), clears gOptions_bSelection, and stores the two
- * display objects into D_8009B388 and D_8009B380. It is declared here rather
+ * display objects into gOptions_pSelectionCursor and gOptions_pOutputCursor. It is declared here rather
  * than in a header of its own because this is the header that already owns
  * every global it writes.
  *
- * Main_RunOptionsMenu (src/candidates/func_8002D6C8.c) is the only caller;
- * main_run_frontend_menus.c, which held it, had the only declaration. */
-void Options_Init(void);
+ * Main_RunOptionsMenu (src/game/main_mode_runners.c) is the only caller;
+ * the former main_run_frontend_menus.c (now part of main_mode_runners.c),
+ * which held it, had the only declaration. */
+#ifndef OPTIONS_INIT_ARGS
+#ifdef VERSION_EUROPE
+#define OPTIONS_INIT_ARGS s32 slot
+#else
+#define OPTIONS_INIT_ARGS void
+#endif
+#endif
+void Options_Init(OPTIONS_INIT_ARGS);
 s32 Options_Update(void);
 
 #endif

@@ -26,9 +26,9 @@ static int failures;
     } while (0)
 
 /* The calls battle_models.c makes outside itself. */
-ModelSlot D_800F2C40[MODEL_SLOT_COUNT];
-s32 D_800FE240;
-u8 D_8009AFA2;
+ModelSlot gModel_aSlots[MODEL_SLOT_COUNT];
+s32 gGraphics_pPacketWorkCursor;
+u8 gGraphics_bPacketBufferIndex;
 int Log_Wanted(LogChannel channel) { (void)channel; return 0; }
 void Log_Printf(LogChannel channel, const char *format, ...) { (void)channel; (void)format; }
 /* Memories_GpuCommandWords is the real one (src/pc/render/packets.c); the
@@ -58,7 +58,7 @@ int Memories_StateChunk(MemoriesState *state, const char *tag, const MemoriesSta
     return 0;
 }
 int Memories_StateLoading(const MemoriesState *state) { (void)state; return 0; }
-void func_8004CB0C(s32 slot, u8 *hmd, s32 size, s32 flag) { (void)slot; (void)hmd; (void)size; (void)flag; }
+void Model_InitSlot(s32 slot, u8 *hmd, s32 size, s32 flag) { (void)slot; (void)hmd; (void)size; (void)flag; }
 
 /* A packet run as the game's sort leaves it: each primitive a tag word (its
  * length in words in the top byte) and its GPU words. */

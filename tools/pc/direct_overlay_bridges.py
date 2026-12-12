@@ -1,18 +1,21 @@
 """Typed direct imports whose actual target depends on the loaded PS1 bank."""
 from llvm_guest import inspect, validate_c_abi
-ENTRIES = {'func_8016AA6C': (0x8016AA6C, False),
-           'func_8016866C': (0x8016866C, True),
-           'func_80168FB4': (0x80168FB4, False),
-           'func_801462B0': (0x801462B0, 'effect')}
+ENTRIES = {'NameEntry_Main': (0x8016AA6C, False),
+           'CampaignMap_SetLocation': (0x8016866C, True),
+           'FreeDuel_Entry': (0x80168FB4, False),
+           'DuelEffect_DispatchRequest': (0x801462B0, 'effect')}
 
 def validate_signature(name, signature, aapcs64=False):
     validate_c_abi(name, signature)
-    expected = ([('i16', True), ('i16', True), ('i32', False), ('ptr', False)]
-                if name == 'func_801462B0' else
+    # The duel effect bank's entry as upstream declares it
+    # (overlays/duel_effects/dispatch.h): the effect and its phase as words,
+    # the work buffer and the request as pointers.
+    expected = ([('i32', False), ('i32', False), ('ptr', False), ('ptr', False)]
+                if name == 'DuelEffect_DispatchRequest' else
                 [('i32', False)] if ENTRIES[name][1] else [])
     actual = [(parameter['kind'], parameter['signext'])
               for parameter in signature['parameters']]
-    # Darwin's ARM64 ABI has the caller sign-extend the i16 arguments;
+    # Darwin's ARM64 ABI has the caller sign-extend narrow arguments;
     # AAPCS64 (Android, aapcs64=True) leaves that to the callee, so clang
     # marks no parameter there and the bridge, built for the same target,
     # agrees. Darwin keeps the strict check.
@@ -30,11 +33,13 @@ def validate_declaration(name, module_ir):
     validate_signature(name, signature)
 
 def emit_bridge(name):
-    if name == 'func_801462B0':
-        return ('#include "game/duel_effect_request.h"\n'
-                'extern void Memories_DuelEffectControl(short, short, int, DuelEffectRequest *);\n'
-                'void func_801462B0(short id, short state, int buffer, DuelEffectRequest *request) '
-                '{ Memories_DuelEffectControl(id, state, buffer, request); }\n')
+    if name == 'DuelEffect_DispatchRequest':
+        # Only pointers to the request pass through: its tag is enough, and no
+        # game header (with the Psy-Q ones under it) comes into the tables.
+        return ('#include <stdint.h>\nstruct DuelEffectRequest;\n'
+                'extern void Memories_DuelEffectControl(short, short, int, struct DuelEffectRequest *);\n'
+                'void DuelEffect_DispatchRequest(int id, int state, void *buffer, struct DuelEffectRequest *request) '
+                '{ Memories_DuelEffectControl((short)id, (short)state, (int)(uintptr_t)buffer, request); }\n')
     address, takes_index = ENTRIES[name]
     argument = 'int32_t index' if takes_index else 'void'
     pointer_argument = 'int32_t' if takes_index else 'void'

@@ -90,17 +90,17 @@ themselves (§7.10, §7.11).
 **Encoded flag requests.** The matching flag helpers use that same shared
 bank, not separate story and Library storage. The low eleven request bits
 select the flag; byte `id >> 3` uses mask `0x80 >> (id & 7)`.
-[`Campaign_TestStoryFlag`](../../src/game/campaign_test_story_flag.c) does
+[`Campaign_TestStoryFlag`](../../src/game/campaign_story_flags.c) does
 not write: an ordinary query returns zero or the selected mask, not always
 `1`. Adding modifier `0x8000` instead tests for a clear bit and returns
 normalized `0` or `1`.
-[`Library_UpdateCardUsedFlag`](../../src/game/library_update_card_used_flag.c)
+[`Library_UpdateCardUsedFlag`](../../src/game/campaign_story_flags.c)
 sets the bit by default and clears it with that modifier.
 
 The script and text handlers use `0x4000` to select a write rather than a
 test, stripping that command bit while preserving `0x8000`. Thus encoded
 writes `0x4000 | id` and `0xC000 | id` set and clear respectively.
-Matching [`Campaign_EnsureStoryFlag`](../../src/game/campaign_ensure_story_flag.c) applies a change
+Matching [`Campaign_EnsureStoryFlag`](../../src/game/campaign_story_flags.c) applies a change
 only when the requested predicate was false and returns the **prior** test
 result. Its zero return after applying a change is not an error code.
 These are encoding and operation contracts, not new meanings assigned to
@@ -137,7 +137,7 @@ knowing by name before reading any of them:
                          └► Option  ─► options ─► back            ├► Library ─► back
                                                                   ├► Password ─► back
                                                                   └► Save ─► back
- campaign final duel won ─► ending ─► credits ─► (save prompt) ─► title
+ campaign final duel won ─► ending ─► (save prompt) ─► secret number ─► credits (never left; §7.9)
 ```
 
 Every duel, whatever started it, runs in `Main_RunDuel` and returns to whoever
@@ -165,8 +165,8 @@ step `8` and roughly 48-frame duration are not universal: the final color
 helpers can override a banded request with non-band flags and step `12`.
 
 There is also a bounded frame-advance factor. Matching `Graphics_SyncFrame`
-[`0x80012DB4`] samples the VBlank counter `D_8009B0C8`, takes its low byte,
-and publishes `D_8009B0D8 = 1` when that byte is zero or `2` otherwise.
+[`0x80012DB4`] samples the VBlank counter `gGraphics_dwSyncVBlankCounter`, takes its low byte,
+and publishes `gGraphics_nBaseFrameStep = 1` when that byte is zero or `2` otherwise.
 The band walker multiplies the head advance by this factor, not the unclamped
 level spacing between band pairs: with step `8`, the factor gives an advance of
 `8` or `16` per update. It is not an exact elapsed-time or unlimited
@@ -175,7 +175,7 @@ publishes its next factor, so a post-sync sample is not automatically the
 factor used by the preceding fade update.
 
 **When the overlay is drawn.** `Fade_DrawOverlay` updates the state first,
-then draws if the active flag is set, or if the separate byte `D_8009B141`
+then draws if the active flag is set, or if the separate byte `gFade_bOrderingTableMode`
 is nonzero and the current level is not `255`. A nonzero control byte alone
 does not mean a black cover is still being painted during loading. Nor is
 level `255` a universal "finished" marker: completion depends on reaching
@@ -207,8 +207,8 @@ observations; these are not new emulator measurements.
 only populated stream-range entry plays frames 1 through 303 from the first
 3080 sectors of copy 0; no range selects the later copies.
 
-**Startup seeding.** The [`Main_Init`](../../src/game/main_init.c) implementation
-calls [`func_80013154`](../../src/game/main_services.c), whose
+**Startup seeding.** The [`Main_Init`](../../src/game/main.c) implementation
+calls [`Main_InitHardware`](../../src/game/main.c), whose
 graphics/input initialization ends with `srand(0x56)`. After that helper
 returns and `Sound_InitFrontend` runs, `Main_Init` calls
 `srand(0x55555555)`. The two seed values and this call order are code-backed.
@@ -250,7 +250,7 @@ an ordinary table slot: resident `Main_ApplyMenuSelection` accepts normal result
 when they are below `0x0B`.
 
 Static resident code establishes the hidden Debug Menu's input layout, but not
-the labels visible beside it. [`DebugMenu_Update`](../../src/game/debug_menu_update.c)
+the labels visible beside it. [`DebugMenu_Update`](../../src/game/debug_menu.c)
 maintains a selection from 0 through 19 as two columns of ten: left/right
 subtracts/adds 10, while up/down wraps independently within the selected
 column. Circle first moves the cursor to entry 19; pressing Circle there
@@ -423,7 +423,7 @@ type. The seventh is pane-specific: **New** puts recently acquired cards first
 in the trunk, while **Shuffle** assigns fresh random keys to the deck each
 time it is selected.
 
-The 16-entry recent-card history is not permanent. `func_80032370`
+The 16-entry recent-card history is not permanent. `Library_PruneRecentCardDrops`
 removes any listed card whose current trunk quantity is zero, then compacts the
 surviving IDs toward the front without changing their order. **New** therefore
 means a recent acquisition that is still represented in the trunk; moving the
@@ -625,7 +625,7 @@ full, in the order things happen.
   `gDuel_awPlayerDeckShuffle` (`0x80177F94`), then the opponent source to
   `gDuel_awOpponentShuffledDeck` (`0x80178038`) with
   `gDuel_awOpponentDeckShuffle` (`0x80177FBC`).
-  Within each matching [`Duel_ShuffleDeck`](../../src/game/duel_shuffle_deck.c)
+  Within each matching [`Duel_ShuffleDeck`](../../src/game/duel_scene.c)
   call, 160 full-range pair swaps follow deck preparation, rather than a
   shrinking-range Fisher-Yates pass.
   Each swap consumes two `rand() % 40` results and moves the card ID and its
@@ -655,7 +655,7 @@ cards). Together with the hands, these use one array of **30 records** at
 The retail field map at `D_800907D8` contains two 20-byte views of the
 field-record indices. In either view, the first five entries are the
 **other side's magic/trap row**, not the viewing side's own field.
-Matching [`DuelScene_UpdateDrawPhase`](../../src/game/duel_phase_entry.c) independently
+Matching [`DuelScene_UpdateDrawPhase`](../../src/game/duel_scene.c) independently
 places the five hand records at `side * DUEL_CARD_SIDE_RECORD_COUNT`,
 where the per-side record count is 15.
 
@@ -779,16 +779,16 @@ The hand handler `DuelScene_UpdateHandActions` is still unmatched assembly. Its 
 excludes types `21` (Trap) and `23` (Equip), and requires the hand object's
 orientation byte `+0x21` to be zero (face-up). Among the defined retail types,
 this admits Magic (`20`) and Ritual (`22`). It stores the selected object in
-`D_800E9EF0`, removes its hand index, and selects hand substate
+`gDisplayObject_apWorkSlots`, removes its hand index, and selects hand substate
 `D_8009B174 = 5`, bypassing the field-selection branch.
 
 The retail jump-table entry at `0x80010158` sends that substate to
 `0x8001D1C4`. After its `D_8009B162` gate clears, the code at
 `0x8001D214..0x8001D218` selects **duel state 6**.
-The [`func_80024200`](../../src/game/func_80024200.c) dispatcher reads
+The [`func_80024200`](../../src/game/duel_scene.c) dispatcher reads
 through `gDuel_apfnSceneStateHandler[gDuel_wSceneStateFlags &
 DUEL_SCENE_PHASE_MASK]`; the retail entry at `0x800909B0`
-maps state 6 to [`DuelScene_UpdateCardUse`](../../src/game/func_80019608.c).
+maps state 6 to [`DuelScene_UpdateCardUse`](../../src/game/duel_scene.c).
 That handler begins with the selected object and issues the later effect
 requests documented in §6.1. "Direct" describes this control-flow route, not
 zero-frame execution or guaranteed effect success: timing, transfer, and
@@ -797,7 +797,7 @@ branch, not a new runtime trace or an audit of every combination/AI path.
 
 The game does not read the card's text; it reads its **number**. The card-use
 presentation sequence
-[`DuelScene_UpdateCardUse`](../../src/game/func_80019608.c) hands the id to a guard
+[`DuelScene_UpdateCardUse`](../../src/game/duel_scene.c) hands the id to a guard
 [`DuelEffect_StartCardEffect`] that accepts
 301–350, 651–700 and 721, converts it to an index, and a per-tick dispatcher
 [`DuelEffect_UpdateCardEffect`] looks that index up in a 104-byte table
@@ -918,7 +918,7 @@ trap can destroy that attacker.
 
 The normal battle lookup also has a **Fake Trap fallback**, beyond the
 card-text trigger summary above. Matching
-[`Duel_SelectAttackTrap`](../../src/game/duel_trap_resolution.c) searches the
+[`Duel_SelectAttackTrap`](../../src/game/duel_scene.c) searches the
 same
 opposing magic/trap row for occupied card ID `690` if no threshold-qualified
 ID `681`-`686` was selected. It publishes that card through the same selected
@@ -934,7 +934,7 @@ result monster; if the required materials are missing, the ritual card is
 consumed without a summon.
 
 The
-[`Duel_CheckRitual`](../../src/game/duel_check_ritual.c) source checks the recipe
+[`Duel_CheckRitual`](../../src/game/duel_effect_object_pool.c) source checks the recipe
 against three **distinct occupied monster-row records** on the acting side.
 It tests `DUEL_CARD_FLAG_OCCUPIED` and the required card IDs, not the
 face-down or defence-position bits. Face-down matching tributes are therefore
@@ -945,12 +945,12 @@ The checker returns the recipe's result ID when all three matches are found,
 or zero when the recipe/material search fails. It does not consume the field
 cards: it only removes matched pointers from a temporary candidate list and,
 when requested, exports the three records' object words. Matching
-[`DuelEffect_StartRitual`](../../src/game/duel_ritual_effect.c) uses a query
+[`DuelEffect_StartRitual`](../../src/game/duel_scene.c) uses a query
 with no
 output buffer. The later execution routine `DuelEffect_ApplyRitual` (still
 unmatched assembly)
 requests the output at `0x800262F8`, then calls
-[`DuelCard_DeactivateRecord`](../../src/game/duel_card_record_lifecycle.c) for the three
+[`DuelCard_DeactivateRecord`](../../src/game/duel_scene.c) for the three
 selected records at `0x800263BC`, `0x800263E0`, and `0x80026404`.
 Eligibility and later tribute removal are separate steps, not a destructive
 test. This is code-backed selection/removal evidence, not a new runtime trace
@@ -973,7 +973,7 @@ An attack-position monster attacks one target on the opponent's field, or —
 **if the opponent has no monsters at all — attacks directly**, and the
 attacker's full ATK is taken from the opponent's LP.
 
-Matching [`Duel_CalcCardStats`](../../src/game/duel_calc_card_stats.c)
+Matching [`Duel_CalcCardStats`](../../src/game/duel_scene.c)
 first adds the record's stat and terrain modifiers to its stored ATK and
 DEF, clamping each combined value to `0..9999`. The guardian-star relation
 then supplies a **signed relative adjustment**: `+500` for the left card's
@@ -982,7 +982,7 @@ from each card's guardian-choice flag, not both stars at once. The label
 under the card reads yellow for advantage and red for disadvantage.
 
 The actual comparison is asymmetric. Matching
-[`func_8001EFD4`](../../src/game/duel_battle_stats.c) selects ATK or DEF from
+[`func_8001EFD4`](../../src/game/duel_scene.c) selects ATK or DEF from
 each card according to its position, adds the guardian adjustment only to
 the **left comparison value**, caps that result at `9999`, and subtracts
 the right card's unadjusted pre-matchup value. There is no second lower
@@ -1008,7 +1008,7 @@ For the ordinary battle outcomes, use those compared values:
   its identity and stars are revealed.
 
 The field-card text path prepares a separate **pre-matchup stat payload**.
-[`func_80023144`](../../src/game/duel_field_display_objects.c) writes ATK and
+[`DuelField_CreateCardInfoTextBox`](../../src/game/duel_scene.c) writes ATK and
 DEF from `Duel_CalcCardStats` into the first two words at `D_801D5608` only
 for an occupied monster record. An opponent-dependent guardian adjustment
 is not added to those assignments; one request variant obtains a separate
@@ -1035,16 +1035,16 @@ position again that turn. See the
 ### 5.9 The 3-D battle and the "Poly Mode"
 
 The duel's 3-D presentation runs through matching
-[`Main_RunAnimatedBattle`](../../src/game/main_run_animated_battle.c)
+[`Main_RunAnimatedBattle`](../../src/game/main_mode_runners.c)
 (`0x8002D180`). This is a stateful mode tick, not a read-only display of
 two combatants. Every call sets the GTE projection center to `(160, 120)`
 and projection-plane distance to `300`, before testing the initialization
 bit `D_8009B26C & 0x40`.
 
-When that bit is clear, the handler sets it, writes `D_8009B0C0 = 1`, and
+When that bit is clear, the handler sets it, writes `gGraphics_bSyncVBlankTarget = 1`, and
 calls the view/model setup helpers. The ordinary branch passes two
-successive eight-byte records at `D_800EF658` to
-[`Model_SetSlotProperties`](../../src/game/func_80052D2C.c)
+successive eight-byte records at `gMain_aAnimatedBattleModels` to
+[`Model_SetSlotProperties`](../../src/game/model.c)
 for slots 0 and 1, then passes **the current terrain** (`gDuel_bTerrain`)
 to slot 2. A first record halfword of `0x309` instead selects the separate
 `Model_StartExodiaPresentation` path and sets mode bit `0x20`; it does not
@@ -1062,7 +1062,7 @@ and `SD_BGMFadeOut`, then replaces the **whole mode byte** `D_8009B26C` with
 just been consumed.
 
 That call enters the shared model pipeline, not a battle-only helper. Matching
-`func_800528AC` processes up to ten active timed tint requests: it interpolates
+`Model_UpdateTintRequests` processes up to ten active timed tint requests: it interpolates
 three color bytes, temporarily applies the result and requested part values to
 one of two model slots, redraws that slot, then restores the previous model
 state. Its request clock advances by the shared frame factor and clears the
@@ -1091,15 +1091,15 @@ The three normal win/loss conditions are:
 
 The normal draw-resolution path has a source-backed Exodia check.
 Matching
-[`Duel_HasAllExodiaPieces`](../../src/game/duel_draw_resolution.c)
+[`Duel_HasAllExodiaPieces`](../../src/game/duel_scene.c)
 requires card IDs `0x11..0x15` in the current hand. On its post-draw branch,
 `DuelScene_UpdateDrawResolution` runs that check after `DisplayObject_FindAllocatedByTag(1)` returns zero; a
 successful check sets `gDuel_wSceneStateFlags = 0xE`. This is a gated transition, not
 evidence that every action tests all win conditions or that presentation
 finishes in the same frame.
 
-The [duel dispatcher](../../src/game/func_80024200.c) and
-[main loop](../../src/game/main_loop.c) use different tables. Their retail
+The [duel dispatcher](../../src/game/duel_scene.c) and
+[main loop](../../src/game/main_mode_runners.c) use different tables. Their retail
 words connect the Exodia sequence to the animated-battle request:
 
 | Dispatch selection | Table word address | Target |
@@ -1109,7 +1109,7 @@ words connect the Exodia sequence to the animated-battle request:
 | Main mode `3` | `0x80090B70` | `Main_RunDuel` (`0x8002CEE8`) |
 
 The still-unmatched `DuelScene_UpdateExodiaResult` stages the five piece objects. Its later
-handover stores `0x309` in the first halfword of `D_800EF658` at
+handover stores `0x309` in the first halfword of `gMain_aAnimatedBattleModels` at
 `0x800193D8`, records the acting side as `gDuel_bWinnerSide` at
 `0x800193EC`, writes the `+40` Exodia end adjustment at `0x800193F0`,
 and clears the opposing LP halfword at `0x80019408`. It then stores
@@ -1139,7 +1139,7 @@ or loss *means* is decided by the caller (§6, §7.12, §8).
 
 The computer's turn is played by a **bytecode script** per opponent,
 interpreted by a small VM
-[`AiScript_Run`](../../src/game/ai_script_vm.c) (`0x80070650`): the loop
+[`AiScript_Run`](../../src/game/ai_script.c) (`0x80070650`): the loop
 fetches an opcode, dispatches through a **67-entry handler table**
 [`0x800916E0`], and returns when the handler is one of three terminal ones
 (end of hand phase, end of field phase, field play). After any other
@@ -1171,9 +1171,12 @@ scripts *do*, as observed by every guide since 1999:
   magic/trap — the standard TEC-farming trick is to open face-down so the
   opponent burns cards fusing;
 * it changes the terrain back to its home terrain whenever you change it
-  (the five High Mages);
+  (guides name the five High Mages; the script gives this rule to the five
+  gate Mages, ids 21/23/25/27/29, and Guardian Neku, see
+  [ai-scripts.md](../ai-scripts.md));
 * Pegasus's script reads your face-down cards, so hiding is useless against
-  him;
+  him (the script gives the same sight to Heishin, Heishin 2nd, Seto 3rd,
+  DarkNite and Nitemare);
 * Duel Master K's duel setup passes your deck as both inputs to the shuffle
   helper, so the computer receives a **copy of your own deck** (§8);
 * the scripts differ per duelist in aggression and in what they fuse for,
@@ -1181,6 +1184,12 @@ scripts *do*, as observed by every guide since 1999:
   than being a fixed 40. Retail only considers card ids 1–720 while building
   that deck, so Dark Magic Ritual (721) and Magician of Black Chaos (722)
   cannot be selected from their final two weights (§6.4).
+
+The two scripts (one hand, one field, shared by all 39 duelists) are decoded
+opcode by opcode in [ai-scripts.md](../ai-scripts.md) with
+`tools/project/ai_script_disasm.py`, which also shows that the terrain
+restorers are the five gate Mages and Guardian Neku rather than the High
+Mages, and that six duelists, not only Pegasus, see face-down cards.
 
 The scripts can also request an explicit card-power value
 [`AiScript_CalcCardPower`, `0x80071008`]. For monsters they choose ATK, DEF, or
@@ -1256,15 +1265,15 @@ counter supplies the value added to the score. The rows, measured:
 | 9 | +0x09 | `rank.equips_used` | same as row 8 | **EQUIP MAGIC** — valid equips used |
 
 **When "turns" advances.** Row 0 reads the unsigned byte at the side record's
-`+0x01`. Matching [`DuelScene_UpdateDrawPhase`](../../src/game/duel_phase_entry.c) binds the
-record to the current side, `D_8009B1D5`, and increments that byte in its
+`+0x01`. Matching [`DuelScene_UpdateDrawPhase`](../../src/game/duel_scene.c) binds the
+record to the current side, `gDuel_bActiveSide`, and increments that byte in its
 draw-entry initialization branch, guarded by
 `gDuel_wSceneStateFlags & DUEL_SCENE_FLAG_INITIALIZED`.
 The increment precedes the used-card flag reset and hand reconstruction,
 including the refill request. Later calls while that flag remains set only
 poll for the message state to finish; they do not increment the counter.
 
-[`Duel_CalcRankScore`](../../src/game/duel_result_runtime.c) copies this byte
+[`Duel_CalcRankScore`](../../src/game/duel_scene.c) copies this byte
 to displayed-stat slot 15 and passes it to `DUEL_RANK_RULE_TURNS` (row 0).
 On this normal path, a side's turn is therefore counted at draw entry, not
 after its play is completed or once per frame. This is a per-side count,
@@ -1272,13 +1281,13 @@ not a shared count of completed two-side rounds; the evidence does not
 establish every possible writer to the byte or add a runtime observation.
 
 **The normal single-card "face-down plays" increment.** In resident
-`DuelScene_UpdateHandActions` (still unmatched assembly), the commit block at
+`DuelScene_UpdateHandActions`, the commit block at
 `0x8001D080..0x8001D0C0` increments the current side's statistics byte
 `+0x04` through `D_8009B1C8` only when the hand-selection record's `+0x15`
 is zero and the selected hand object's `+0x21` is nonzero.
 
 The selection byte is the raised-card count: matching
-[`func_8001B7AC`](../../src/game/func_8001B7AC.c) increments it when numbering
+[`DuelHand_CreateSelectionOrderMarker`](../../src/game/duel_scene.c) increments it when numbering
 a hand card and stores the resulting order in that hand slot's `+0x09`.
 The orientation test is also code-backed: at `0x8001CCAC..0x8001CCE8`, the
 same placement handler clears the card record's face-down flag `0x1000`,
@@ -1287,7 +1296,7 @@ hand-placement object view, not a universal meaning of object offset `+0x21`.
 
 Thus this writer counts the selected single-card play's face-down
 orientation at commitment, rather than tallying all face-down field cards.
-Matching [`Duel_CalcRankScore`](../../src/game/duel_result_runtime.c) reads
+Matching [`Duel_CalcRankScore`](../../src/game/duel_scene.c) reads
 the byte as unsigned, copies it to displayed-stat slot 9, and passes it to
 `DUEL_RANK_RULE_FACE_DOWN_PLAYS` (row 3). Numbered multi-card selections
 bypass this particular increment.
@@ -1309,7 +1318,7 @@ multi-card selections. This does not rule out an unusual scripted effect
 writing the byte directly, nor does a later card flip decrement it.
 
 **When "pure magic" advances.** The matching
-[`DuelScene_UpdateCardUse`](../../src/game/func_80019608.c) increments the current
+[`DuelScene_UpdateCardUse`](../../src/game/duel_scene.c) increments the current
 side's byte `+0x05` in its initialization
 branch, before the later effect requests. `DUEL_SCENE_FLAG_INITIALIZED` in
 `gDuel_wSceneStateFlags` guards that branch: after it is set, subsequent polling calls
@@ -1317,15 +1326,15 @@ skip this increment. At `0x80019674..0x80019698`, the writer requires the
 card object's type byte `+0x68` to equal `0x14` (`CARD_TYPE_MAGIC`), rather
 than accepting every non-monster type.
 
-Matching [`func_80017F04`](../../src/game/duel_init_scene.c) fills
+Matching [`func_80017F04`](../../src/game/duel_scene.c) fills
 that object byte from the card's packed type field, using
 `CARD_STAT_TYPE_SHIFT` and `CARD_STAT_TYPE_MASK`. The matching
-[`Duel_CalcRankScore`](../../src/game/duel_result_runtime.c) reads statistic
+[`Duel_CalcRankScore`](../../src/game/duel_scene.c) reads statistic
 `+0x05` as unsigned, copies it to displayed-stat slot 13, and passes it to
 `DUEL_RANK_RULE_PURE_MAGIC` (row 4).
 
 This write precedes this handler's calls to
-[`DuelEffect_StartCardEffect`](../../src/game/duel_magic_effect_dispatch.c) at
+[`DuelEffect_StartCardEffect`](../../src/game/duel_scene.c) at
 `0x80019870` and
 `0x800199D8`, which request the effect phases. It therefore records a
 type-qualified entry into this use sequence, not evidence that the effect
@@ -1333,23 +1342,23 @@ finished or changed a target. This corroborates the normal handler's
 accounting, not every route into it, other writers, or a new runtime trace.
 
 **When an attack trap is credited.** Matching
-[`Duel_SelectAttackTrap`](../../src/game/duel_trap_resolution.c) selects the
+[`Duel_SelectAttackTrap`](../../src/game/duel_scene.c) selects the
 trap ID
-in `D_8009B22A` and its record index in `D_8009B1B8`, but does not increment
+in `gDuel_wSelectedTrapCardId` and its record index in `gDuel_bSelectedTrapSlot`, but does not increment
 the statistic. Matching `Duel_UpdateTrapPresentation` in the same source runs
 the
 presentation sequence. Mode 1 calls
-[`DuelCard_RemoveFromField`](../../src/game/duel_card_record_lifecycle.c) to clear the
+[`DuelCard_RemoveFromField`](../../src/game/duel_scene.c) to clear the
 selected card's flags and remove its object. Only when the later mode-3 countdown
 finishes does it increment statistic `+0x06` in
-`0x800E9FF0 + (D_8009B1D5 ^ 1) * 0x20` and return zero. The grid mapping
+`0x800E9FF0 + (gDuel_bActiveSide ^ 1) * 0x20` and return zero. The grid mapping
 in §5.1 identifies this as the selected trap's side, opposite the acting side.
 
 The normal battle caller, `DuelScene_UpdateBattle` (still unmatched assembly), calls
 that sequencer while `D_8009B174 & 0x20` is set and clears the bit when the
 sequencer returns zero [`0x8001FA10..0x8001FA34`]. Completion is therefore
 consumed by the caller; the helper does not itself reset its mode.
-Matching [`Duel_CalcRankScore`](../../src/game/duel_result_runtime.c) reads
+Matching [`Duel_CalcRankScore`](../../src/game/duel_scene.c) reads
 the statistic as unsigned, copies it to displayed-stat slot 14, and passes
 it to `DUEL_RANK_RULE_TRAPS_TRIGGERED` (row 5).
 
@@ -1361,20 +1370,20 @@ This is not an audit of every other trap/effect route or a new runtime trace.
 **What "cards used" counts.** Row 6 reads the side record's
 `deck_draw_cursor` at `+0x18`, not a counter that waits for a card to be
 played.
-Matching [`DuelScene_UpdateDrawPhase`](../../src/game/duel_phase_entry.c) selects the active
+Matching [`DuelScene_UpdateDrawPhase`](../../src/game/duel_scene.c) selects the active
 side record, compacts its retained hand indices, rebuilds those card records,
 and requests `HAND_SIZE - n` new cards, where `n` is the number retained.
 Its kept-card loop does not increment the draw cursor.
 
-Matching [`DuelScene_UpdateDrawResolution`](../../src/game/duel_draw_resolution.c) then tests
+Matching [`DuelScene_UpdateDrawResolution`](../../src/game/duel_scene.c) then tests
 that cursor against `DECK_SIZE` before each new draw. Below the limit it
 passes the cursor to
-[`Duel_SetupCardRecord`](../../src/game/duel_card_record_lifecycle.c), places the
+[`Duel_SetupCardRecord`](../../src/game/duel_scene.c), places the
 drawn card's index in the hand, and increments the byte. At the limit it
 takes the deck-exhaustion path instead. A successful new draw therefore
 advances this statistic before the card is played; a refill can advance it
 more than once. The matching
-[`Duel_CalcRankScore`](../../src/game/duel_result_runtime.c) feeds that same
+[`Duel_CalcRankScore`](../../src/game/duel_scene.c) feeds that same
 byte to `DUEL_RANK_RULE_CARDS_USED`. This pins the normal draw/refill
 accounting, not an unperformed runtime trace or a complete audit of every
 effect that could touch the record.
@@ -1387,7 +1396,7 @@ The calculation is not clamped or redefined as cards played; its neighboring
 LP readouts still use the interpolated display value at `+0x12`.
 
 The matching score calculation uses `DUEL_RANK_RULE_*` names from
-`src/game/duel_rank.h` for these ten threshold-table rows. They are not the
+`src/game/duel_scene.h` for these ten threshold-table rows. They are not the
 indices of the sixteen displayed statistics: the raw-stat copy order and
 the score-rule call order remain separate. The same header names the starting
 value as `DUEL_RANK_SCORE_INITIAL` (`50`) and retains
@@ -1403,10 +1412,10 @@ resolution paths write the following byte into the selected winner's
 | Resolution path | Stored byte | Signed score contribution | Code evidence |
 |---|---:|---:|---|
 | LP reaches zero | `0x02` | `+2` | `DuelScene_UpdateFieldActions` tests both sides' LP at `0x8001D6C8..0x8001D6E4`, selects the winner, and stores `2` at record +0 at `0x8001D71C`. |
-| Draw exhaustion | `0xD8` | `-40` | Matching [`DuelScene_UpdateDrawResolution`](../../src/game/duel_draw_resolution.c) tests the active side's signed draw counter at +0x18 against `40`, selects the other side, and writes `-0x28` to its record +0. |
+| Draw exhaustion | `0xD8` | `-40` | Matching [`DuelScene_UpdateDrawResolution`](../../src/game/duel_scene.c) tests the active side's signed draw counter at +0x18 against `40`, selects the other side, and writes `-0x28` to its record +0. |
 | Exodia resolution | `0x28` | `+40` | The state-`0xE` handler `DuelScene_UpdateExodiaResult` selects the current side as winner and stores `0x28` at record +0 at `0x800193F0`. |
 
-`duel_rank.h` names the two special adjustments as
+`duel_scene.h` (formerly `duel_rank.h`) names the two special adjustments as
 `DUEL_RANK_ADJUST_EXODIA_WIN` (`40`) and `DUEL_RANK_ADJUST_DECK_OUT_WIN`
 (`-40`). They remain separate from `DECK_SIZE`, which names the draw-counter
 limit in `DuelScene_UpdateDrawResolution` despite its equal magnitude. The deck-out writer
@@ -1484,7 +1493,7 @@ record's `starchip_prize`. The balance is `SaveDataState.starchips` at
 ### 6.4 The dropped card
 
 One card is drawn from the beaten duelist's **pool for that rank group**.
-Matching [`Duel_SelectCardDrop`](../../src/game/duel_result_runtime.c)
+Matching [`Duel_SelectCardDrop`](../../src/game/duel_scene.c)
 (`0x80021810`) takes a **rank-pool index, not a duelist ID**. The opponent's
 tables are already loaded; the argument selects one of their three drop rows:
 
@@ -1559,13 +1568,13 @@ The ID/name list now also has direct executable-text corroboration. For an
 available, settled Free Duel cell `i`, the armed update in matching
 [`FreeDuel_PlaceCursor`](../../src/overlays/free_duel/screen_runtime.c)
 writes string ID `0x8328 + i` to `D_8009B32E`.
-[`func_800383DC`](../../src/game/duel_effect_command.c) reads that ID as an
+[`func_800383DC`](../../src/game/duel_effect_text.c) reads that ID as an
 unsigned halfword and resolves the global offset table at `0x801D5800`,
 using entry `string_id - 0x8000` and bank base `0x801D0000`.
 
 Decoding IDs `0x8329..0x834F` through the executable's glyph-to-Shift-JIS
 table at `0x801D9000` (also used by
-[`Text_SjisToGlyphCodes`](../../src/game/text_sjis_to_glyph_codes.c))
+[`Text_SjisToGlyphCodes`](../../src/game/frontend_package_stages.c))
 agrees with all 39 names above after character-width normalization. Each
 glyph-table entry is four bytes; its low halfword supplies the Shift-JIS
 value. The remaining prose-spacing difference is that the raw strings say
@@ -1608,18 +1617,18 @@ later. Slot 0 is the Build Deck tile; duelist cells 1–39 start at
 `0x801D0720`. Matching
 [`FreeDuel_UpdateScreen`](../../src/overlays/free_duel/screen_runtime.c)
 passes the selected index unchanged to
-[`func_80024DC8`](../../src/game/func_80024DC8.c), which stores it in
+[`func_80024DC8`](../../src/game/duel_scene.c), which stores it in
 `gDuel_bOpponentID`. This normal launch path does not remap the grid index.
 
 On return, matching
 [`FreeDuel_Init`](../../src/overlays/free_duel/screen_runtime.c) updates the retained
 row/column's record when `gFreeDuel_bReturnFlags & 0x80` is set. It selects
-the second halfword only when **`D_8009B362 == 1`**, otherwise the first,
+the second halfword only when **`gDuel_bPlayerLost == 1`**, otherwise the first,
 and caps normal counter values at 999. It does not index this table by
 `gDuel_bWinnerSide` or XOR a row index to find a loser.
 
 The result setup at `0x80020F90..0x80020FA8` explains the connection:
-`D_8009B362` becomes zero when `gDuel_bWinnerSide` (`0x8009B165`) is zero,
+`gDuel_bPlayerLost` becomes zero when `gDuel_bWinnerSide` (`0x8009B165`) is zero,
 and one otherwise. The paired single-player observations below establish
 `0 = player wins`, `1 = opponent wins`; together with the matching updater
 they support wins-first/losses-second. The trace itself did not sample the
@@ -1649,7 +1658,7 @@ loss, changed to `0` when the opponent's LP reached zero, and retained `0`
 as the result proceeded. This establishes single-player side polarity.
 The `0x2000` bit observed at `gDuel_wSceneStateFlags` marks the result's departure fade:
 `0x80021E54..0x80021E5C` sets it before `Fade_StartOut`. The later
-credit/return block sets a **different** `0x2000` bit in `D_8009B16C` at
+credit/return block sets a **different** `0x2000` bit in `gDuel_wOutcomeFlags` at
 `0x80021E8C..0x80021E98`. The traced fade marker is not by itself proof of
 a record write.
 
@@ -1726,6 +1735,23 @@ the matching active tick (`CampaignMap_UpdateLocation`) does not call it, and
 neither the resident executable nor any of the five verified overlay images
 contains a direct call or stored pointer to `0x80168388`. Computed or external
 entry remains unproved.
+
+A first runtime trace on the North American map came back with no
+execution-breakpoint hit at all, not even on its always-live controls, so it
+says nothing about whether `CampaignMap_MoveCameraDpad` ran. A disabled
+debugger or a dynarec still running are plausible causes, but neither was
+measured. The trace also sampled the five camera channels at the start and
+end of each held input, not every write in between. On the pre-coup
+Metropolis map, holding Up for 496 frames, Down for 288 frames and L1 for 79
+frames ended with all five channels equal to their starting values. That is
+no net sampled change; it does not show the routine never executed, because
+other map camera writers could restore the same values. Holding Left or Right
+moved the map selection instead. The location index stepped
+`0, 8, 6, 5, 4, 3, 2` under Left and `2, 3, 4, 5, 6, 8, 0, 1` under Right,
+skipping `7` both ways, and those runs ended with different channel values.
+Whether the routine runs stays unconfirmed until a run with a firing control
+breakpoint, and R1, L2/R2 combinations and Cross acceleration have not been
+tried at all.
 
 ### 7.1 The duelists, in order
 
@@ -1929,10 +1955,14 @@ reneges and becomes **Nitemare**: the last duel (id 38).
 
 Nitemare vanishes, Seto flees, the ruins are sealed and the prince takes the
 throne. The game offers a **save** (the completed-game flag is what enables
-the Japanese PocketStation password menu) and rolls the **credits**
-[`Main_RunCredits` `0x8002DA1C` → the 3-D sequence `func_8006CD78`, the largest
-function in the game]. Afterwards the title returns; a completed save
-continues in Free Duel with every campaign duelist available.
+the Japanese PocketStation password menu), shows a **secret number** picked
+by the duelist code, and rolls the **credits** [`Main_RunCredits`
+`0x8002DA1C` → the 3-D sequence `Model_UpdateBurstEffect`, the largest function in the
+game]. The credits are the last mode: `Main_RunCredits` phase 2 calls
+`Model_IsCreditsPresentationComplete` every frame and drops the result, so
+once the last credit has shown the screen stays as it is until the console is
+reset. A completed save, loaded again, continues in Free Duel with every
+campaign duelist available.
 
 ### 7.10 What the campaign reads and writes
 
@@ -1952,11 +1982,11 @@ continues in Free Duel with every campaign duelist available.
 >
 > * an **event script** — 4 KB loaded to `0x801A8000` as the third chunk of
 >   the 49-sector blob at `WA_MRG.MRG` sector `0x1E57` [matching
->   [`Campaign_LoadScenePackage`](../../src/game/campaign_load_scene_package.c)
+>   [`Campaign_LoadScenePackage`](../../src/game/script_scene.c)
 >   requests the fixed package; callback `Campaign_LoadScenePackageStage`
 >   routes the script phase]. Its argument initializes
 >   `D_8009B2A4`, not a per-scene archive-page address. Matching
->   [`Main_RunCampaign`](../../src/game/main_run_campaign.c) supplies
+>   [`Main_RunCampaign`](../../src/game/main_mode_runners.c) supplies
 >   `gCampaignSceneIndex`; on normal entry, the event driver uses a nonzero
 >   unstarted value to select the corresponding script entry.
 >   The script begins with a `u16 offset[199]`
@@ -1980,7 +2010,7 @@ continues in Free Duel with every campaign duelist available.
 >   `F8 op` selects the 47-entry secondary table [`0x80090EAC`] whose op `0x19` is
 >   `Text_UnlockDuelist`, which sets `0x1F + id` and `0x6E0 + id`;
 >   `F9 u16` is the **flag** code
->   [`Text_HandleCampaignFlagCommand`](../../src/game/text_control_commands.c):
+>   [`Text_HandleCampaignFlagCommand`](../../src/game/duel_effect_text.c):
 >   bit 14 selects a write; otherwise the command consumes a second u16 and a
 >   successful set/clear test jumps to that target.
 >   Bit 15 selects a clear write or an inverted test (§1).
@@ -1995,7 +2025,7 @@ continues in Free Duel with every campaign duelist available.
 >   `Text_StartCampaignDuel`. Its six payload bytes are the opponent id, two
 >   post-duel continuation bytes, the terrain, and a little-endian sound
 >   command. `Main_RunDuel` later selects one continuation with
->   `D_8009B362 * 2`. `FreeDuel_Init` independently uses the same outcome byte
+>   `gDuel_bPlayerLost * 2`. `FreeDuel_Init` independently uses the same outcome byte
 >   to select the per-duelist result counter: value 0 leaves the wins halfword
 >   selected, while value 1 advances to losses. This confirms index 0 as win
 >   and index 1 as loss.
@@ -2207,7 +2237,7 @@ Build Deck and `0x80` before starting a duel. Both values remain set when the
 screen returns, preserving the selected cell and skipping first-entry setup;
 the duel bit additionally tells `FreeDuel_Init` to index
 `gFreeDuel_aDuelistRecords` with `row * 5 + column`. Outcome byte
-`D_8009B362 == 1` advances from the wins halfword to losses; the selected
+`gDuel_bPlayerLost == 1` advances from the wins halfword to losses; the selected
 `u16` is incremented and clamped to 999.
 
 > **Entered from:** loaded menu. **Exits to:** duel; Build Deck; main menu. **Reads:**
@@ -2236,7 +2266,7 @@ writes. On the active player's turn, Select opens
 The setup chooses starting LP separately for both sides. Each defaults to
 8000, and pad 1 or pad 2 adjusts its own value to `1` or a multiple of 500
 from 500 through 8000. Matching
-[`Main_RunTwoPlayerDuelSetup`](../../src/game/main_run_two_player_duel_setup.c)
+[`Main_RunTwoPlayerDuelSetup`](../../src/game/main_mode_runners.c)
 initializes the values,
 and [`MainMenu_UpdateValueSetup`](../../src/overlays/main_menu/value_setup.c)
 (`0x801812B4`) edits them. Because 2P uses the negative opponent-ID path,
@@ -2256,8 +2286,8 @@ own idle gates, separate from this two-sided exit gate.
 accept (`1`), the resident caller fades and invokes
 [`MainMenu_FinishValueSetup`](../../src/overlays/main_menu/value_setup.c)
 before distinguishing the result. That helper writes both target LP values
-through its retained pointers to `D_8009B234`/`D_8009B236`, and a normalized
-shared option to the low byte of `D_8009B230`. Accept then requests the
+through its retained pointers to `gDuel_wTwoPlayerSide0LifePoints`/`gDuel_wTwoPlayerSide1LifePoints`, and a normalized
+shared option to `gDuel_bTwoPlayerCardViewMode`. Accept then requests the
 duel path; cancel restores the previous main mode. These working-RAM writes
 do not by themselves establish a saved preference or memory-card write.
 The host's initialization branch also resets both LP values to 8000.
@@ -2458,7 +2488,7 @@ offset `0x7326`, inside the final sector. The complete phase images therefore
 have different hashes. Name entry and Password enter the shared code at
 different functions, and matching source stays in the password module scope
 rather than being duplicated as a sixth configured module. See the
-[name-entry comparison](../../src/overlays/name_entry/README.md).
+[name-entry comparison](../../src/overlays/password/README.md#name-entry-package-and-shared-image).
 
 An address in `0x80168xxx` consequently needs the loaded-image identity
 before it can name a function. The five configured images are not an
@@ -2525,7 +2555,6 @@ Not verified in code:
   a different layout and are skipped (§7.11);
 * the remaining per-screen and delegated-dialog button maps beyond the
   duel, Build Deck and normal Free Duel browsing documented in §8;
-* whether a monster played this turn may attack this turn (stated from play);
 * the remaining score-row-to-gameplay-event label assignments not
   independently corroborated here. The normal draw-entry link for "turns",
   single-card commitment condition for "face-down plays", type-filtered

@@ -4,14 +4,14 @@ for moving MODEL.MRG's variant modules from the MIPS interpreter to native C
 (notes/pc-build.md, "MIPS-only effects").
 
 Each record of MODEL.MRG carries four variant module images, one for each
-guardian star (the alternative, D_800EF658's last byte) in each battle slot
+guardian star (the alternative, gMain_aAnimatedBattleModels's last byte) in each battle slot
 (A at 0x8013B000, B at 0x8017B000: stages 7-10 of the record's load). For
 every record asked for, the game runs one 3D battle per alternative and
 outcome with the record's monster on both sides, so that both slots load
 and run that alternative's image. A battle is driven the way the duel
 starts one (duel_scene_battle.c, phase 5): the two model records poked into
-D_800EF658, the mode to come back to into D_8009B269 and the mode byte
-D_8009B26C set to the animated battle (1). Every battle starts from the
+gMain_aAnimatedBattleModels, the mode to come back to into gMain_bReturnMode and the mode byte
+gMain_bActiveModeState set to the animated battle (1). Every battle starts from the
 same save state (the debug menu), so each is the same whatever ran before.
 
 Two sides run every battle: the subject (by default the build's default,
@@ -76,7 +76,7 @@ import model_layout as layout  # noqa: E402  (the repository's, or an SDK's: mod
 ROOT = layout.ROOT
 MODEL_HEADER = layout.path("src/game/model.h")
 SECTOR = 2048
-# A record's load (model_texture_transfer.c, func_80056D7C): stages 7-10 are
+# A record's load (model_texture_transfer.c, Model_LoadMonsterMergeStage): stages 7-10 are
 # the variant images, ten sectors each (alternative 0 slot A, 0 B, 1 A, 1 B),
 # from sector 180 of the record; stages 11 and 12 the primary modules, two
 # sectors each, for slot A and B.
@@ -84,16 +84,16 @@ VARIANT_SECTOR, VARIANT_SECTORS = 180, 10
 PRIMARY_SECTOR, PRIMARY_SECTORS = 220, 2
 VARIANT_BASE = {"A": 0x8013B000, "B": 0x8017B000}
 PRIMARY_BASE = {"A": 0x8013A000, "B": 0x8017A000}
-# D_800EF658's two records (main_modes.h, AnimatedBattleModelProperties):
+# gMain_aAnimatedBattleModels's two records (main_modes.h, AnimatedBattleModelProperties):
 # card id (the model is id - 1), field_02 (1: this side wins, as phase 5
 # sets it), field_04, field_06 (the defender in defense), field_07 (the
 # alternative: the card's second guardian star).
 PROPERTIES = struct.Struct("<HhhBB")
 # The model slots (model.h, ModelSlot): field_E14 is the slot's load step, 0
 # while its disc transfer runs, 1 once every stage has landed (stage 16), then
-# one more a frame through func_80056828's steps; step 9 may call the variant
+# one more a frame through Model_AdvanceSlotLoad's steps; step 9 may call the variant
 # module's setup.
-MODEL_SLOTS, MODEL_SLOT_SIZE, LOAD_STEP, FIRST_CALLING_STEP = "D_800F2C40", 0xE20, 0xE14, 9
+MODEL_SLOTS, MODEL_SLOT_SIZE, LOAD_STEP, FIRST_CALLING_STEP = "gModel_aSlots", 0xE20, 0xE14, 9
 OUTCOMES = {"tie": (0, 0), "attacker": (1, 0), "defender": (0, 1)}
 
 
@@ -136,7 +136,7 @@ RECORDS = len(MODELS)
 
 
 def record_card(record: int) -> int:
-    """The card id whose 3D model is the record (D_800EF658 holds card ids)."""
+    """The card id whose 3D model is the record (gMain_aAnimatedBattleModels holds card ids)."""
     return MODELS[record] + 1
 
 
@@ -192,7 +192,7 @@ class Battle(NamedTuple):
     alternative: int
     outcome: str
     model: str = ""     # a mod's model (--models): `record` is then the record whose card fights as it
-    card: int = 0       # what D_800EF658 holds for it: a card id, or a mod model's id (Disc.model_id)
+    card: int = 0       # what gMain_aAnimatedBattleModels holds for it: a card id, or a mod model's id (Disc.model_id)
 
     @property
     def key(self) -> str:
@@ -292,7 +292,7 @@ class Disc:
 
     def model_id(self, name: str) -> int:
         """What a card that names model `name` has as its model, which the
-        battle reads in D_800EF658: CARDS_MODEL_MOD_FIRST (0x8000, src/pc/cards/
+        battle reads in gMain_aAnimatedBattleModels: CARDS_MODEL_MOD_FIRST (0x8000, src/pc/cards/
         cards.h) plus one plus the model's place among every mod's models
         (the --mod mods in the game's load order, load_order: a later model
         of one name is the one named)."""
@@ -363,16 +363,16 @@ class Side:
                 result["folder"] = str(game.out)
                 result["base_hash"] = f"{game.base_hash:016x}"
                 game.load("base.state")
-                game.poke("D_800EF658", battle.properties())
-                game.poke("D_8009B269", bytes([0]))          # back to the debug menu after
-                game.poke("D_8009B26C", bytes([ANIMATED_BATTLE]))
+                game.poke("gMain_aAnimatedBattleModels", battle.properties())
+                game.poke("gMain_bReturnMode", bytes([0]))          # back to the debug menu after
+                game.poke("gMain_bActiveModeState", bytes([ANIMATED_BATTLE]))
                 start, vblank = game.frame, game.vblank
                 # Each slot's images are hashed once its transfer has landed
                 # and before its modules can have run (one module writes a
                 # variable inside its own image): a VBlank at a time until then.
                 slots = game.address(MODEL_SLOTS)
                 requested, images, primary, captured = set(), {}, {}, {}
-                while game.u8("D_8009B26C") & 0x1F == ANIMATED_BATTLE:
+                while game.u8("gMain_bActiveModeState") & 0x1F == ANIMATED_BATTLE:
                     if game.vblank - vblank >= self.cap:
                         raise TimeoutError(f"the battle did not end in {self.cap} VBlanks")
                     for index, slot in enumerate("AB"):
@@ -752,9 +752,9 @@ def pictures(side: Side, battle: Battle, offsets: list[int], folder: Path) -> li
     shots = []
     try:
         game.load("base.state")
-        game.poke("D_800EF658", battle.properties())
-        game.poke("D_8009B269", bytes([0]))
-        game.poke("D_8009B26C", bytes([ANIMATED_BATTLE]))
+        game.poke("gMain_aAnimatedBattleModels", battle.properties())
+        game.poke("gMain_bReturnMode", bytes([0]))
+        game.poke("gMain_bActiveModeState", bytes([ANIMATED_BATTLE]))
         start = game.frame
         for offset in sorted(offsets):
             while game.frame < start + offset:

@@ -357,7 +357,7 @@ s32 func_8013B004(u8 *context, s32 command)
         for (i = 0; i < work->count_a; i++) {
             if (work->a[i].f00 == 1) {
                 unit.flg = 0;
-                unit.matrix = D_800FE168;
+                unit.matrix = GsIDMATRIX;
                 ScaleMatrix(&unit.matrix, &work->a[i].scale);
                 RotMatrixZ(work->a[i].rot.vz, &unit.matrix);
                 RotMatrixY(work->a[i].rot.vy, &unit.matrix);
@@ -421,7 +421,7 @@ s32 func_8013B004(u8 *context, s32 command)
                                 (PSXLONG *)&work->poly.x0, (PSXLONG *)&work->poly.x1,
                                 (PSXLONG *)&work->poly.x2, (PSXLONG *)&work->poly.x3, &interp, &flag);
                             if (flag >= 0) {
-                                GsSortPoly(&work->poly, func_80058F10(), (u16)depth);
+                                GsSortPoly(&work->poly, Graphics_GetDefaultOrderingTable(), (u16)depth);
                             }
                         }
                     }
@@ -440,7 +440,7 @@ s32 func_8013B004(u8 *context, s32 command)
         for (i = 0; i < work->count_b; i++) {
             if (work->b[i].f00 == 1) {
                 unit.flg = 0;
-                unit.matrix = D_800FE168;
+                unit.matrix = GsIDMATRIX;
                 ScaleMatrix(&unit.matrix, &work->b[i].scale);
                 unit.matrix.t[0] = work->b[i].pos.vx;
                 unit.matrix.t[1] = work->b[i].pos.vy;
@@ -473,7 +473,7 @@ s32 func_8013B004(u8 *context, s32 command)
                     (PSXLONG *)&work->g4.x0, (PSXLONG *)&work->g4.x1,
                     (PSXLONG *)&work->g4.x2, (PSXLONG *)&work->g4.x3, &interp, &flag);
                 if (flag >= 0) {
-                    Graphics_SubmitDrawModePacket((u32 *)&work->g4, func_80058F10(), (u16)depth, work->b[i].f08);
+                    Graphics_SubmitDrawModePacket((u32 *)&work->g4, Graphics_GetDefaultOrderingTable(), (u16)depth, work->b[i].f08);
                 }
                 setPolyG4(&work->g4);
                 setRGB1(&work->g4, 0, 0, 0);
@@ -494,7 +494,7 @@ s32 func_8013B004(u8 *context, s32 command)
                     (PSXLONG *)&work->g4.x0, (PSXLONG *)&work->g4.x1,
                     (PSXLONG *)&work->g4.x2, (PSXLONG *)&work->g4.x3, &interp, &flag);
                 if (flag >= 0) {
-                    Graphics_SubmitDrawModePacket((u32 *)&work->g4, func_80058F10(), (u16)depth, work->b[i].f08);
+                    Graphics_SubmitDrawModePacket((u32 *)&work->g4, Graphics_GetDefaultOrderingTable(), (u16)depth, work->b[i].f08);
                 }
                 work->b[i].f0E += step;
                 if (work->b[i].f10 < work->b[i].f0E) {
@@ -507,7 +507,7 @@ s32 func_8013B004(u8 *context, s32 command)
         for (i = 0; i < 32; i++) {
             if (work->c[i].f00 == 1) {
                 unit.flg = 0;
-                unit.matrix = D_800FE168;
+                unit.matrix = GsIDMATRIX;
                 ScaleMatrix(&unit.matrix, &work->c[i].scale);
                 RotMatrixX(work->c[i].rot.vx - (view.pitch - 0x1000) * (work->slot * 2 - 1), &unit.matrix);
                 RotMatrixY(work->c[i].rot.vy + (0xC06 - view.yaw), &unit.matrix);
@@ -555,7 +555,7 @@ s32 func_8013B004(u8 *context, s32 command)
                     (PSXLONG *)&work->ft4.x0, (PSXLONG *)&work->ft4.x1,
                     (PSXLONG *)&work->ft4.x2, (PSXLONG *)&work->ft4.x3, &interp, &flag);
                 if (flag >= 0) {
-                    GsSortPoly(&work->ft4, func_80058F10(), (u16)depth);
+                    GsSortPoly(&work->ft4, Graphics_GetDefaultOrderingTable(), (u16)depth);
                 }
                 work->c[i].u += 32;
                 if (work->c[i].u == 0xE0) {

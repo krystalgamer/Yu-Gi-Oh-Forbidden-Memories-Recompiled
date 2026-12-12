@@ -64,59 +64,36 @@ loop, so it is classified separately.
 
 ## Overlapping symbols: the ordering-table pointers
 
-`c_symbols.ld` gives three consecutive words their own names:
+`gGraphics_apOrderingTables` is one 16-byte array of four `GsOT *` slots.
+The project used to also name slots 1-3 (`D_800E9D94/98/9C`, later
+`gGraphics_pOrderingTable1/2/3`) and the base (`D_800E9D90`), and the
+consumers declared those names as scalars, unsized arrays and an oversized
+four-element array. Those were second names for the same storage, so every
+consumer now indexes the array (`gGraphics_apOrderingTables[1]`, `[2]`,
+`[3]`) and the alias names are gone.
 
-```text
-D_800E9D90 = 0x800E9D90;
-D_800E9D94 = 0x800E9D94;
-D_800E9D98 = 0x800E9D98;
-```
+The addressing form retail shows is preserved. `Model_InitSlot` loads the
+third word with its own `lui %hi(...)` / `lw %lo(...)` pair: under
+`-G8 -msplit-addresses` the 16-byte array is not small data, so the high
+half stays in a separate register, and the relocation against
+`gGraphics_apOrderingTables+8` links to the same bytes as the former
+interior label. Splat's symbol list gives the array `size:0x10`, so the
+generated assembly for unmatched code (for example the SDK fragment at
+`0x80058F10`) also writes `gGraphics_apOrderingTables + 0x8`.
 
-They are not three objects. `graphics_frame.c` declares the first as
-`u32 *D_800E9D90[4]`, and the overlays index it, so `D_800E9D90[1]` *is*
-`D_800E9D94` and `D_800E9D90[2]` *is* `D_800E9D98`. Both spellings are in the
-tree at once:
-
-| Reached as | Where | Declared |
-| --- | --- | --- |
-| `D_800E9D90[1]` | `frontend_background.c` and two more | `GsOT *D_800E9D90[]` |
-| `D_800E9D94` | `trade_screen_helpers.c` | `GsOT *D_800E9D94` |
-| `D_800E9D90[2]` | `value_setup.c`, `trade_offers.c`, `func_8004CB0C.c` | `GsOT *D_800E9D90[]` |
-| `D_800E9D98` | `src/game/func_80015DFC.c` | `void *D_800E9D98[]` |
-
-The element names are not decompiler noise. Retail materializes them itself:
-`func_8004CB0C` loads the third word with its own `lui %hi(D_800E9D98)` /
-`lw %lo(D_800E9D98)` pair. Its matching C spells that word `D_800E9D90[2]`:
-under `-G8 -msplit-addresses` the sized array keeps the high half in a
-separate register, and the linked bytes are the same. A file that
-reaches the word by its own name and a file that reaches it as an element of
-the array are both reproducing what retail did, which is why eleven files
-declare this storage six different ways and none of them is simply wrong.
-
-`fade_runtime.c` is the case that shows the overlap can be wider than one
-word: it declares `s32 D_800E9D94[4]` and reads `[0]`, a view that nominally
-spans `D_800E9D98` and beyond.
-
-Two consequences for the data work:
-
-- Do not "unify" these declarations. The array view and the element names are
-  different addressing forms of one object, and the build depends on which one
-  each translation unit uses.
-- A symbol-size heuristic based on the gap to the next symbol will understate
-  this array badly: it reports four bytes because the next *name* is four bytes
-  away, while the object is at least sixteen. Any tool that infers sizes that
-  way needs to treat consecutive `D_` names as possible interior elements.
+A symbol-size heuristic based on the gap to the next symbol would understate
+an array like this one. Any tool that infers sizes that way needs to treat
+consecutive `D_` names as possible interior elements.
 
 ## Overlapping symbols reached by offset from another symbol
 
 The section above finds overlaps by reading the symbol table. A second kind is
 invisible that way, because the source never writes the name of the object it
-is using. `func_8001B938.c` reaches the deck records like this (in
-`func_8001BAF0`):
+is using. `duel_scene.c` reaches the deck records like this (in
+`Duel_ApplyAiHandSelection`, formerly `func_8001BAF0`):
 
 ```c
-#define DUEL_DECK_RECORDS_BELOW_ACTIVE_CARDS \
-    ((DuelDeckCardRecord *)((u8 *)gDuel_aActiveCards - 0x31E0))
+deck_records = (DuelDeckCardRecord *)((u8 *)gDuel_aActiveCards - 0x31E0);
 ```
 
 Retail builds that base from the active-card address itself, as
@@ -132,11 +109,11 @@ type. Grepping for the destination's name finds nothing.
 Subtracting addresses is therefore a cheap identity test that no name search
 can do. Two more instances are confirmed:
 
-- `duel_result_runtime.c` builds `gDuel_awPlayerDeck + 0x5BC` in `Duel_AwardCard`,
+- `duel_scene.c` builds `gDuel_awPlayerDeck + 0x5BC` in `Duel_AwardCard`,
   and `0x801D07BC - 0x801D0200` is exactly `0x5BC`, so that destination is
   `gDuel_awRecentCardDrops`.
-- `func_80045054` (`src/game/sound_output_state.c`) reads `state + 0x40` where `state` is `g_SDValue`.
-  `g_SDValue` is at `0x8009B45C` and `D_8009B49C` is `0x40` later, so that
+- `SD_MeasureCdAudioLevel` (`src/game/sound_output_state.c`) reads `state + 0x40` where `state` is `g_SDValue`.
+  `g_SDValue` is at `0x8009B45C` and `gMovie_StreamLoc` is `0x40` later, so that
   name lies **inside** the `g_SDValue` record rather than beside it.
 
 The last one is a true overlap in the sense the section above uses: one region
@@ -150,13 +127,13 @@ wrong answers before the third attempt worked.
 
 **Value arithmetic looks like address arithmetic.** Matching `SYMBOL + CONST`
 against the symbol table returns nine hits in this tree and every one is
-spurious. `D_8009B066 = (D_8009B066 + 1) & 1;` increments a counter, and it
-"lands on" `D_8009B067` only because consecutive symbols are one byte apart.
+spurious. `gMovie_bInputSlot = (gMovie_bInputSlot + 1) & 1;` increments a counter, and it
+"lands on" `gMovie_bOutputSlot` only because consecutive symbols are one byte apart.
 Restricting to symbols declared as arrays, whose name decays to an address,
 removes all nine.
 
 **The address is usually copied to a local first.** With that restriction the
-same scan returns *zero* — including for `func_8001B938.c`, the case the scan
+same scan returns *zero* — including for `duel_scene.c`, the case the scan
 was written for, because `gDuel_aActiveCards` and `0x31E0` are on separate
 lines. A zero there measured the reach of the scan rather than the state of the
 tree. One hop of alias tracking, recording locals assigned an array symbol's

@@ -97,7 +97,7 @@ s32 func_8013B004(u8 *context, s32 command)
                     setVector(&points[1], k * duration / 8,
                         value * -rcos(k << 7) / 4096 + (k % 2 * 2 - 1) * value * rcos(k << 7) / 4096, 0);
                     PushMatrix();
-                    m = D_800FE168;
+                    m = GsIDMATRIX;
                     RotMatrixX(k << 9, &m);
                     sign = i % 2 * 2 - 1;
                     RotMatrixZ(sign * (i << 12) / 8, &m);
@@ -152,7 +152,7 @@ s32 func_8013B004(u8 *context, s32 command)
                     work->shells[i].color[2] = D_8013C0F8[work->command].color[2] * value / duration;
                 }
                 unit.flg = 0;
-                unit.matrix = D_800FE168;
+                unit.matrix = GsIDMATRIX;
                 ScaleMatrix(&unit.matrix, &work->shells[i].scale);
                 duration = work->shells[i].elapsed * 300;
                 RotMatrixZ(duration + work->shells[i].rotation.vz, &unit.matrix);
@@ -192,13 +192,13 @@ s32 func_8013B004(u8 *context, s32 command)
                                 (PSXLONG *)&work->strip.x2, (PSXLONG *)&work->strip.x3,
                                 &interpolation, &flag);
                             if (flag >= 0) {
-                                GsSortPoly(&work->strip, func_80058F10(), (u16)depth);
+                                GsSortPoly(&work->strip, Graphics_GetDefaultOrderingTable(), (u16)depth);
                             }
                         }
                     }
                 }
                 unit.flg = 0;
-                unit.matrix = D_800FE168;
+                unit.matrix = GsIDMATRIX;
                 ScaleMatrix(&unit.matrix, &work->shells[i].scale);
                 RotMatrixZ(work->shells[i].rotation.vz, &unit.matrix);
                 RotMatrixX(work->shells[i].rotation.vx - (view.pitch - 4096) * work->direction, &unit.matrix);
@@ -223,7 +223,7 @@ s32 func_8013B004(u8 *context, s32 command)
                     (PSXLONG *)&work->sprite.x2, (PSXLONG *)&work->sprite.x3,
                     &interpolation, &flag);
                 if (flag >= 0) {
-                    GsSortPoly(&work->sprite, func_80058F10(), (u16)depth);
+                    GsSortPoly(&work->sprite, Graphics_GetDefaultOrderingTable(), (u16)depth);
                 }
                 work->shells[i].frame++;
                 work->shells[i].elapsed += step;
@@ -250,7 +250,7 @@ s32 func_8013B004(u8 *context, s32 command)
             setXY4(&work->flash_poly, 0, 0, 320, 0, 0, 240, 320, 240);
 #endif
             setRGB0(&work->flash_poly, work->flash.color[0], work->flash.color[1], work->flash.color[2]);
-            Graphics_SubmitDrawModePacket((u32 *)&work->flash_poly, func_80058F10(), 0, work->flash.mode);
+            Graphics_SubmitDrawModePacket((u32 *)&work->flash_poly, Graphics_GetDefaultOrderingTable(), 0, work->flash.mode);
             work->flash.elapsed += step;
             if (work->flash.duration < work->flash.elapsed) {
                 work->flash.active = 0;

@@ -57,8 +57,8 @@ Stage 3 begins with:
 ```
 
 The leading ID and pointer table are followed by valid MIPS code. The outer
-boot sequence calls `func_801680F4` and then polls `func_80168160(1)` until
-it returns zero.
+boot sequence calls `SafetyInit` and then polls `SafetySync(1)` until
+it returns zero, in the developers' form `SafetyInit(); while (SafetySync(1));`.
 
 The module contains the exact strings:
 
@@ -68,17 +68,60 @@ CONSOLE MAY HAVE BEEN MODIFIED
 CALL 1-888-780-7690
 ```
 
-`func_801680F4` reads byte `0xBFC7FF52` from the PlayStation BIOS and selects
-initial state values for the module. `func_80168160` dispatches through a
+`SafetyInit` reads byte `0xBFC7FF52` from the PlayStation BIOS and selects
+initial state values for the module. `SafetySync` dispatches through a
 20-entry state table and drives the synchronous boot flow. Together with the
 warning text, this establishes a boot region/compliance role rather than an
 ordinary screen asset tail.
 
-The two module entries remain address-based. The first clearly reads the BIOS
-region byte and initializes state, but current static evidence does not fully
-separate region selection from anti-modification behavior inside the broader
-module. Naming either entry only for the warning would therefore be narrower
-than its proven inputs and state effects.
+This module is Sony's anti-modchip check, the runtime library safechk 2.0.0.3
+(formerly called APv2 here). It is registered as the `safecheck2003` overlay
+in every region; see
+[`overlays/safecheck2003.md`](overlays/safecheck2003.md) for its states, its compiler and
+its source.
+
+## Spanish SDK ownership evidence
+
+The Spanish module occupies WA sectors `9509..9512`, loads at `0x80168000`,
+and has SHA-256
+`22b33785288bd88f989d56741d6a9aa3621dc5b26d089fa2b5e09f6416454c05`.
+Scanning the complete 30-file Psy-Q 4.6 signature catalogue found no matching
+library object in these 6,144 bytes: 2,187 signatures were absent, with zero
+unique, multiple-location, or unanchored results. The catalogue at
+`lab313ru/psx_psyq_signatures` revision
+`e9e46e7e133ef275a79bfce650924f98edb086bc` matches the repository-pinned digest
+`81c20bb6e67db52fe39a1b26bbaf7700a4aad1f6849433642f53df9641b22b81`.
+This supersedes the narrower LIBCD/LIBDS/LIBAPI-only scan, but absence from
+the stock catalogue does **not** prove game ownership.
+
+The same complete catalogue identifies all twelve distinct resident callees
+used by the module in the actual Spanish executable:
+
+| Spanish address | Exact catalogue label |
+|---|---|
+| `0x800746B8` | `VSync` |
+| `0x8007F8E8` | `ResetGraph` |
+| `0x800749CC` | `StopCallback` |
+| `0x80082BE8` | `SetDefDrawEnv` |
+| `0x80082CA8` | `SetDefDispEnv` |
+| `0x80080AB0` | `SetDrawEnv` |
+| `0x800801FC` | `DrawPrim` |
+| `0x80080494` | `PutDispEnv` |
+| `0x8007FBCC` | `SetDispMask` |
+| `0x80090DD8` | `exit` |
+| `0x8008F948` | `strlen` |
+| `0x80073E78` | `Krom2RawAdd` |
+
+The last call, at boot address `0x80168F5C`, enters **16 bytes inside** the
+preserved resident SDK extent `0x80073E68..0x80073E84`. The catalogue label
+resolves this interior entry; it is not a new function boundary or justification
+for renaming the containing extent. These are masked full-object matches with
+unique payload locations, not names inferred solely from call arguments.
+
+The resident calls support the display, timing, font, and termination paths
+already visible in the boot code. They do not establish ownership of the
+boot-local callers, which are registered as the `safecheck2003` overlays and
+build from C (see [`overlays/safecheck2003.md`](overlays/safecheck2003.md)).
 
 ## Outer startup flow
 
@@ -90,7 +133,7 @@ The known mode-zero flow is:
 4. initialize the fade and the first boot image, and hold it for 4 frames
    with `Main_HoldBootScreen`;
 5. initialize the debug font and flush the CD command state;
-6. call `func_801680F4` and poll `func_80168160(1)`;
+6. call `SafetyInit` and poll `SafetySync(1)`;
 7. crossfade to the second boot image and request the SU main-menu package;
 8. hold that screen through `Main_HoldBootScreen(0xB4)`: 180 frames, never
    less than the package load, and cut short by START or confirm once

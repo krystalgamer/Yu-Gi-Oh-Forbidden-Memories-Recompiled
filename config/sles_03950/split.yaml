@@ -1,0 +1,248 @@
+name: SLES_039.50
+sha1: 6b1d2673e7e8c236ddf588b770b7d0e96c6124a1
+
+options:
+  basename: sles_03950
+  base_path: ../..
+  target_path: game/italy/SLES_039.50
+  elf_path: tmp/splat/sles_03950/build/sles_03950.elf
+  platform: psx
+  compiler: PSYQ
+  endianness: little
+
+  asm_path: tmp/splat/sles_03950/asm
+  src_path: src
+  build_path: tmp/splat/sles_03950/build
+  asset_path: tmp/splat/sles_03950/assets
+  cache_path: tmp/splat/sles_03950/cache
+  data_path: data
+  nonmatchings_path: nonmatchings
+  matchings_path: matchings
+
+  ld_script_path: tmp/splat/sles_03950/sles_03950.ld
+  generated_asm_macros_directory: tmp/splat/sles_03950/include
+  lib_path: tmp/splat/sles_03950/lib
+  o_path: tmp/splat/sles_03950/build
+  undefined_funcs_auto_path: tmp/splat/sles_03950/undefined_funcs_auto.txt
+  undefined_syms_auto_path: tmp/splat/sles_03950/undefined_syms_auto.txt
+
+  symbol_addrs_path:
+    - config/sles_03950/symbols.txt
+  reloc_addrs_path:
+    - config/sles_03950/relocations.txt
+
+  gp_value: 0x8009C298
+  symbol_name_format: italian_$VRAM
+  symbol_name_format_no_rom: italian_$VRAM
+  find_file_boundaries: false
+  check_consecutive_segment_types: false
+  o_as_suffix: true
+  create_c_files: false
+  use_legacy_include_asm: false
+  create_asm_dependencies: true
+  ld_dependencies: true
+  extensions_path: tools/splat_extensions
+  subalign: 2
+
+  section_order:
+    - ".rodata"
+    - ".text"
+    - ".data"
+    - ".sdata"
+    - ".sbss"
+    - ".bss"
+
+  string_encoding: ASCII
+  data_string_encoding: ASCII
+  rodata_string_guesser_level: 2
+  data_string_guesser_level: 2
+
+segments:
+  - {name: header, type: header, start: 0x0}
+  - name: main
+    type: code
+    start: 0x800
+    vram: 0x80010000
+    align: 4
+    subsegments:
+      - [0x800, .rodata, game/high_memory_addresses]
+      - [0x838, .rodata, game/file_setup]
+      - [0x843, pad]
+      - [0x844, .rodata, game/file_transfer_runtime]
+      - [0x860, .rodata, game/duel_scene]
+      - [0x9D8, .rodata, game/file_bank_addresses]
+      - [0x9EC, .rodata, game/library]
+      - [0xA34, .rodata, game/main_mode_runners]
+      - [0xA60, .rodata, game/debug_menu]
+      - [0xA98, .rodata, game/build_deck]
+      - [0xAD4, .rodata, game/frontend_package_stages]
+      - [0xB04, .rodata, game/mem_card]
+      - [0xC8C, .rodata, game/display_object_system]
+      - [0xCA4, .rodata, game/main_boot_frontend]
+      - [0xCC4, .rodata, game/mem_card_driver]
+      - [0xD04, .rodata, game/sound_output_state]
+      - [0xF10, .rodata, game/sound_driver]
+      - [0xF60, .rodata, game/sound_secondary_voice]
+      - [0x1BB0, .rodata, game/sound_sequence_parser]
+      - [0x1BF0, .rodata, game/model]
+      - [0x1EF4, .rodata, game/model_animation_unit]
+      - [0x1F83, pad]
+      - [0x1F84, .rodata, game/model_primitive_handler]
+      - [0x1FFB, pad]
+      - [0x1FFC, .rodata, game/main_menu_load_package_stage]
+      - [0x2020, .rodata, game/model_effect_handlers]
+      - [0x2060, .rodata, game/ai_script]
+      - {start: 0x20BC, type: bin, name: italian_raw_800118bc, linker_section_order: .rodata}
+      - [0x30CC, asm, generated/italian_800128cc]
+      - [0x3244, c, game/main]
+      - [0x3BFC, c, game/view_state_orbit]
+      - [0x3DF0, c, game/file_setup]
+      - [0x3FB4, c, game/file_transfer_runtime]
+      - [0x58CC, c, game/fade_runtime]
+      - [0x6434, c, game/display_projection]
+      - [0x6518, c, game/duel_scene]
+      - [0x18B70, c, game/duel_effect_states]
+      - [0x192A0, c, game/card_preview]
+      - [0x19F28, c, game/library_graphics]
+      - [0x1A2CC, c, game/library_draw_wireframe_globe]
+      - [0x1A848, c, game/library]
+      - [0x1CF6C, c, game/duel_effect_object_pool]
+      - [0x1D554, c, game/duel_card_stat_rules]
+      - [0x1D67C, c, game/campaign_story_flags]
+      - [0x1D760, c, game/main_mode_runners]
+      - [0x1E7E8, c, game/script_scene]
+      - [0x20AE4, c, game/debug_menu]
+      - [0x21E40, c, game/build_deck]
+      - [0x249F8, c, game/sorted_entry_render]
+      - [0x263A0, c, game/util]
+      - [0x2664C, c, game/movie_playback_control]
+      - [0x26764, c, game/duel_effect_text]
+      - [0x2AAAC, c, game/display_effect]
+      - [0x2C158, c, game/text_helpers]
+      - [0x2C2F4, c, game/frontend_package_stages]
+      - [0x2D344, c, game/game_over]
+      - [0x2D578, c, game/input_pads]
+      - [0x2D840, c, game/mem_card]
+      - [0x309A4, c, game/sound_frontend]
+      - [0x30B50, c, game/display_object_system]
+      - [0x33E58, c, game/main_boot_frontend]
+      - [0x34A04, c, game/mem_card_driver]
+      - [0x359B8, c, game/mem_card_io_result_callbacks]
+      - [0x35A04, c, game/sound_output_state]
+      - [0x37328, c, game/sound_driver]
+      - [0x38110, c, game/sound_effect]
+      - [0x39BA4, c, game/sound_music]
+      - [0x3A0C4, c, game/sound_secondary]
+      - [0x3AC44, c, game/sound_secondary_voice]
+      - [0x3B974, c, game/sound_sequence_events]
+      - [0x3C5A0, c, game/sound_sequence_parser]
+      - [0x3D1F0, c, game/sound_sequence_tracks]
+      - [0x3D79C, c, game/model_draw_gouraud_primitives]
+      - [0x3DDB8, c, game/gpu_packets]
+      - [0x3E154, c, game/model_word_memory]
+      - [0x3E1A4, c, game/model_camera_effects]
+      - [0x4042C, c, game/model_slot_setup]
+      - [0x41468, c, game/model]
+      - [0x4C414, c, game/model_texture_load_tim]
+      - [0x4C6C8, c, game/model_slot_getters]
+      - [0x4C818, asm, generated/italian_8005c018]
+      - [0x4C828, c, game/model_slot_support]
+      - [0x4CFA4, c, game/model_scene_runtime]
+      - [0x4E294, c, game/model_texture_pack_page_clut]
+      - [0x4E358, c, game/model_animation_unit]
+      - [0x4F67C, c, game/model_primitive_handler]
+      - [0x50020, c, game/polygon_renderers]
+      - [0x55964, c, game/shared_polygon_renderers]
+      - [0x58588, c, game/color_transform]
+      - [0x58E5C, c, game/model_handler_registry]
+      - [0x59460, c, game/wireframe_renderers]
+      - [0x5A590, c, game/movie_pipeline]
+      - [0x5B39C, c, game/trade_screen_widgets]
+      - [0x5BB50, c, game/main_menu_load_package_stage]
+      - [0x5BDB4, c, game/model_effect_handlers]
+      - [0x613B8, c, game/ai_script]
+      - [0x6444C, asm, generated/italian_80073c4c]
+      - [0x820DC, data, italian_raw_800918dc]
+      - [0x8210C, .data, game/file_setup]
+      - [0x821B4, .data, game/duel_field_layout]
+      - [0x822A8, .data, game/duel_scene]
+      - [0x82768, .data, game/main_mode_runners]
+      - [0x827C0, .data, game/script_scene]
+      - [0x828CC, .data, game/debug_menu]
+      - [0x82A14, .data, game/build_deck]
+      - [0x82A64, .data, game/duel_effect_text]
+      - [0x82AB8, .data, game/duel_effect_command_table]
+      - [0x82B94, .data, game/display_effect]
+      - [0x82BC8, .data, game/mem_card]
+      - [0x82BDC, .data, game/display_object_system]
+      - [0x82C34, .data, game/model_camera_effects]
+      - [0x82CCC, .data, game/model_background_records]
+      - [0x831CC, .data, game/model_image_copy_frames]
+      - [0x831D4, .data, game/movie_pipeline]
+      - [0x83208, .data, game/model_effect_handlers]
+      - [0x83300, .data, game/ai_script]
+      - [0x83578, data, italian_raw_80092d78]
+      - [0x8CA98, .sdata, game/main]
+      - [0x8CA9D, pad]
+      - [0x8CAA0, .sdata, game/file_transfer_runtime]
+      - [0x8CAB0, .sdata, game/duel_scene]
+      - [0x8CAD5, pad]
+      - [0x8CAD8, .sdata, game/debug_menu]
+      - [0x8CAEC, .sdata, game/mem_card]
+      - [0x8CAF6, pad]
+      - [0x8CAF8, .sdata, game/display_object_system]
+      - [0x8CB00, .sdata, game/mem_card_driver]
+      - [0x8CB02, pad]
+      - [0x8CB04, .sdata, game/sound_sequence_parser]
+      - [0x8CB09, pad]
+      - [0x8CB0C, .sdata, game/model_camera_effects]
+      - [0x8CB18, .sdata, game/model]
+      - [0x8CBE6, pad]
+      - [0x8CBE8, .sdata, game/movie_pipeline]
+      - [0x8CBFC, .sdata, game/main_menu_load_package_stage]
+      - [0x8CC04, pad]
+      - [0x8CC08, sbss_commons, main_commons]
+      - [0x8CC58, sbss_commons, file_setup_commons]
+      - [0x8CC60, sbss_commons, file_transfer_runtime_commons]
+      - [0x8CCB8, sbss_commons, fade_runtime_commons]
+      - [0x8CCCC, sbss_commons, duel_scene_commons]
+      - [0x8CDD8, sbss_commons, duel_effect_states_commons]
+      - [0x8CDF0, .sbss, game/library]
+      - [0x8CDF8, sbss_commons, duel_effect_object_pool_commons]
+      - {start: 0x8CE08, type: bin, name: italian_raw_8009c608, linker_section_order: .sbss}
+      - [0x8CE10, sbss_commons, script_scene_commons]
+      - [0x8CE50, sbss_commons, debug_menu_commons]
+      - [0x8CE80, .sbss, game/build_deck]
+      - [0x8CE88, sbss_commons, sorted_entry_render_commons]
+      - {start: 0x8CEA0, type: bin, name: italian_raw_8009c6a0, linker_section_order: .sbss}
+      - [0x8CF08, sbss_commons, input_pads_commons]
+      - [0x8CF30, sbss_commons, mem_card_commons]
+      - [0x8CF80, sbss_commons, sound_frontend_commons]
+      - [0x8CF94, sbss_commons, display_object_system_commons]
+      - [0x8CFA8, .sbss, game/main_boot_frontend]
+      - [0x8CFB0, sbss_commons, mem_card_driver_commons]
+      - [0x8CFD8, sbss_commons, sound_driver_commons]
+      - [0x8CFE8, sbss_commons, model_commons]
+      - [0x8D018, sbss_commons, movie_pipeline_commons]
+      - [0x8D038, bss_commons, main_bss_commons]
+      - [0xDB970, bss_commons, file_setup_bss_commons]
+      - [0xDB998, bss_commons, file_transfer_runtime_bss_commons]
+      - [0xDBA48, bss_commons, fade_runtime_bss_commons]
+      - [0xDBA78, bss_commons, duel_scene_bss_commons]
+      - [0xDBD70, .bss, game/library_graphics]
+      - [0xDC910, bss_commons, duel_effect_object_pool_bss_commons]
+      - [0xDCA10, bss_commons, main_mode_runners_commons]
+      - [0xDCA60, bss_commons, debug_menu_bss_commons]
+      - [0xDCA90, bss_commons, duel_effect_text_commons]
+      - [0xE11F0, bss_commons, input_pads_bss_commons]
+      - [0xE1258, bss_commons, mem_card_bss_commons]
+      - [0xE19C0, bss_commons, display_object_system_bss_commons]
+      - [0xE4410, bss_commons, mem_card_driver_bss_commons]
+      - [0xE46A8, bss_commons, model_camera_effects_bss_commons]
+      - [0xE4858, bss_commons, model_bss_commons]
+      - [0xE73D8, bss_commons, model_scene_runtime_bss_commons]
+      - [0xE7488, .bss, game/model_handler_registry]
+      - [0xE7708, bss_commons, movie_pipeline_bss_commons]
+      - [0xE7720, .bss, game/ai_script]
+      - {start: 0xE7844, type: bin, name: italian_raw_800f7044, linker_section_order: .bss}
+  - [0x1D0800]

@@ -1,0 +1,67 @@
+#ifndef MEMORIES_DECOMP_MODEL_VARIANT635_ENTRY_H
+#define MEMORIES_DECOMP_MODEL_VARIANT635_ENTRY_H
+
+#include "../../types.h"
+#include "model_variant.h"
+#include "../../game/model_slot_getters.h"
+#include "../../game/model_slot_support.h"
+#include "../../game/model_texture_upload.h"
+#include "../../game/model_update_view_metrics.h"
+#include "../../game/camera_view.h"
+#include "../../psyq/libhmd.h"
+#include "../../psyq/sdk_internal.h"
+#include "../../psyq/string.h"
+
+/* One 0x50-byte effect part placed through its own coordinate unit. */
+typedef struct {
+    ModelVariantElementHead head;
+    /* A frame counter for the domes and bursts, a shrink/grow toggle for
+     * the comets. */
+    u16 stage;
+    /* Set once a leading dome has launched its comet. */
+    u16 launched;
+    ModelVariantElementTransform xform;
+    /* The domes' drift per frame; the comets keep their launch point in
+     * vy/vz and their sideways drift in vx. */
+    VECTOR velocity;
+} Model635Part;
+
+typedef struct {
+    ModelVariantEntryHead head;
+    s16 delay;
+    u16 radius, height;
+    u16 tpage[2], unknown_12;
+    u16 clut[2];
+    u8 unknown_18[4];
+    POLY_GT4 strip;
+    POLY_FT4 sprite;
+    GsGLINE line;
+    /* Nine meridians of six rings of a dome. */
+    SVECTOR dome[9][6];
+    /* A 17x17 grid bent over a sphere that carries the comet sprite sheet. */
+    SVECTOR orb[17][17];
+    /* A cone of nine meridians and its copy spun about Y each frame. */
+    SVECTOR cone[9][9];
+    SVECTOR spun[9][9];
+    /* Eight meridians of nine points for the flash rays. */
+    SVECTOR rays[8][9];
+    /* The launch cursor, then the finish flag at flags[4]. */
+    u8 flags[5];
+    u8 copies, dome_count, burst_count;
+    /* The comets' current and previous positions. */
+    VECTOR trail[2][3];
+    Model635Part domes[5][3];
+    Model635Part comets[3];
+    Model635Part bursts[2][3];
+    Model635Part flashes[3];
+} Model635State;
+
+extern MATRIX GsIDMATRIX;
+extern GsIMAGE gModelVariant635_aImages[2];
+/* One 0x10-byte command row: the start delay, the dome radius and height,
+ * then the dome, the burst and the ray colours. */
+extern ModelVariantThreeColorCommand gModelVariant635_aConfigs[];
+
+s32 ModelVariant635_HandleRequest(Model635State *context, s32 command);
+
+#endif

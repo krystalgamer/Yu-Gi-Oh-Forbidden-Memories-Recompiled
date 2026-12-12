@@ -11,7 +11,7 @@ texels in rows 0-159, its right 64 in words 64-95 (rows 0-79) and 96-127
 (rows 80-159) of rows 160-239. Modes 1 and 2 are wider stills with their
 own overlays; their thumbnail is the first 320 x 160 of the base picture.
 
-A character (func_8003A560): 50 sectors from WA sector 15182 + id * 50, a
+A character (DisplayEffect_UpdateResourceAcquisition): 50 sectors from WA sector 15182 + id * 50, a
 384 x 256 sheet at 8 bits (48 sectors, three 64-word columns), two rows of 256 colors and the parts
 bank (DisplayEffect_BuildResourceObjects): expression -> piece -> frame ->
 a stream whose first command names a sprite sheet of parts

@@ -2,7 +2,7 @@
 #define MEMORIES_DECOMP_DUEL_EFFECT_TEXTURED_QUADS_H
 
 #include "../../types.h"
-#include "utility_helpers.h"
+#include "effect_geometry.h"
 
 typedef struct {
     u16 page_at_00;
@@ -34,11 +34,5 @@ typedef struct {
     POLY_FT4 polygon;
     SVECTOR vertices[4];
 } DuelEffectTexturedQuad;
-
-extern DuelEffectTextureTable D_8015B748;
-
-void func_80151218(POLY_FT4 *polygon, SVECTOR *vertices, s16 depth, u16 flags);
-void func_80156C40(u8 *color, u16 size, SVECTOR *offset);
-void func_80156D50(u16 size, u16 index, SVECTOR *offset);
 
 #endif

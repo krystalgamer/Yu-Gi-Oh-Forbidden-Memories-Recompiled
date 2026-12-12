@@ -1,7 +1,7 @@
 /* The mods' "card_layout" key as read (src/pc/cards/card_layout.c): real
  * manifests through the real JSON reader. What is checked without a
  * screen: retail's own defaults with no mod applied, every key landing
- * where func_80028B08.c/func_800283F4.c/func_800291E0 look for it, a
+ * where func_80028B08.c/func_800283F4.c/CardPreview_CreateResourceObjects look for it, a
  * missing key falling back to retail rather than a half-finished look, an
  * inactive or losing mod being ignored, and the frame image path being
  * joined with its mod's own directory (or refused outside it). */

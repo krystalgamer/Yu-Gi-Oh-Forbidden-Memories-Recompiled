@@ -1,0 +1,29 @@
+{
+  "functions": [
+    {
+      "address": "0x8013B004",
+      "profile": "gcc_2_7_2_cdk_g0",
+      "size": "0xF38",
+      "source": "src/overlays/model_variant/e569_entry.c"
+    },
+    {
+      "address": "0x8013BF3C",
+      "profile": "gcc_2_7_2_cdk_g0",
+      "size": "0xC48",
+      "source": "src/overlays/model_variant/image12048_strands.c"
+    },
+    {
+      "address": "0x8013CB84",
+      "profile": "gcc_2_7_2_cdk_g0",
+      "size": "0x680",
+      "source": "src/overlays/model_variant/image12048_sheets.c"
+    },
+    {
+      "address": "0x8013D204",
+      "profile": "gcc_2_7_2_cdk_g0",
+      "size": "0xA50",
+      "source": "src/overlays/model_variant/image12048_chains.c"
+    }
+  ],
+  "schema": 1
+}

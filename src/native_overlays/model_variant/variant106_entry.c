@@ -14,7 +14,7 @@
         target.vy = 0;                                                                     \
         target.vz = matrix.t[2];                                                           \
     } else {                                                                               \
-        Model_CopySlotPosition(Model_GetActiveSlotIndex() ^ 1, (u16 *)&vertices[0]);       \
+        Model_CopySlotPosition(Model_GetActiveSlotIndex() ^ 1, (SVECTOR *)&vertices[0]);       \
         if (time < config->grow_end - config->dome_delay + config->move_duration) {        \
             target.vx = matrix.t[0] + (vertices[0].vx - matrix.t[0]) *                     \
                 (time - config->grow_end + config->dome_delay) / config->move_duration;    \
@@ -110,7 +110,7 @@ s32 func_8013B004(u8 *context, s32 command)
         return 0;
     }
     config = work->config;
-    ot = func_80058F10();
+    ot = Graphics_GetDefaultOrderingTable();
     if (work->elapsed < 0) {
         work->elapsed += Model_GetFrameStep();
         return 0;

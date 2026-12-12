@@ -175,6 +175,27 @@ define i8 @read_pinned() {{
     assert f"@{own} = internal constant" in translated
 
 
+def game_unit_probe(out):
+    """Text_OpenCampaignMap as the game has it, cut out of the unit that holds it
+    (upstream groups the text commands in duel_effect_text.c, which names far more
+    than this proof links), over the headers that declare what it touches."""
+    text = (ROOT / "src/game/duel_effect_text.c").read_text(encoding="utf-8").replace("\r\n", "\n")
+    start = text.index("void Text_OpenCampaignMap(DuelEffectChannel *object)")
+    depth, at = 0, text.index("{", start)
+    for at in range(at, len(text)):
+        depth += {"{": 1, "}": -1}.get(text[at], 0)
+        if depth == 0:
+            break
+    probe = out / "text_open_campaign_map.c"
+    probe.write_text(
+        "/* From src/game/duel_effect_text.c (test_translated_ir.py, game_unit_probe). */\n"
+        '#include "types.h"\n#include "game/main_modes.h"\n#include "game/main_mode_runners.h"\n'
+        '#include "game/duel_effect_text.h"\n' + text[start:at + 1] + "\n",
+        encoding="utf-8",
+    )
+    return probe
+
+
 def run_case(case, args):
     out = ROOT / "tmp/translated-game-ir" / case
     out.mkdir(parents=True, exist_ok=True)
@@ -191,11 +212,7 @@ def run_case(case, args):
         "-isysroot",
         str(sdk_path()),
     ]
-    source = ROOT / (
-        "tests/pc/translated_ir_probe.c"
-        if case == "ir"
-        else "src/game/duel_effect_basic_commands.c"
-    )
+    source = ROOT / "tests/pc/translated_ir_probe.c" if case == "ir" else game_unit_probe(out)
     original = source.read_bytes()
     raw = out / "probe.raw.ll"
     subprocess.run(

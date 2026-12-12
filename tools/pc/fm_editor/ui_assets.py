@@ -106,7 +106,7 @@ CARD_BAR_PAGE = (960, 256, 4, 256, 240)
 # its left at 6 + 60 a slot, its top 186.
 HAND_CURSOR = (704, 0, 4, 544, 252, 16, 144, 16, 16)
 HAND_CURSOR_AT = (6, 186)
-# The field's cursor (func_800234E4) on the first zone: page (960, 256), 4 bits,
+# The field's cursor (Duel_CreateFieldCursorObject) on the first zone: page (960, 256), 4 bits,
 # palette (304, 240); its left half its right mirrored (x, y, w, h, u, v, mirrored).
 FIELD_CURSOR_PARTS = [(33, 53, 32, 8, 176, 8, False), (33, 109, 32, 8, 208, 8, False),
                       (33, 77, 32, 16, 176, 16, False), (33, 61, 8, 16, 176, 32, False),

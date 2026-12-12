@@ -38,7 +38,7 @@ LEFT, TOP = 8, 8                    # the panel's corner in the picture (the fra
 WIDTH, HEIGHT = 180, 200             # to 192 below the corner: the ninth row's letters pass the frame
 # The card text's part: its frame's top bar (72) to the ninth row's foot.
 TEXT_TOP, TEXT_BOTTOM = TOP + 72, HEIGHT
-GLYPH_DOWN = 2                      # func_80035E20: a letter is drawn 2 below its place
+GLYPH_DOWN = 2                      # TextBox_DrawEntries: a letter is drawn 2 below its place
 ICON_UP = 0                         # an icon at its place's top
 SLUS_LOAD = 0x80010000 - 0x800      # the executable's file offset 0 in memory
 STRING_TABLE, STRING_BASE = 0x801C0000, 0x801B0000
@@ -346,7 +346,7 @@ class CardView:
 
 
 class Drawing:
-    """The text box's cursor over the panel (TextBox and func_80035E20).
+    """The text box's cursor over the panel (TextBox and TextBox_DrawEntries).
     What the text puts down first stays on top, as the game sorts it (an
     icon's foot stays over the top of the next line's letters)."""
 

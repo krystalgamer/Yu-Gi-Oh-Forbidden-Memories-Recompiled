@@ -249,10 +249,10 @@ def deck_slots_from_the_game(work: Path) -> None:
 
         run_to(cross - 4)
         assert game.info()["frame"] < cross, f"the list opened too late ({opened}) for the recorded answer"
-        # D_8009B26C is the mode: 0x40 is Build Deck set up, which it is not until the list is answered.
-        assert not game.u8("D_8009B26C") & 0x40, "Build Deck went on before the recorded answer"
+        # gMain_bActiveModeState is the mode: 0x40 is Build Deck set up, which it is not until the list is answered.
+        assert not game.u8("gMain_bActiveModeState") & 0x40, "Build Deck went on before the recorded answer"
         run_to(cross + 40)
-        assert game.u8("D_8009B26C") & 0x40, "the recorded Cross did not answer the list: Build Deck never set up"
+        assert game.u8("gMain_bActiveModeState") & 0x40, "the recorded Cross did not answer the list: Build Deck never set up"
         game.step(300)
         game.quit()
     finally:

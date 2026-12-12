@@ -43,19 +43,19 @@ s32 func_8013B004(u8 *context, s32 command)
             point->vy = magnitude * ccos(angle_b) / 4096;
             point->vz = magnitude * csin(value) / 4096 * csin(angle_b) / 4096;
         }
-        Model_CopySlotU16Values(Model_GetActiveSlotIndex() ^ 1, (u16 *)&work->target);
+        Model_CopySlotPosition(Model_GetActiveSlotIndex() ^ 1, (SVECTOR *)&work->target);
         work->target.vy = 0;
         work->initialized = 0;
         for (i = 0; i < 2; i++) {
-            work->texture[i] = func_80059A50(Model_GetActiveSlotIndex(), 1, &D_8013C168[i]);
+            work->texture[i] = ModelTexture_PackPageClutCopy(Model_GetActiveSlotIndex(), 1, &D_8013C168[i]);
         }
-        work->texture[2] = func_80059A50(Model_GetActiveSlotIndex(), 2, &D_8013C168[2]);
+        work->texture[2] = ModelTexture_PackPageClutCopy(Model_GetActiveSlotIndex(), 2, &D_8013C168[2]);
         work->elapsed = -config->delay;
         work->completed = 0;
         return 0;
     }
     config = work->config;
-    ot = func_80058F10();
+    ot = Graphics_GetDefaultOrderingTable();
     if (work->elapsed < 0) {
         work->elapsed += Model_GetFrameStep();
         return 0;
@@ -179,7 +179,7 @@ s32 func_8013B004(u8 *context, s32 command)
         setVector(&rotation, 0, 0, 0);
         point = work->offsets;
         for (i = 0; i < config->particle_count; point++, i++) {
-            Model_CopySlotU16Values(Model_GetActiveSlotIndex() ^ 1, (u16 *)&position);
+            Model_CopySlotPosition(Model_GetActiveSlotIndex() ^ 1, (SVECTOR *)&position);
             addVector(&position, point);
             position.vy -= config->lift * time / config->particle_duration;
             GsSetLsMatrix(&base);

@@ -1,7 +1,7 @@
 #include "../model_gate_names.h"
 #include "../../types.h"
 #include "variant172_entry.h"
-#include "../../game/screen_projection.h"
+#include "../../game/model_slot_support.h"
 
 /* Header 172's entry: groups of dots appear around one of the slot's parts
  * after their delays, gather as one-pixel boxes onto points spread through a
@@ -37,7 +37,7 @@ s32 func_8013B004(u8 *context, s32 command)
     step = Model_GetFrameStep();
     if (command >= 0) {
         config = work->config = &D_8013BD34[command % 100];
-        Model_CopySlotPosition(Model_GetActiveSlotIndex() ^ 1, (u16 *)&vertices[0]);
+        Model_CopySlotPosition(Model_GetActiveSlotIndex() ^ 1, (SVECTOR *)&vertices[0]);
         vertices[0].vy = -350;
         point = work->targets;
         /* Retail fills 513 targets: the last one overwrites texture[0] and
@@ -66,7 +66,7 @@ s32 func_8013B004(u8 *context, s32 command)
         return 0;
     }
     config = work->config;
-    ot = func_80058F10();
+    ot = Graphics_GetDefaultOrderingTable();
     j = 4096;
     base = *(MATRIX *)Model_GetLightSourceMatrix();
     PushMatrix();

@@ -81,7 +81,7 @@ def write_mod(mods: Path) -> None:
 
 
 def flags(game: Game, record: int, keep: int = 0xFFFF, add: int = 0) -> None:
-    at = game.address("D_801A7AD8") + record * RECORD + FLAGS
+    at = game.address("gDuel_aCardRecords") + record * RECORD + FLAGS
     value = struct.unpack("<H", game.peek(at, 2))[0]
     game.poke(at, struct.pack("<H", value & keep | add))
 

@@ -1,7 +1,7 @@
 #include "../model_gate_names.h"
 #include "../../types.h"
 #include "variant123_entry.h"
-#include "../../game/screen_projection.h"
+#include "../../game/model_slot_support.h"
 #include "../../game/graphics_constants.h"
 
 /* Header 123's entry: rings of 16 textured quads grow and fade around this
@@ -44,8 +44,8 @@ s32 func_8013B004(u8 *context, s32 command)
             point->vy = 0;
             point->vz = 0;
         }
-        Model_CopySlotPosition(Model_GetActiveSlotIndex(), (u16 *)&work->self);
-        Model_CopySlotPosition(Model_GetActiveSlotIndex() ^ 1, (u16 *)&work->other);
+        Model_CopySlotPosition(Model_GetActiveSlotIndex(), (SVECTOR *)&work->self);
+        Model_CopySlotPosition(Model_GetActiveSlotIndex() ^ 1, (SVECTOR *)&work->other);
         point = work->ring;
         for (i = 0; i < 17; i++) {
             point->vx = config->radius * ccos(i << 8) / 4096;
@@ -68,7 +68,7 @@ s32 func_8013B004(u8 *context, s32 command)
         return 0;
     }
     config = work->config;
-    ot = func_80058F10();
+    ot = Graphics_GetDefaultOrderingTable();
     base = *(MATRIX *)Model_GetLightSourceMatrix();
     if (work->elapsed < config->ring_delay) {
         work->elapsed += Model_GetFrameStep();

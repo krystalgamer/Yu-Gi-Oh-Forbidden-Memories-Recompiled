@@ -32,14 +32,21 @@ typedef unsigned int size_t;  /* result type of the sizeof operator (ANSI) */
 extern "C" {
 #endif
 extern int printf(const char *fmt, ...); /**/
-extern int sprintf(char *buffer, const char *fmt, ...);
+/* In parentheses: a host's own header may have a macro of the name (macOS). */
+extern int (sprintf)(char *buffer, const char *fmt, ...);
 
+#ifndef MEMORIES_PC
+/* Native build: a unit may have the host's <stdio.h> too (the port's own
+ * headers include it), whose getc/putc/puts types differ from these. */
 extern char getc(int);		/**/
 extern char getchar(void);
+#endif
 extern char *gets(char *);
+#ifndef MEMORIES_PC
 extern void putc(char, int);	/**/
 extern void putchar(char);
 extern void puts(const char *);
+#endif
 #if defined(_LANGUAGE_C_PLUS_PLUS)||defined(__cplusplus)||defined(c_plusplus)
 }
 #endif

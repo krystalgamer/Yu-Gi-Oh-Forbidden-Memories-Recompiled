@@ -1,0 +1,138 @@
+loaded_image_end = 0x801E0000;
+func_80069144 = Color_RgbToHsl;
+func_80069358 = Color_HslToRgb;
+func_80069620 = Color_TintBgr555Pixel;
+func_8006980C = Color_HslToBgr555Pixel;
+func_8006986C = Color_TintRgb;
+func_80069C40 = Model_MapToBasePrimitiveHandler;
+func_80069F6C = Model_RegisterHandlerKey;
+GsGetTimInfo = func_80085E84;
+GsLinkAnim = func_80089B5C;
+GsScanAnim = func_80089AB4;
+GsU_02000000 = 0x80089BC4;
+GsU_02000001 = 0x80089C54;
+func_800612C0 = 0x80060BDC;
+func_800617E0 = 0x80060E38;
+func_80061DDC = 0x800610DC;
+func_80062058 = 0x80061358;
+func_8006233C = 0x8006163C;
+func_80062600 = 0x80061900;
+func_80062978 = 0x80061C78;
+func_80062BC0 = 0x80061EC0;
+func_80062E70 = 0x80062170;
+func_80063100 = 0x80062400;
+func_80063444 = 0x80062744;
+func_800636AC = 0x800629AC;
+func_8006397C = 0x80062C7C;
+func_80063C2C = 0x80062F2C;
+func_80063F90 = 0x80063290;
+func_80064248 = 0x80063548;
+func_80064568 = 0x80063868;
+func_80064868 = 0x80063B68;
+func_80064C1C = 0x80063F1C;
+func_80064EF4 = 0x800641F4;
+func_80065234 = 0x80064534;
+func_80065554 = 0x80064854;
+func_80065928 = 0x80064C28;
+func_80065BCC = 0x80064ECC;
+func_80065ED8 = 0x800651D8;
+func_800661C4 = 0x800654C4;
+func_80066564 = 0x80065864;
+func_80066828 = 0x80065B28;
+func_80066B54 = 0x80065E54;
+func_80066E60 = 0x80066160;
+func_80067220 = 0x80066520;
+func_80067354 = 0x80066654;
+func_8006759C = 0x8006689C;
+func_80067858 = 0x80066B58;
+func_80067ABC = 0x80066DBC;
+func_80067D94 = 0x80067094;
+func_80067FD0 = 0x800672D0;
+func_8006825C = 0x8006755C;
+func_800684B4 = 0x800677B4;
+func_8006875C = 0x80067A5C;
+func_80068A00 = 0x80067D00;
+func_80068D18 = 0x80068018;
+func_80068FD8 = 0x800682D8;
+func_8006930C = 0x8006860C;
+func_800695A4 = 0x800688A4;
+func_8006988C = 0x80068B8C;
+func_80069B40 = 0x80068E40;
+func_80025034 = DuelEffect_ApplyLifePointRecovery;
+func_800251C8 = DuelEffect_ApplyDirectDamage;
+func_800252F8 = DuelEffect_ApplyMonsterRemoval;
+func_80025568 = DuelEffect_ApplyStopDefense;
+func_8002570C = DuelEffect_ApplyBoardDestruction;
+func_800258D8 = DuelEffect_ApplyRaigeki;
+func_80025B58 = DuelEffect_ApplyDarkPiercingLight;
+func_80025C9C = DuelEffect_ApplyStatPenalty;
+func_80013A1C = File_TryStartPrimaryTransfer;
+func_80013A80 = File_RequestSecondaryRangeTransfer;
+func_80013B40 = File_TransferReadyCallback;
+func_80013FB8 = File_HandleReadEvent;
+func_8001404C = File_HandleSeekEvent;
+func_800140C0 = File_HandleCancelPauseEvent;
+func_800141AC = File_HandleSetFilterEvent;
+func_80014220 = File_HandleRangeReadEvent;
+func_800142A8 = File_HandleLogicalPositionEvent;
+func_800142F4 = File_ActivateTransfer;
+func_800143D0 = File_FinishActiveTransfer;
+func_80014474 = File_StepActiveTransfer;
+func_80014A48 = SD_ConfigureTransferPhase;
+func_80014B58 = File_RequestSecondarySlot;
+gDuel_aCardUploadRects = 0x80177EA4;
+SafetyInit = 0x801680F4;
+SafetySync = 0x80168160;
+
+/* Semantic draw-state aliases retain the original native providers. */
+CampaignMap_SetLocation = 0x8016866C;
+func_8006151C = Model_DrawGt3Primitives;
+func_80061A84 = Model_DrawGt4Primitives;
+
+
+
+func_80059B90 = Model_GetSlot0OffsetWorldPosition;
+
+func_80050B6C = CardList_BuildRowSetTextBoxes;
+gFile_StagingBuffer = 0x801A8000;
+
+func_800135FC = ViewState_ApplyAlternateOrbit;
+
+func_8003FFD8 = SD_CdBgmPlay;
+
+
+
+func_8002C400 = CardGrid_GetColumnX;
+func_8002C484 = CardGrid_GetRowY;
+
+
+
+AiScript_SetSelectionRandom = AiScript_SetHandFaceDownRequest;
+AiScript_ClearSelectionRandom = AiScript_ClearHandFaceDownRequest;
+AiScript_LoadSelectionRandom = AiScript_LoadHandFaceDownRequest;
+
+
+gMemCardWork_bFrameChecksum = 0x8021007F;
+
+
+
+
+
+/* Canonical view of the retained native countdown entry point. */
+
+/* Canonical view of the retained handler-key registry. */
+
+
+/* The startup code clears bss from the first small zero-initialized object. */
+bss_start = main_SBSS_START;
+
+/* Names inside mem_card_driver's own storage (#2602). */
+gDisplay_abResourceBank0 = 0x801AF000;
+gDisplay_abResourceBank1 = 0x801AF800;
+gText_StagedValues = 0x801BF88C;
+/* Names inside the small initialized data Europe's units own (#2602). */
+
+/* Names inside the initialized tables Europe's units own (#2602). */
+
+/* The North American name a shared command table uses for this entry. */
+func_800388D8 = Text_ApplyFadeCommand;

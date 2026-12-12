@@ -1,0 +1,99 @@
+#ifndef MEMORIES_DECOMP_MODEL_VARIANT386_ENTRY_H
+#define MEMORIES_DECOMP_MODEL_VARIANT386_ENTRY_H
+
+#include "../../types.h"
+#include "model_variant.h"
+#include "../../game/model_slot_getters.h"
+#include "../../game/model_slot_support.h"
+#include "../../game/model_texture_upload.h"
+#include "../../game/camera_view.h"
+#include "../../psyq/libgs.h"
+#include "../../psyq/libgte.h"
+#include "../../psyq/libgpu.h"
+#include "../../psyq/libhmd.h"
+#include "image12048_chains.h"
+
+typedef struct {
+    u8 unknown_00[8];
+    s32 parts[5];
+    s32 extra;
+    u8 unknown_20[8];
+    s32 count;
+    s32 divisor;
+    /* The sheets grow until grow_end, then fade over fade_span. */
+    u32 grow_end;
+    u32 shrink_start;
+    u32 shrink_end;
+} Model386Config;
+
+typedef struct {
+    SVECTOR pos[7];
+    PSXLONG sxy[7];
+    s32 angle[7];
+    SVECTOR edge[7];
+    PSXLONG edge_sxy[7];
+    s32 width[7];
+    CVECTOR color;
+    CVECTOR tint;
+    VECTOR scale;
+    SVECTOR rotation;
+    u8 unknown_100[0x38];
+    VECTOR offset;
+    s32 depth[7];
+    s16 dx[7];
+    s16 dy[7];
+} Model386Strand;
+
+typedef struct {
+    Model386Strand strands[5];
+    ModelVariantSheet sheets[5];
+    Chains12048Chain chains[3];
+    ModelVariantPackets packets;
+    POLY_FT4 flat[6];
+    u8 unknown_11A4[0x10];
+    MATRIX matrix;
+    SVECTOR target;
+    MATRIX transforms[5];
+    VECTOR positions[5];
+    VECTOR directions[5];
+    s16 dx[5];
+    s16 dy[5];
+    s32 spin;
+    VECTOR view_delta;
+    s32 angles[2];
+    u32 frame;
+    u32 time;
+    s32 last_frame;
+    u32 step;
+    u32 fade_span;
+    u32 shrink_span;
+    u32 fade;
+    Model386Config *G32 config;
+    u8 unknown_136C[4];
+    GsCOORDUNIT *G32 parts[5];
+    GsCOORDUNIT *G32 extra;
+    s16 length[5];
+    s16 reach[5];
+    s16 mode[5];
+    s16 strand_fade[5];
+    s16 field_13B0;
+    s16 field_13B2;
+    s32 width;
+    s32 sway;
+    s32 twist;
+    s32 phase;
+    u8 unknown_13C4[8];
+    s32 ambient;
+    s16 slot;
+    u16 command;
+} Model386State;
+
+extern GsIMAGE gModelVariant386_aImages[];
+extern Model386Config gModelVariant386_aConfigs[];
+
+void FrenchModelVariant403_DrawStrands(Model386State *context);
+void FrenchModelVariant403_DrawSheets(Model386State *context);
+void FrenchModelVariant403_DrawChains(Model386State *context);
+s32 ModelVariant386_HandleRequest(Model386State *context, s32 command);
+
+#endif

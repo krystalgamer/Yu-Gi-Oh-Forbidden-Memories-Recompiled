@@ -1,0 +1,8 @@
+address,size,name,status,module,notes
+0x8017B004,0xE00,FrenchModelVariant446_HandleRequest,matching_c,overlay/model_variant_146_stage10_slot1,Complete module byte identity and section-defined C ownership verified.
+0x8017BE04,0x504,SpanishModelVariant446_DrawLines,matching_c,overlay/model_variant_146_stage10_slot1,Complete module byte identity and section-defined C ownership verified.
+0x8017C308,0x660,SpanishModelVariant446_DrawStrip,matching_c,overlay/model_variant_146_stage10_slot1,Complete module byte identity and section-defined C ownership verified.
+0x8017C968,0x674,FrenchModelVariant446_DrawRibbons,matching_c,overlay/model_variant_146_stage10_slot1,Complete module byte identity and section-defined C ownership verified.
+0x8017CFDC,0x4D8,SpanishModelVariant446_DrawPulse,matching_c,overlay/model_variant_146_stage10_slot1,Complete module byte identity and section-defined C ownership verified.
+0x8017D4B4,0x7E8,SpanishModelVariant446_DrawRings,matching_c,overlay/model_variant_146_stage10_slot1,Complete module byte identity and section-defined C ownership verified.
+0x8017DC9C,0x9F8,FrenchModelVariant446_DrawRays,matching_c,overlay/model_variant_146_stage10_slot1,Complete module byte identity and section-defined C ownership verified.

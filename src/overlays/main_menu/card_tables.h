@@ -8,8 +8,8 @@
  * minus one. Neither is declared here any more: src/game/duel_card.h is their
  * one home and this header only points at it.
  *
- * gDuel_adwCardStats is the packed card stat word. trade_screen_helpers.c and
- * card_stat_comparators.c take its type field with CARD_STAT_TYPE_SHIFT and
+ * gDuel_adwCardStats is the packed card stat word. The card-type icon and the
+ * stat comparators in trade_screen.c take its type field with CARD_STAT_TYPE_SHIFT and
  * CARD_STAT_TYPE_MASK, which main_menu_functions.csv describes as bits 26..30,
  * 0..19 being monsters and 20..23 Magic, Trap, Ritual and Equip.
  *
@@ -32,12 +32,10 @@
  *
  * main_menu_linker_symbols.txt already did that for resident *data* when the
  * comment was written. At af5cf8930, the commit that added it, the file was
- * eight lines and two of them were
- *
- *     gInput_wPad1Repeat = 0x8009B394;
- *     gInput_wPad1Pressed = 0x8009B398;
- *
- * -- resident scalars, named semantically, in this module, on that day. The
+ * eight lines and two of them named the resident pad-1 repeat and pressed
+ * masks (0x8009B394 and 0x8009B398, now gInput_awPadRepeat and
+ * gInput_awPadPressed) -- resident data, named semantically, in this module,
+ * on that day. The
  * two entries the tables needed are now in the same file.
  */
 

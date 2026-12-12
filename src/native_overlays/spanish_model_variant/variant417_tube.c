@@ -20,7 +20,7 @@ void func_8013C778(u8 *context)
     s32 axis_angle;
     s32 depth;
 
-    ot = func_80058F10();
+    ot = Graphics_GetDefaultOrderingTable();
     ratan2(state->direction_b[2], state->direction_b[0]);
     ratan2(state->direction_b[1], state->direction_b[0]);
     axis_angle = ratan2(state->direction[2], state->direction[1]) + 3072;
@@ -75,7 +75,7 @@ void func_8013C778(u8 *context)
                 setRGB2(quad, tube->colors[k].r, tube->colors[k].g, tube->colors[k].b);
                 setRGB3(quad, tube->colors[k+1].r, tube->colors[k+1].g, tube->colors[k+1].b);
                 if (depth >= 0 && flag >= 0) {
-                    func_8005B260((u32 *)quad, ot, (u16)depth, 1);
+                    Graphics_SubmitDrawModePacket((u32 *)quad, ot, (u16)depth, 1);
                 }
             }
         }

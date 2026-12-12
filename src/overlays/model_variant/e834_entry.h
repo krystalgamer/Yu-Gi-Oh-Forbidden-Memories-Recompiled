@@ -1,0 +1,51 @@
+#ifndef MEMORIES_DECOMP_MODEL_VARIANT650_ENTRY_H
+#define MEMORIES_DECOMP_MODEL_VARIANT650_ENTRY_H
+
+#include "../../types.h"
+#include "model_variant.h"
+#include "../../game/model_slot_getters.h"
+#include "../../game/model_slot_support.h"
+#include "../../game/model_texture_upload.h"
+#include "../../game/model_update_view_metrics.h"
+#include "../../game/camera_view.h"
+#include "../../game/graphics_packet_submission.h"
+#include "../../psyq/libhmd.h"
+#include "../../psyq/sdk_internal.h"
+#include "../../psyq/string.h"
+
+/* ModelVariantSpinElement here: a sprite, shell or fan placed through its
+ * own coordinate unit. In spin, only vz is used: the sprites' spin speed. */
+
+typedef struct {
+    ModelVariantEntryHead head;
+    s32 direction;
+    ModelVariantEntryPlacement place;
+    u16 tpage[2], unknown_16;
+    u16 clut[2], unknown_1C[2];
+    POLY_FT4 sprite;
+    POLY_GT4 unused_strip;
+    POLY_G3 fan;
+    SVECTOR corners[4];
+    /* Seventeen meridians of nine points on a sphere. */
+    SVECTOR shell[17][9];
+    SVECTOR circle[17];
+    /* Shell trigger, then the restore request at flags[4]. */
+    u8 flags[5];
+    u8 sprite_count, shell_count, fan_count;
+    /* Per-sprite numerator and divisor of the X and Y arcs. */
+    s32 arc_x[8][2];
+    s32 arc_y[8][2];
+    ModelVariantSpinElement sprites[8];
+    ModelVariantSpinElement shells[4];
+    ModelVariantSpinElement fans[64];
+} Model650State;
+
+extern MATRIX GsIDMATRIX;
+extern GsIMAGE gModelVariant650_aImages[2];
+/* One 0xC-byte command row: the start delay, the size of the sprites and
+ * shells, then the sprite colour and the shell/fan colour. */
+extern ModelVariantTwoColorCommand gModelVariant650_aConfigs[];
+
+s32 ModelVariant650_HandleRequest(Model650State *context, s32 command);
+
+#endif

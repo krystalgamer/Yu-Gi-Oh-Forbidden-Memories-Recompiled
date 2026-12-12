@@ -12,7 +12,7 @@
  * page line (free_duel/page_box.h) are written -- so it scales with the
  * picture and HD text sets it like the rest of the page.
  *
- * The string is composed from the results record itself (D_8009B1E8)
+ * The string is composed from the results record itself (gDuel_pResultDisplayState)
  * whenever the box asks for it, so a state saved on the results screen
  * shows the same. */
 #include "types.h"

@@ -2,7 +2,7 @@
 #include "pc/overlays/model_stale_locals.h"
 #include "../../types.h"
 #include "variant137_entry.h"
-#include "../../game/screen_projection.h"
+#include "../../game/model_slot_support.h"
 #include "../../game/graphics_constants.h"
 
 /* The entry gathers 64 sparks onto one slot part, swells a ring there, lifts
@@ -116,7 +116,7 @@ s32 func_8013B004(u8 *context, s32 command)
         return 0;
     }
     config = work->config;
-    ot = func_80058F10();
+    ot = Graphics_GetDefaultOrderingTable();
     base = *(MATRIX *)Model_GetLightSourceMatrix();
     PushMatrix();
     SetPolyFT4(quad);

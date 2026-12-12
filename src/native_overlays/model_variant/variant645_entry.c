@@ -606,7 +606,7 @@ s32 func_8013B004(u8 *context, s32 command)
                         (PSXLONG *)&work->strip.x2, (PSXLONG *)&work->strip.x3,
                         &interpolation, &flag);
                     if (flag >= 0) {
-                        GsSortPoly(&work->strip, func_80058F10(), (u16)depth);
+                        GsSortPoly(&work->strip, Graphics_GetDefaultOrderingTable(), (u16)depth);
                     }
                 }
                 work->puffs[i].elapsed += step;
@@ -620,7 +620,7 @@ s32 func_8013B004(u8 *context, s32 command)
         for (i = 0; i < work->halo_count; i++) {
             if (work->halos[i].active == 1) {
                 unit.flg = 0;
-                unit.matrix = D_800FE168;
+                unit.matrix = GsIDMATRIX;
                 value = (work->halos[i].elapsed << 13) / work->halos[i].duration + 2048;
                 setVector(&work->halos[i].scale, value, value, value);
                 ScaleMatrix(&unit.matrix, &work->halos[i].scale);
@@ -660,7 +660,7 @@ s32 func_8013B004(u8 *context, s32 command)
                         (PSXLONG *)&work->sprite.x2, (PSXLONG *)&work->sprite.x3,
                         &interpolation, &flag);
                     if (flag >= 0) {
-                        GsSortPoly(&work->sprite, func_80058F10(), (u16)depth);
+                        GsSortPoly(&work->sprite, Graphics_GetDefaultOrderingTable(), (u16)depth);
                     }
                     setPolyG3(&work->fan);
                     red = work->halos[i].color[0];
@@ -673,7 +673,7 @@ s32 func_8013B004(u8 *context, s32 command)
                         (PSXLONG *)&work->fan.x0, (PSXLONG *)&work->fan.x1, (PSXLONG *)&work->fan.x2,
                         &interpolation, &flag);
                     if (flag >= 0) {
-                        Graphics_SubmitDrawModePacket((u32 *)&work->fan, func_80058F10(), (u16)depth,
+                        Graphics_SubmitDrawModePacket((u32 *)&work->fan, Graphics_GetDefaultOrderingTable(), (u16)depth,
                             work->halos[i].mode);
                     }
                 }
@@ -701,7 +701,7 @@ s32 func_8013B004(u8 *context, s32 command)
                     setRGB2(&work->strip, 0, 0, 0);
                     setRGB3(&work->strip, 0, 0, 0);
                     PushMatrix();
-                    rot = D_800FE168;
+                    rot = GsIDMATRIX;
                     /* "* 55 * sign" folds into retail's elapsed * (5k + 1) * (sign * 55). */
                     RotMatrixZ(work->halos[i].elapsed * (k * 5 + 1) * 55 * (k % 2 * 2 - 1), &rot);
                     corners[0].in = work->blades[k][0];
@@ -717,7 +717,7 @@ s32 func_8013B004(u8 *context, s32 command)
                         (PSXLONG *)&work->strip.x2, (PSXLONG *)&work->strip.x3,
                         &interpolation, &flag);
                     if (flag >= 0) {
-                        GsSortPoly(&work->strip, func_80058F10(), (u16)depth);
+                        GsSortPoly(&work->strip, Graphics_GetDefaultOrderingTable(), (u16)depth);
                     }
                 }
                 work->halos[i].elapsed += step;

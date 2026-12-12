@@ -120,9 +120,9 @@ states from earlier builds fail to load ("game variable ... moved").
   mod's replaces it.
 - `src/pc/platform/menu.c` (`update_card_drops_item`): Game > Card drops
   greyed and named after the mod while it is locked.
-- `src/game/func_800218F0.c` (`DuelScene_UpdateResultRewards`): calls
+- `src/game/duel_scene.c` (`DuelScene_UpdateResultRewards`): calls
   the roll, the award and the page turn, under `MEMORIES_PC`.
-- `src/game/duel_result_runtime.c` (`Duel_ShowResultPage`): an added page
+- `src/game/duel_scene.c` (`Duel_ShowResultPage`): an added page
   takes SPECIAL ARTS' plates (resource variant 2) and string
   `CARD_DROPS_TEXT_ID` (0xFFFF), which `Text_Resolve` answers with the
   composed page.

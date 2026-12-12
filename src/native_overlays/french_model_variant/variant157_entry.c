@@ -1,7 +1,7 @@
 #include "../model_gate_names.h"
 #include "../../types.h"
 #include "variant157_entry.h"
-#include "../../game/screen_projection.h"
+#include "../../game/model_slot_support.h"
 
 /* PAL height; the North American wrappers define 240. */
 #ifndef GRAPHICS_DEFAULT_HEIGHT
@@ -65,7 +65,7 @@ s32 func_8013B004(u8 *context, s32 command)
             }
         }
         for (i = 0; i < 1; i++) {
-            work->texture[i] = func_80059A50(Model_GetActiveSlotIndex(), 1, &D_8013C068[i]);
+            work->texture[i] = ModelTexture_PackPageClutCopy(Model_GetActiveSlotIndex(), 1, &D_8013C068[i]);
         }
         work->elapsed = 0;
         work->completed = 0;
@@ -76,7 +76,7 @@ s32 func_8013B004(u8 *context, s32 command)
         return 0;
     }
     config = work->config;
-    ot = func_80058F10();
+    ot = Graphics_GetDefaultOrderingTable();
     base = *(MATRIX *)Model_GetLightSourceMatrix();
     PushMatrix();
     SetPolyFT4(&quad);
@@ -84,7 +84,7 @@ s32 func_8013B004(u8 *context, s32 command)
     SetPolyF4(&flash);
     time = work->elapsed - config->delay;
     if (time < 0) {
-        Model_CopySlotU16Values(Model_GetActiveSlotIndex() ^ 1, (u16 *)&work->origin);
+        Model_CopySlotPosition(Model_GetActiveSlotIndex() ^ 1, (SVECTOR *)&work->origin);
         work->origin.vy = 0;
     } else {
         if (time < config->ring_duration) {
@@ -131,11 +131,11 @@ s32 func_8013B004(u8 *context, s32 command)
                 flag = (flags[i] | flags[i + 1]) & 0x20;
             }
             if (depth >= 0 && flag == 0) {
-                func_8005B260((u32 *)&triangle, ot, (u16)depth, 1);
+                Graphics_SubmitDrawModePacket((u32 *)&triangle, ot, (u16)depth, 1);
                 if (red == config->red) {
-                    func_8005B260((u32 *)&triangle, ot, (u16)depth, 0);
+                    Graphics_SubmitDrawModePacket((u32 *)&triangle, ot, (u16)depth, 0);
                 } else {
-                    func_8005B260((u32 *)&triangle, ot, (u16)depth, 2);
+                    Graphics_SubmitDrawModePacket((u32 *)&triangle, ot, (u16)depth, 2);
                 }
             }
         }
@@ -236,7 +236,7 @@ s32 func_8013B004(u8 *context, s32 command)
         red = (config->flash_duration - time) * 255 / config->flash_duration;
         setXY4(&flash, 0, 0, 320, 0, 0, GRAPHICS_DEFAULT_HEIGHT, 320, GRAPHICS_DEFAULT_HEIGHT);
         setRGB0(&flash, red, red, red);
-        func_8005B260((u32 *)&flash, ot, 1, 1);
+        Graphics_SubmitDrawModePacket((u32 *)&flash, ot, 1, 1);
     }
     phase_time = time - 12;
     time = phase_time - config->spacing * 32;
@@ -244,7 +244,7 @@ s32 func_8013B004(u8 *context, s32 command)
         red = (config->flash_duration - time) * 255 / config->flash_duration;
         setXY4(&flash, 0, 0, 320, 0, 0, GRAPHICS_DEFAULT_HEIGHT, 320, GRAPHICS_DEFAULT_HEIGHT);
         setRGB0(&flash, red, red, red);
-        func_8005B260((u32 *)&flash, ot, 1, 1);
+        Graphics_SubmitDrawModePacket((u32 *)&flash, ot, 1, 1);
     }
     PopMatrix();
     work->elapsed += step;

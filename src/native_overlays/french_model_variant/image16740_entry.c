@@ -43,8 +43,8 @@ s32 func_8013B004(u8 *context, s32 command)
     side = Model_GetActiveSlotIndex() * 2 - 1;
     if (command >= 0) {
         config = state->config = &D_8013BC8C[command];
-        Model_CopySlotPosition(Model_GetActiveSlotIndex(), (u16 *)&state->translation);
-        Model_CopySlotPosition(Model_GetActiveSlotIndex() ^ 1, (u16 *)&state->origin);
+        Model_CopySlotPosition(Model_GetActiveSlotIndex(), (SVECTOR *)&state->translation);
+        Model_CopySlotPosition(Model_GetActiveSlotIndex() ^ 1, (SVECTOR *)&state->origin);
         point = state->ring;
         for (i = 0; i < 33; point++, i++) {
             point->vx = config->radius * ccos(i * 128) / 4096;
@@ -79,7 +79,7 @@ s32 func_8013B004(u8 *context, s32 command)
     }
 
     config = state->config;
-    ot = func_80058F10();
+    ot = Graphics_GetDefaultOrderingTable();
     light = *(MATRIX *)Model_GetLightSourceMatrix();
     PushMatrix();
     SetPolyFT4(&quad);

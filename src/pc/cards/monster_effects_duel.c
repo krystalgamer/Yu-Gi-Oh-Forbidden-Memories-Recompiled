@@ -9,23 +9,13 @@
 #include "pc/debug/log.h"
 #include "game/card_constants.h"
 #include "game/duel_card.h"
-#include "game/duel_card_record_lifecycle.h"
-#include "game/duel_terrain_boost.h"
+#include "game/duel_scene.h"
 #include "game/duel_grid.h"
-#include "game/duel_side_state.h"
-#include "game/duel_scene_state.h"
-#include "game/duel_action_lock.h"
-#include "game/duel_effect.h"
-#include "game/duel_effect_request.h"
-#include "game/duel_check_quit_input.h"
-#include "game/duel_scene_field_actions.h"
-#include "game/duel_magic_effect_dispatch.h"
-#include "game/duel_trap_resolution.h"
+#include "game/duel_effect_states.h"
+#include "game/duel_effect_object_pool.h"
 #include "game/display_object.h"
 #include "game/display_object_work_slots.h"
-#include "game/duel_selection_layout.h"
-#include "game/display_object_core.h"
-#include "game/duel_apply_card_object_flags.h"
+#include "game/display_object_system.h"
 #include "game/sound.h"
 #include "game/ai_constants.h"
 #include <string.h>
@@ -37,8 +27,8 @@ typedef char MonsterEffects_events_match[MEMORIES_MONSTER_SUMMON == MONSTER_WHEN
     MEMORIES_MONSTER_DESTROY_OPPONENT == MONSTER_WHEN_DESTROY_OPPONENT ? 1 : -1];
 
 /* The record of the trap that sprang; the field phase's frame timer (src/unmatched.h). */
-extern u8 D_8009B1B8;
-extern u16 D_8009B162;
+extern u8 gDuel_bSelectedTrapSlot;
+extern u16 gDuel_wDisplayTransitionFlags;
 
 #define S gMonsterEffects
 #define PHASE_STARTUP 1
@@ -56,7 +46,7 @@ extern u16 D_8009B162;
 #define SPLASH_DAMAGE 6         /* the direct damage cards' */
 
 /* The splashes' configs in the WA effect bank (src/overlays/duel_effects
- * effect_5.c, effect_6.c: D_8015B450 and D_8015B30C, at these addresses in
+ * effect_5.c, effect_6.c: gDuelEffect_LifePointRecoveryConfigs and gDuelEffect_DirectDamageConfigs, at these addresses in
  * the NA bank), one per card in their families. The number each shows is
  * a word of its own entry (DuelEffect5Config.number, an s32 at +0x1C;
  * DuelEffect6Config.column_value, an s16 at +0x1C). */
@@ -221,7 +211,7 @@ static int reaches(const MonsterEffect *effect, int source, int target, int card
     case MONSTER_TARGET_ALL: break;
     case MONSTER_TARGET_BATTLE:
         /* The monster that attacked the flipped one, if it is still there. */
-        if (source != S.defender || target != S.attacker || D_801A7AD8[target].card_id != S.attacker_card) return 0;
+        if (source != S.defender || target != S.attacker || gDuel_aCardRecords[target].card_id != S.attacker_card) return 0;
         break;
     default: return 0;
     }
@@ -278,14 +268,14 @@ static void boost(DuelCardRecord *card, int attack, int defense)
 
 static void lend_turn(int side)
 {
-    D_8009B1D5 = (u8)side;
-    D_8009B1C8 = &D_800E9FF0[side];
-    D_8009B22C = D_800907D8 + side * DUEL_FIELD_SIDE_GRID_SLOT_COUNT;
+    gDuel_bActiveSide = (u8)side;
+    gDuel_pActiveSideState = &gDuel_aSideStates[side];
+    gDuel_pActiveFieldGrid = gDuel_abFieldGridCardRecordIndices.flat + side * DUEL_FIELD_SIDE_GRID_SLOT_COUNT;
 }
 
 static void change_life(int side, int amount, int sound)
 {
-    DuelSideState *state = &D_800E9FF0[side];
+    DuelSideState *state = &gDuel_aSideStates[side];
     int life = state->life_points.signed_value;
     if (amount > 0) {
         int ceiling = state->max_life_points > life ? state->max_life_points : life;
@@ -312,9 +302,9 @@ static int change_field(int field, int side)
     if (!Fields_Declared(field)) return 0;
     carrier = Fields_Carrier(field);
     Fields_Activate(field);
-    if (side != D_8009B1D5) {
+    if (side != gDuel_bActiveSide) {
         S.swapped = 1;
-        S.saved_turn = D_8009B1D5;
+        S.saved_turn = gDuel_bActiveSide;
         lend_turn(side);
     }
     S.running = 1;
@@ -382,9 +372,9 @@ static int start_splash(int amount)
     if (saved != steps[config] && saved != -steps[config]) return 0;
     request = DuelEffect_CreateRequest(id);
     if (!request) return 0;
-    request->field_00 = 0xA0;
-    request->field_02 = 0x78;
-    request->field_1A = (s16)config;
+    request->x = 0xA0;
+    request->y = 0x78;
+    request->phase = (s16)config;
     if (size > 32767) size = 32767;
     S.splash_id = (unsigned char)id;
     S.splash_config = (unsigned char)config;
@@ -431,9 +421,9 @@ static int resolve(void)
     case MONSTER_DO_MAGIC:
         /* Played as its owner would play it: on the other side's turn the
          * turn is lent to the owner for as long as the effect runs. */
-        if (side != D_8009B1D5) {
+        if (side != gDuel_bActiveSide) {
             S.swapped = 1;
-            S.saved_turn = D_8009B1D5;
+            S.saved_turn = gDuel_bActiveSide;
             lend_turn(side);
         }
         S.running = 1;
@@ -443,8 +433,8 @@ static int resolve(void)
     case MONSTER_DO_BOOST:
         if (!count) return 0;
         for (record = 0; record < MONSTER_RECORDS; record++) {
-            DuelCardRecord *card = &D_801A7AD8[record];
-            if (!monster_zone(record) || !(card->flags & DUEL_CARD_FLAG_OCCUPIED)) continue;
+            DuelCardRecord *card = &gDuel_aCardRecords[record];
+            if (!monster_zone(record) || !(card->status.f.flags & DUEL_CARD_FLAG_OCCUPIED)) continue;
             if (!reaches(effect, trigger.record, record, card->card_id)) continue;
             boost(card, effect->attack * count, effect->defense * count);
             hit = 1;
@@ -462,9 +452,9 @@ static int resolve(void)
          * its owner plays it. */
         S.destroy_mask = 0;
         for (record = 0; record < MONSTER_RECORDS; record++) {
-            DuelCardRecord *card = &D_801A7AD8[record];
+            DuelCardRecord *card = &gDuel_aCardRecords[record];
             if (!monster_zone(record) ||
-                (!(card->flags & DUEL_CARD_FLAG_OCCUPIED) && !trap_participant(record))) continue;
+                (!(card->status.f.flags & DUEL_CARD_FLAG_OCCUPIED) && !trap_participant(record))) continue;
             if (!reaches(effect, trigger.record, record, card->card_id)) continue;
             /* Crush Card only walks the opposing physical row.  A data
              * effect which explicitly names its owner (or all monsters)
@@ -484,9 +474,9 @@ static int resolve(void)
             S.pause = PAUSE_FRAMES;
             return 1;
         }
-        if (side != D_8009B1D5) {
+        if (side != gDuel_bActiveSide) {
             S.swapped = 1;
-            S.saved_turn = D_8009B1D5;
+            S.saved_turn = gDuel_bActiveSide;
             lend_turn(side);
         }
         S.running = 1;
@@ -501,7 +491,7 @@ static int resolve(void)
 /* The field as it is now, against the last look: what happened since. */
 static void look(void)
 {
-    int record, side = D_8009B1D5, turns = D_800E9FF0[side].rank.turns_taken;
+    int record, side = gDuel_bActiveSide, turns = gDuel_aSideStates[side].rank.turns_taken;
     if (S.flipped) {
         /* Flipped by the battle just over: its flip resolves first,
          * whether or not the battle destroyed it. */
@@ -509,12 +499,12 @@ static void look(void)
         S.flipped = 0;
     }
     for (record = 0; record < MONSTER_RECORDS; record++) {
-        const DuelCardRecord *card = &D_801A7AD8[record];
+        const DuelCardRecord *card = &gDuel_aCardRecords[record];
         int now = 0, up = 0, before = S.card[record];
         if (!monster_zone(record)) continue;
-        if (card->flags & DUEL_CARD_FLAG_OCCUPIED && Cards_Valid(card->card_id)) {
+        if (card->status.f.flags & DUEL_CARD_FLAG_OCCUPIED && Cards_Valid(card->card_id)) {
             now = card->card_id;
-            up = !(card->flags & DUEL_CARD_FLAG_FACE_DOWN);
+            up = !(card->status.f.flags & DUEL_CARD_FLAG_FACE_DOWN);
         }
         if (before && now != before && !S.placed[record] && !S.ritual) {
             occur(before, record, MONSTER_WHEN_DESTROYED);
@@ -616,7 +606,7 @@ int MonsterEffects_Update(void)
         gDuel_bEffectState || gDuel_wCardEffectFlags || gDuel_bQuitDialogState)
         return 0;
     /* A side out of LP: the field phase ends the duel; no more effects. */
-    if (!D_800E9FF0[0].life_points.signed_value || !D_800E9FF0[1].life_points.signed_value) {
+    if (!gDuel_aSideStates[0].life_points.signed_value || !gDuel_aSideStates[1].life_points.signed_value) {
         S.count = 0;
         if (now == PHASE_HAND) gDuel_wSceneStateFlags = PHASE_FIELD;
         return 0;
@@ -624,8 +614,8 @@ int MonsterEffects_Update(void)
     if (!S.ready) {
         reset();
         S.ready = 1;
-        S.turn_side = (unsigned char)D_8009B1D5;
-        S.turn_count = D_800E9FF0[D_8009B1D5].rank.turns_taken;
+        S.turn_side = (unsigned char)gDuel_bActiveSide;
+        S.turn_count = gDuel_aSideStates[gDuel_bActiveSide].rank.turns_taken;
         look();
         S.count = 0;
         return 0;
@@ -680,7 +670,7 @@ void MonsterEffects_FilterTargets(unsigned *objects)
     if (!S.destroy_mask) return;
     for (i = 0; objects[i]; i++) {
         const DisplayObject *object = (const DisplayObject *)(uintptr_t)objects[i];
-        if (object->field_6A < MONSTER_RECORDS && (S.destroy_mask >> object->field_6A & 1)) objects[n++] = objects[i];
+        if (object->kind_index.card_record_index < MONSTER_RECORDS && (S.destroy_mask >> object->kind_index.card_record_index & 1)) objects[n++] = objects[i];
     }
     objects[n] = 0;
 }
@@ -690,7 +680,7 @@ void MonsterEffects_Placed(int record, int equip)
     /* A card put back on its own zone (the 0x4000 placement, which an equip
      * and a fusion onto a field monster both take) is a new card only when
      * it is another card: the fusion's result, not the equipped monster. */
-    if (monster_zone(record) && (!equip || D_801A7AD8[record].card_id != S.card[record])) S.placed[record] = 1;
+    if (monster_zone(record) && (!equip || gDuel_aCardRecords[record].card_id != S.card[record])) S.placed[record] = 1;
 }
 
 void MonsterEffects_EffectStarted(int ritual)
@@ -700,37 +690,37 @@ void MonsterEffects_EffectStarted(int ritual)
 
 void MonsterEffects_Battle(void)
 {
-    const DisplayObject *attacker = (const DisplayObject *)D_800E9EF0[0];
-    const DisplayObject *defender = (const DisplayObject *)D_800E9EF0[1];
+    const DisplayObject *attacker = (const DisplayObject *)gDisplayObject_apWorkSlots.slots[0];
+    const DisplayObject *defender = (const DisplayObject *)gDisplayObject_apWorkSlots.slots[1];
     int records[2], i, played = 0;
-    if (!S.ready || D_8009B22A || S.trap_pending || !attacker) return;
-    records[0] = attacker->field_6A;
-    records[1] = defender ? defender->field_6A : -1;
+    if (!S.ready || gDuel_wSelectedTrapCardId || S.trap_pending || !attacker) return;
+    records[0] = attacker->kind_index.card_record_index;
+    records[1] = defender ? defender->kind_index.card_record_index : -1;
     /* A face-down defender is flipped by the battle: as Yu-Gi-Oh! has it,
      * its flip resolves after the damage is worked out (with the card as
      * it is), at the next look, before what the battle destroyed. */
     S.flipped = 0;
-    if (monster_zone(records[1]) && monster_zone(records[0]) && (D_8009B178[1] & DUEL_CARD_FLAG_FACE_DOWN)) {
-        S.flipped = D_801A7AD8[records[1]].card_id;
+    if (monster_zone(records[1]) && monster_zone(records[0]) && (gDuel_awSavedRecordFlags[1] & DUEL_CARD_FLAG_FACE_DOWN)) {
+        S.flipped = gDuel_aCardRecords[records[1]].card_id;
         S.defender = (unsigned char)records[1];
         S.attacker = (unsigned char)records[0];
-        S.attacker_card = D_801A7AD8[records[0]].card_id;
+        S.attacker_card = gDuel_aCardRecords[records[0]].card_id;
     }
     /* Who won it is seen at the next look (DESTROY_OPPONENT). */
     for (i = 0; i < 2; i++) {
         S.fight[i] = (unsigned char)(monster_zone(records[i]) ? records[i] : 0);
-        S.fight_card[i] = (short)(monster_zone(records[i]) ? D_801A7AD8[records[i]].card_id : 0);
+        S.fight_card[i] = (short)(monster_zone(records[i]) ? gDuel_aCardRecords[records[i]].card_id : 0);
     }
     /* Face up from here: their face_up boosts count in the battle, and
      * they are counted for a "for_each". */
     for (i = 0; i < 2; i++)
-        if (monster_zone(records[i]) && D_801A7AD8[records[i]].card_id == S.card[records[i]])
+        if (monster_zone(records[i]) && gDuel_aCardRecords[records[i]].card_id == S.card[records[i]])
             S.face_up[records[i]] = 1;
     for (i = 0; i < 2; i++) {
         const MonsterEffect *effects;
         int record = records[i], other = records[i ^ 1], card, n, e, count;
         if (!monster_zone(record)) continue;
-        card = D_801A7AD8[record].card_id;
+        card = gDuel_aCardRecords[record].card_id;
         n = announce(card, record, MONSTER_WHEN_COMBAT, MEMORIES_BEFORE) ? 0 : Cards_MonsterEffects(card, &effects);
         for (e = 0; e < n; e++) {
             const MonsterEffect *effect = &effects[e];
@@ -754,7 +744,7 @@ void MonsterEffects_Battle(void)
                 int to = effect->target == MONSTER_TARGET_BATTLE ? other : record;
                 if (!monster_zone(to) || !reaches(&(MonsterEffect){.target = MONSTER_TARGET_ALL, .type = effect->type,
                                                                   .attribute = effect->attribute},
-                                                  record, to, D_801A7AD8[to].card_id))
+                                                  record, to, gDuel_aCardRecords[to].card_id))
                     continue;
                 S.battle_attack[to] = (short)clamp(S.battle_attack[to] + effect->attack * count,
                                                    -TABLES_LIMIT_STAT_MAX, TABLES_LIMIT_STAT_MAX);
@@ -777,11 +767,11 @@ static void foresee(int source, int target, int foe, int *attack, int *defense)
 {
     const MonsterEffect *effects;
     int n, e, card;
-    if (!monster_zone(source) || !monster_zone(target) || !(D_801A7AD8[source].flags & DUEL_CARD_FLAG_OCCUPIED) ||
-        !(D_801A7AD8[target].flags & DUEL_CARD_FLAG_OCCUPIED))
+    if (!monster_zone(source) || !monster_zone(target) || !(gDuel_aCardRecords[source].status.f.flags & DUEL_CARD_FLAG_OCCUPIED) ||
+        !(gDuel_aCardRecords[target].status.f.flags & DUEL_CARD_FLAG_OCCUPIED))
         return;
-    card = D_801A7AD8[target].card_id;
-    n = Cards_MonsterEffects(D_801A7AD8[source].card_id, &effects);
+    card = gDuel_aCardRecords[target].card_id;
+    n = Cards_MonsterEffects(gDuel_aCardRecords[source].card_id, &effects);
     for (e = 0; e < n; e++) {
         const MonsterEffect *effect = &effects[e];
         int count;
@@ -802,7 +792,7 @@ static void foresee(int source, int target, int foe, int *attack, int *defense)
 int MonsterEffects_AiStats(const void *pointer, int stats)
 {
     const DuelCardRecord *card = pointer;
-    int record = (int)(card - D_801A7AD8), attack = 0, defense = 0;
+    int record = (int)(card - gDuel_aCardRecords), attack = 0, defense = 0;
     if (!S.ready || !monster_zone(record)) return stats;
     foresee(record, record, -1, &attack, &defense);
     if (!attack && !defense) return stats;
@@ -815,7 +805,7 @@ int MonsterEffects_AiStats(const void *pointer, int stats)
  * whose turn it is first, its monsters from slot 1), -1 for another slot. */
 static int ai_record(int slot)
 {
-    int side = D_8009B1D5;
+    int side = gDuel_bActiveSide;
     if (slot >= AI_SLOT_OPPONENT_MONSTER_FIRST) {
         slot -= AI_SLOT_OPPONENT_MONSTER_FIRST;
         side ^= 1;
@@ -851,7 +841,7 @@ int MonsterEffects_AiBattleEdge(int attacker_slot, int target_slot, int against_
 void MonsterEffects_Stats(const void *pointer, int *attack, int *defense)
 {
     const DuelCardRecord *card = pointer;
-    int target = (int)(card - D_801A7AD8), source;
+    int target = (int)(card - gDuel_aCardRecords), source;
     if (!S.ready || !monster_zone(target)) return;
     if (phase() == PHASE_BATTLE) {
         *attack += S.battle_attack[target];

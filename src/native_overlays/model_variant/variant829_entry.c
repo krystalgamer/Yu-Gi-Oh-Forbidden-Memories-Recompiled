@@ -1,7 +1,7 @@
 #include "../model_gate_names.h"
 #include "../../types.h"
 #include "variant829_entry.h"
-#include "../../game/screen_projection.h"
+#include "../../game/model_slot_support.h"
 
 /* Header 829's entry: a camera sequence follows the duel, then streaks of
  * light leave a model part in fours and fly towards the other slot, each one
@@ -62,7 +62,7 @@ s32 func_8013B004(u8 *context, s32 command)
         work->camera = 1;
         return 0;
     }
-    ot = func_80058F10();
+    ot = Graphics_GetDefaultOrderingTable();
     step = Model_GetFrameStep();
     Model_SetFrameStepOverride(1);
     if (work->camera == 0) {
@@ -105,8 +105,8 @@ s32 func_8013B004(u8 *context, s32 command)
     PushMatrix();
     base = *(MATRIX *)Model_GetLightSourceMatrix();
     if (work->phase == 0) {
-        Model_CopySlotPosition(slot, (u16 *)&position);
-        Model_CopySlotPosition(slot ^ 1, (u16 *)&rotation);
+        Model_CopySlotPosition(slot, (SVECTOR *)&position);
+        Model_CopySlotPosition(slot ^ 1, (SVECTOR *)&rotation);
         work->step.vx = 0;
         work->step.vy = (rotation.vy - position.vy) / 6;
         work->step.vz = (rotation.vz - position.vz) / 6;
@@ -193,7 +193,7 @@ s32 func_8013B004(u8 *context, s32 command)
             }
         }
     }
-    Model_CopySlotPosition(slot ^ 1, (u16 *)&position);
+    Model_CopySlotPosition(slot ^ 1, (SVECTOR *)&position);
     GsSetLsMatrix(&base);
     RotTrans(&position, (VECTOR *)matrix.t, &flag);
     RotMatrix(&rotation, &matrix);

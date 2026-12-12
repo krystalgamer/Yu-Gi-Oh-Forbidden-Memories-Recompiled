@@ -20,7 +20,7 @@ def main():
     ir = out / "commands.ll"
     ir.write_text(
         translate(
-            select_functions(raw, {"func_80045208", "func_80045334"}),
+            select_functions(raw, {"SD_EnqueueCdPlay", "SD_EnqueueCdSeek"}),
             address_map(ROOT / "config/pc/guest_addresses.txt"),
         )
     )

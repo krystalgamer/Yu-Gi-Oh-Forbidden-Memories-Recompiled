@@ -4,7 +4,11 @@
 #include "pc/cards/cards.h"
 #include "pc/cards/tables.h"
 #include "pc/mods/mod_types.h"
-#include "game/duel_card_checks.h"
+#include "types.h"
+/* duel_scene.h's declarations (its unit is cut down to the checks,
+ * CMakeLists.txt's memories_game_text; the header is the 32-bit game's). */
+s32 Duel_CheckEquip(s32 equipment, s32 monster);
+s32 Duel_CheckFusion(s32 card_a, s32 card_b);
 #include <assert.h>
 #include <stdio.h>
 #include <string.h>

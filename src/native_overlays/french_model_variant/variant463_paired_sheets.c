@@ -21,7 +21,7 @@ void func_8013D318(u8 *context)
     s32 extra;
     s32 depth;
 
-    ot = func_80058F10();
+    ot = Graphics_GetDefaultOrderingTable();
     timing = state->timing;
     if (timing->paired == 0) {
         if (timing->mode == 1) {

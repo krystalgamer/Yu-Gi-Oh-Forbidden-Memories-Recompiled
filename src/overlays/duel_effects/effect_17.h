@@ -2,19 +2,18 @@
 #define MEMORIES_DECOMP_DUEL_EFFECT_17_H
 
 #include "../../types.h"
-#include "../../game/model_state_setters.h"
-#include "../../game/screen_projection.h"
+#include "../../game/model_scene_runtime.h"
+#include "../../game/model_slot_support.h"
 #include "../../game/display_object.h"
 #include "../../game/duel_card.h"
 #include "../../psyq/string.h"
 #include "../../psyq/rand.h"
-#include "utility_helpers.h"
+#include "effect_geometry.h"
 #include "packet_helpers.h"
 #include "drawing_tail.h"
-#include "layered_drawing.h"
+#include "effect_drawing.h"
 #include "color_helpers.h"
 #include "drawing_helpers.h"
-#include "../../unmatched.h"
 
 typedef struct {
     u8 color[3];
@@ -57,11 +56,5 @@ typedef struct {
     CVECTOR particle_colors[64];
     CVECTOR path_colors[48];
 } DuelEffect17Work;
-
-extern VECTOR D_80146034;
-extern DuelEffect17Config D_8015A60C[2];
-extern u32 D_8015B7A0[21];
-
-void func_80148BA4(void *buffer, s32 phase);
 
 #endif

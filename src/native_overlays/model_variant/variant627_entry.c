@@ -2,7 +2,7 @@
 #include "variant627_entry.h"
 #include "../../psyq/memory.h"
 #include "../../psyq/stdio.h"
-#include "../../game/screen_projection.h"
+#include "../../game/model_slot_support.h"
 
 /* Header 627's entry: two shaded rings and ten fans of lines that open out
  * of a cone in front of the active slot, each growing and fading over the
@@ -120,7 +120,7 @@ s32 func_8013B004(u8 *context, s32 command)
         for (i = 0; i < work->ring_count; i++) {
             if (work->rings[i].active == 1) {
                 unit.flg = 0;
-                unit.matrix = D_800FE168;
+                unit.matrix = GsIDMATRIX;
                 ScaleMatrix(&unit.matrix, &work->rings[i].scale);
                 RotMatrixY(work->rings[i].rotation.vy, &unit.matrix);
                 unit.matrix.t[0] = work->rings[i].position.vx;
@@ -177,7 +177,7 @@ s32 func_8013B004(u8 *context, s32 command)
                         (PSXLONG *)&work->quad.x2, (PSXLONG *)&work->quad.x3,
                         &interpolation, &flag);
                     if (flag >= 0) {
-                        Graphics_SubmitDrawModePacket((u32 *)&work->quad, func_80058F10(), (u16)depth,
+                        Graphics_SubmitDrawModePacket((u32 *)&work->quad, Graphics_GetDefaultOrderingTable(), (u16)depth,
                             work->rings[i].mode);
                     }
                     setPolyG4(&work->quad);
@@ -191,7 +191,7 @@ s32 func_8013B004(u8 *context, s32 command)
                         (PSXLONG *)&work->quad.x2, (PSXLONG *)&work->quad.x3,
                         &interpolation, &flag);
                     if (flag >= 0) {
-                        Graphics_SubmitDrawModePacket((u32 *)&work->quad, func_80058F10(), (u16)depth,
+                        Graphics_SubmitDrawModePacket((u32 *)&work->quad, Graphics_GetDefaultOrderingTable(), (u16)depth,
                             work->rings[i].mode);
                     }
                 }
@@ -210,7 +210,7 @@ s32 func_8013B004(u8 *context, s32 command)
         for (i = 0; i < work->line_count; i++) {
             if (work->lines[i].active == 1) {
                 unit.flg = 0;
-                unit.matrix = D_800FE168;
+                unit.matrix = GsIDMATRIX;
                 ScaleMatrix(&unit.matrix, &work->lines[i].scale);
                 RotMatrixZ(work->lines[i].rotation.vz, &unit.matrix);
                 RotMatrixY(work->lines[i].rotation.vy, &unit.matrix);
@@ -265,7 +265,7 @@ s32 func_8013B004(u8 *context, s32 command)
                     mid.vz = (work->spokes[j][0].vz + work->spokes[j][1].vz) / 2;
                     depth = RotTransPers(&mid, &xy, &interpolation, &flag);
                     if (flag >= 0) {
-                        GsSortGLine(&work->line, func_80058F10(), (u16)depth);
+                        GsSortGLine(&work->line, Graphics_GetDefaultOrderingTable(), (u16)depth);
                     }
                 }
                 work->lines[i].elapsed += step;

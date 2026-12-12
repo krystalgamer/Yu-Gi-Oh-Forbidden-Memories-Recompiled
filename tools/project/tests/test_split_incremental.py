@@ -271,6 +271,78 @@ class IncrementalSplitTests(unittest.TestCase):
         self.assertEqual(len(functions), 2)
         self.assertEqual(source_resolutions, 1)
 
+    def test_matching_functions_carry_region_and_entry_defines(self) -> None:
+        generator = split_incremental.generate_build_config
+        self.write_json(
+            "config/slus_01411/matching_c.json",
+            {"schema": 1, "defines": ["REGION_A"], "functions": [{
+                "address": "0x80010000", "size": "0x10",
+                "source": "src/game/example.c", "profile": "test",
+                "defines": ["ENTRY_B=1"],
+            }]},
+        )
+        functions = generator.load_matching_functions(self.root)
+        self.assertEqual(functions[0]["defines"], ["REGION_A", "ENTRY_B=1"])
+        units = generator.group_translation_units(functions)
+        self.assertEqual(units[0]["defines"], ["REGION_A", "ENTRY_B=1"])
+        self.write_json(
+            "config/slus_01411/matching_c.json",
+            {"schema": 1, "functions": [{
+                "address": "0x80010000", "size": "0x10",
+                "source": "src/game/example.c", "profile": "test",
+                "defines": ["bad-name"],
+            }]},
+        )
+        with self.assertRaisesRegex(generator.GenerationError, "invalid define"):
+            generator.load_matching_functions(self.root)
+
+    def test_object_override_builds_one_source_as_two_units(self) -> None:
+        generator = split_incremental.generate_build_config
+        self.write(
+            "config/slus_01411/functions.csv",
+            "address,size,name,status,module,notes\n"
+            "0x80010000,0x10,Example,matching_c,game,\n"
+            "0x80010010,0x10,Example,matching_c,game,\n",
+        )
+
+        def manifest(second: dict[str, object]) -> None:
+            self.write_json(
+                "config/slus_01411/matching_c.json",
+                {"schema": 1, "functions": [
+                    {"address": "0x80010000", "size": "0x10",
+                     "source": "src/game/example.c", "profile": "test"},
+                    {"address": "0x80010010", "size": "0x10",
+                     "source": "src/game/example.c", "profile": "test",
+                     "defines": ["SECOND"], **second},
+                ]},
+            )
+
+        manifest({"object": "game/example_second"})
+        units = generator.group_translation_units(
+            generator.load_matching_functions(self.root)
+        )
+        self.assertEqual(
+            [(unit["segment"], unit["defines"]) for unit in units],
+            [("game/example", []), ("game/example_second", ["SECOND"])],
+        )
+        self.assertEqual(
+            [unit["object_override"] for unit in units], [False, True]
+        )
+        for second, message in (
+            ({}, "multiple define sets"),
+            ({"object": "game/example"}, "repeats the name"),
+            ({"object": "../example"}, "invalid object name"),
+            ({"object": "game/Example-2"}, "invalid object name"),
+        ):
+            with self.subTest(second=second):
+                manifest(second)
+                with self.assertRaisesRegex(generator.GenerationError, message):
+                    generator.load_matching_functions(self.root)
+        self.write("src/game/other.c", "void Example(void) {}\n")
+        manifest({"source": "src/game/other.c", "object": "game/example"})
+        with self.assertRaisesRegex(generator.GenerationError, "multiple sources"):
+            generator.load_matching_functions(self.root)
+
     def test_cached_matching_source_path_must_match_its_key(self) -> None:
         other = self.write("src/game/other.c", "void Other(void) {}\n").resolve()
         with self.assertRaisesRegex(
@@ -421,6 +493,20 @@ class IncrementalSplitTests(unittest.TestCase):
         self.write_config()
         with self.assertRaisesRegex(split_incremental.IncrementalSplitError, "extension"):
             self.prepare()
+
+    def test_project_extension_directory_is_fingerprinted(self) -> None:
+        self.write("tools/splat_extensions/bss_commons.py", "first\n")
+        self.options["extensions_path"] = split_incremental.EXTENSIONS_DIRECTORY
+        self.write_config()
+        self.assertFalse(self.prepare())
+        self.assertTrue(self.prepare())
+        self.write("tools/splat_extensions/bss_commons.py", "second\n")
+        self.assertFalse(self.prepare())
+        self.write("tools/splat_extensions/sbss_commons.py", "added\n")
+        self.assertFalse(self.prepare())
+        self.write("tools/splat_extensions/__pycache__/bss_commons.cpython-312.pyc", b"cache")
+        self.assertTrue(self.prepare())
+        self.assertEqual(self.generated.call_count, 3)
 
     def test_optional_outputs_must_be_inside_the_tracked_split_tree(self) -> None:
         for name, value in (

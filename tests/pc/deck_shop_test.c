@@ -10,8 +10,8 @@
 #include <assert.h>
 #include <string.h>
 
-u8 D_8009B26C, gDialog_bChoiceEnabled;
-u16 D_8009B27C;
+u8 gMain_bActiveModeState, gDialog_bChoiceEnabled;
+u16 gScript_wCommandWord;
 s8 gDialog_bChoiceCount, gDialog_bChoice;
 static int enabled = 1, remapped;
 static unsigned char text[128];
@@ -123,8 +123,8 @@ void Memories_StateRemapRange(MemoriesState *state, uint32_t from, uint32_t to, 
 int main(void)
 {
     MemoriesState five = {0}, four = {0}, old = {1, 0, {0}};
-    D_8009B26C = 2;
-    D_8009B27C = 0xc00d;
+    gMain_bActiveModeState = 2;
+    gScript_wCommandWord = 0xc00d;
     assert(DeckMenu_ShopMenu());
     assert(DeckMenu_Text(0x11) == text);
     assert(DeckMenu_ShopChoice(2) == DECK_MENU_SHOP_SLOTS);

@@ -265,7 +265,7 @@ def game(executable, out, mods, name, mod=MOD, headless=True, settings=None):
 def to_title(g):
     for i in range(240):
         g.step(30)
-        if g.u32("D_80184558"):
+        if g.u32("gMainMenu_pTitleLogo"):
             break
         if i % 4 == 3:
             g.press("start")
@@ -439,7 +439,7 @@ def presses(executable, out, mods, shots, made):
         g.press("cross", hold=4, after=20)
         g.wait_until(lambda g: g.mode() != 8, 1200, what="a new game")
         g.step(120)
-        new_game = (g.mode(), g.u8("D_8009B26C"))
+        new_game = (g.mode(), g.u8("gMain_bActiveModeState"))
         for name, wanted, what in ((made["gallery"], new_game, "a new game, as NEW GAME does"),
                                    ("options", (11, None), "the options")):
             g.load("first-menu.state")
@@ -451,7 +451,7 @@ def presses(executable, out, mods, shots, made):
             g.wait_until(lambda g: g.mode() != 8, 1200, what=what)
             g.step(120)
             g.shot(shots / f"press-{name.split(':')[-1]}-done.png")
-            got = (g.mode(), g.u8("D_8009B26C") if wanted[1] is not None else None)
+            got = (g.mode(), g.u8("gMain_bActiveModeState") if wanted[1] is not None else None)
             check(f"{name} (resized) pressed opens {what}", got == wanted, f"mode byte {got}, wanted {wanted}")
         g.load("first-menu.state")
         second_menu(g)
@@ -500,7 +500,7 @@ def baseline(executable, base, out, mods):
             for i in range(60):
                 g.step(30)
                 hashes.append(g.hash())
-                if g.u32("D_80184558"):
+                if g.u32("gMainMenu_pTitleLogo"):
                     break
                 if i % 4 == 3:
                     g.press("start")

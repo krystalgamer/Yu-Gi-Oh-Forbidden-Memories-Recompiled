@@ -84,14 +84,14 @@ s32 func_8013B004(u8 *context, s32 command)
         return 0;
     }
     config = work->config;
-    ot = func_80058F10();
+    ot = Graphics_GetDefaultOrderingTable();
     base = *(MATRIX *)Model_GetLightSourceMatrix();
     PushMatrix();
     SetPolyFT4(&quad);
     SetPolyF4(&flash);
     time = work->elapsed - config->delay;
     if (time < 0) {
-        Model_CopySlotPosition(Model_GetActiveSlotIndex() ^ 1, (u16 *)&target);
+        Model_CopySlotPosition(Model_GetActiveSlotIndex() ^ 1, (SVECTOR *)&target);
         GsSetLsMatrix(&base);
         previous = work->trail;
         GsGetLwUnit(Model_GetSlotDataEntry(Model_GetActiveSlotIndex(), config->part), &matrix);

@@ -7,7 +7,7 @@ Mods on (its default settings) and every other code mod off:
                    mod.yamyi-mods=1 mod.drop-missing-cards=0
 
 The mode-select wheel, reached from the debug menu as Main_RunMenu opens
-it (D_8009B26D = 5, then D_8009B26C = 8: two pokes, which the recording
+it (gMain_bRequestedMenuID = 5, then gMain_bActiveModeState = 8: two pokes, which the recording
 keeps), with every card shown in the Library (the chest's flags, poked as
 tools/pc/test_yamyi_mods.py's fixture sets them). The Library's grid, the
 cursor moved across it (the mod's drop-odds panel is drawn over the picture
@@ -23,8 +23,8 @@ CHEST = 0x801D0250   # a byte per card: 1, in the chest (shown in the Library)
 def run(game, out):
     game.goto("debug")
     game.step(60)
-    game.poke("D_8009B26D", bytes([5]))
-    game.poke("D_8009B26C", bytes([8]))
+    game.poke("gMain_bRequestedMenuID", bytes([5]))
+    game.poke("gMain_bActiveModeState", bytes([8]))
     game.step(200)
     game.poke(CHEST, bytes([1]) * 722)
     for key in ["down"] * 3:   # LIBRARY

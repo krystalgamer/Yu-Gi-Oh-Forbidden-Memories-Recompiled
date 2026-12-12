@@ -1,7 +1,7 @@
 #include "../model_gate_names.h"
 #include "../../types.h"
 #include "variant143_entry.h"
-#include "../../game/screen_projection.h"
+#include "../../game/model_slot_support.h"
 
 static const VECTOR D_8013BFF4 = {4096, 4096, 4096, 0};
 
@@ -81,14 +81,14 @@ s32 func_8013B004(u8 *context, s32 command)
         work->faces[5].b = &point[4];
         work->faces[5].c = &point[1];
         for (i = 0; i < 1; i++) {
-            work->texture[i] = func_80059A50(Model_GetActiveSlotIndex(), 1, &D_8013C004[i]);
+            work->texture[i] = ModelTexture_PackPageClutCopy(Model_GetActiveSlotIndex(), 1, &D_8013C004[i]);
         }
         work->elapsed = 0;
         work->completed = 0;
         return 0;
     }
     config = work->config;
-    ot = func_80058F10();
+    ot = Graphics_GetDefaultOrderingTable();
     PushMatrix();
     base = *(MATRIX *)Model_GetLightSourceMatrix();
     SetPolyF3(&triangle);

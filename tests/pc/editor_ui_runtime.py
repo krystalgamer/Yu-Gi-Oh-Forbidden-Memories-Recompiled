@@ -79,7 +79,7 @@ FIELD_BOX = (4, 60, 72, 32)
 GAME_FIELD_BOX = (12, 24, 56, 24)
 
 results = []
-SLIDE_FRAMES = 24       # the slide off takes 16 (func_8001ED20), after the attack is chosen
+SLIDE_FRAMES = 24       # the slide off takes 16 (DisplayObject_UpdateCosineSlideWithRollReset), after the attack is chosen
 
 
 def check(name, ok, detail=""):
@@ -294,7 +294,7 @@ def game(executable, out, mods, name, mod_on=True, headless=True, env=None, sett
 def to_title(g):
     for i in range(240):
         g.step(30)
-        if g.u32("D_80184558"):
+        if g.u32("gMainMenu_pTitleLogo"):
             break
         if i % 4 == 3:
             g.press("start")
@@ -405,7 +405,7 @@ def extent(image, rows, test, columns=(0, 320)):
 
 
 def object_x(g, name):
-    """Where the game has its panel (D_8009B21C) or FIELD box (D_8009B214):
+    """Where the game has its panel (gDuel_pLifePointsPanel) or FIELD box (gDuel_pTerrainIcon):
     the object's x (DisplayObject field_30)."""
     import struct
     at = g.u32(name)
@@ -542,7 +542,7 @@ def play_duel(executable, out, mods, shots, name, env=None, settings=None, prefi
                      "duel field at 300% would not leave the screen with the game's; drawn at 130%"):
             check(f"{name}: the Mods window notes \"{what}...\"", what in log)
         # A fifth digit: LP over 9999 widen each half by a digit to the left, as the game widens the panel.
-        sides = g.address("D_800E9FF0")
+        sides = g.address("gDuel_aSideStates")
         lp = g.duel()[0]["lp"]
         for side_at in (sides, sides + 0x20):
             g.poke(side_at + 0x12, struct.pack("<hH", 12000, 12000))
@@ -593,7 +593,7 @@ def play_duel(executable, out, mods, shots, name, env=None, settings=None, prefi
 
                 def slide(g):
                     path = shot("slide")
-                    frames.append((read_png(path), object_x(g, "D_8009B21C"), object_x(g, "D_8009B214"), path))
+                    frames.append((read_png(path), object_x(g, "gDuel_pLifePointsPanel"), object_x(g, "gDuel_pTerrainIcon"), path))
                 try:
                     during = attack(g, column, theirs[0] if theirs else None, shot, slide if not battles else None)
                     battles += 1
@@ -705,7 +705,7 @@ def baseline(executable, base, out, mods):
             for i in range(60):
                 g.step(30)
                 hashes.append(g.hash())
-                if g.u32("D_80184558"):
+                if g.u32("gMainMenu_pTitleLogo"):
                     break
                 if i % 4 == 3:
                     g.press("start")

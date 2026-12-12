@@ -40,7 +40,7 @@ void func_8013BF58(u8 *context)
     s32 dy;
 
     work = (Family410RibbonView *)context;
-    ot = func_80058F10();
+    ot = Graphics_GetDefaultOrderingTable();
     yaw = ratan2(work->view_direction[2], work->view_direction[0]) + 3072;
     pitch = ratan2(work->view_direction[1], work->view_direction[0]);
     ribbon = work->ribbons;
@@ -153,7 +153,7 @@ void func_8013BF58(u8 *context)
                     setRGB3(quad, ribbon->inner.r, ribbon->inner.g, ribbon->inner.b);
                 }
                 if (ribbon->depth[k] >= 0 && flags[i][k] >= 0) {
-                    func_8005B260((u32 *)quad, ot, (u16)ribbon->depth[k], 1);
+                    Graphics_SubmitDrawModePacket((u32 *)quad, ot, (u16)ribbon->depth[k], 1);
                 }
             }
             if (i + 1 == 9 && ribbon->progress[16] >= 1024 && work->phase == 2) {

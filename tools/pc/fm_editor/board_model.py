@@ -5,21 +5,21 @@ page and as the backdrop of other duel previews.
 The model is phase 11 of each field's package (board_art.MODEL_SECTOR,
 five sectors, the same bytes in all seven): an HMD whose first word is its
 size. Duel_InitModelScene (src/game/duel_init_model_scene.c:13) hands it to
-func_80056250(2, 0x80100000, ...), which passes it on to func_8004CB0C
+Model_LoadSlot(2, 0x80100000, ...), which passes it on to Model_InitSlot
 (src/game/model_slot_setup.c:99): model slot 2, the stage. Its one block of
 primitives is 78 lit, fogged textured triangles (0x0082000D) and 64 quads
-(0x00020015), the drivers func_80033DB0 and func_80034830 that the campaign
+(0x00020015), the drivers Model_DrawFogTexturedTriangles and Model_DrawFogTexturedQuads that the campaign
 map's terrain uses too (map_view.py reads both), under an identity
 coordinate. Its polygons read the board phase's two VRAM columns
 (tpage 0x1A and 0x1B) through the palettes board_art.PARTS names, so each
 polygon is a piece of board_art's, found by its palette and texture
 rectangle. Duel_DrawFieldCards (src/game/func_800164FC.c) draws it each
-frame through func_800540B4(2).
+frame through Model_DrawSlot(2).
 
-The camera is D_800F2848's orbit (ViewState_ApplyOrbit,
+The camera is gViewState_Current's orbit (ViewState_ApplyOrbit,
 src/game/view_state_orbit.c): `distance` from the target (x, 0, z),
 raised by `pitch` and turned by `heading`. The duel's own, from its start
-and whenever the hand is shown (func_80017130, Duel_InitScene,
+and whenever the hand is shown (ViewState_ResetDefaults, Duel_InitScene,
 DuelScene_UpdateTurnSwitch), is 600 away, pitch 0x100, heading 0x400 for
 the player: CAMERA. Read back from a running duel: viewpoint (0, -229,
 -554), target 0. The projection is 300 about 160, 108 (Duel_DrawFieldCards'

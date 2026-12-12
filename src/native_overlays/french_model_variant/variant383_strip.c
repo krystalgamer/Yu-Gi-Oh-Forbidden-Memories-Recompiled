@@ -20,7 +20,7 @@ void func_8013BCBC(u8 *context)
     s32 width;
 
     work = (Family383StripView *)context;
-    ot = func_80058F10();
+    ot = Graphics_GetDefaultOrderingTable();
     angle = ratan2(work->angle_delta[1], work->angle_delta[0]);
     quad = &work->quad;
     angle += 2048;

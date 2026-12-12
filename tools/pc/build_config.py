@@ -218,22 +218,46 @@ FIXED_MEMORY = {
 }
 
 
+# The model polygon drivers upstream writes as C for the MIPS build only: GCC
+# output that tools/project/asm_massage.py rewrites into the hand-written
+# originals (the .massage folders beside them), over the GTE's registers. The
+# port's native forms are src/pc/overrides/model_polygon_drivers.c, under the
+# same names, so these units are not compiled for a host.
+MIPS_ONLY_UNITS = {
+    "src/game/polygon_renderers.c",
+    "src/game/shared_polygon_renderers.c",
+    "src/game/wireframe_renderers.c",
+}
+# Units only another region's executable or modules link (the US build's
+# config/slus_01411 names none of them): the Japanese build's extra glyph
+# records, the PAL credits' presentation and the PAL duel_effects' copy of
+# DuelEffect_InitHalfStepXZRingVertices (polygon_vertices.c holds the US one).
+REGIONAL_UNITS = {
+    "src/game/text_glyph_records.c",
+    "src/overlays/credits/pal_presentation.c",
+    "src/overlays/duel_effects/height_ring.c",
+}
+NOT_HOST_UNITS = MIPS_ONLY_UNITS | REGIONAL_UNITS
+
+
 def game_sources():
     """Return the shared resident and overlay inventory for every target."""
     groups = {
         "resident": sorted(
-            path.relative_to(ROOT).as_posix()
+            unit
             for directory in ("src/game", "src/pc/game")
-            for path in (ROOT / directory).glob("*.c")
+            for unit in (path.relative_to(ROOT).as_posix() for path in (ROOT / directory).glob("*.c"))
+            if unit not in NOT_HOST_UNITS
         )
     }
     groups.update(
         (
             name,
             sorted(
-                path.relative_to(ROOT).as_posix()
+                unit
                 for one in ((pattern,) if isinstance(pattern, str) else pattern)
-                for path in ROOT.glob(one)
+                for unit in (path.relative_to(ROOT).as_posix() for path in ROOT.glob(one))
+                if unit not in NOT_HOST_UNITS
             ),
         )
         for name, pattern, _, _ in MODULES

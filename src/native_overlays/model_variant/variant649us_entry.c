@@ -44,7 +44,7 @@ s32 func_8013B004(u8 *context, s32 command)
         work->side = work->slot * 2 - 1;
         work->elapsed = 0;
         work->other = work->slot == 0;
-        Model_CopySlotPosition(work->other, (u16 *)&work->anchor);
+        Model_CopySlotPosition(work->other, (SVECTOR *)&work->anchor);
         work->tint = 0x80;
         tex = ModelTexture_PackPageClutCopy(work->slot, 3, &D_8013DAAC[0]);
         work->tpage[0] = tex >> 16;
@@ -213,7 +213,7 @@ s32 func_8013B004(u8 *context, s32 command)
         for (i = 0; i < work->petal_count; i++) {
             if (work->petals[i].active == 1) {
                 unit.flg = 0;
-                unit.matrix = D_800FE168;
+                unit.matrix = GsIDMATRIX;
                 if (work->petals[i].elapsed < work->petals[i].duration / 10) {
                     temp = work->petals[i].elapsed * 10 << 12;
                     den = work->petals[i].duration;
@@ -263,7 +263,7 @@ s32 func_8013B004(u8 *context, s32 command)
                     (PSXLONG *)&work->quad.x0, (PSXLONG *)&work->quad.x1, (PSXLONG *)&work->quad.x2,
                     (PSXLONG *)&work->quad.x3, &interpolation, &flag);
                 if (flag >= 0) {
-                    GsSortPoly(&work->quad, func_80058F10(), (u16)depth);
+                    GsSortPoly(&work->quad, Graphics_GetDefaultOrderingTable(), (u16)depth);
                 }
                 if (work->petals[i].duration / 2 < work->petals[i].elapsed) {
                     work->tint = ((work->petals[i].duration - work->petals[i].elapsed) << 8)
@@ -281,7 +281,7 @@ s32 func_8013B004(u8 *context, s32 command)
         }
         if (work->dome_element.active == 1) {
             unit.flg = 0;
-            unit.matrix = D_800FE168;
+            unit.matrix = GsIDMATRIX;
             if (work->dome_element.elapsed < work->dome_element.duration / 4) {
                 temp = work->dome_element.elapsed << 14;
                 den = work->dome_element.duration;
@@ -337,7 +337,7 @@ s32 func_8013B004(u8 *context, s32 command)
                         &work->dome[j + 1][i + 1], (PSXLONG *)&work->quad.x0, (PSXLONG *)&work->quad.x1,
                         (PSXLONG *)&work->quad.x2, (PSXLONG *)&work->quad.x3, &interpolation, &flag);
                     if (flag >= 0) {
-                        GsSortPoly(&work->quad, func_80058F10(), (u16)depth);
+                        GsSortPoly(&work->quad, Graphics_GetDefaultOrderingTable(), (u16)depth);
                     }
                 }
             }
@@ -362,7 +362,7 @@ s32 func_8013B004(u8 *context, s32 command)
             (first.vz + second.vz) / 2 - work->side * 100);
         if (work->card_element.active == 1) {
             unit.flg = 0;
-            unit.matrix = D_800FE168;
+            unit.matrix = GsIDMATRIX;
             den = work->card_element.duration * 3;
             if (work->card_element.elapsed < den / 4) {
                 temp = work->card_element.elapsed << 14;
@@ -416,7 +416,7 @@ s32 func_8013B004(u8 *context, s32 command)
                 (PSXLONG *)&work->card.x0, (PSXLONG *)&work->card.x1, (PSXLONG *)&work->card.x2,
                 (PSXLONG *)&work->card.x3, &interpolation, &flag);
             if (flag >= 0) {
-                GsSortPoly(&work->card, func_80058F10(), (u16)depth);
+                GsSortPoly(&work->card, Graphics_GetDefaultOrderingTable(), (u16)depth);
             }
             work->card_element.u += 0x20;
             if (work->card_element.u == 0x60) {
@@ -438,7 +438,7 @@ s32 func_8013B004(u8 *context, s32 command)
         for (i = 0; i < work->shard_count; i++) {
             if (work->shards[i].active == 1) {
                 unit.flg = 0;
-                unit.matrix = D_800FE168;
+                unit.matrix = GsIDMATRIX;
                 if (work->shards[i].elapsed < work->shards[i].duration * 3 / 4) {
                     temp = ((i % 8) * 0x124 + 0x800) * (work->shards[i].elapsed << 2);
                     den = work->shards[i].duration * 3;
@@ -490,7 +490,7 @@ s32 func_8013B004(u8 *context, s32 command)
                 depth = RotAverage3(&work->tri[0], &work->tri[1], &work->tri[2], (PSXLONG *)&work->shard.x0,
                     (PSXLONG *)&work->shard.x1, (PSXLONG *)&work->shard.x2, &interpolation, &flag);
                 if (flag >= 0) {
-                    GsSortPoly(&work->shard, func_80058F10(), (u16)depth);
+                    GsSortPoly(&work->shard, Graphics_GetDefaultOrderingTable(), (u16)depth);
                 }
                 work->shards[i].elapsed += step;
                 if (work->shards[i].duration < work->shards[i].elapsed) {
@@ -503,7 +503,7 @@ s32 func_8013B004(u8 *context, s32 command)
         for (i = 0; i < work->spark_count; i++) {
             if (work->sparks[i].active == 1) {
                 unit.flg = 0;
-                unit.matrix = D_800FE168;
+                unit.matrix = GsIDMATRIX;
                 temp = (work->sparks[i].elapsed << 12) / work->sparks[i].duration + 0x400;
                 setVector(&work->sparks[i].scale, temp, temp, temp);
                 ScaleMatrix(&unit.matrix, &work->sparks[i].scale);
@@ -537,7 +537,7 @@ s32 func_8013B004(u8 *context, s32 command)
                         (PSXLONG *)&work->shard.x0, (PSXLONG *)&work->shard.x1, (PSXLONG *)&work->shard.x2,
                         &interpolation, &flag);
                     if (flag >= 0) {
-                        GsSortPoly(&work->shard, func_80058F10(), (u16)depth);
+                        GsSortPoly(&work->shard, Graphics_GetDefaultOrderingTable(), (u16)depth);
                     }
                 }
                 work->sparks[i].elapsed += step;

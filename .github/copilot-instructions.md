@@ -87,7 +87,9 @@ Matching, attempt-ledger updates, and integration remain sequential.
   These generated files are not source and must not be edited or committed.
 - `tools/project/build_baseline.py` assembles unmatched generated MIPS,
   compiles matching C with its per-function profile, normalizes compiler
-  assembly through the matching MASPSX version, converts binary regions to
+  assembly through the matching MASPSX version (or, for a profile with
+  `"asm_massage": true`, through `tools/project/asm_massage.py` and the
+  unit's tracked `<unit>.massage/` edit files), converts binary regions to
   objects, and links everything in executable order.
 - `config/slus_01411/split.yaml` fixes the original image layout and directs
   Splat to generate `tmp/splat/slus_01411.ld`;
@@ -115,8 +117,40 @@ Matching, attempt-ledger updates, and integration remain sequential.
   passes full-executable matching. Only game-owned functions are decompilation
   candidates; Psy-Q CRT/SDK functions never belong in the attempt ledgers.
 - Use named profiles from `compiler_profiles.json`; do not hide one-off flags
-  in ad hoc commands. GCC 2.8.1 paired with MASPSX 2.81 is the only supported
-  pipeline, so vary named profiles rather than compilers.
+  in ad hoc commands. GCC 2.8.1 paired with MASPSX 2.81 is the supported
+  pipeline, so vary named profiles rather than compilers. The only exception
+  is an evidence-backed one: the specific MODEL.MRG variant functions and
+  images whose tracked manifests select the named `gcc_2_7_2_cdk_g0` profile
+  (the decompals/old-gcc `gcc-2.7.2-cdk` release, added in #6641 and scoped in
+  `notes/overlays/model-variants.md`), plus the North American SU.MRG
+  Exodia images `model_image_su_1142_8013b000` and
+  `model_image_su_1152_8017b000`, whose helpers end in the CDK
+  `addiu $sp; jr $ra; nop` epilogue (see `notes/overlays/exodia-helpers.md`).
+  It is not every MODEL variant: the
+  Spanish variant images and the USA header-71/201 images keep their
+  GCC 2.8.1 profiles, as do the resident and regional executables and all
+  other ordinary overlays. The USA MODEL60348/60358/168560/168570 entry, an
+  older debug build that prints its work size, and the Japanese images at the
+  same four sectors, which reuse that C, select `gcc_2_8_0_g0_split`
+  (the decompals/old-gcc `gcc-2.8.0-psx` release); its only difference from
+  2.8.1 there is register choice in a struct-argument packing (see
+  `notes/overlays/french-model-image60348-entry.md`). The boot
+  protection module `safecheck2003` (Sony's safechk 2.0.0.3, formerly called
+  APv2) is Sony code built with a Cygnus GCC 2.7.2 of early
+  1997; its `safecheck2003_matching_c.json` manifests select
+  `gcc_2_7_2_cygnus_g0_mips_as_gnu_reorder` (cygnus-2.7.2-970404 less two
+  March 1997 changes, built from source by `make compiler-272-cygnus`), which
+  skips MASPSX and lets GNU as reorder, because MASPSX cannot fill delay
+  slots (see `notes/overlays/safecheck2003.md`). The resident hand-written
+  model renderers (`src/game/wireframe_renderers.c`,
+  `src/game/shared_polygon_renderers.c` and `src/game/polygon_renderers.c`)
+  select
+  `gcc_2_8_1_o2_massaged`: the same GCC 2.8.1 at plain `-O2`, whose output
+  `tools/project/asm_massage.py` rewrites instead of MASPSX, with shared
+  rules plus one tracked edit file per function; `make check-asm-massage`
+  must prove each residual (see `notes/asm-massage.md`). A profile is still chosen by name in the
+  `*_matching_c.json` manifests, never by ad hoc flags, and exact full-image
+  matching stays mandatory.
 - Record every materially distinct source/compiler experiment and its precise
   mismatch reason. The original six-row canonical ledgers are historical
   campaign evidence, not a limit on further investigation; keep additional
@@ -162,8 +196,12 @@ Matching, attempt-ledger updates, and integration remain sequential.
   globals generally use `g<Subsystem>_<Role>`. Preserve accepted sound-driver
   forms such as `SD_...` and `g_SDValue`.
 - Record semantic renames with the original address, evidence, confidence, and
-  caveats in `notes/semantic-symbol-map.csv`. Only confirmed or high-confidence
-  names replace address-based symbols.
+  caveats in `notes/semantic-symbol-map.csv`. Per-family MODEL rows
+  (`overlay/*` rows named `g?(French|Spanish)?ModelVariant<N>(Us)?_...`) go in
+  `notes/semantic-symbol-map.d/<prefix>-<N>[us].csv` instead; readers treat the main CSV plus every `*.csv` in that directory as one map. Do not
+  add to or edit `notes/overlays/model-variants.md` for a family change: each
+  image's `*_symbols.txt` and `*_functions.csv` record its bindings. Only
+  confirmed or high-confidence names replace address-based symbols.
 - Do not track retail files, generated `tmp/` output, downloaded tools,
   installed environments, vendor checkouts, or local toolchains. Durable
   Markdown belongs under `notes/`, except for per-directory `README.md` files

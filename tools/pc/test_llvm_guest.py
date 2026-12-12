@@ -491,26 +491,26 @@ declare void @old()
 class OverlaySignatureTests(unittest.TestCase):
     def test_effect_signature_uses_llvm_types_and_attributes(self):
         # Attribute ordering/numbering is irrelevant to the signature.
-        validate_declaration('func_801462B0', '''
-declare void @func_801462B0(i16 signext noundef, i16 signext, i32, ptr) #7
+        validate_declaration('DuelEffect_DispatchRequest', '''
+declare void @DuelEffect_DispatchRequest(i32 noundef, i32, ptr noundef, ptr) #7
 attributes #7 = { nounwind }
 ''')
 
     def test_effect_signature_mismatches_rejected(self):
         for declaration in (
-            'declare void @func_801462B0(i16, i16 signext, i32, ptr)',
-            'declare void @func_801462B0(i16 signext, i16 signext, i64, ptr)',
-            'declare void @func_801462B0(i16 signext, i16 signext, i32, ptr, ...)',
-            'declare i32 @func_801462B0(i16 signext, i16 signext, i32, ptr)',
+            'declare void @DuelEffect_DispatchRequest(i16 signext, i16 signext, i32, ptr)',
+            'declare void @DuelEffect_DispatchRequest(i32, i32, i64, ptr)',
+            'declare void @DuelEffect_DispatchRequest(i32, i32, ptr, ptr, ...)',
+            'declare i32 @DuelEffect_DispatchRequest(i32, i32, ptr, ptr)',
         ):
             with self.subTest(declaration=declaration):
                 with self.assertRaisesRegex(ValueError, 'Unsupported direct overlay entry signature'):
-                    validate_declaration('func_801462B0', declaration)
+                    validate_declaration('DuelEffect_DispatchRequest', declaration)
 
     def test_overlay_special_abi_attributes_rejected(self):
         with self.assertRaisesRegex(ValueError, 'Unsupported native ABI attributes.*argument 3 byval'):
-            validate_declaration('func_801462B0',
-                'declare void @func_801462B0(i16 signext, i16 signext, i32, ptr byval(i32))')
+            validate_declaration('DuelEffect_DispatchRequest',
+                'declare void @DuelEffect_DispatchRequest(i32, i32, ptr, ptr byval(i32))')
 
 
 class NativeABITests(unittest.TestCase):

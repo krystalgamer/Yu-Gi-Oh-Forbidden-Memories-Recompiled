@@ -2008,9 +2008,9 @@ decorative backdrop is affected, and only in that one screen.
 How it is done: the three retail call sites each ask one place
 (`src/pc/cards/card_layout.c`'s `CardLayout_Get`/`CardLayout_FullBleed`/
 `CardLayout_IsSpell`) for an element's place instead of carrying a mod's
-logic themselves -- `src/game/func_80028B08.c` (title, stats, stars,
-attribute, art, frame), `src/game/func_800283F4.c` (the description box,
-always left visible today) and `src/game/duel_effect_resource_setup.c`'s
+logic themselves -- `src/game/card_preview.c` (`CardLayout_*`: title, stats, stars,
+attribute, art, frame), `src/game/duel_effect_states.c` (`DuelEffect_UpdateCardViewerState`: the description box,
+always left visible today) and `src/game/card_preview.c`'s
 `func_800291E0` (the frame's own list membership). Each of the first two
 call `CardLayout_SetCard` with the card it is about to draw before asking
 for anything else -- its frame kind is `Cards_FrameColor` if a mod gave the
@@ -3193,6 +3193,15 @@ releases' own mods are run in each new release before it goes out
 ([pc-release.md](pc-release.md)). A mod that uses something newer sets
 `min_api`, and checks `host->api` as `modapi.h` describes.
 
+When the decomp renames or folds a name a release lent (the sync with
+upstream, #520, did so for about 1,400), the old name stays lent:
+`config/pc/released_exports.txt` lists each one, made by retail address,
+as an alias of the symbol now at that address or pinned there. The build
+fails if an alias's symbol is gone, and `check_mod_abi.py` holds an alias
+to its symbol's declaration. Names still lent by their own name that no
+header declares any more are declared in `pc/mods/released_names.h`. New
+mods use the current names.
+
 ## What a mod may and may not do
 
 The host table has no network call in it, and no way to name a file outside
@@ -3492,3 +3501,9 @@ gives the 16 BGR555 entries instead, for code that puts them somewhere itself.
 
 The ramps are made as the game starts, from the disc's white ramp, so turning
 a mod with `palette_ramps` on or off, or changing them, takes a restart.
+
+## Old header paths still work
+
+The game's headers were merged and renamed over time, so a header a released SDK had (v0.1.2 to v0.3.1-preview.3) may no longer exist here under that name. The SDK keeps every old path as a small compatibility header: it includes the header that declares what the old one declared, so `#include "game/duel_rewards.h"` still compiles even where `Duel_SelectCardDrop` now lives in `game/duel_scene.h`.
+
+What it does not bring back: a renamed struct member, or a type that changed shape, so a source that names one still has to change; and the 9 old headers whose names no current header declares are empty (they compile, and declare nothing). Move a mod to the current header when you touch it: the old paths are there so that old sources keep building, not to be used by new code.

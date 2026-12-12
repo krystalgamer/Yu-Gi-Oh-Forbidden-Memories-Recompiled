@@ -40,7 +40,7 @@ static const int own_reach[UI_ELEMENTS] = {32 + 8, 32 + 8, 28, 0, 0, 0};
 static const int own_size[UI_ELEMENTS][2] = {{64, 20}, {64, 20}, {56, 24}, {320, 72}, {16, 16}, {64, 64}};
 
 /* The card bar's parts where the game draws them in its text box (strings
- * 0x50 to 0x55, func_80023144; duel_effect_command.c lays them out): the
+ * 0x50 to 0x55, DuelField_CreateCardInfoTextBox; duel_effect_command.c lays them out): the
  * name's 8 x 12 letters from 0 (drawn 2 down), at most 28 of them (24 for
  * a monster's); the sword, then the four ATK digits from 203 (8 x 8), the
  * shield and DEF a row down; the type's icon at 237; the stars' at 255 and

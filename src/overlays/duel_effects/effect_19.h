@@ -2,18 +2,16 @@
 #define MEMORIES_DECOMP_DUEL_EFFECT_19_H
 
 #include "../../types.h"
-#include "../../game/duel_effect_request.h"
-#include "../../game/func_80058E1C.h"
-#include "../../game/model_state_setters.h"
+#include "../../game/duel_effect_object_pool.h"
+#include "../../game/model_slot_getters.h"
+#include "../../game/model_scene_runtime.h"
 #include "../../psyq/string.h"
-#include "utility_helpers.h"
+#include "effect_geometry.h"
 #include "packet_helpers.h"
 #include "drawing_tail.h"
-#include "layered_drawing.h"
+#include "effect_drawing.h"
 #include "drawing_helpers.h"
 #include "color_helpers.h"
-#define D_8009B264_VISIBLE
-#include "../../unmatched.h"
 
 typedef struct {
     SVECTOR rotations[64];
@@ -28,9 +26,5 @@ typedef struct {
     u16 spawned;
     CVECTOR color;
 } DuelEffect19Work;
-
-extern VECTOR D_801461C8;
-
-void func_80153ADC(void *buffer, s32 phase);
 
 #endif

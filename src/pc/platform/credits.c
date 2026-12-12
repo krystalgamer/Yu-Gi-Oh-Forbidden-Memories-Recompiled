@@ -18,9 +18,9 @@
 #include "platform.h"
 #include <stdio.h>
 
-extern unsigned char D_8009B26C; /* main_mode_state.h: the active mode, 0x80 once it runs */
-extern unsigned char D_8009B26E; /* Main_RunCredits: its phase, 0x80 once the phase started */
-extern signed char D_8009AF9A;   /* -2 once the credits presentation is complete */
+extern unsigned char gMain_bActiveModeState; /* main_mode_state.h: the active mode, 0x80 once it runs */
+extern unsigned char gMain_bModeRunnerStep; /* Main_RunCredits: its phase, 0x80 once the phase started */
+extern signed char gModel_bPresentationPhase;   /* -2 once the credits presentation is complete */
 
 #define MAIN_MODE_MENU 8
 #define MAIN_MODE_CREDITS 15
@@ -30,8 +30,8 @@ extern signed char D_8009AF9A;   /* -2 once the credits presentation is complete
 void Credits_Frame(void)
 {
     static unsigned held;
-    if ((D_8009B26C & 0x9F) != (0x80 | MAIN_MODE_CREDITS) ||
-        (D_8009B26E & 0x8F) != (0x80 | CREDITS_PHASE_SCENE) || D_8009AF9A != -2) {
+    if ((gMain_bActiveModeState & 0x9F) != (0x80 | MAIN_MODE_CREDITS) ||
+        (gMain_bModeRunnerStep & 0x8F) != (0x80 | CREDITS_PHASE_SCENE) || gModel_bPresentationPhase != -2) {
         held = 0;
         return;
     }
@@ -40,5 +40,5 @@ void Credits_Frame(void)
     fprintf(stderr, "memories-pc: the credits are over; restarting the game\n");
     Platform_RestartGame();
     fprintf(stderr, "memories-pc: the restart failed; back to the title screen instead\n");
-    D_8009B26C = MAIN_MODE_MENU;
+    gMain_bActiveModeState = MAIN_MODE_MENU;
 }

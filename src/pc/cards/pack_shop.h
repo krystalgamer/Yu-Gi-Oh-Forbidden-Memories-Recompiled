@@ -44,7 +44,7 @@ const unsigned char *PackShop_Text(int id);
  * ends it; NULL for a stream that is not this module's. */
 unsigned char *PackShop_Retarget(const unsigned char *cursor);
 
-/* "image_style": "full" (notes/card-packs.md). func_80028B08, which draws the
+/* "image_style": "full" (notes/card-packs.md). CardPreview_DrawDetailPanel, which draws the
  * card view's art and plates: while the big card shows such a pack, 1 and
  * its picture, drawn at (x, y) of the card's frame, width x height texels
  * from (u, v) of 8-bit page `tpage` through the palette at VRAM (clut_x,

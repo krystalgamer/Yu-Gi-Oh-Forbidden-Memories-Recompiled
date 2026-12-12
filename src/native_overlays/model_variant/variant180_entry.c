@@ -1,7 +1,7 @@
 #include "../model_gate_names.h"
 #include "../../types.h"
 #include "variant180_entry.h"
-#include "../../game/screen_projection.h"
+#include "../../game/model_slot_support.h"
 
 /* The entry draws expanding, fading rings at this slot, a screen flash, and
  * then pairs of rays that grow upwards around the other slot. A negative
@@ -34,8 +34,8 @@ s32 func_8013B004(u8 *context, s32 command)
     direction = Model_GetActiveSlotIndex() * 2 - 1;
     if (command >= 0) {
         config = work->config = &D_8013BC94[command];
-        Model_CopySlotPosition(Model_GetActiveSlotIndex(), (u16 *)&work->origin);
-        Model_CopySlotPosition(Model_GetActiveSlotIndex() ^ 1, (u16 *)&work->opponent);
+        Model_CopySlotPosition(Model_GetActiveSlotIndex(), (SVECTOR *)&work->origin);
+        Model_CopySlotPosition(Model_GetActiveSlotIndex() ^ 1, (SVECTOR *)&work->opponent);
         point = work->ring;
         for (i = 0; i < 33; point++, i++) {
             angle = i << 7;
@@ -69,7 +69,7 @@ s32 func_8013B004(u8 *context, s32 command)
         return 0;
     }
     config = work->config;
-    ot = func_80058F10();
+    ot = Graphics_GetDefaultOrderingTable();
     base = *(MATRIX *)Model_GetLightSourceMatrix();
     PushMatrix();
     SetPolyFT4(&quad);

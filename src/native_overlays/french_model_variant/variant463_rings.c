@@ -23,7 +23,7 @@ void func_8013E7D4(u8 *context)
     s32 size;
     s32 depth;
 
-    ot = func_80058F10();
+    ot = Graphics_GetDefaultOrderingTable();
     red = 128;
     green = 128;
     blue = 128;

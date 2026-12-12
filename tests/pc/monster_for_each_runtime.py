@@ -78,7 +78,7 @@ EFFECTS = {
     IMP: [{"when": "summon", "do": "heal", "amount": 100, "for_each": {"whose": "all", "type": "Dragon"}}],
 }
 RECORD_SIZE = 0x1C
-INFO_STATS = 0x801D5608     # D_801D5608[0].card_stats: the info panel's ATK and DEF (s32 each)
+INFO_STATS = 0x801D5608     # gText_StagedValues[0].card_stats: the info panel's ATK and DEF (s32 each)
 
 
 def write_mod(mods: Path) -> dict:
@@ -151,7 +151,7 @@ class Run:
     def records(self, lifted: dict[int, int] | None = None) -> list[dict | None]:
         """The 30 duel records (duel_card.h DuelCardRecord), None empty;
         `lifted` gives records their flags while a battle holds them."""
-        data = self.game.peek("D_801A7AD8", 30 * RECORD_SIZE)
+        data = self.game.peek("gDuel_aCardRecords", 30 * RECORD_SIZE)
         out = []
         for index in range(30):
             card, attack, defense, modifier, terrain, flags, _, _, defense_modifier = struct.unpack_from(
@@ -201,7 +201,7 @@ class Run:
 
     def where(self, record: int) -> tuple[int, int]:
         """The field cursor's row and column for a record, as the player sees it."""
-        grid = self.game.peek("D_800907D8", 20)
+        grid = self.game.peek("gDuel_abFieldGridCardRecordIndices", 20)
         at = grid.index(record)
         return at // 5, at % 5
 
@@ -269,7 +269,7 @@ class Run:
         g.duel_ready(before_deal=deal)
         if life:
             for side in range(2):
-                g.poke(g.address("D_800E9FF0") + 0x20 * side + 0x12, struct.pack("<hH", life, life))
+                g.poke(g.address("gDuel_aSideStates") + 0x20 * side + 0x12, struct.pack("<hH", life, life))
 
     def hand(self, side: int = 0) -> list[int | None]:
         return [c and c["id"] for c in self.game.duel()[side]["hand"]]
@@ -362,7 +362,7 @@ class Run:
 
     def cpu_turn(self) -> int:
         """End the player's turn and watch the CPU's: each battle it starts
-        (DUEL_PHASES battle, its two cards' records in D_800E9EF0's objects
+        (DUEL_PHASES battle, its two cards' records in gDisplayObject_apWorkSlots's objects
         at +0x6A) is worked out from the counted stats at its start and
         checked against the LP after it. The battles seen."""
         g = self.game
@@ -370,21 +370,21 @@ class Run:
         g.press_until(lambda g: g.turn() != 0 or g.duel_over(), "start", every=60, timeout=1200,
                       what="the end of the turn")
         start, pending, seen = g.vblank, None, 0
-        objects = g.address("D_800E9EF0")
+        objects = g.address("gDisplayObject_apWorkSlots")
         while not (g.duel_over() or (g.turn() == 0 and g.phase() == DUEL_PHASES["hand"])):
             if g.vblank - start > 30000:
                 raise TimeoutError("the CPU's turn did not end")
             if g.phase() == DUEL_PHASES["battle"] and pending is None:
                 # The two are lifted off the field for the battle: their
-                # flags wait in D_8009B178 (the defender's, the attacker's).
+                # flags wait in gDuel_awSavedRecordFlags (the defender's, the attacker's).
                 attacker, defender = g.u32(objects), g.u32(objects + 4)
-                saved = struct.unpack("<HH", g.peek("D_8009B178", 4))
+                saved = struct.unpack("<HH", g.peek("gDuel_awSavedRecordFlags", 4))
                 lifted = {g.u8(attacker + 0x6A): saved[0]} if attacker else {}
                 if defender:
                     lifted[g.u8(defender + 0x6A)] = saved[1]
                 records = self.records(lifted)
-                # Their stat modifiers wait in D_8009B170 (the stars' 500 climbs on the card).
-                for (record, _), modifier in zip(lifted.items(), struct.unpack("<hh", g.peek("D_8009B170", 4))):
+                # Their stat modifiers wait in gDuel_awSavedStatModifiers (the stars' 500 climbs on the card).
+                for (record, _), modifier in zip(lifted.items(), struct.unpack("<hh", g.peek("gDuel_awSavedStatModifiers", 4))):
                     if records[record]:
                         records[record]["modifier"] = modifier
                 a = records[g.u8(attacker + 0x6A)] if attacker else None

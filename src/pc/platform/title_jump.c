@@ -4,11 +4,11 @@
  *
  * Retail already has one: when a campaign loss is over, Main_RunGameOver
  * (src/game/main_mode_runners.c) fades the music and the screen out, asks
- * for the title menu (D_8009B268 = 1, D_8009B26D = 0, mode 8) and longjmps
+ * for the title menu (D_8009B268 = 1, gMain_bRequestedMenuID = 0, mode 8) and longjmps
  * to the point Main_Init set up after the boot sequence
  * (src/game/main_init.c), which resets the frontend runtime, loads the main
  * menu package and runs the title. The debug menu's exit (DebugMenu_Exit)
- * does the same with DisplayObject_Reset and func_80035A64 first.
+ * does the same with DisplayObject_Reset and DuelEffect_ResetState first.
  *
  * A request is only taken between two mode runners, from the Main_Loop in
  * src/game/main_loop.c: no runner is half way through a step and no
@@ -25,10 +25,10 @@
  * src/pc/overrides/title_jump.c): retail never leaves them but by a reset,
  * and their presentation takes over what only the boot before Main_Init's
  * setjmp sets up. Its first step moves the music buffer into its own area
- * (SD_SetMusicTrackBuffer(D_80010034)) and only its last step puts it back,
+ * (SD_SetMusicTrackBuffer(gModel_pCreditsMusicTrackBuffer)) and only its last step puts it back,
  * so a jump in between left the sound driver's VAB header in memory the
  * next screens load over: the first Free Duel after it crashed in
- * func_8004ADE8. It also uploads over resident VRAM palettes the boot
+ * SD_KeyOnSecondaryNote. It also uploads over resident VRAM palettes the boot
  * uploaded once (y 240-248 from x 512, y 248 from x 0, x 480-511 from y 256),
  * and the Build Deck trunk came out green. The game starts again instead,
  * with the settings file and the saves as they are.

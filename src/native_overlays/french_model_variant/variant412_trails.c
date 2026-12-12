@@ -32,7 +32,7 @@ void func_8013BB98(u8 *ctx)
 
     work = ctx;
     trail = (Variant412Trail *)work;
-    ot = func_80058F10();
+    ot = Graphics_GetDefaultOrderingTable();
     ratan2(MODEL_VARIANT_HALF(work, 0x1AEA), MODEL_VARIANT_HALF(work, 0x1AE8));
     rotation.vx = 0;
     rotation.vy = 0;
@@ -136,7 +136,7 @@ void func_8013BB98(u8 *ctx)
             setRGB2(quad, outer[i + 1][j].r, outer[i + 1][j].g, outer[i + 1][j].b);
             setRGB3(quad, outer[i + 1][j + 1].r, outer[i + 1][j + 1].g, outer[i + 1][j + 1].b);
             if (depth >= 0 && flag >= 0) {
-                func_8005B260((u32 *)quad, ot, (u16)depth, 1);
+                Graphics_SubmitDrawModePacket((u32 *)quad, ot, (u16)depth, 1);
             }
         }
     }

@@ -40,7 +40,7 @@ MONSTER_TYPES = ('dragon', 'spellcaster', 'zombie', 'warrior', 'beast_warrior', 
 # The Guardian Stars in the game's own numbering (gCard star fields, 1-10).
 GUARDIAN_STARS = ('mars', 'jupiter', 'saturn', 'uranus', 'pluto', 'neptune', 'mercury', 'sun', 'moon', 'venus')
 # The Build Deck sort orders, named by the mode each icon selects.
-# D_80090DD8 (src/game/card_type_icon_table.c) is pairs of (icon, sort mode),
+# gCardList_SortIconTable (src/game/card_type_icon_table.c) is pairs of (icon, sort mode),
 # and the icon byte is the sheet cell itself: (y / 16) << 4 | (x - 128) / 8,
 # which holds for all eight. So the cell order below is the modes
 # 8, 1, 2, 3, 4, 5, 6, 9, and card_list_sort.c says what each mode does:

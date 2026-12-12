@@ -22,7 +22,7 @@ void func_8013D3E8(u8 *context)
     s32 flags;
     s32 dx, dy;
 
-    ot = func_80058F10();
+    ot = Graphics_GetDefaultOrderingTable();
     axis_angle = ratan2(state->direction_b[2], state->direction_b[0]) + 3072;
     ratan2(state->direction_b[1], state->direction_b[0]);
     tilt = ratan2(state->direction[2], state->direction[1]) + 1024;
@@ -98,7 +98,7 @@ void func_8013D3E8(u8 *context)
             setRGB1(triangle, 255, 0, 255);
             setRGB2(triangle, 128, 128, 128);
             if (ray->depth[j] > 0) {
-                func_8005B260((u32 *)triangle, ot, (u16)ray->depth[j], 1);
+                Graphics_SubmitDrawModePacket((u32 *)triangle, ot, (u16)ray->depth[j], 1);
             }
         }
     }

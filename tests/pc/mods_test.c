@@ -72,9 +72,9 @@ int Memories_DiscFileStart(const char *path)
 static char exported_function[16];
 static int exported_variable = 42;
 const MemoriesModExport Memories_ModExports[] = {
-    {"D_80010000", (void *)0x80010000u},
     {"Duel_DrawFieldCards", exported_function},
     {"gDuel_wSceneStateFlags", &exported_variable},
+    {"gRuntime_pSharedWorkBase", (void *)0x80010000u},
 };
 const unsigned Memories_ModExportCount = sizeof(Memories_ModExports) / sizeof(Memories_ModExports[0]);
 
@@ -175,7 +175,7 @@ int main(void)
     assert(!Paths_Contained("art\\monster.tim") && !Paths_Contained("C:/art"));
 
     /* The names a code mod binds to. */
-    assert(Mods_Lookup("D_80010000") == (void *)0x80010000u);
+    assert(Mods_Lookup("gRuntime_pSharedWorkBase") == (void *)0x80010000u);
     assert(Mods_Lookup("Duel_DrawFieldCards") == exported_function);
     assert(Mods_Lookup("gDuel_wSceneStateFlags") == &exported_variable);
     assert(!Mods_Lookup("Duel_DrawFieldCard") && !Mods_Lookup("") && !Mods_Lookup(NULL));

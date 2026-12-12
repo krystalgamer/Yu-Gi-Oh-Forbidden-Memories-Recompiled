@@ -51,7 +51,7 @@ def run(executable, out):
                 assert any(game.field()[1]), "opponent must have a monster for Raigeki"
             # Healing must have room to work; use the normal side-state LP.
             if behavior == "heal":
-                game.poke(game.address("D_800E9FF0") + 0x12, struct.pack("<HH", 5000, 5000))
+                game.poke(game.address("gDuel_aSideStates") + 0x12, struct.pack("<HH", 5000, 5000))
             before = game.duel()
             slot = next(i for i, c in enumerate(before[0]["hand"]) if c and c["id"] == card)
             # Magic starts face up; the helper's right press would set it.

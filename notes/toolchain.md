@@ -77,13 +77,14 @@ Compiler assembly is normalized with:
 maspsx --aspsx-version=2.81 --expand-div -G8
 ```
 
-`gcc_2_8_1_g8_no_sched1` adds only `-fno-schedule-insns` to the base G8
-profile, leaving post-allocation scheduling and both G8 thresholds unchanged.
-`Text_ExtendGlyphCode` (`0x80037D2C`) uses it to preserve the selector-load
-then glyph-code-load order without register pins or assembly barriers.
-Its glyph-code accesses are volatile so the completed code is published before
-the existing volatile completion flag. This is a measured match for that
-function, not evidence that every game object disabled first-pass scheduling.
+`Text_ExtendGlyphCode` (`0x80037D2C`) once needed `-fno-schedule-insns` to
+keep its selector load ahead of the glyph-code load. Writing the update as one
+expression, `*code = ((*code - limit) << 8) | *owner->streams[index]++`, gives
+the same order with first-pass scheduling enabled, so it builds under the
+ordinary `gcc_2_8_1_g8_comm` profile, and identically at
+`gcc_2_8_1_g8_split_comm`, the profile of `src/game/duel_effect_text.c` it
+now belongs to. Its glyph-code accesses are volatile so
+the completed code is published before the existing volatile completion flag.
 
 `make compiler-281` builds a native host executable; on a 64-bit host without
 32-bit multilib headers and libraries, that produces a 64-bit compiler.
@@ -98,14 +99,13 @@ compiler selection still requires comparison with genuine Psy-Q 4.6 tools.
 the explicit flags above and maspsx emits its exact 64-byte instruction
 sequence, and the complete PS-X EXE retains the target SHA-256.
 
-`gcc_2_8_1_g0_split_no_cse_follow_jumps` adds only
-`-fno-cse-follow-jumps` to the existing G0 split-address profile.
-`func_80059700` uses it to retain the positive-magnitude copies across its
-state dispatch without register pins. Split addressing alone removes those
-copies; the no-CSE-follow-jumps profile without split addressing keeps them
-but changes the address/register setup. Both compiler and assembler remain
-at G0. This is a measured requirement for that source, not a project-wide
-compiler rule.
+The retired `gcc_2_8_1_g0_split_no_cse_follow_jumps` profile added only
+`-fno-cse-follow-jumps` to the G0 split-address profile.
+`Model_SetSlotPlaybackDirection` once used it to retain the positive-magnitude
+copies across a goto-based state dispatch; written as a `switch` whose arms
+assign `double_speed` and `-double_speed`, the same copies come out at the
+ordinary `gcc_2_8_1_g8_split` profile. Its last users, the variant 431 sheet
+renderers, also match without it, so the profile was removed.
 
 ## Original CC1PSX default options
 
@@ -290,6 +290,13 @@ partial functions whose target code provides specific evidence:
 | `gcc_2_8_1_cc_g8_as_g0` | Compiler small-data threshold 8, assembler threshold 0 |
 | `gcc_2_8_1_cc_g0_as_g8` | Compiler small-data threshold 0, assembler threshold 8 |
 | `gcc_2_8_1_g*_no_split` | Explicit `-mgas -mno-split-addresses` |
+
+No committed matching source uses `gcc_2_8_1_o1_g0` any more:
+`DuelEffect_InitEntry` (US `0x80035AF0`), its last user, matched there only
+because `-O1` skips the first scheduling pass, which otherwise sinks the
+flags OR to its store. Wrapping the glyph and line advance stores in
+`do { } while (0)` puts loop notes, a scheduling barrier, between the OR and
+the stores, and the function now matches at `gcc_2_8_1_g8_split`.
 
 These are not new defaults and do not change the Psy-Q 4.6 or ASPSX 2.81
 selection. Use one only when instruction scheduling or relocation shape points

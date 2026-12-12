@@ -17,9 +17,11 @@ def main():
     out = ROOT / "tmp/duel-rules-guest"
     out.mkdir(parents=True, exist_ok=True)
     units = []
+    # Upstream folds the ritual check, the trap resolution and the stat
+    # calculation into duel_effect_object_pool.c and duel_scene.c (#520).
     for source, names in [
         (
-            "duel_check_ritual",
+            "duel_effect_object_pool",
             {
                 "Duel_CheckRitual", "disc_recipe", "printed_attack", "printed_defense", "meets",
                 "specificity", "remember_field", "field_objects", "fill_out", "candidate_id",
@@ -27,10 +29,10 @@ def main():
             },
         ),
         (
-            "duel_trap_resolution",
-            {"Duel_SelectAttackTrap", "select_custom_attack_trap", "resolve_replacement_attack_trap"},
+            "duel_scene",
+            {"Duel_SelectAttackTrap", "select_custom_attack_trap", "resolve_replacement_attack_trap",
+             "Duel_CalcCardStats"},
         ),
-        ("duel_calc_card_stats", {"Duel_CalcCardStats"}),
     ]:
         raw = read_guest_source(ROOT / f"src/game/{source}.c", out)
         ir = out / (source + ".ll")

@@ -1,0 +1,35 @@
+rand = 0x8008E3B0;
+ScaleMatrix = 0x80086260;
+GsSetLsMatrix = 0x800841C0;
+RotAverage3 = 0x80086640;
+Graphics_SubmitDrawModePacket = 0x8004CFF8;
+RotAverage4 = 0x800866A0;
+GsSortPoly = 0x80082F10;
+RotTrans = 0x80086560;
+RotMatrix = 0x80086920;
+MulMatrix2 = 0x80086070;
+gModel_dwFogBaseColor = 0x8009B1F0;
+RotTransPers = 0x800864D0;
+GsSortGLine = 0x80082D20;
+ccos = 0x80085510;
+csin = 0x800857A0;
+SetGeomOffset = 0x800864A0;
+memset = 0x8008E1F0;
+Model_GetFrameStep = 0x8005BC4C;
+Model_SetFrameStepOverride = 0x8005C91C;
+PushMatrix = 0x80085DC0;
+PopMatrix = 0x80085E64;
+gDuelEffect_bRequestFinished = 0x8009B151;
+gDuelEffect_pActiveRequest = 0x8009B154;
+Model_GetLightSourceMatrix = 0x8005C050;
+gRuntime_pSharedWorkBase = 0x80010000;
+Duel_CollectFieldRowCardObjects = 0x8002C704;
+Duel_CollectMatchingFieldCardObjects = 0x8002C780;
+SD_SEPlayFull = 0x8003F5C0;
+printf = 0x8008E720;
+GsSortLine = 0x80082BA0;
+ratan2 = 0x80088590;
+Duel_CheckRitual = 0x8002C5B4;
+DisplayObject_CopyWorkSlots = 0x8002C930;
+
+

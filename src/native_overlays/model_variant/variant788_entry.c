@@ -59,7 +59,7 @@ s32 func_8013B004(u8 *context, s32 command)
     direction = slot * 2 - 1;
     if (command >= 0) {
         work->config = &D_8013D3FC[command];
-        Model_CopySlotPosition(slot ^ 1, (u16 *)&work->position);
+        Model_CopySlotPosition(slot ^ 1, (SVECTOR *)&work->position);
         work->position.vy = 0;
         work->radius = work->config->radius;
         for (i = 0; i < work->config->line_count; i++) {
@@ -124,7 +124,7 @@ s32 func_8013B004(u8 *context, s32 command)
         work->box[2] = work->config->colors[0][2];
         return 0;
     }
-    ot = func_80058F10();
+    ot = Graphics_GetDefaultOrderingTable();
     step = Model_GetFrameStep();
     Model_SetFrameStepOverride(1);
     if (work->elapsed < work->config->start) {

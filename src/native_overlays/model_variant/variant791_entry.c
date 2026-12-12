@@ -128,7 +128,7 @@ s32 func_8013B004(u8 *context, s32 command)
         return 0;
     }
 
-    ot = func_80058F10();
+    ot = Graphics_GetDefaultOrderingTable();
     step = Model_GetFrameStep();
     Model_SetFrameStepOverride(1);
     if (work->elapsed < work->config->start) {
@@ -168,7 +168,7 @@ s32 func_8013B004(u8 *context, s32 command)
             for (j = 0; j < 32; j++) {
                 setVector(&work->trail[i][j], m.t[0], m.t[1], m.t[2]);
             }
-            Model_CopySlotPosition(slot ^ 1, (u16 *)&pos);
+            Model_CopySlotPosition(slot ^ 1, (SVECTOR *)&pos);
             Model_GetSlotDimensionsWithMinimums(slot ^ 1, (ModelEffectAdjustment *)&rot);
             pos.vx += RANDOM_SPREAD(rot.vx / 2);
             pos.vy += RANDOM_SPREAD(rot.vy / 2);
@@ -192,7 +192,7 @@ s32 func_8013B004(u8 *context, s32 command)
             for (j = 0; j < 32; j++) {
                 setVector(&work->trail[i][j], m.t[0], m.t[1], m.t[2]);
             }
-            Model_CopySlotPosition(slot ^ 1, (u16 *)&pos);
+            Model_CopySlotPosition(slot ^ 1, (SVECTOR *)&pos);
             pos.vx += RANDOM_SPREAD(work->config->second_spread);
             pos.vy = 0;
             pos.vz += RANDOM_SPREAD(work->config->second_spread);

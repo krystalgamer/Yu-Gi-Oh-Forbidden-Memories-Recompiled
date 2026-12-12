@@ -2,19 +2,16 @@
 #define MEMORIES_DECOMP_MODEL_VARIANT667_ENTRY_H
 
 #include "../../types.h"
-#include "../../game/model_graphics_state.h"
-#include "../../game/model_slot_data.h"
-#include "../../game/model_slot_queries.h"
+#include "../../game/model_slot_getters.h"
+#include "../../game/model_slot_support.h"
 #include "../../game/model_texture_upload.h"
 #include "../../game/model_update_view_metrics.h"
-#include "../../game/model_get_frame_step.h"
 #include "../../game/camera_view.h"
 #include "../../game/graphics_packet_submission.h"
 #include "../../psyq/libhmd.h"
 #include "../../psyq/sdk_internal.h"
 #include "../../psyq/string.h"
 
-#include "../../game/model_copy_slot_position.h"
 
 /* One 0xC-byte command row: the start delay, the quad and dome sizes, then
  * the ribbon colour and the sprite colour. */
@@ -78,7 +75,7 @@ typedef struct {
     s16 unknown_00, yaw, pitch, unknown_06;
 } Model667ViewSnapshot;
 
-extern MATRIX D_800FE168;
+extern MATRIX GsIDMATRIX;
 extern GsIMAGE D_8013DE14[3];
 extern Model667Command D_8013DE68[];
 

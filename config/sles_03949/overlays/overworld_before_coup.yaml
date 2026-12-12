@@ -1,0 +1,123 @@
+name: german_overworld_before_coup
+sha1: bfc2979e6edc6552b76f2b98c1e1591b59eef47d
+
+options:
+  basename: german_overworld_before_coup
+  base_path: ../../..
+  target_path: tmp/overlays/german_overworld_before_coup/module.bin
+  elf_path: tmp/overlays/german_overworld_before_coup/build/german_overworld_before_coup.elf
+  platform: psx
+  compiler: PSYQ
+  endianness: little
+
+  asm_path: tmp/overlays/german_overworld_before_coup/asm
+  src_path: src
+  build_path: tmp/overlays/german_overworld_before_coup/build
+  asset_path: tmp/overlays/german_overworld_before_coup/assets
+  cache_path: tmp/overlays/german_overworld_before_coup/cache
+  data_path: data
+  nonmatchings_path: nonmatchings
+  matchings_path: matchings
+
+  ld_script_path: tmp/overlays/german_overworld_before_coup/german_overworld_before_coup.ld
+  generated_asm_macros_directory: tmp/overlays/german_overworld_before_coup/include
+  lib_path: tmp/overlays/german_overworld_before_coup/lib
+  o_path: tmp/overlays/german_overworld_before_coup/build
+  o_as_suffix: true
+  undefined_funcs_auto_path: tmp/overlays/german_overworld_before_coup/undefined_funcs_auto.txt
+  undefined_syms_auto_path: tmp/overlays/german_overworld_before_coup/undefined_syms_auto.txt
+
+  symbol_addrs_path:
+    - config/sles_03949/overlays/overworld_symbols.txt
+
+  find_file_boundaries: false
+  check_consecutive_segment_types: false
+  use_legacy_include_asm: false
+  create_asm_dependencies: true
+  ld_dependencies: true
+  extensions_path: tools/splat_extensions
+  subalign: 2
+
+  section_order:
+    - ".text"
+    - ".rodata"
+    - ".data"
+    - ".sdata"
+    - ".sbss"
+    - ".bss"
+
+segments:
+  - name: module_header
+    type: code
+    start: 0x0
+    vram: 0x80168000
+    align: 4
+    subsegments:
+      - [0x0, .data, overlays/overworld/module_header]
+
+  - name: module
+    type: code
+    start: 0x4
+    vram: 0x80168004
+    align: 4
+    subsegments:
+      - [0x4, c, overlays/overworld/set_location]
+
+  - name: location_table
+    type: code
+    start: 0x11A8
+    vram: 0x801691A8
+    align: 4
+    subsegments:
+      - [0x11A8, .data, overlays/overworld/location_table]
+
+  - name: live_state
+    type: code
+    start: 0x15C8
+    vram: 0x801695C8
+    align: 4
+    subsegments:
+      - [0x15C8, bss_commons, overlays/german_overworld_before_coup/set_location_commons]
+
+  - name: live_state_tail
+    type: code
+    start: 0x161C
+    vram: 0x8016961C
+    align: 4
+    subsegments:
+      - [0x161C, data, overlays/german_overworld_before_coup/live_state_tail]
+
+  - name: module_tail
+    type: code
+    start: 0x17D0
+    vram: 0x801697D0
+    align: 4
+    subsegments:
+      - [0x17D0, c, overlays/overworld/alternate_pick_exit]
+      - [0x1A9C, c, overlays/overworld/alternate_location_tick]
+
+  - name: alternate_location_table
+    type: code
+    start: 0x1E54
+    vram: 0x80169E54
+    align: 4
+    subsegments:
+      - [0x1E54, .data, overlays/overworld/alternate_location]
+
+  - name: module_data
+    type: code
+    start: 0x2274
+    vram: 0x8016A274
+    align: 4
+    subsegments:
+      - [0x2274, bss_commons, overlays/german_overworld_before_coup/alternate_location_tick_commons]
+
+  - name: module_data_tail
+    type: code
+    start: 0x22CC
+    vram: 0x8016A2CC
+    align: 4
+    subsegments:
+      - [0x22CC, data, overlays/german_overworld_before_coup/data]
+
+  - [0x3000]

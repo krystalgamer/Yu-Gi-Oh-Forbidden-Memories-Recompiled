@@ -1,0 +1,47 @@
+#ifndef MEMORIES_DECOMP_MODEL_VARIANT659_ENTRY_H
+#define MEMORIES_DECOMP_MODEL_VARIANT659_ENTRY_H
+
+#include "../../types.h"
+#include "model_variant.h"
+#include "../../game/model_slot_getters.h"
+#include "../../game/model_slot_support.h"
+#include "../../game/model_scene_runtime.h"
+#include "../../game/model_texture_upload.h"
+#include "../../game/model_update_view_metrics.h"
+#include "../../game/camera_view.h"
+#include "../../psyq/libhmd.h"
+#include "../../psyq/sdk_internal.h"
+#include "../../psyq/string.h"
+
+/* ModelVariantElement here: an animated flare, a growing ring or a spark. */
+
+typedef struct {
+    ModelVariantEntryHead head;
+    s32 direction;
+    ModelVariantEntryPlacement place;
+    ModelVariantTextureIds textures;
+    u16 unknown_1E;
+    POLY_FT4 sprite;
+    POLY_GT4 strip;
+    SVECTOR corners[4];
+    /* Two rings of nine points: [point][ring]. */
+    SVECTOR inner[9][2];
+    SVECTOR outer[9][2];
+    SVECTOR quad[4];
+    /* Flare cursor, flare timer and, in [4], the finished latch. */
+    u8 flags[5];
+    u8 count, unknown_1E2[2];
+    ModelVariantElement flares[32];
+    ModelVariantElement rings[32];
+    ModelVariantElement sparks[32];
+} Model659State;
+
+extern MATRIX GsIDMATRIX;
+extern GsIMAGE gModelVariant659_aImages[7];
+/* One 0xC-byte command row: the start delay, the size of the rings, then
+ * the flare colour and the ring/spark colour. */
+extern ModelVariantTwoColorCommand gModelVariant659_aConfigs[];
+
+s32 ModelVariant659_HandleRequest(Model659State *context, s32 command);
+
+#endif

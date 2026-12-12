@@ -1,6 +1,6 @@
 #include "../../types.h"
 #include "variant173_entry.h"
-#include "../../game/screen_projection.h"
+#include "../../game/model_slot_support.h"
 
 /* The North American build reports the work size once per setup command. */
 #if defined(VARIANT173_PRINT_WORK_SIZE)
@@ -45,15 +45,15 @@ s32 func_8013B004(u8 *context, s32 command)
             point->vy = time * ccos(j) / 4096;
             point->vz = time * ccos(value) / 4096 * csin(j) / 4096;
         }
-        Model_CopySlotU16Values(Model_GetActiveSlotIndex() ^ 1, (u16 *)&work->center);
+        Model_CopySlotPosition(Model_GetActiveSlotIndex() ^ 1, (SVECTOR *)&work->center);
         work->center.vy = -350;
         if (command < 100) {
             for (i = 0; i < 10; i++) {
-                work->texture[i] = func_80059A50(Model_GetActiveSlotIndex(), 2, &D_8013BEC0[i]);
+                work->texture[i] = ModelTexture_PackPageClutCopy(Model_GetActiveSlotIndex(), 2, &D_8013BEC0[i]);
             }
         } else {
             for (i = 0; i < 10; i++) {
-                work->texture[i] = func_80059A50(Model_GetActiveSlotIndex(), 1, &D_8013BEC0[i]);
+                work->texture[i] = ModelTexture_PackPageClutCopy(Model_GetActiveSlotIndex(), 1, &D_8013BEC0[i]);
             }
         }
         work->elapsed = 0;
@@ -67,7 +67,7 @@ s32 func_8013B004(u8 *context, s32 command)
     }
     config = work->config;
     point = work->positions;
-    ot = func_80058F10();
+    ot = Graphics_GetDefaultOrderingTable();
     base = *(MATRIX *)Model_GetLightSourceMatrix();
     PushMatrix();
     offset = work->offsets;

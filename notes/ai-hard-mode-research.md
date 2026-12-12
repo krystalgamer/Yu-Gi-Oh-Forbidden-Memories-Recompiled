@@ -93,9 +93,9 @@ The next draw phase clears used flags. `MoveCard` only marks the temporary
 AI snapshot, commonly to skip a target during the current decision. It is
 not the deck-swap operation.
 
-Sources: [hand controller](../src/game/duel_scene_hand_actions.c),
-[field controller](../src/game/duel_scene_field_actions.c),
-[VM](../src/game/ai_script_vm.c), [turn eligibility](duel-turn-action-eligibility.md).
+Sources: [hand controller](../src/game/duel_scene.c) (`DuelScene_UpdateHandActions`),
+[field controller](../src/game/duel_scene.c) (`DuelScene_UpdateFieldActions`),
+[VM](../src/game/ai_script.c) (`AiScript_Run`), [turn eligibility](duel-turn-action-eligibility.md).
 
 ## 2. Card swapping is real, and its limits are known
 
@@ -111,7 +111,7 @@ cards. Early villagers use 5; Seto uses 10; Pegasus uses 16; late bosses use
 desired card from the opponent's weighted card pool.
 
 The previously unresolved execution step is in
-[`func_8001BAF0`](../src/game/func_8001B938.c):
+[`Duel_ApplyAiHandSelection`](../src/game/duel_scene.c) (retail `func_8001BAF0`):
 
 1. Copy the five current hand indices to temporary availability markers.
 2. Reserve any actual hand cards already selected for the play.
@@ -132,10 +132,10 @@ not simply send the cursor out of bounds, as the upstream note had left open.
 The actual swap is established by source; no late-game swap animation was
 newly traced during this investigation.
 
-Sources: [snapshot exporter](../src/game/func_80027DF8.c),
-[hand range](../src/game/ai_script_control_flow.c),
-[window lookup](../src/game/ai_get_hand_size.c),
-[opponent parameters](../src/game/ai_opponent_data.c).
+Sources: [snapshot exporter](../src/game/duel_scene.c) (`Ai_ExportSideSnapshot`),
+[hand range](../src/game/ai_script.c) (`Ai_GetCardRange`),
+[window lookup](../src/game/ai_script.c) (`Ai_GetHandSearchCount`),
+[opponent parameters](../src/game/ai_script.c) (`gDuel_aOpponentData`).
 
 ## 3. Hand decision priorities
 
@@ -299,10 +299,10 @@ Important details hidden by a simple "depth + 1" description:
   storage or exceed what can be executed, and increases uninterruptible
   search time. Use an explicit bounded planner for deeper searches.
 
-Sources: [fusion search](../src/game/ai_fusion.c),
-[base-power evaluation](../src/game/ai_script_calc_card_power.c),
-[winning attacker](../src/game/ai_script_find_killer.c),
-[equip/fusion checks](../src/game/duel_card_checks.c).
+Sources: [fusion search](../src/game/ai_script.c) (`AiScript_FindBestCombo`),
+[base-power evaluation](../src/game/ai_script.c) (`AiScript_CalcCardPower`),
+[winning attacker](../src/game/ai_script.c) (`AiScript_FindKiller`),
+[equip/fusion checks](../src/game/duel_scene.c) (`Duel_CheckEquip`, `Duel_CheckFusion`).
 
 ## 6. Parameters and opponent personalities
 

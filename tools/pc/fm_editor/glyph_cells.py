@@ -14,7 +14,7 @@ glyphs.c built on its own, on the retail font, character for character):
 * retail: the letters, digits and the punctuation the executable's glyph
   table has (! " # $ % & ' ( ) * + , - . / : < > ? and « » · ♀ ♂ ⊂ ⊃ α ← →,
   ‘ ’ “ ” − – — and a no-break space standing for theirs), from the font
-  page as func_80035E20 finds them: « and » are < and >, α its own cell,
+  page as TextBox_DrawEntries finds them: « and » are < and >, α its own cell,
   and · ♀ ♂ ⊂ ⊃ ← → the small font's "no glyph" box. ; and = are no retail
   glyphs (the table lacks them) and come from a font as other characters do.
 * accented letters (accents.inc and the extra list: ¿ ¡ ı ø Ø ł Ł đ Đ ħ Ħ):
@@ -139,7 +139,7 @@ LETTERS = {
 # --- the retail glyphs ----------------------------------------------------------
 
 # The US executable's glyph table (0x801D9000) past its letters and digits:
-# the characters it has, and where func_80035E20 draws those card_text's
+# the characters it has, and where TextBox_DrawEntries draws those card_text's
 # _cell_uv does not know in the small font.
 RETAIL_PUNCTUATION = "!\"#$%&'()*+,-./:<>?"
 RETAIL_OTHER = {"«": "<", "»": ">", "α": (0x68, 0x3C), "·": (0, 0x30), "♀": (0, 0x30),

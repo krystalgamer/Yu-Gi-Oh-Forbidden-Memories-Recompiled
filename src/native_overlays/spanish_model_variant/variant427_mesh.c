@@ -20,7 +20,7 @@ void func_8013BFB4(u8 *context)
     s32 size;
     s32 depth;
 
-    ot = func_80058F10();
+    ot = Graphics_GetDefaultOrderingTable();
     for (i = 0; i < 3; i++, mesh++, companion++) {
         if (!(state->frame & 1)) {
             size = mesh->size + state->size / 32;
@@ -76,7 +76,7 @@ void func_8013BFB4(u8 *context)
                                      (PSXLONG *)&polygon->x2, (PSXLONG *)&polygon->x3,
                                      &interpolation, &flag);
                 if (companion->progress >= 1024 && depth >= 0 && flag >= 0) {
-                    func_8005B260((u32 *)polygon, ot, (u16)depth, 1);
+                    Graphics_SubmitDrawModePacket((u32 *)polygon, ot, (u16)depth, 1);
                 }
             }
         }

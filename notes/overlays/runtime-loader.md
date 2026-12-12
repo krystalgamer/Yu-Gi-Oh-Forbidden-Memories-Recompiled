@@ -76,15 +76,13 @@ The BSS layout is:
 `File_ActivateTransfer` copies the complete secondary descriptor into the
 primary descriptor before publishing the primary-active state.
 
-Its raw `FileTransferDescriptorWords` assignment retains
-`FILE_TRANSFER_DESCRIPTOR_WORD_COUNT` (`18`) signed 32-bit words, including the
-final substate byte. Size assertions tie that copy to the shared `0x48`-byte
-descriptor without changing its type or copy operation: the word element type
-is what sets the move width, so it is deliberately not interchangeable with
-`FileTransferDescriptor`, which has halfword members.
+It is a plain `FileTransferDescriptor` structure assignment. The descriptor
+is word-aligned (it holds pointers), so GCC already moves it as eighteen
+32-bit words, including the final substate byte; the former
+`FileTransferDescriptorWords` view built the same code and has been retired.
 
-The separate `0x20`-byte record at `D_801D4200` is not a descriptor. It is a
-two-slot request table, `FileRequestSlot`: `func_80014C40` stages a request
+The separate `0x20`-byte record at `gFile_ActiveRequestSlot` (`0x801D4200`) is not a descriptor. It is a
+two-slot request table, `FileRequestSlot gFile_ActiveRequestSlot[2]`: `File_RequestSecondarySlot` stages a request
 into slot 1 and `File_ActivateTransfer` promotes slot 1 into slot 0, both with
 whole-record copies at that stride, and `SD_ConfigureTransferPhase` then programs the
 descriptor from slot 0.
@@ -93,10 +91,10 @@ descriptor from slot 0.
 
 `src/ygo_types.h` owns `FileRequestSlot`, shared by the sound producer, the
 dispatcher and the transfer-phase callback. The sound candidate
-`func_80045514` previously called the dispatcher through a private
-`s32 func_80014C40(void *, void *)` prototype and described the request as
-`Cmd`. This is not merely a similar layout: it passes `D_8009B460` itself
-to `func_80014C40`, which copies that object into the secondary request slot.
+`SD_StepActiveCommand` previously called the dispatcher through a private
+`s32 File_RequestSecondarySlot(void *, void *)` prototype and described the request as
+`Cmd`. This is not merely a similar layout: it passes `gSD_pFileRequest` itself
+to `File_RequestSecondarySlot`, which copies that object into the secondary request slot.
 `SD_InitState` installs `0x801E1650` in that pointer, immediately before the
 separate object initialized at `0x801E1670`.
 
@@ -107,10 +105,10 @@ four-byte alignment retain the existing word copies:
 
 | Offset | Shared type | Producer and consumer evidence |
 |---:|---|---|
-| `+0x00` | `s32 field_00` | Sound writes file values 4, 5 and 6; dispatcher forwards the word to `func_80013A94` or ORs it with request flags |
+| `+0x00` | `s32 field_00` | Sound writes file values 4, 5 and 6; dispatcher forwards the word to `File_RequestSecondarySeek` or ORs it with request flags |
 | `+0x04` | `s32 field_04` | Sound writes its current offset; dispatcher adds it to the LBA base or forwards it to descriptor setup |
 | `+0x08` | four unknown bytes | Included in whole-record copies; no field interpretation introduced |
-| `+0x0C` | `s32 field_0C` | Sound writes its `+0x68` word; `SD_ConfigureTransferPhase` assigns it to descriptor `field_30.word` |
+| `+0x0C` | `s32 field_0C` | Sound writes its `+0x68` word; `SD_ConfigureTransferPhase` assigns it to descriptor `cursor.spu_address` |
 | `+0x10` | `s32 field_10` | Sound writes its `+0x6C` word; the callback copies it to both destination words |
 | `+0x14/+0x18` | `s32 field_14/field_18` | Sound writes its two phase quantities; dispatcher tests their sum and callback consumes them by phase |
 | `+0x1C` | `s16 field_1C` | Sound clears or writes a range length; dispatcher distinguishes negative, zero and positive values with a signed halfword read |
@@ -132,15 +130,15 @@ The remaining request/sector state declarations are owned by two headers:
 
 | Owner | Symbols and retained views |
 |---|---|
-| `file_transfer.h` | `D_801D4200` scalar request and same-symbol unsized byte alias for the two slot copies |
-| `file_transfer.h` | `D_8009AF18` typed descriptor pointer, one declaration; `File_TransferReadyCallback` reads it through the `FileTransferDescriptor` members, except for the image phase's `value_08`/`value_0C` buffer select, which stays an address sum |
-| `file_transfer.h` | `D_8009B0F8` sector word cursor; `D_8009B114` byte and `D_8009B138` signed-word counters, reset by `func_800140A0` and incremented by `File_TransferReadyCallback` |
-| `file_transfer.h` | `D_8009B11C[1]` and its same-symbol scalar byte alias; retain both addressing forms for command `0x0D`, not a one-byte extent claim |
-| `sound_transfer_lifecycle.h` | `D_8009B460` as `FileRequestSlot *`; plain in the initializer and forced `.data` in the sound candidate |
+| `file_transfer.h` | `gFile_ActiveRequestSlot` scalar request; the two slot copies take its address as bytes |
+| `file_transfer.h` | `D_8009AF18` typed descriptor pointer, one declaration; `File_TransferReadyCallback` reads it through the `FileTransferDescriptor` members, except for the image phase's `sector_destination`/`alternate_sector_destination` buffer select, which stays an address sum |
+| `file_transfer.h` | `D_8009B0F8` sector word cursor; `D_8009B114` byte and `D_8009B138` signed-word counters, reset by `File_HandleReadEvent` and incremented by `File_TransferReadyCallback` |
+| `file_transfer.h` | `CdlFILTER gFile_FilterParams`, the command `0x0D` (CdlSetfilter) parameter block; the sector-range path writes `.chan` |
+| `sound_transfer_lifecycle.h` | `gSD_pFileRequest` as `FileRequestSlot *`; plain in the initializer and forced `.data` in the sound candidate |
 
 This removes twelve private global declarations and one private prototype
 across `func_80013C28.c`, `sd_init_state.c` and the two candidates.
-The existing `data_8009af10.c` owner already includes `file_transfer.h`, so
+The `.sdata` owner, then `data_8009af10.c` and now `file_transfer_runtime.c`, includes `file_transfer.h`, so
 its initialized `.sdata` pointer definition is now checked against the shared
 declaration without changing its relocation or storage. No other storage is
 converted to C. The sector callback now uses the descriptor members;
@@ -152,7 +150,7 @@ text-staging type imported through the central type header.
 All 19 candidate object fingerprints remain unchanged. The two migrated
 candidates drop only six bypassed private-extern dependencies:
 `func_80013C28` drops `D_8009AF18`, `D_8009B0F8`, `D_8009B114` and
-`D_8009B138`; `func_80045514` drops `D_8009B460` and `func_80014C40`.
+`D_8009B138`; `SD_StepActiveCommand` drops `gSD_pFileRequest` and `File_RequestSecondarySlot`.
 Their canonical aggregate hashes are reviewed accordingly, not their byte
 fingerprints. On the independent starting base, resident headerless
 diagnostics decrease from 99 names / 159 sites to 95 / 153; this diagnostic
@@ -199,7 +197,7 @@ type rather than re-deriving local partial structures.
 The `+0x1C` member is `phase_size`, paired with `phase_remaining` at `+0x28`.
 `File_InitTransferDescriptor` initializes it from `total_bytes`, phase
 callbacks replace it with the byte count for the asset region they just
-selected, and `func_8001513C` subtracts one `FILE_SECTOR_SIZE` per step before
+selected, and `File_StepTransferPhase` subtracts one `FILE_SECTOR_SIZE` per step before
 reloading `phase_remaining = phase_size` after the callback. The callback
 families therefore express their fixed sizes as sector counts rather than as
 unexplained hexadecimal byte literals.
@@ -215,13 +213,13 @@ are changed by naming the offsets.
 `FILE_TRANSFER_FLAG_SECTOR_RANGE` (`0x80000`) after filling the start/end
 sector and filter-byte fields. The service selects its dedicated range path
 using that bit; the existing active-transfer helpers test it before calling
-`func_80015010`. The flag is separate from descriptor state `4` and from the
-command bits in `D_8009B112`. Its name does not combine the original volatile
+`File_StopRangeTransfer`. The flag is separate from descriptor state `4` and from the
+command bits in `gFile_wTransferStepFlags`. Its name does not combine the original volatile
 reads or change the range, filter, state, or callback operations.
 
 `File_SetTransferLocation` interprets its third argument (`position`) and
 fourth argument (`size`) by sign. The matching body in
-`src/game/file_stream.c` applies:
+`src/game/file_transfer_runtime.c` applies:
 
 ```c
 file_index = file_flags & FILE_TRANSFER_FILE_INDEX_MASK;
@@ -384,7 +382,7 @@ The counts sum to 235 exactly.
 Phase 11 has SHA-256
 `4d7c12766dec03a2d8faca71801dbc336db55144d52b2aad2f95efc263a2e237`
 in all seven terrain records. `Duel_InitModelScene` passes the destination pointer,
-`0x63000`, and `4` to `func_80056250`, but matching code only null-checks the
+`0x63000`, and `4` to `Model_LoadSlot`, but matching code only null-checks the
 pointer and never uses the latter two arguments or reads the loaded bytes. A
 duel-overlay address scan likewise finds no access into the
 `0x80100000-0x801027FF` destination. See
@@ -438,11 +436,11 @@ offset.
 #### Startup phase and enable-code sites
 
 Matching
-[`Main_RunBootSequence`](../../src/game/main_run_boot_sequence.c) requests WA
+[`Main_RunBootSequence`](../../src/game/main_boot_frontend.c) requests WA
 `[5776, 5830)`. Callback
-[`Main_LoadBootPackageStage`](../../src/game/main_boot_load_stages.c)
+[`Main_LoadBootPackageStage`](../../src/game/main_boot_frontend.c)
 assigns consecutive phase sizes `0x18000`, `0x1000`, `0x800`, and `0x1800`;
-the last phase goes to the pointer at `D_800101D8`. The original executable
+the last phase goes to the pointer at `gFile_pScreenBankBase`. The original executable
 stores `0x80168000` there. Thus the final image is WA `[5827, 5830)`, file bytes
 `[0xB61800, 0xB63000)`, mapped to RAM `[0x80168000, 0x80169800)`.
 
@@ -643,8 +641,8 @@ run through the 23-entry table at `0x80090C50`. Its final phase contains the
 
 ### Library package phases
 
-`func_8002BFCC` requests 138 WA sectors beginning at sector `0x1DCD`.
-Resident callback `func_8002BD0C` has six transfer phases followed by one
+`Library_InitializeScreen` requests 138 WA sectors beginning at sector `0x1DCD`.
+Resident callback `Library_LoadPackageStage` has six transfer phases followed by one
 finalization mode:
 
 | WA range | Size | Callback behavior |

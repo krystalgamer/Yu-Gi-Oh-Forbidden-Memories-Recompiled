@@ -47,7 +47,7 @@ s32 func_8013B004(u8 *context, s32 command)
         work->config = &D_8013CFD8[command];
         setVector(&work->center, 0, 0, 0);
         Model_GetSlotDimensionsWithMinimums(slot ^ 1, (ModelEffectAdjustment *)&pos);
-        Model_CopySlotPosition(slot ^ 1, (u16 *)&rot);
+        Model_CopySlotPosition(slot ^ 1, (SVECTOR *)&rot);
         for (i = 0; i < work->config->count; i++) {
             setVector(&work->pos[i], rot.vx + RANDOM_SPREAD(pos.vx), rot.vy + RANDOM_SPREAD(pos.vy),
                       rot.vz + RANDOM_SPREAD(pos.vz));
@@ -98,7 +98,7 @@ s32 func_8013B004(u8 *context, s32 command)
         return 0;
     }
 
-    ot = func_80058F10();
+    ot = Graphics_GetDefaultOrderingTable();
     step = Model_GetFrameStep();
     Model_SetFrameStepOverride(1);
     if (work->elapsed < work->config->burst) {

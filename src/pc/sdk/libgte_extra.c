@@ -264,9 +264,9 @@ int Psx_catan(int a) { return catan(a); }
 
 /* --- LIBGS ---------------------------------------------------------- */
 
-extern int D_800FE0C8;      /* frame counter: coordinate cache stamp */
-extern MATRIX D_800FE148;   /* GsWSMATRIX */
-extern u32 D_800FE278[];    /* coordinate walk stack */
+extern u32 PSDCNT;      /* frame counter: coordinate cache stamp */
+extern MATRIX gGraphics_LightSourceMatrix;   /* GsWSMATRIX */
+extern u32 USTACK[];    /* coordinate walk stack */
 
 /* Local-to-world for a GsCOORDINATE2 chain: the same walk as GsGetLwUnit
  * (libgs_unit.c) over the library's own coordinate record, which keeps its
@@ -275,22 +275,22 @@ static void get_lw(GsCOORDINATE2 *coordinate, MATRIX *m)
 {
     s32 depth = 0, manual = 100;
     for (;;) {
-        D_800FE278[depth] = (u32)(uintptr_t)coordinate;
+        USTACK[depth] = (u32)(uintptr_t)coordinate;
         if (!coordinate->super) {
-            if (coordinate->flg == (u32)D_800FE0C8 || coordinate->flg == 0) {
+            if (coordinate->flg == (u32)PSDCNT || coordinate->flg == 0) {
                 coordinate->workm = coordinate->coord;
                 *m = coordinate->workm;
-                coordinate->flg = (u32)D_800FE0C8;
+                coordinate->flg = (u32)PSDCNT;
             } else if (manual == 100) {
-                *m = ((GsCOORDINATE2 *)(uintptr_t)D_800FE278[0])->workm;
+                *m = ((GsCOORDINATE2 *)(uintptr_t)USTACK[0])->workm;
                 depth = 0;
             } else {
                 depth = manual + 1;
-                *m = ((GsCOORDINATE2 *)(uintptr_t)D_800FE278[depth])->workm;
+                *m = ((GsCOORDINATE2 *)(uintptr_t)USTACK[depth])->workm;
             }
             break;
         }
-        if (coordinate->flg == (u32)D_800FE0C8) {
+        if (coordinate->flg == (u32)PSDCNT) {
             *m = coordinate->workm;
             break;
         }
@@ -301,10 +301,10 @@ static void get_lw(GsCOORDINATE2 *coordinate, MATRIX *m)
         depth++;
     }
     while (depth > 0) {
-        GsCOORDINATE2 *level = (GsCOORDINATE2 *)(uintptr_t)D_800FE278[depth - 1];
+        GsCOORDINATE2 *level = (GsCOORDINATE2 *)(uintptr_t)USTACK[depth - 1];
         GsMulCoord3(m, &level->coord);
         level->workm = *m;
-        level->flg = (u32)D_800FE0C8;
+        level->flg = (u32)PSDCNT;
         depth--;
     }
 }
@@ -312,5 +312,5 @@ static void get_lw(GsCOORDINATE2 *coordinate, MATRIX *m)
 void GsGetLs(GsCOORDINATE2 *coordinate, MATRIX *m)
 {
     get_lw(coordinate, m);
-    GsMulCoord2(&D_800FE148, m);
+    GsMulCoord2(&gGraphics_LightSourceMatrix, m);
 }

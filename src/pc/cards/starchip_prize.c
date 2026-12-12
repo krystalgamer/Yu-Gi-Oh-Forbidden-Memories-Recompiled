@@ -5,7 +5,7 @@
  * font's letters, which HD text can set) and 0x0A the color. */
 #include "starchip_prize.h"
 #include "pc/text/glyphs.h"
-#include "game/duel_result_display.h"
+#include "game/duel_scene.h"
 #include <stdio.h>
 
 enum { WHITE = 0x00 };
@@ -46,6 +46,6 @@ const unsigned char *StarchipPrize_Compose(int prize)
 
 const unsigned char *StarchipPrize_Text(int id)
 {
-    if (id != STARCHIP_PRIZE_TEXT_ID || !D_8009B1E8) return NULL;
-    return StarchipPrize_Compose(D_8009B1E8->starchip_prize);
+    if (id != STARCHIP_PRIZE_TEXT_ID || !gDuel_pResultDisplayState) return NULL;
+    return StarchipPrize_Compose(gDuel_pResultDisplayState->starchip_prize);
 }

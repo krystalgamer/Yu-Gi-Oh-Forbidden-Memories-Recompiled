@@ -94,7 +94,7 @@ class Tower:
     def until_said(self, text: str, timeout=6000, count=None):
         """Until the log has `text` once more than now (or `count` times):
         Cross whenever the tower's box waits for it (text channel 0 at
-        D_800EB0F8: its state byte at +0x51 is 4 at a page's end and 1 on a
+        gText_aChannels: its state byte at +0x51 is 4 at a page's end and 1 on a
         choice, 0x80 above once the state has begun; its flags at +0x34 have
         0x2000 once its text is done), so a press never runs ahead into the
         next box."""
@@ -129,7 +129,7 @@ def to_second_menu(game: Game, deck: str | None = DECK):
     game.step(90)
     game.press("cross", hold=4, after=30)
     game.press_until(lambda g: g.mode() == MENU, "circle", every=30, timeout=3000, what="the title")
-    game.wait_until(lambda g: g.u8("D_8009B26C") & 0x40 and g.u8("gMain_bMenuID") >= 5, 3000,
+    game.wait_until(lambda g: g.u8("gMain_bActiveModeState") & 0x40 and g.u8("gMain_bMenuID") >= 5, 3000,
                     what="the second menu")
     game.step(60)
 
@@ -360,7 +360,7 @@ def cpu_monsters(t: Tower, turns: int = 2) -> set:
 
 
 def prompt_shown(game: Game) -> bool:
-    """PUSH START BUTTON on the title: its object (D_80184560) renderable
+    """PUSH START BUTTON on the title: its object (gMainMenu_pStartPrompt) renderable
     (display_object_layout.h, 0x40 in the flags at +8)."""
     pointer = game.u32(0x80184560)
     return 0x80000000 <= pointer < 0x80200000 and bool(game.u16(pointer + 8) & 0x40)

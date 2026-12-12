@@ -1,30 +1,62 @@
-/* The front-end menu's initialiser: the three singleton objects and the
- * wheel of eleven entries the module opens on. The per-frame update that
- * follows it, MainMenu_UpdateFrontendMenu, matched only through pinned
- * registers and is a build-integrated candidate since #3859
- * (src/candidates/main_menu/func_80180390.c). The background, the slide
- * transition and the afterimage sprites are in frontend_background.c. */
+/* The front-end menu: its initialiser, the per-frame update, the scrolling
+ * background, the slide transition that parks and recentres the wheel's
+ * eleven entries, the teardown, and the afterimage sprites the moving entries
+ * leave behind. The initialiser builds the three singleton objects and the
+ * wheel of eleven entries the module opens on; the update steps the wheel
+ * from the pad and returns the chosen entry. The Japanese and European builds
+ * compile the whole unit through one regional wrapper each. */
+/* Each input branch of the update samples the pressed-pad word
+ * independently; no other function in this unit reads pad state. */
 #include "../../types.h"
-#include "../../game/two_player_save_setup.h"
-#include "../../game/save_data.h"
-#include "../../game/save_data_update_trade_load.h"
-#include "../../unmatched.h"
+#include "../../game/mem_card.h"
 #include "../../game/input.h"
 #include "../../game/display_object.h"
-#include "../../game/display_object_core.h"
+#include "../../game/display_object_system.h"
 #include "../../game/display_object_layout.h"
 #include "../../psyq/libgte.h"
 #include "frontend.h"
-#include "../../game/display_object_helpers.h"
 #include "../../game/main_services.h"
-#include "../../game/display_object_config.h"
-#include "../../game/sound_output.h"
+#include "../../game/sound_driver.h"
 #include "../../game/gpu_packets.h"
 #include "../../game/graphics_constants.h"
-#include "../../game/data_transfer_request.h"
-#include "../../game/mem_card.h"
 #include "ordering_tables.h"
 #include "../../game/sound.h"
+#include "../../overlays/main_menu/frontend.h"
+#include "../../overlays/main_menu/ordering_tables.h"
+#include "../../game/main.h"
+#ifdef MEMORIES_PC
+#include "pc/platform/title_screen.h"
+#include "pc/platform/title_menu.h"
+#endif
+#ifdef MEMORIES_PC
+#include "pc/platform/title_menu.h"
+#endif
+
+/* The frontend menu state, zero-initialized and common (this unit builds
+   with gcc_2_8_1_g0_split_comm); each layout's frontend_commons subsegment
+   places it at that image's addresses. */
+struct DisplayObject *G32 gMainMenu_pTitleLogo;
+struct DisplayObject *G32 gMainMenu_pCopyrightNotice;
+struct DisplayObject *G32 gMainMenu_pStartPrompt;
+struct DisplayObject *G32 gMain_apMenuEntries[11];
+u8 gMain_bMenuID;
+u8 gMainMenu_bBackRequested;
+u8 gMainMenu_bTransitionMode;
+u8 gMainMenu_bShadeLevel;
+s8 gMainMenu_nFadeDirection;
+u8 gMainMenu_bTransitionActive;
+u8 gMainMenu_bSaveWritePending;
+u8 gMainMenu_bLoadPending;
+u8 gMainMenu_bTradeLoadPending;
+u8 gMainMenu_bDuelLoadPending;
+
+#ifdef VERSION_EUROPE
+#define MAIN_MENU_ENTRY_TOP_Y 58
+#define MAIN_MENU_ENTRY_BOTTOM_Y 50
+#else
+#define MAIN_MENU_ENTRY_TOP_Y 50
+#define MAIN_MENU_ENTRY_BOTTOM_Y 42
+#endif
 #ifdef MEMORIES_PC
 #include "pc/platform/title_screen.h"
 #endif
@@ -43,84 +75,713 @@ void MainMenu_InitFrontendMenu(s32 unused, s32 menu)
     gMain_bMenuID = menu % 11;
 
     object = DisplayObject_AcquireSlot(DisplayObject_FindFreeGeneralSlot(), 2);
-    D_80184558 = object;
+    gMainMenu_pTitleLogo = object;
     if (object != 0) {
-        DisplayObject_ConfigureSpriteAtPositionWithResource(object, 0, 0, 5, 0, 0, 0x1A, 1, D_801AF800);
-        D_80184558->attribute |= 0x1000000;
-        D_80184558->flags |= DISPLAY_OBJECT_FLAG_TEXTURE_CELL_OFFSET |
+        DisplayObject_ConfigureSpriteAtPositionWithResource(object, 0, 0, 5, 0, 0, 0x1A, 1, gDisplay_abResourceBank1);
+        gMainMenu_pTitleLogo->attribute |= 0x1000000;
+        gMainMenu_pTitleLogo->flags |= DISPLAY_OBJECT_FLAG_TEXTURE_CELL_OFFSET |
                             DISPLAY_OBJECT_FLAG_SCREEN_SPACE;
-        DisplayObject_SetDepthOffset(D_80184558, 0);
+        DisplayObject_SetDepthOffset(gMainMenu_pTitleLogo, 0);
     }
 
     object = DisplayObject_AcquireSlot(DisplayObject_FindFreeGeneralSlot(), 2);
-    D_8018455C = object;
+    gMainMenu_pCopyrightNotice = object;
     if (object != 0) {
-        DisplayObject_ConfigureSpriteAtPositionWithResource(object, 0, 8, 5, 0, 2, 0x1A, 1, D_801AF800);
-        D_8018455C->attribute |= 0x1000000;
-        D_8018455C->flags |= DISPLAY_OBJECT_FLAG_TEXTURE_CELL_OFFSET |
+        DisplayObject_ConfigureSpriteAtPositionWithResource(object, 0, 8, 5, 0, 2, 0x1A, 1, gDisplay_abResourceBank1);
+        gMainMenu_pCopyrightNotice->attribute |= 0x1000000;
+        gMainMenu_pCopyrightNotice->flags |= DISPLAY_OBJECT_FLAG_TEXTURE_CELL_OFFSET |
                             DISPLAY_OBJECT_FLAG_SCREEN_SPACE;
-        DisplayObject_SetDepthOffset(D_8018455C, 1);
+        DisplayObject_SetDepthOffset(gMainMenu_pCopyrightNotice, 1);
     }
 
     object = DisplayObject_AcquireSlot(DisplayObject_FindFreeGeneralSlot(), 2);
-    D_80184560 = object;
+    gMainMenu_pStartPrompt = object;
     if (object != 0) {
-        DisplayObject_ConfigureSpriteAtPositionWithResource(object, 0, 8, 5, 0, 1, 0x1A, 1, D_801AF800);
-        D_80184560->attribute |= 0x1000000;
-        D_80184560->flags |= DISPLAY_OBJECT_FLAG_TEXTURE_CELL_OFFSET |
+        DisplayObject_ConfigureSpriteAtPositionWithResource(object, 0, 8, 5, 0, 1, 0x1A, 1, gDisplay_abResourceBank1);
+        gMainMenu_pStartPrompt->attribute |= 0x1000000;
+        gMainMenu_pStartPrompt->flags |= DISPLAY_OBJECT_FLAG_TEXTURE_CELL_OFFSET |
                             DISPLAY_OBJECT_FLAG_SCREEN_SPACE;
-        DisplayObject_SelectOrderingTable1(D_80184560);
-        third = D_80184560;
-        third->field_6C = 0x3C;
-        fourth = D_80184560;
-        third->field_60 = -2;
-        fourth->field_34.h.field_36 = 0;
+        DisplayObject_SelectOrderingTable1(gMainMenu_pStartPrompt);
+        third = gMainMenu_pStartPrompt;
+        third->update_state = 0x3C;
+        fourth = gMainMenu_pStartPrompt;
+        third->field_60.step = -2;
+        fourth->field_34.prompt.idle_frames = 0;
     }
 
     for (i = 0; i < 11; i++) {
         entry = DisplayObject_AcquireSlot(DisplayObject_FindFreeGeneralSlot(), 2);
         if (i < 5) {
-            y = i * 32 + 50;
+            y = i * 32 + MAIN_MENU_ENTRY_TOP_Y;
         } else {
-            y = (i - 5) * 32 + 42;
+            y = (i - 5) * 32 + MAIN_MENU_ENTRY_BOTTOM_Y;
         }
         if (entry != 0) {
-            DisplayObject_ConfigureSpriteAtPositionWithResource(entry, 0xA0, y, 0, 0, 0, 0x18, 0, D_801AF800);
+            DisplayObject_ConfigureSpriteAtPositionWithResource(entry, 0xA0, y, 0, 0, 0, 0x18, 0, gDisplay_abResourceBank1);
             value = i * 2 | (gMain_bMenuID != i);
             entry->attribute |= 0x1000000;
             entry->flags =
                 (entry->flags | DISPLAY_OBJECT_FLAG_SCREEN_SPACE) &
                 ~DISPLAY_OBJECT_FLAG_RENDERABLE;
-            DisplayObject_SetResourceVariant((DisplayObjectConfig *)entry, value);
+            DisplayObject_SetResourceVariant(entry, value);
             DisplayObject_SelectOrderingTable1(entry);
-            gMain_apMenuEntries[i] = (u8 *)entry;
+            gMain_apMenuEntries[i] = entry;
         } else {
             gMain_apMenuEntries[i] = 0;
         }
     }
 
-    D_80184595 = 0;
-    D_80184596 = 0;
-    D_80184597 = 0;
+    gMainMenu_bBackRequested = 0;
+    gMainMenu_bTransitionMode = 0;
+    gMainMenu_bShadeLevel = 0;
     if (gMain_bMenuID != 0) {
-        state = D_80184560->flags;
-        D_80184597 = 0x80;
-        D_80184560->flags = state & ~DISPLAY_OBJECT_FLAG_RENDERABLE;
+        state = gMainMenu_pStartPrompt->flags;
+        gMainMenu_bShadeLevel = 0x80;
+        gMainMenu_pStartPrompt->flags = state & ~DISPLAY_OBJECT_FLAG_RENDERABLE;
     }
-    D_80184598 = 0;
-    D_80184599 = 0;
-    D_8018459A = 0;
-    D_8018459B = 0;
-    D_8018459C = 0;
-    D_8018459D = 0;
+    gMainMenu_nFadeDirection = 0;
+    gMainMenu_bTransitionActive = 0;
+    gMainMenu_bSaveWritePending = 0;
+    gMainMenu_bLoadPending = 0;
+    gMainMenu_bTradeLoadPending = 0;
+    gMainMenu_bDuelLoadPending = 0;
     MainMenu_StartFrontendEntryTransition(0);
-    D_800E9DB0[0] = MainMenu_DrawFrontendBackground;
+    gMain_apFrameServiceCallbacks[0] = MainMenu_DrawFrontendBackground;
 #ifdef MEMORIES_PC
     /* A mod's "title" (pc/platform/title_screen.h): its song, then its
        changes to the objects made above. */
-    func_80047314(0x7000 + TitleScreen_Song());
+    SD_BGMPlayDefaultStep(0x7000 + TitleScreen_Song());
     TitleScreen_Opened();
 #else
-    func_80047314(0x7000);
+    SD_BGMPlayDefaultStep(0x7000);
 #endif
+}
+
+#undef MAIN_MENU_ENTRY_TOP_Y
+#undef MAIN_MENU_ENTRY_BOTTOM_Y
+
+#ifdef VERSION_JAPAN
+#define MAIN_MENU_FRONTEND_CANCEL_BUTTON PAD_BUTTON_CROSS
+#else
+#define MAIN_MENU_FRONTEND_CANCEL_BUTTON PAD_BUTTON_CANCEL
+#endif
+
+s32 MainMenu_UpdateFrontendMenu(void)
+{
+    DisplayObject *ent3;
+    DisplayObject *entry;
+    DisplayObject *ent6;
+    DisplayObject *G32 *slot;
+    DisplayObject *G32 *slot2;
+    s32 step;
+    s32 level;
+    s16 timer;
+    s32 value;
+    s32 frame;
+    s32 first;
+    s32 product;
+    s32 delta;
+    s32 moved;
+    s32 i;
+    s32 base;
+    s32 count;
+    s32 lvl;
+    s32 vx3;
+    s32 acc;
+    s32 neg;
+    s32 chr;
+    DisplayObject *ent5;
+    s32 poll;
+    DisplayObject *ent2;
+    DisplayObject *eloop;
+
+    if (gMainMenu_bLoadPending != 0) {
+        poll = SaveData_PollLoad();
+        if (poll != 0) {
+            if (poll == 1) {
+                Input_ResetPads();
+                MainMenu_StartFrontendEntryTransition(1);
+                gMainMenu_bLoadPending = 0;
+            } else {
+                Input_ResetPads();
+                gMainMenu_bLoadPending = 0;
+            }
+        }
+        return -1;
+    }
+
+    if (gMainMenu_bTradeLoadPending != 0) {
+        poll = SaveData_UpdateTradeLoad();
+        if (poll != 0) {
+            if (poll == 1) {
+                Input_ResetPads();
+                MainMenu_StartFrontendEntryTransition(1);
+                gMainMenu_bTradeLoadPending = 0;
+            } else {
+                Input_ResetPads();
+                gMainMenu_bTradeLoadPending = 0;
+            }
+        }
+        return -1;
+    }
+
+    if (gMainMenu_bDuelLoadPending != 0) {
+        poll = SaveData_UpdateDuelLoad();
+        if (poll != 0) {
+            if (poll == 1) {
+                Input_ResetPads();
+                MainMenu_StartFrontendEntryTransition(1);
+                gMainMenu_bDuelLoadPending = 0;
+            } else {
+                Input_ResetPads();
+                gMainMenu_bDuelLoadPending = 0;
+            }
+        }
+        return -1;
+    }
+
+    if (gMainMenu_bSaveWritePending != 0) {
+        if (MemCardDialog_Poll() == 0) {
+            return -1;
+        }
+        Input_ResetPads();
+        gMainMenu_bSaveWritePending = 0;
+        return -1;
+    }
+
+    step = gMainMenu_nFadeDirection;
+    if (step != 0) {
+        level = gMainMenu_bShadeLevel + (step << 3);
+        gMainMenu_bShadeLevel = level;
+        if (!(step > 0 && (s8)level < 0)) {
+            if (step >= 0) {
+                return -1;
+            }
+            if ((u8)level != 0) {
+                return -1;
+            }
+        }
+        if (gMainMenu_nFadeDirection < 0) {
+            ent2 = gMainMenu_pStartPrompt;
+            ent2->rgb.c.b = 0x80;
+            ent2->rgb.c.g = 0x80;
+            ent2->rgb.c.r = 0x80;
+            ent2->flags |= DISPLAY_OBJECT_FLAG_RENDERABLE;
+            gMainMenu_pStartPrompt->update_state = 0x3C;
+            gMainMenu_pStartPrompt->field_34.prompt.idle_frames = 0;
+        }
+        gMainMenu_nFadeDirection = 0;
+        return -1;
+    }
+
+    entry = gMainMenu_pStartPrompt;
+    if (entry != 0 &&
+        (entry->flags & DISPLAY_OBJECT_FLAG_RENDERABLE) != 0) {
+        if (entry->update_state != 0) {
+            entry->update_state = entry->update_state - 1;
+        } else {
+            lvl = entry->rgb.c.b + (u8)entry->field_60.step;
+            entry->rgb.c.b = lvl;
+            entry->rgb.c.g = lvl;
+            entry->rgb.c.r = lvl;
+            entry = gMainMenu_pStartPrompt;
+            chr = entry->rgb.c.r;
+            if ((u32)(chr - 0x41) >= 0x3F) {
+                if ((s8)chr < 0) {
+                    entry->update_state = 0x3C;
+                }
+                ent5 = gMainMenu_pStartPrompt;
+                neg = ent5->field_60.step;
+                ent5->field_60.step = -neg;
+            }
+        }
+        if ((gInput_awPadPressed[0] & PAD_BUTTON_START) != 0) {
+            SD_SEPlay(SD_SE_DECIDE, 0xFF, 0);
+            ent3 = gMainMenu_pStartPrompt;
+            ent3->flags &= ~DISPLAY_OBJECT_FLAG_RENDERABLE;
+            MainMenu_StartFrontendEntryTransition(0);
+            gMainMenu_nFadeDirection = 1;
+        } else {
+            ent6 = gMainMenu_pStartPrompt;
+            acc = (u16)ent6->field_34.prompt.idle_frames + (u16)gGraphics_nBaseFrameStep;
+            ent6->field_34.prompt.idle_frames = acc;
+            if ((s16)acc >= 0xBB8) {
+                return -2;
+            }
+            return -1;
+        }
+    } else if (gMainMenu_bTransitionActive != 0) {
+        moved = 0;
+        i = 0;
+        slot = gMain_apMenuEntries;
+        /* The constant switch enters the entry loop at its case label, so
+           loop.c leaves it alone as with retail's goto loop (a structured
+           loop hoists the gMain_bMenuID address into a saved register). */
+        switch (0) {
+            for (;;) {
+            }
+            do {
+        case 0:
+                eloop = *slot;
+                if (eloop != 0) {
+                    timer = eloop->field_60.frames;
+                    step = (u16)eloop->field_60.frames;
+                    if (timer > 0) {
+                        timer = step - 1;
+                        eloop->field_60.frames = timer;
+                        first = (u32)gMain_bMenuID < 5;
+                        if (first ? i < 5 : i >= 5) {
+                            eloop = *slot;
+                            first = eloop->field_38.entry_slide.to_x;
+                            value = eloop->field_34.entry_slide.from_x;
+                            delta = first - value;
+                            value = eloop->field_60.frames;
+                            /* Keep the selector/endpoint scratch live as the phase limit. */
+                            first = 0x10;
+                            frame = first - value;
+                            value = (u16)eloop->field_38.entry_slide.to_x;
+#ifdef MEMORIES_PC
+                            if (TitleMenu_Smooth()) {
+                                value = TitleMenu_SlidePosition(eloop->field_34.entry_slide.from_x,
+                                                               eloop->field_38.entry_slide.to_x,
+                                                               eloop->field_60.frames);
+                            } else
+#endif
+                            if (frame != first) {
+                                product = rsin(frame << 6) * delta;
+                                eloop = *slot;
+                                /* In-place truncation avoids the old compiler's quotient copy. */
+                                if (product < 0) {
+                                    product += 0xFFF;
+                                }
+                                product >>= 12;
+                                value = (u16)eloop->field_34.entry_slide.from_x + product;
+                            }
+                            *(volatile s16 *)&eloop->xy.h.x = value;
+#ifdef MEMORIES_PC
+                            if (!TitleMenu_Smooth())
+#endif
+                            if ((frame & 1) != 0) {
+                                MainMenu_SpawnFrontendEntryAfterimage(*slot);
+                            }
+                            (*slot)->flags =
+                                (*slot)->flags | DISPLAY_OBJECT_FLAG_RENDERABLE;
+                        } else {
+                            (*slot)->flags =
+                                (*slot)->flags & ~DISPLAY_OBJECT_FLAG_RENDERABLE;
+                        }
+                        moved++;
+                        DisplayObject_SetResourceVariant(*slot, (i << 1) | (gMain_bMenuID != i));
+                    }
+                }
+                i++;
+                slot++;
+            } while (i < 0xB);
+        }
+        if (moved != 0) {
+            return -1;
+        }
+        vx3 = gMainMenu_bTransitionMode;
+        gMainMenu_bTransitionActive = 0;
+        if (vx3 != 0) {
+            if (gMainMenu_bBackRequested != 0) {
+                if ((u32)gMain_bMenuID < 5) {
+                    i = 0;
+                    slot2 = gMain_apMenuEntries;
+                    /* Sharing i and entering through the constant switch's
+                       case label keeps loop.c off this loop, preserving i's
+                       allocation as retail's goto loop does. */
+                    switch (0) {
+                        for (;;) {
+                        }
+                        do {
+                    case 0:
+                            ent3 = *slot2;
+                            if (ent3 != 0) {
+                                ent3->flags &= ~DISPLAY_OBJECT_FLAG_RENDERABLE;
+                            }
+                            slot2++;
+                            i++;
+                        } while (i < 0xB);
+                    }
+                    gMainMenu_nFadeDirection = -1;
+                } else {
+                    MainMenu_StartFrontendEntryTransition(0);
+                    gMain_bMenuID = 1;
+                }
+                gMainMenu_bBackRequested = 0;
+                return -1;
+            }
+            if (gMain_bMenuID != 1) {
+                return gMain_bMenuID;
+            }
+            MainMenu_StartFrontendEntryTransition(0);
+            gMain_bMenuID = 5;
+            return -1;
+        }
+    } else {
+        if ((gInput_awPadRepeat[0] & PAD_DIRECTION_VERTICAL_MASK) != 0) {
+            if ((u32)gMain_bMenuID >= 5) {
+                base = 5;
+            } else {
+                base = 0;
+            }
+            if ((u32)gMain_bMenuID < 5) {
+                count = 5;
+            } else {
+                count = 6;
+            }
+            DisplayObject_SetResourceVariant(gMain_apMenuEntries[gMain_bMenuID], (gMain_bMenuID << 1) | 1);
+            /* Keep the store in each arm: the join controls high-half reuse. */
+            if ((gInput_awPadRepeat[0] & PAD_DIRECTION_UP) != 0) {
+                *(volatile u8 *)&gMain_bMenuID = (gMain_bMenuID - base + count - 1) % count + base;
+            } else {
+                *(volatile u8 *)&gMain_bMenuID = (gMain_bMenuID - base + count + 1) % count + base;
+            }
+            DisplayObject_SetResourceVariant(gMain_apMenuEntries[gMain_bMenuID], gMain_bMenuID << 1);
+            SD_SEPlay(SD_SE_CURSOR, 0xFF, 0);
+            return -1;
+        }
+
+        if ((gInput_awPadPressed[0] & (PAD_BUTTON_START | PAD_BUTTON_CANCEL | PAD_BUTTON_CONFIRM_MASK)) == 0) {
+            return -1;
+        }
+        if ((gInput_awPadPressed[0] & MAIN_MENU_FRONTEND_CANCEL_BUTTON) != 0) {
+            if ((u32)gMain_bMenuID < 5) {
+                SD_SEPlay(SD_SE_BUZZER, 0xFF, 0);
+                return -1;
+            }
+            SD_SEPlay(SD_SE_CANCEL, 0xFF, 0);
+            gMainMenu_bBackRequested = 1;
+        } else {
+            SD_SEPlay(SD_SE_DECIDE, 0xFF, 0);
+            switch (gMain_bMenuID) {
+            case 1:
+                SaveData_RequestLoad();
+                gMainMenu_bLoadPending = gMainMenu_bLoadPending + 1;
+                return -1;
+            case 3:
+                gSaveData_PairSetupState = 0;
+                gSaveData_LoadPairState = 0;
+                gMainMenu_bTradeLoadPending = gMainMenu_bTradeLoadPending + 1;
+                return -1;
+            case 2:
+                gSaveData_PairSetupState = 0;
+                gSaveData_LoadPairState = 0;
+                gMainMenu_bDuelLoadPending = gMainMenu_bDuelLoadPending + 1;
+                return -1;
+            case 0xA:
+                SaveData_RequestWrite();
+                gMainMenu_bSaveWritePending = gMainMenu_bSaveWritePending + 1;
+                return -1;
+            }
+        }
+        MainMenu_StartFrontendEntryTransition(1);
+    }
+    return -1;
+}
+
+void MainMenu_DrawFrontendBackground(void)
+{
+    POLY_F4 flat;
+    POLY_FT4 sprite;
+    POLY_G4 shade;
+    s32 shadeLevel;
+    s32 x;
+    s32 right;
+    s32 u;
+
+    shadeLevel = gMainMenu_bShadeLevel;
+#ifdef MEMORIES_PC
+    /* A mod's "title" background (pc/platform/title_screen.h). */
+    shadeLevel = TitleScreen_Dim(shadeLevel);
+#endif
+    if (shadeLevel != 0) {
+        setPolyF4(&flat);
+        flat.r0 = shadeLevel;
+        flat.g0 = shadeLevel;
+        flat.b0 = shadeLevel;
+        flat.x0 = 0;
+        flat.y0 = 0;
+        flat.x1 = GRAPHICS_DEFAULT_WIDTH;
+        flat.y1 = 0;
+        flat.x2 = 0;
+#ifdef VERSION_EUROPE
+        flat.y2 = 256;
+#else
+        flat.y2 = GRAPHICS_DEFAULT_HEIGHT;
+#endif
+        flat.x3 = GRAPHICS_DEFAULT_WIDTH;
+#ifdef VERSION_EUROPE
+        flat.y3 = 256;
+#else
+        flat.y3 = GRAPHICS_DEFAULT_HEIGHT;
+#ifdef MEMORIES_PC
+        /* A mod's background filling widescreen: the dimming too. */
+        flat.x0 = flat.x2 = -TitleScreen_BackgroundMargin();
+        flat.x1 = flat.x3 = GRAPHICS_DEFAULT_WIDTH + TitleScreen_BackgroundMargin();
+#endif
+#endif
+        Graphics_SubmitDrawModePacket((u32 *)&flat, gGraphics_apOrderingTables[2], 0, 2);
+    }
+    setPolyFT4(&sprite);
+    sprite.r0 = 128;
+    sprite.g0 = 128;
+    sprite.b0 = 128;
+#ifdef MEMORIES_PC
+    TitleScreen_BackgroundTint(&sprite.r0, &sprite.g0, &sprite.b0);
+#endif
+    sprite.tpage = 15;
+#ifdef VERSION_EUROPE
+    sprite.clut = 0x3528;
+#else
+    sprite.clut = getClut(0, 244);
+#endif
+#ifdef MEMORIES_PC
+    /* The wall tiles every 256, so in widescreen, filled, it runs on into
+       the sides (from a whole tile left of them). */
+    if (TitleScreen_ShowPicture())
+    for (x = TitleScreen_BackgroundMargin() ? -64 : 0; x < GRAPHICS_DEFAULT_WIDTH + TitleScreen_BackgroundMargin();
+         x = right) {
+        u = (x % 256 + 256) % 256;
+#else
+    for (x = 0; x < GRAPHICS_DEFAULT_WIDTH; x = right) {
+        u = x % 256;
+#endif
+        right = x + 64;
+        sprite.x0 = x;
+        sprite.y0 = 0;
+        sprite.x1 = right;
+        sprite.y1 = 0;
+        sprite.x2 = x;
+#ifdef VERSION_EUROPE
+        sprite.y2 = 256;
+#else
+        sprite.y2 = GRAPHICS_DEFAULT_HEIGHT;
+#endif
+        sprite.x3 = right;
+#ifdef VERSION_EUROPE
+        sprite.y3 = 256;
+#else
+        sprite.y3 = GRAPHICS_DEFAULT_HEIGHT;
+#endif
+        sprite.u0 = u;
+        sprite.v0 = 0;
+        sprite.u1 = u + 63;
+        sprite.v1 = 0;
+        sprite.u2 = u;
+#ifdef VERSION_EUROPE
+        sprite.v2 = 255;
+#else
+        sprite.v2 = 239;
+#endif
+        sprite.u3 = u + 63;
+#ifdef VERSION_EUROPE
+        sprite.v3 = 255;
+#else
+        sprite.v3 = 239;
+#endif
+        GsSortPoly(&sprite, gGraphics_apOrderingTables[2], 4095);
+    }
+#ifdef MEMORIES_PC
+    /* The mods' own pictures (pc/platform/title_screen.h), then the solid
+       color, in the picture's slot after it, which puts it under the
+       picture: a slot draws what was added to it last first. */
+    TitleScreen_DrawImages(gGraphics_apOrderingTables[2]);
+    TitleScreen_DrawMenu();
+    if (TitleScreen_BackgroundColour() >= 0) {
+        PSXLONG color = TitleScreen_BackgroundColour();
+        setPolyF4(&flat);
+        flat.r0 = color >> 16 & 0xFF;
+        flat.g0 = color >> 8 & 0xFF;
+        flat.b0 = color & 0xFF;
+        flat.x0 = 0;
+        flat.y0 = 0;
+        flat.x1 = GRAPHICS_DEFAULT_WIDTH;
+        flat.y1 = 0;
+        flat.x2 = 0;
+        flat.y2 = GRAPHICS_DEFAULT_HEIGHT;
+        flat.x3 = GRAPHICS_DEFAULT_WIDTH;
+        flat.y3 = GRAPHICS_DEFAULT_HEIGHT;
+        flat.x0 = flat.x2 = -TitleScreen_BackgroundMargin();
+        flat.x1 = flat.x3 = GRAPHICS_DEFAULT_WIDTH + TitleScreen_BackgroundMargin();
+        GsSortPoly(&flat, gGraphics_apOrderingTables[2], 4095);
+    }
+#endif
+    setPolyG4(&shade);
+#ifdef VERSION_EUROPE
+    shade.r0 = 255;
+    shade.g0 = 255;
+    shade.b0 = 255;
+    shade.r1 = 255;
+    shade.g1 = 255;
+    shade.b1 = 255;
+    shade.r2 = 0;
+    shade.g2 = 0;
+    shade.b2 = 0;
+    shade.r3 = 0;
+    shade.g3 = 0;
+    shade.b3 = 0;
+    shade.x0 = 0;
+    shade.y0 = 0;
+    shade.x1 = GRAPHICS_DEFAULT_WIDTH;
+    shade.y1 = 0;
+    shade.x2 = 0;
+    shade.y2 = 64;
+    shade.x3 = GRAPHICS_DEFAULT_WIDTH;
+    shade.y3 = 64;
+    Graphics_SubmitDrawModePacket((u32 *)&shade, gGraphics_apOrderingTables[2], 4094, 2);
+
+    shade.r0 = 0;
+    shade.g0 = 0;
+    shade.b0 = 0;
+    shade.r1 = 0;
+    shade.g1 = 0;
+    shade.b1 = 0;
+    shade.r2 = 255;
+    shade.g2 = 255;
+    shade.b2 = 255;
+    shade.r3 = 255;
+    shade.g3 = 255;
+    shade.b3 = 255;
+    shade.x0 = 0;
+    shade.y0 = 64;
+    shade.x1 = GRAPHICS_DEFAULT_WIDTH;
+    shade.y1 = 64;
+    shade.x2 = 0;
+    shade.y2 = 256;
+    shade.x3 = GRAPHICS_DEFAULT_WIDTH;
+    shade.y3 = 256;
+#else
+    shade.r2 = 255;
+    shade.g2 = 255;
+    shade.b2 = 255;
+    shade.r3 = 255;
+    shade.g3 = 255;
+    shade.b3 = 255;
+    shade.r0 = 0;
+    shade.g0 = 0;
+    shade.b0 = 0;
+    shade.r1 = 0;
+    shade.g1 = 0;
+    shade.b1 = 0;
+    shade.x0 = 0;
+    shade.y0 = 0;
+    shade.x1 = GRAPHICS_DEFAULT_WIDTH;
+    shade.y1 = 0;
+    shade.x2 = 0;
+    shade.y2 = GRAPHICS_DEFAULT_HEIGHT;
+    shade.x3 = GRAPHICS_DEFAULT_WIDTH;
+    shade.y3 = GRAPHICS_DEFAULT_HEIGHT;
+#ifdef MEMORIES_PC
+    if (!TitleScreen_ShowShade()) {
+        return;
+    }
+    shade.x0 = shade.x2 = -TitleScreen_BackgroundMargin();
+    shade.x1 = shade.x3 = GRAPHICS_DEFAULT_WIDTH + TitleScreen_BackgroundMargin();
+#endif
+#endif
+    Graphics_SubmitDrawModePacket((u32 *)&shade, gGraphics_apOrderingTables[2], 4094, 2);
+}
+
+void MainMenu_StartFrontendEntryTransition(s32 mode)
+{
+    s32 i;
+    s32 offset;
+    DisplayObject *G32 *entries = gMain_apMenuEntries;
+
+    for (i = 0; i < 0xB; i++) {
+        if (i & 1) {
+            offset = 0x1E0;
+        } else {
+            offset = -0xA0;
+        }
+        if (entries[i] != 0) {
+            if (mode != 0) {
+                entries[i]->field_34.entry_slide.from_x = 0xA0;
+                entries[i]->field_38.entry_slide.to_x = offset;
+            } else {
+                entries[i]->field_34.entry_slide.from_x = offset;
+                entries[i]->field_38.entry_slide.to_x = 0xA0;
+            }
+            entries[i]->xy.h.x = entries[i]->field_34.entry_slide.from_x;
+            entries[i]->field_60.frames = 0x10;
+        }
+    }
+    gMainMenu_bTransitionMode = mode;
+    gMainMenu_bTransitionActive = 1;
+#ifdef MEMORIES_PC
+    TitleMenu_StartSlide();
+#endif
+}
+
+void MainMenu_DestroyFrontendMenu(void)
+{
+    s32 i;
+
+    DisplayObject_ReleaseIfPresent(gMainMenu_pTitleLogo);
+    gMainMenu_pTitleLogo = 0;
+    DisplayObject_ReleaseIfPresent(gMainMenu_pCopyrightNotice);
+    gMainMenu_pCopyrightNotice = 0;
+    DisplayObject_ReleaseIfPresent(gMainMenu_pStartPrompt);
+    gMainMenu_pStartPrompt = 0;
+    for (i = 0; i < 0xB; i++) {
+        if (gMain_apMenuEntries[i] != 0) {
+            DisplayObject_ReleaseIfPresent(gMain_apMenuEntries[i]);
+            gMain_apMenuEntries[i] = 0;
+        }
+    }
+    gMain_apFrameServiceCallbacks[0] = 0;
+#ifdef MEMORIES_PC
+    TitleScreen_Closed();
+#endif
+}
+
+void MainMenu_SpawnFrontendEntryAfterimage(DisplayObject *entry)
+{
+    DisplayObject *object;
+
+    object = DisplayObject_AcquireSlot(DisplayObject_FindFreeGeneralSlot(), 2);
+    if (object != 0) {
+        DisplayObject_ConfigureSpriteAtPositionWithResource(object, entry->xy.s.x,
+                      entry->xy.s.y, 0, 0, entry->resource_variant,
+                      0x18, 0, gDisplay_abResourceBank1);
+        object->attribute |= 0x51000000;
+        object->flags |=
+            DISPLAY_OBJECT_FLAG_RENDERABLE | DISPLAY_OBJECT_FLAG_SCREEN_SPACE;
+        DisplayObject_SelectOrderingTable1(object);
+        DisplayObject_SetDepthOffset(object, (s8)(-(u8)entry->field_60.frames));
+        object->update =
+            MainMenu_UpdateFrontendEntryAfterimage;
+        object->rgb.c.r = entry->rgb.c.r;
+        object->rgb.c.g = entry->rgb.c.g;
+        object->rgb.c.b = entry->rgb.c.b;
+    }
+}
+
+void MainMenu_UpdateFrontendEntryAfterimage(DisplayObject *object)
+{
+    s32 r;
+    s32 g;
+    s32 b;
+
+    if ((object->rgb.word & 0xFFFFFF) != 0) {
+        r = object->rgb.c.r - 8;
+        if (r < 0) {
+            r = 0;
+        }
+        object->rgb.c.r = r;
+        g = object->rgb.c.g - 8;
+        if (g < 0) {
+            g = 0;
+        }
+        object->rgb.c.g = g;
+        b = object->rgb.c.b - 8;
+        if (b < 0) {
+            b = 0;
+        }
+        object->rgb.c.b = b;
+    } else {
+        DisplayObject_ReleaseIfPresent(object);
+    }
 }

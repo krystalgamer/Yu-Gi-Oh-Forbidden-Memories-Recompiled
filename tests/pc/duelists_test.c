@@ -481,7 +481,7 @@ int main(void)
     build("{\"duelists\":[{\"id\":\"x\",\"copy\":\"Heishin\",\"ai\":[20,20,10,3,2]}]}", NULL);
     assert(Duelists_HidesFaceDown(40, 1) && !Duelists_HidesFaceDown(40, 0));
 
-    /* "search" is the row's byte 0, which Ai_GetHandSize reads: 5 to 20,
+    /* "search" is the row's byte 0, which Ai_GetHandSearchCount reads: 5 to 20,
      * the most the AI's fusion search keeps flags for; past either end it is
      * held there, and said so. */
     notes = 0;

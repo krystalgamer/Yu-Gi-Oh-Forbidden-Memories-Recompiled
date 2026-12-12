@@ -10,7 +10,7 @@ those are the three kinds of name a mod reaches (3D Monsters uses each)."""
 import argparse, os, subprocess, sys
 
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-REQUIRED = ("Duel_DrawFieldCards", "D_800E9DB0", "SoftGpu_Bank")
+REQUIRED = ("Duel_DrawFieldCards", "gMain_apFrameServiceCallbacks", "SoftGpu_Bank")
 
 
 def main():

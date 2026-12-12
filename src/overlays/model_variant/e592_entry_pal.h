@@ -1,0 +1,52 @@
+#ifndef MEMORIES_FRENCH_MODEL_VARIANT426_ENTRY_H
+#define MEMORIES_FRENCH_MODEL_VARIANT426_ENTRY_H
+
+#include "../../types.h"
+#include "../model_variant/model_variant.h"
+#include "e591_entry_pal.h"
+#include "e592_ribbon_pal.h"
+
+typedef struct {
+    ModelVariantMesh mesh;
+    ModelVariantPlacedRibbon ribbons[1];
+    ModelVariantShadedRay spirals[12];
+    ModelVariantSheet sheets[2];
+    ModelVariantStreamer streamers[4];
+    ModelVariantCurtain funnels[2];
+    POLY_GT4 extra, funnel_packet;
+    u8 unknown_1EB4[0x34];
+    POLY_GT4 special;
+    u8 unknown_1F1C[0x34];
+    ModelVariantPackets packets;
+    POLY_FT4 flat[2];
+    POLY_FT4 flat2[2];
+    u8 unknown_2098[0x10];
+    MATRIX matrix;
+    ModelVariantAim aim;
+    ModelVariantClock clock;
+    ModelVariantSpiralConfig *G32 config;
+    u32 field_2114;
+    GsCOORDUNIT *G32 part;
+    s16 field_211C, field_211E;
+    s32 width, field_2124, size, field_212C, field_2130, field_2134;
+    s32 intensity, field_213C, field_2140, progress, travel;
+    ModelVariantSpiralParams spiral;
+    ModelVariantStreamerParams streamer;
+    CVECTOR inner, outer;
+    s32 spin, ribbon_sway, ribbon_wave, field_2178, field_217C, phase;
+    s32 field_2184, field_2188;
+    u8 unknown_218C[8];
+    s32 ambient;
+    s16 slot, command;
+} EntryState426;
+
+extern GsIMAGE gFrenchModelVariant426_aImages[9];
+extern ModelVariantSpiralConfig gFrenchModelVariant426_aConfigs[];
+
+void SpanishModelVariant426_DrawMesh(EntryState426 *context);
+void SpanishModelVariant426_DrawSpiral(EntryState426 *context);
+void FrenchModelVariant426_DrawRibbon(EntryState426 *context);
+void SpanishModelVariant426_DrawSheets(EntryState426 *context);
+void FrenchModelVariant426_DrawStreamers(EntryState426 *context);
+
+#endif

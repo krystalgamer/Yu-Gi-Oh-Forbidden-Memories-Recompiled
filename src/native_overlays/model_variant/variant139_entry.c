@@ -1,7 +1,7 @@
 #include "../model_gate_names.h"
 #include "../../types.h"
 #include "variant139_entry.h"
-#include "../../game/screen_projection.h"
+#include "../../game/model_slot_support.h"
 
 /* The entry spins two textured tubes that swirl around a centre sliding
  * towards the other slot, trails a column of beam sprites behind each swirl
@@ -76,7 +76,7 @@ s32 func_8013B004(u8 *context, s32 command)
                 point++;
             }
         }
-        Model_CopySlotPosition(Model_GetActiveSlotIndex() ^ 1, (u16 *)&corner[0]);
+        Model_CopySlotPosition(Model_GetActiveSlotIndex() ^ 1, (SVECTOR *)&corner[0]);
         point = work->sparks;
         for (i = 0; i < 96; i++) {
             point->vx = corner[0].vx + rand() % config->swirl_radius * 2 - config->swirl_radius;
@@ -110,7 +110,7 @@ s32 func_8013B004(u8 *context, s32 command)
         return 0;
     }
     config = work->config;
-    ot = func_80058F10();
+    ot = Graphics_GetDefaultOrderingTable();
     base = *(MATRIX *)Model_GetLightSourceMatrix();
     PushMatrix();
     SetPolyFT4(&quad);
@@ -205,7 +205,7 @@ s32 func_8013B004(u8 *context, s32 command)
         }
         work->angle = (work->angle + config->spin * step) % 4096;
         r = t - config->fade_in;
-        Model_CopySlotPosition(Model_GetActiveSlotIndex() ^ 1, (u16 *)&corner[0]);
+        Model_CopySlotPosition(Model_GetActiveSlotIndex() ^ 1, (SVECTOR *)&corner[0]);
         if (r >= 0 && r < config->hold) {
             work->centre.vx = config->sway * csin((r << 12) / config->hold) / 4096;
             work->centre.vz = -direction * 450 + (corner[0].vz + direction * 450) * r / config->hold;

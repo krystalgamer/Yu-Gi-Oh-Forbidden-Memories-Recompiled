@@ -17,16 +17,16 @@
 #include "types.h"
 #include "ygo_types.h"
 #include "game/display_object.h"
-#include "game/display_object_render_sprite_sheet.h"
-#include "game/graphics_frame.h"
+#include "game/display_object_system.h"
+#include "game/main.h"
 #include "game/ordering_tables.h"
-#include "game/card_grid.h"
+#include "game/library.h"
 #include <stdint.h>
 #include <string.h>
 
-extern u8 D_800EA1E8[];
 
-#define PANEL_PITCH 178          /* a section row, in pixels (func_80029590) */
+
+#define PANEL_PITCH 178          /* a section row, in pixels (Library_CreateGridSectionSprites) */
 #define PANEL_TOP 8
 #define PANEL_LEFT 8
 #define PANEL_COLUMN 160         /* the second panel of a row is at x 168 */
@@ -79,19 +79,20 @@ static void build_sheet(void)
 
 void Cards_DrawLibraryPanels(void)
 {
-    LibraryMotionState *library = (LibraryMotionState *)D_800EA1E8;
-    DisplayObject *model = library->slots[0], *last = library->slots[RETAIL_SECTIONS];
+    LibraryMotionState *library = &gLibrary_State.motion;
+    DisplayObject *model = library->display_objects.by_role.slots[0],
+                  *last = library->display_objects.by_role.slots[RETAIL_SECTIONS];
     DisplayObject panel;
     int row, rows, first, column;
     if (Cards_LibraryEntryCount() <= CARD_COUNT || !model || !last) return;
     if (!sheet.header.count) build_sheet();
     /* The retail 701-722 panel would mislabel a section of 100. */
-    last->field_30.h.field_32 = -0x4000;
+    last->xy.h.y = -0x4000;
     /* Hidden with the others while a card is viewed: library_runtime.c
      * clears their 0x40 when the card view opens and sets it again after. */
     if (!(model->flags & 0x40)) return;
     panel = *model;
-    panel.field_4C = (s32)(uintptr_t)&sheet;
+    panel.field_4C.word = (s32)(uintptr_t)&sheet;
     panel.update = 0;
     rows = CARD_GRID_SECTION_ROW_COUNT;
     first = ((s16)gGraphics_sViewportY - PANEL_TOP) / PANEL_PITCH;
@@ -100,10 +101,10 @@ void Cards_DrawLibraryPanels(void)
         for (column = 0; column < CARD_GRID_SECTIONS_PER_ROW; column++) {
             int section = row * CARD_GRID_SECTIONS_PER_ROW + column;
             if (section < RETAIL_SECTIONS || section * CARD_GRID_SECTION_CARD_COUNT >= Cards_LibraryEntryCount()) continue;
-            panel.field_30.h.field_30 = (s16)(PANEL_LEFT + column * PANEL_COLUMN);
-            panel.field_30.h.field_32 = (s16)(PANEL_TOP + row * PANEL_PITCH);
-            DisplayObject_RenderSpriteSheet(&panel, (s32)(uintptr_t)D_800E9D90[panel.ot_index],
-                                            (s16)panel.field_14);
+            panel.xy.h.x = (s16)(PANEL_LEFT + column * PANEL_COLUMN);
+            panel.xy.h.y = (s16)(PANEL_TOP + row * PANEL_PITCH);
+            DisplayObject_RenderSpriteSheet(&panel, gGraphics_apOrderingTables[panel.ot_index],
+                                            (s16)panel.ot_depth);
         }
     }
 }

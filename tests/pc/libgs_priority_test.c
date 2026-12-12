@@ -9,8 +9,8 @@
 #include <string.h>
 
 _Static_assert(sizeof(void *) == 4, "This SDK fixture requires an ILP32 build");
-u32 D_800FE240;
-short D_800FE0BC, D_800FE0BE;
+u32 gGraphics_pPacketWorkCursor;
+short GsORGOFSX, GsORGOFSY;
 static unsigned moved;
 void Pgxp_AddPrimMoved(const void *packet, int dx, int dy)
 {
@@ -35,9 +35,9 @@ int main(void)
         unsigned expected = priorities[i] < 4096 ? priorities[i] : 4095;
         for (unsigned j = 0; j < sizeof(entries) / sizeof(*entries); ++j) entries[j] = 0x123456;
         memset(packets, 0, sizeof(packets));
-        D_800FE240 = (u32)(uintptr_t)packets;
+        gGraphics_pPacketWorkCursor = (u32)(uintptr_t)packets;
         GsSortPoly(&polygon, &ot, (u16)priorities[i]);
-        assert(D_800FE240 == (u32)(uintptr_t)(packets + 13));
+        assert(gGraphics_pPacketWorkCursor == (u32)(uintptr_t)(packets + 13));
         assert(packets[0] == 0x0c123456);
         for (unsigned j = 0; j < sizeof(entries) / sizeof(*entries); ++j)
             assert(entries[j] == (j == expected ? ((u32)(uintptr_t)packets & 0xffffff) : 0x123456));
@@ -47,10 +47,10 @@ int main(void)
     ot.length = 0;
     ot.offset = 37;
     entries[0] = entries[1] = 0x123456;
-    D_800FE240 = (u32)(uintptr_t)packets;
+    gGraphics_pPacketWorkCursor = (u32)(uintptr_t)packets;
     GsSortPoly(&polygon, &ot, 0);
     assert(entries[0] == ((u32)(uintptr_t)packets & 0xffffff) && entries[1] == 0x123456);
-    D_800FE240 = (u32)(uintptr_t)packets;
+    gGraphics_pPacketWorkCursor = (u32)(uintptr_t)packets;
     GsSortPoly(&polygon, &ot, 65535);
     assert(entries[1] == 0x123456 && moved == 10);
     puts("LIBGS priorities: valid links, endpoint clamping and adjacent memory passed");

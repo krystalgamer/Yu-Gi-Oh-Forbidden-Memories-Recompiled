@@ -12,7 +12,7 @@ exactly where they do in the game.
   four right to left from 14 in, rows 40 and 48 down) beside the sword
   and shield (8 x 16 at u 120, v 112), or the word of its kind (32 x 16 at
   u 32 k, v 96, 10 in and 40 down: Magic, Equip, Trap, Ritual); 60 apart
-  from (14, 146) (func_800235C0).
+  from (14, 146) (Duel_UpdateDisplayTransition).
 * The card bar's words (bar_words): the card the cursor is on, its name in
   the 8 x 12 letters (16, 212), 8 apart; a monster's sword and shield
   (page (704, 0), u 208 and 216, v 88, palette (656, 250)) at (211, 210)

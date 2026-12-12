@@ -177,7 +177,7 @@ class Run:
                 self.ok(f"{key}: {want[key]} off each of the CPU's {sum(1 for m in before if m)} monsters")
                 g.end_turn()
             self.play(g, SWORDS)
-            counter = g.u8(g.address("D_800E9FF0") + SIDE + SWORDS_TURNS)
+            counter = g.u8(g.address("gDuel_aSideStates") + SIDE + SWORDS_TURNS)
             assert counter == want["swords_turns"] + 1, counter
             g.step(30)
             # The card bar over the CPU's monsters: the field cursor's row
@@ -197,7 +197,7 @@ class Run:
                     break
                 g.end_turn()
                 turns += 1
-                swords.append(g.u8(g.address("D_800E9FF0") + SIDE + SWORDS_TURNS))
+                swords.append(g.u8(g.address("gDuel_aSideStates") + SIDE + SWORDS_TURNS))
                 assert turns < 20, "no end in sight"
                 if not g.duel_over():
                     self.play_any(g)
@@ -238,7 +238,7 @@ class Run:
     @staticmethod
     def monsters(g: Game) -> list:
         """The CPU's monster zones: (card, stat_modifier) or None."""
-        records = g.peek("D_801A7AD8", 30 * 0x1C)
+        records = g.peek("gDuel_aCardRecords", 30 * 0x1C)
         out = []
         for index, monster in zip(range(20, 25), g.duel()[1]["monsters"]):
             out.append((monster["id"], struct.unpack_from("<h", records, index * 0x1C + STAT_MODIFIER)[0])
@@ -268,7 +268,7 @@ class Run:
         winner = g.u8("gDuel_bWinnerSide")
         assert winner == 0, winner
         score = struct.unpack_from("<i", data, SCORES)[0]
-        rows = struct.unpack_from("<32i", g.peek("D_801D5608", 32 * 4))
+        rows = struct.unpack_from("<32i", g.peek("gText_StagedValues", 32 * 4))
         table = struct.unpack("<100h", g.peek("gDuel_awRankScoreChange", 200))
 
         def change(rule, value):
@@ -276,7 +276,7 @@ class Run:
             while value >= table[2 * k]:
                 k += 1
             return table[2 * k + 1]
-        tag = struct.unpack_from("<b", g.peek("D_800E9FF0", 1))[0]
+        tag = struct.unpack_from("<b", g.peek("gDuel_aSideStates", 1))[0]
         added = {40: want["rank_score.exodia"], -40: want["rank_score.deck_out"]}.get(tag, tag)
         expected = want["rank_score.start"] + added + sum(change(rule, rows[2 * row]) for row, rule in
                                                            RANK_ROWS.items())
@@ -325,7 +325,7 @@ class Run:
             g.duel_ready()
             g.play_card(0)
             # The CPU's next draw is past its forty: it loses by its empty deck.
-            g.poke(g.address("D_800E9FF0") + SIDE + DECK_CURSOR, bytes([40]))
+            g.poke(g.address("gDuel_aSideStates") + SIDE + DECK_CURSOR, bytes([40]))
             g.press_until(lambda g: g.turn() != 0 or g.duel_over(), "start", every=60, timeout=1200)
             self.results(g, f"deck-out{suffix}")
 

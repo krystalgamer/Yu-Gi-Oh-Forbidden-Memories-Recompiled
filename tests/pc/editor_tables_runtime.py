@@ -160,7 +160,7 @@ def run(executable, out):
             assert monster["id"] == BLUE_EYES
             expected = 500 if enabled else 0
             column = g.field()[2].index(BLUE_EYES)
-            record = g.peek(g.address("D_801A7AD8") + (5 + column) * 0x1C, 0x1C)
+            record = g.peek(g.address("gDuel_aCardRecords") + (5 + column) * 0x1C, 0x1C)
             assert struct.unpack_from("<h", record, 0x12)[0] == expected
             g.shot("equip.png")
             passed(f"{tag}: equip grants {expected} points")
@@ -183,7 +183,7 @@ def run(executable, out):
                 # The CPU may set this equally strong monster in defense.
                 # Put it in attack position to measure battle LP damage.
                 cpu_column = next(i for i, c in enumerate(cpu) if c and c["id"] == GIANT)
-                record = g.address("D_801A7AD8") + (20 + cpu_column) * 0x1C
+                record = g.address("gDuel_aCardRecords") + (20 + cpu_column) * 0x1C
                 g.poke(record + 0x16, struct.pack("<H", cpu[cpu_column]["flags"] & ~0x1800))
                 before = g.duel()[1]["lp"]
                 g.attack(g.field()[2].index(ELF), target=target)

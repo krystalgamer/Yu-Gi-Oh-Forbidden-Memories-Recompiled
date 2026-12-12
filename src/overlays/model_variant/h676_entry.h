@@ -1,0 +1,68 @@
+#ifndef MEMORIES_DECOMP_MODEL_VARIANT676US_ENTRY_H
+#define MEMORIES_DECOMP_MODEL_VARIANT676US_ENTRY_H
+
+#include "../../types.h"
+#include "model_variant.h"
+#include "../../game/model_slot_getters.h"
+#include "../../game/model_slot_support.h"
+#include "../../game/model_texture_upload.h"
+#include "../../game/model_update_view_metrics.h"
+#include "../../game/camera_view.h"
+#include "../../game/graphics_packet_submission.h"
+#include "../../psyq/libhmd.h"
+#include "../../psyq/sdk_internal.h"
+#include "../../psyq/string.h"
+
+/* One 0x50-byte element: a flash, a shard, a burst, a ring or a wave. */
+typedef struct {
+    ModelVariantElementHead head;
+    u16 ticks, unknown_12;
+    ModelVariantElementTransform xform;
+    VECTOR target;
+} Model676UsElement;
+
+typedef struct {
+    ModelVariantEntryHead head;
+    s32 direction;
+    ModelVariantEntryPlacement place;
+    u16 tpage[5];
+    u16 clut[5];
+    u16 unknown_26;
+    POLY_FT4 sprite;
+    POLY_GT4 strip;
+    POLY_GT3 fan;
+    SVECTOR corners[4];
+    SVECTOR ring[17];
+    SVECTOR centre;
+    SVECTOR shard_corners[4];
+    SVECTOR burst_corners[4];
+    SVECTOR arc_lower[17];
+    SVECTOR arc_upper[17];
+    SVECTOR ring_corners[4];
+    /* Inner and outer lattice points: [side][layer][column][row]. */
+    SVECTOR lattice[2][5][8][8];
+    SVECTOR ring_inner[17];
+    SVECTOR ring_outer[17];
+    SVECTOR wave_inner[17];
+    SVECTOR wave_outer[17];
+    /* [4] records that the completion has already been reported once. */
+    u8 flags[5];
+    u8 flash_count, shard_count, burst_count, spoke_count;
+    u8 unknown_18F5[3];
+    Model676UsElement flashes[3];
+    Model676UsElement shards[32];
+    Model676UsElement bursts[3];
+    Model676UsElement rings[3];
+    Model676UsElement waves[3];
+} Model676UsState;
+
+extern MATRIX GsIDMATRIX;
+extern GsIMAGE gModelVariant676Us_aImages[6];
+/* One 0x10-byte command row: the start delay, the size of the sprites and
+ * the spread of the lattice, then the flash/shard, burst and ring/wave
+ * colours. */
+extern ModelVariantThreeColorCommand gModelVariant676Us_aConfigs[];
+
+s32 ModelVariant676Us_HandleRequest(Model676UsState *context, s32 command);
+
+#endif

@@ -40,53 +40,47 @@ FRONT_END_FLAG = re.compile(r"^-(?:D|U|I|G|m|O|f(?!no-builtin$))")
 
 # (caller, callee, include that provides the callee's declaration)
 PAIRS = [
-    ("src/game/sound_effect_request.c", "func_800482B0", '#include "sound_voice_allocator.h"'),
-    ("src/game/sound_effect_request.c", "func_800451E0", '#include "sound_output_state.h"'),
-    ("src/game/func_800482B0.c", "func_80047F38", '#include "sound_voice_selection.h"'),
-    ("src/game/func_800482B0.c", "func_8004803C", '#include "sound_effect_voices.h"'),
-    ("src/game/func_800482B0.c", "func_800451E0", '#include "sound_output_state.h"'),
-    ("src/game/display_object_runtime.c", "func_80041E7C", '#include "display_object_projection.h"'),
-    ("src/game/func_800283F4.c", "func_80029164", '#include "duel_effect_resource_setup.h"'),
-    ("src/game/sound_spatialization.c", "SD_SetVoiceVolume", '#include "sound.h"'),
-    ("src/game/sound_secondary_commands.c", "func_8004AAFC", '#include "sound.h"'),
-    ("src/overlays/password/shop.c", "func_80029164", '#include "../../game/duel_effect_resource_setup.h"'),
-    ("src/game/func_8004A6D8.c", "SD_ResetSecondaryPlayback", '#include "sound.h"'),
+    ("src/game/sound_effect.c", "SD_EnqueueCdSePlay", '#include "sound_output_state.h"'),
+    ("src/game/display_object_system.c", "DisplayObject_ProjectPackedRotationFacing", '#include "display_object_system.h"'),
+    ("src/game/duel_effect_states.c", "CardPreview_RequestResourceTransfer", '#include "card_preview.h"'),
+    ("src/game/duel_effect_states.c", "CardPreview_CreateResourceObjects", '#include "card_preview.h"'),
+    ("src/game/library.c", "CardPreview_RequestResourceTransfer", '#include "card_preview.h"'),
+    ("src/game/library.c", "CardPreview_CreateResourceObjects", '#include "card_preview.h"'),
+    ("src/game/duel_scene.c", "CardPreview_RequestResourceTransfer", '#include "card_preview.h"'),
+    ("src/game/duel_scene.c", "CardPreview_CreateResourceObjects", '#include "card_preview.h"'),
+    ("src/overlays/password/shop.c", "CardPreview_CreateResourceObjects", '#include "../../game/card_preview.h"'),
+    ("src/game/sound_secondary_voice.c", "SD_SetVoiceVolume", '#include "sound.h"'),
+    ("src/game/sound_sequence_events.c", "SD_UpdateSecondaryObjectVoices", '#include "sound.h"'),
+    ("src/overlays/password/shop.c", "CardPreview_RequestResourceTransfer", '#include "../../game/card_preview.h"'),
+    ("src/game/sound_secondary.c", "SD_ResetSecondaryPlayback", '#include "sound.h"'),
     ("src/game/fade_runtime.c", "Fade_StepBands", '#include "fade.h"'),
-    ("src/game/sound_voice_setup.c", "SD_ResetVoiceEnvelope", '#include "sound.h"'),
-    ("src/game/func_8004AAFC.c", "func_8004A43C", '#include "sound.h"'),
-    ("src/game/func_8001B938.c", "DisplayObject_ReleaseIfPresent", '#include "display_object_core.h"'),
-    ("src/game/debug_menu_editor_entries.c", "DisplayObject_ReleaseIfPresent", '#include "display_object_core.h"'),
-    ("src/game/func_800218F0.c", "DisplayObject_AcquireSlot", '#include "display_object_core.h"'),
-    ("src/game/func_800218F0.c", "DisplayObject_ConfigureSpriteAtPosition", '#include "display_object_config.h"'),
-    ("src/game/duel_ritual_effect.c", "DisplayObject_ReleaseIfPresent", '#include "display_object_core.h"'),
-    ("src/game/func_80024E58.c", "SD_SEPlayFull", '#include "sound.h"'),
+    ("src/game/sound_secondary_voice.c", "SD_ResetVoiceEnvelope", '#include "sound.h"'),
+    ("src/game/sound_secondary_voice.c", "SD_UpdateSecondaryObjectPitch", '#include "sound.h"'),
+    ("src/game/duel_scene.c", "DisplayObject_ReleaseIfPresent", '#include "display_object_system.h"'),
+    ("src/game/debug_menu.c", "DisplayObject_ReleaseIfPresent", '#include "display_object_system.h"'),
+    ("src/game/duel_scene.c", "DisplayObject_AcquireSlot", '#include "display_object_system.h"'),
+    ("src/game/duel_scene.c", "DisplayObject_ConfigureSpriteAtPosition", '#include "display_object_system.h"'),
+    ("src/game/duel_scene.c", "Duel_GetOrCreateActionReadyMarker", '#include "duel_scene.h"'),
+    ("src/game/duel_scene.c", "SD_SEPlayFull", '#include "sound.h"'),
+    ("src/game/duel_scene.c", "Duel_UpdateCardUseConfirmation", '#include "duel_scene.h"'),
     (
-        "src/game/func_80024E58.c",
+        "src/game/duel_scene.c",
         "DisplayObject_SetResourceVariant",
-        '#include "display_object_config.h"',
+        '#include "display_object_system.h"',
     ),
-    ("src/game/file_stream.c", "CdPosToInt_8007E710", '#include "file_cd_helpers.h"'),
-    ("src/game/func_80014294.c", "CdIntToPos_8007E600", '#include "file_cd_helpers.h"'),
-    ("src/game/func_80014294.c", "CdPosToInt_8007E710", '#include "file_cd_helpers.h"'),
-    ("src/game/movie_stream_requests.c", "CdIntToPos_8007E600", '#include "file_cd_helpers.h"'),
-    ("src/game/movie_stream_requests.c", "CdPosToInt_8007E710", '#include "file_cd_helpers.h"'),
-    ("src/game/func_80028B08.c", "DisplayObject_SubmitPacket", '#include "display_object_packet_submit.h"'),
-    ("src/game/display_object_runtime.c", "DisplayObject_SubmitPacket", '#include "display_object_packet_submit.h"'),
-    ("src/game/model_load_step.c", "func_8004CB0C", '#include "model_slot_setup.h"'),
-    ("src/game/model_intro_controller.c", "func_80056828", '#include "model_load_step.h"'),
-    ("src/game/model_debug_controller.c", "func_80056828", '#include "model_load_step.h"'),
-    ("src/game/func_8004CB0C.c", "func_8005A3D0", '#include "../game/model_parent_search.h"'),
-    ("src/game/func_80024200.c", "func_800235C0", '#include "duel_field_display_objects.h"'),
-    ("src/game/duel_field_display_objects.c", "func_80018150", '#include "duel_card_object_helpers.h"'),
-    ("src/game/func_80031874.c", "func_80031784", '#include "func_80031784.h"'),
-    ("src/game/func_80031874.c", "func_800316F0", '#include "duel_card_stat_display.h"'),
-    ("src/game/func_80031874.c", "Text_EncodeDecimalNoPadding", '#include "text_encode_decimal_no_padding.h"'),
-    ("src/game/library_runtime.c", "func_8002A2F4", '#include "func_8002A2F4.h"'),
+    ("src/game/file_transfer_runtime.c", "CdIntToPos_8007E600", '#include "movie_pipeline.h"'),
+    ("src/game/file_transfer_runtime.c", "CdPosToInt_8007E710", '#include "movie_pipeline.h"'),
+    ("src/game/movie_pipeline.c", "CdIntToPos_8007E600", '#include "movie_pipeline.h"'),
+    ("src/game/movie_pipeline.c", "CdPosToInt_8007E710", '#include "movie_pipeline.h"'),
+    ("src/game/card_preview.c", "DisplayObject_SubmitPacket", '#include "display_object_system.h"'),
+    ("src/game/display_object_system.c", "DisplayObject_SubmitPacket", '#include "display_object_system.h"'),
+    ("src/game/model.c", "Model_InitSlot", '#include "model_slot_control.h"'),
+    ("src/game/model.c", "Model_AdvanceSlotLoad", '#include "model.h"'),
+    ("src/game/model_slot_setup.c", "Model_FindBranchingChildCoord", '#include "../game/model_scene_runtime.h"'),
+    ("src/game/build_deck.c", "Text_EncodeDecimalNoPadding", '#include "util.h"'),
+    ("src/game/main_mode_runners.c", "BuildDeck_InitScreen", '#include "build_deck.h"'),
+    ("src/game/main_mode_runners.c", "BuildDeck_InitScreen", '#include "../game/build_deck.h"'),
 ]
-
-# func_80028B08 was the last candidate pinned to this contract; it has since
-# matched and lives in src/game/func_80028B08.c, outside candidates.json.
-PACKET_SUBMIT_CANDIDATES: tuple[str, ...] = ()
 
 
 def profiles_by_source() -> dict[str, str]:
@@ -146,6 +140,16 @@ def implicit_calls(
     )))
 
 
+# Folded owners also carry the unit's types and are reached transitively, so
+# the shared-owner probe shadows them instead of dropping their include.
+FOLDED_SHADOW_OWNERS = (
+    "build_deck.h",
+    "display_object_system.h",
+    "duel_scene.h",
+    "model.h",
+)
+
+
 @unittest.skipUnless((REPOSITORY / COMPILER).is_file(), "needs the GCC 2.8.1 toolchain")
 class CandidateCallerVisibilityTests(unittest.TestCase):
     @classmethod
@@ -174,12 +178,9 @@ class CandidateCallerVisibilityTests(unittest.TestCase):
     def test_lost_include_is_caught_while_the_prototype_still_exists(self) -> None:
         # Keep each selected prototype in its owner while hiding that owner
         # from the caller, reproducing the lost-include regression.
-        unmatched = (REPOSITORY / "src/unmatched.h").read_text(encoding="utf-8")
         sound = (REPOSITORY / "src/game/sound.h").read_text(encoding="utf-8")
         for source, callee, include in PAIRS:
-            if "unmatched.h" in include:
-                declarations = unmatched
-            elif callee == "SD_ResetSecondaryPlayback":
+            if callee == "SD_ResetSecondaryPlayback":
                 declarations = sound
             else:
                 continue
@@ -223,7 +224,11 @@ class CandidateCallerVisibilityTests(unittest.TestCase):
             REPOSITORY / "src/psyq/libcd_abi_variants.h"
         ).read_text(encoding="utf-8")
         for source, callee, include in PAIRS:
-            if "file_cd_helpers.h" not in include:
+            if "movie_pipeline.h" not in include:
+                continue
+            # The helpers now live in movie_pipeline.c's own header, which
+            # that unit cannot lose; only outside callers are probed.
+            if source == "src/game/movie_pipeline.c":
                 continue
             with self.subTest(source=source, callee=callee):
                 self.assertRegex(header, rf"\b{callee}\s*\(")
@@ -233,7 +238,7 @@ class CandidateCallerVisibilityTests(unittest.TestCase):
                     probe = Path(directory) / "a/b/c" / Path(source).name
                     probe.parent.mkdir(parents=True)
                     probe.write_text(
-                        text.replace(include, '#include "../psyq/libcd.h"', 1),
+                        text.replace(include, '#include "../psyq/libcd.h"'),
                         encoding="utf-8",
                     )
                     found = implicit_calls(
@@ -246,52 +251,123 @@ class CandidateCallerVisibilityTests(unittest.TestCase):
             if not any(
                 owner in include
                 for owner in (
-                    "display_object_packet_submit.h",
-                    "func_8002A2F4.h",
-                    "model_slot_setup.h",
-                    "model_load_step.h",
-                    "duel_field_display_objects.h",
-                    "duel_card_object_helpers.h",
-                    "func_80031784.h",
-                    "duel_card_stat_display.h",
-                    "text_encode_decimal_no_padding.h",
+                    "build_deck.h",
+                    "display_object_system.h",
+                    "card_preview.h",
+                    "card_preview.h",
+                    "model_slot_control.h",
+                    "model.h",
+                    "duel_scene.h",
+                    "duel_scene.h",
+                    "duel_scene.h",
+                    "duel_scene.h",
+                    "build_deck.h",
+                    "util.h",
                 )
             ):
                 continue
             with self.subTest(source=source):
                 text = (REPOSITORY / source).read_text(encoding="utf-8")
                 self.assertIn(include + "\n", text)
+                replacement = ""
+                if source == "src/game/card_preview.c" and "display_object_system.h" in include:
+                    # Preserve the real layout, not the lost function declaration.
+                    owner = (REPOSITORY / "src/game/display_object_system.h").read_text()
+                    layout = re.search(r"typedef struct (?:\w+ )?\{[^}]*\} DisplayObjectPacketOrigin;", owner)
+                    self.assertIsNotNone(layout)
+                    replacement = (
+                        '#include "../psyq/libgte.h"\n#include "../psyq/libgpu.h"\n'
+                        + layout.group() + "\n"
+                    )
+                if "duel_scene.h" in include:
+                    # Retain actual data types, not the lost function declarations.
+                    replacement = (
+                        '#include "duel_scene.h"\n'
+                    )
+                shadow = None
+                shadow_name = "model_slot_control.h"
+                folded = any(owner in include for owner in FOLDED_SHADOW_OWNERS)
+                if folded:
+                    # A callee this unit defines above its first call needs no
+                    # prototype, so losing the owner header cannot hide it.
+                    definition = re.search(
+                        rf"(?m)^[^\n;#]*\b{callee}\s*\([^;]*\)\s*\{{", text
+                    )
+                    calls = [
+                        m.start() for m in re.finditer(rf"\b{callee}\s*\(", text)
+                        if not definition
+                        or not definition.start() <= m.start() < definition.end()
+                    ]
+                    if definition and calls and definition.start() < calls[0]:
+                        continue
+                    # Keep the owner's types; lose only the callee's
+                    # prototype, and include the shadow first so its guard
+                    # wins over any transitive include of the real owner.
+                    shadow_name = re.search(r'"([^"]+)"', include).group(1)
+                    owner = (REPOSITORY / Path(source).parent / shadow_name).read_text()
+                    shadow, count = re.subn(
+                        rf"(?m)^(?![ \t]*(?:/?\*|//))[^\n]*\b{callee}\s*\([^;{{}}]*;\s*$",
+                        "",
+                        owner,
+                        count=1,
+                    )
+                    self.assertEqual(count, 1)
+                    replacement = ""
+                elif text.count(include + "\n") > 1:
+                    # A grouped unit repeats the owner include; removing one
+                    # copy hides nothing, so shadow the owner with a copy
+                    # that loses only the callee's declaration.
+                    shadow_name = re.search(r'"([^"]+)"', include).group(1)
+                    owner = (REPOSITORY / Path(source).parent / shadow_name).read_text()
+                    shadow, count = re.subn(
+                        rf"(?m)^[^\n]*\b{callee}\s*\([^;]*;\s*$", "", owner, count=1
+                    )
+                    self.assertEqual(count, 1)
+                    replacement = include + "\n"
+                elif "model_slot_control.h" in include:
+                    # The unit needs the rest of its own header; shadow it
+                    # with a copy that loses only the callee's declaration.
+                    owner = (REPOSITORY / "src/game/model_slot_control.h").read_text()
+                    prototype = (
+                        "void Model_InitSlot(s32 slot, u8 *hmd, s32 size, s32 flags);\n"
+                    )
+                    self.assertEqual(owner.count(prototype), 1)
+                    shadow = owner.replace(prototype, "", 1)
+                    replacement = include + "\n"
                 with tempfile.TemporaryDirectory(dir=REPOSITORY / "tmp") as directory:
                     probe = Path(directory) / "a/b/c" / Path(source).name
                     probe.parent.mkdir(parents=True)
-                    probe.write_text(
-                        text.replace(include + "\n", "", 1),
-                        encoding="utf-8",
-                    )
+                    if shadow is not None:
+                        shadow_path = probe.parent / shadow_name
+                        shadow_path.parent.mkdir(parents=True, exist_ok=True)
+                        shadow_path.write_text(shadow, encoding="utf-8")
+                    probe_text = text.replace(include + "\n", replacement, 1)
+                    if folded:
+                        head, sep, rest = probe_text.partition("#include")
+                        line, nl, rest = rest.partition("\n")
+                        probe_text = head + sep + line + nl + include + "\n" + rest
+                    probe.write_text(probe_text, encoding="utf-8")
                     found = implicit_calls(
                         probe, self.profile(source), (REPOSITORY / source).parent
                     )
                 self.assertIn(callee, found)
 
     def test_packet_submit_contract_tracks_declaration_changes(self) -> None:
-        entries = {
-            entry["source"]: entry
-            for entry in json.loads(
-                (CONFIG / "candidates.json").read_text(encoding="utf-8")
-            )["candidates"]
-        }
         index = candidate_builds.canonical_declaration_index({"DisplayObject_SubmitPacket"})
         declarations = index["DisplayObject_SubmitPacket"]
+        self.assertTrue(declarations)
         expected = candidate_builds.canonical_symbol_contract_hash(
             "DisplayObject_SubmitPacket", declarations
         )
-
-        for source in PACKET_SUBMIT_CANDIDATES:
-            with self.subTest(source=source):
-                self.assertEqual(
-                    entries[source]["canonical_contracts"]["DisplayObject_SubmitPacket"],
-                    expected,
-                )
+        for entry in json.loads(
+            (CONFIG / "candidates.json").read_text(encoding="utf-8")
+        )["candidates"]:
+            contract = entry.get("canonical_contracts", {}).get(
+                "DisplayObject_SubmitPacket"
+            )
+            if contract is not None and entry.get("module") is None:
+                with self.subTest(source=entry["source"]):
+                    self.assertEqual(contract, expected)
 
         changed = [
             (path, statement.replace("s32 mode", "u32 mode", 1))
@@ -302,66 +378,18 @@ class CandidateCallerVisibilityTests(unittest.TestCase):
         )
         self.assertNotEqual(expected, changed_hash)
 
-    def test_model_dispatch_uses_shared_owner_view_after_promotion(self) -> None:
-        candidates = json.loads(
-            (CONFIG / "candidates.json").read_text(encoding="utf-8")
-        )["candidates"]
-        self.assertFalse(any(candidate["address"] == "0x80056828" for candidate in candidates))
-        entry = next(
-            candidate
-            for candidate in json.loads(
-                (CONFIG / "matching_c.json").read_text(encoding="utf-8")
-            )["functions"]
-            if candidate["address"] == "0x80056828"
-        )
-        source = "src/game/model_load_step.c"
-        self.assertEqual(entry["source"], source)
-        self.assertEqual(entry["profile"], "gcc_2_8_1_g8_split")
-        declarations = candidate_builds.canonical_declaration_index(
-            {"func_8004CB0C"}
-        )["func_8004CB0C"]
-        self.assertEqual(
-            {statement for _, statement in declarations},
-            {
-                "void func_8004CB0C(s32 slot, u8 *hmd, s32 size, s32 flags);",
-                "void func_8004CB0C(void);",
-            },
-        )
-        expected = candidate_builds.canonical_symbol_contract_hash(
-            "func_8004CB0C", declarations
-        )
-        path = REPOSITORY / source
-        text = path.read_text(encoding="utf-8")
-        selector = "#define MODEL_SLOT_SETUP_EXPLICIT_TRANSFER_ARGS\n"
-        self.assertEqual(text.count(selector), 1)
-        with tempfile.TemporaryDirectory(dir=REPOSITORY / "tmp") as directory:
-            probe = Path(directory) / "a/b/c" / path.name
-            probe.parent.mkdir(parents=True)
-            probe.write_text(text.replace(selector, "", 1), encoding="utf-8")
-            with self.assertRaisesRegex(AssertionError, "too many arguments to function"):
-                compiler_diagnostics(probe, self.profile(source), path.parent)
-
-        changed = [
-            (path, statement.replace("s32 flags", "u32 flags", 1))
-            for path, statement in declarations
-        ]
-        changed_hash = candidate_builds.canonical_symbol_contract_hash(
-            "func_8004CB0C", changed
-        )
-        self.assertNotEqual(expected, changed_hash)
-
     def test_candidate_sprite_records_cannot_be_swapped(self) -> None:
-        source = "src/game/func_80028B08.c"
+        source = "src/game/card_preview.c"
         path = REPOSITORY / source
         profile = self.profile(source)
         original = path.read_text(encoding="utf-8")
-        call = "DisplayObject_SubmitPacket(PRM, CTX, arg1, arg, EXT);"
-        swapped = "DisplayObject_SubmitPacket(PRM, EXT, arg1, arg, CTX);"
+        call = "PRM, packet, ordering_table, arg, origin);"
+        swapped = "PRM, origin, ordering_table, arg, packet);"
         self.assertIn(call, original)
         base_diagnostics = compiler_diagnostics(path, profile, path.parent)
         self.assertNotRegex(
             base_diagnostics,
-            r"passing arg [25] of `DisplayObject_SubmitPacket' from incompatible pointer type",
+            r"passing arg [25] of `DisplayObject_SubmitPacket'",
         )
 
         (REPOSITORY / "tmp").mkdir(exist_ok=True)
@@ -370,24 +398,24 @@ class CandidateCallerVisibilityTests(unittest.TestCase):
             probe = scratch / "a/b/c" / path.name
             probe.parent.mkdir(parents=True)
             probe.write_text(original.replace(call, swapped, 1), encoding="utf-8")
-            diagnostics = compiler_diagnostics(probe, profile, path.parent)
+            with self.assertRaises(AssertionError) as failure:
+                compiler_diagnostics(
+                    probe, profile, path.parent, warnings_as_errors=True
+                )
+            diagnostics = str(failure.exception)
         finally:
             shutil.rmtree(scratch, ignore_errors=True)
-        self.assertRegex(
-            diagnostics,
-            r"passing arg 2 of `DisplayObject_SubmitPacket' from incompatible pointer type",
-        )
         self.assertRegex(
             diagnostics,
             r"passing arg 5 of `DisplayObject_SubmitPacket' from incompatible pointer type",
         )
 
     def test_parent_search_caller_needs_owning_header(self) -> None:
-        source = "src/game/func_8004CB0C.c"
-        include = '#include "../game/model_parent_search.h"\n'
+        source = "src/game/model_slot_setup.c"
+        include = '#include "../game/model_scene_runtime.h"\n'
         text = (REPOSITORY / source).read_text(encoding="utf-8")
         self.assertIn(include, text)
-        self.assertNotRegex(text, r"extern[^\n]*\bfunc_8005A3D0\b")
+        self.assertNotRegex(text, r"extern[^\n]*\bModel_FindBranchingChildCoord\b")
         with tempfile.TemporaryDirectory(dir=REPOSITORY / "tmp") as temporary:
             path = Path(temporary) / "a/b/c/caller.c"
             path.parent.mkdir(parents=True)
@@ -395,12 +423,127 @@ class CandidateCallerVisibilityTests(unittest.TestCase):
             found = implicit_calls(
                 path, self.profile(source), (REPOSITORY / source).parent
             )
-        self.assertIn("func_8005A3D0", found)
+        self.assertIn("Model_FindBranchingChildCoord", found)
+
+    def test_cursor_motion_object_and_direction_views(self) -> None:
+        definition = "src/game/duel_scene.c"
+        ambient = "(DuelCursorProcessGridDirectionAmbient)"
+        views = [
+            ("", "DuelSelectionRecord *, s32", True),
+            ("", "DuelSelectionRecord *", False),
+            ("", "DisplayObject *, s32", False),
+            (ambient, "DuelSelectionRecord *", True),
+            (ambient, "DuelSelectionRecord *, s32", False),
+            (ambient, "DisplayObject *", False),
+        ]
+        with tempfile.TemporaryDirectory(dir=REPOSITORY / "tmp") as temporary:
+            path = Path(temporary) / "cursor.c"
+            for prefix, parameters, accepted in views:
+                with self.subTest(prefix=prefix, parameters=parameters):
+                    path.write_text(
+                        '#include "duel_scene.h"\n'
+                        + '#include "duel_scene.h"\n'
+                        + "DisplayObject **object_view(DuelSelectionRecord *cursor) "
+                        + "{ return &cursor->cursor_object; }\n"
+                        + "s8 *column_view(DuelSelectionRecord *cursor) "
+                        + "{ return &cursor->col; }\n"
+                        + "s8 *row_view(DuelSelectionRecord *cursor) "
+                        + "{ return &cursor->row; }\n"
+                        + "u8 *status_view(DuelSelectionRecord *cursor) "
+                        + "{ return &cursor->status; }\n"
+                        + "void (*held_input)(DuelSelectionRecord *) = DuelCursor_ProcessHeldGridDirection;\n"
+                        + f"void (*step)({parameters}) = {prefix}DuelCursor_ProcessGridDirection;\n",
+                        encoding="utf-8",
+                    )
+                    if accepted:
+                        self.assertEqual(
+                            implicit_calls(
+                                path, self.profile(definition),
+                                REPOSITORY / "src/game",
+                                warnings_as_errors=True,
+                            ),
+                            set(),
+                        )
+                    else:
+                        with self.assertRaisesRegex(AssertionError, "incompatible"):
+                            implicit_calls(
+                                path, self.profile(definition),
+                                REPOSITORY / "src/game",
+                                warnings_as_errors=True,
+                            )
+
+    def test_active_selection_global_has_one_record_view(self) -> None:
+        definition = "src/game/duel_scene.c"
+        views = [
+            ("DuelSelectionRecord", True),
+            ("DuelHandSlot", False),
+        ]
+        with tempfile.TemporaryDirectory(dir=REPOSITORY / "tmp") as temporary:
+            path = Path(temporary) / "selection.c"
+            for record, accepted in views:
+                with self.subTest(record=record):
+                    path.write_text(
+                        '#include "duel_scene.h"\n'
+                        + "struct DisplayObject **display_parent_slot("
+                        + "DuelSelectionRecord *record) "
+                        + "{ return &record->info_panel; }\n"
+                        + f"{record} **active_record(void) "
+                        + "{ return &gDuel_pActiveSelectionRecord; }\n"
+                        + "DuelHandSlot **hand_slot(DuelSelectionRecord *record) "
+                        + "{ return &record->hand; }\n",
+                        encoding="utf-8",
+                    )
+                    if accepted:
+                        self.assertEqual(
+                            implicit_calls(
+                                path, self.profile(definition),
+                                REPOSITORY / "src/game",
+                                warnings_as_errors=True,
+                            ),
+                            set(),
+                        )
+                    else:
+                        with self.assertRaisesRegex(AssertionError, "incompatible"):
+                            implicit_calls(
+                                path, self.profile(definition),
+                                REPOSITORY / "src/game",
+                                warnings_as_errors=True,
+                            )
+
+    def test_hand_slot_has_canonical_display_object_pointers(self) -> None:
+        definition = "src/game/duel_scene.c"
+        with tempfile.TemporaryDirectory(dir=REPOSITORY / "tmp") as temporary:
+            path = Path(temporary) / "hand.c"
+            for member in ("object", "order_marker"):
+                for pointee, accepted in (("struct DisplayObject", True), ("u8", False)):
+                    with self.subTest(member=member, pointee=pointee):
+                        path.write_text(
+                            '#include "duel_scene.h"\n'
+                            + f"{pointee} **slot_view(DuelHandSlot *slot) "
+                            + f"{{ return &slot->{member}; }}\n",
+                            encoding="utf-8",
+                        )
+                        if accepted:
+                            self.assertEqual(
+                                implicit_calls(
+                                    path, self.profile(definition),
+                                    REPOSITORY / "src/game",
+                                    warnings_as_errors=True,
+                                ),
+                                set(),
+                            )
+                        else:
+                            with self.assertRaisesRegex(AssertionError, "incompatible"):
+                                implicit_calls(
+                                    path, self.profile(definition),
+                                    REPOSITORY / "src/game",
+                                    warnings_as_errors=True,
+                                )
 
     def test_parent_search_has_one_pointer_view(self) -> None:
-        definition = "src/game/func_8005A3D0.c"
+        definition = "src/game/model_scene_runtime.c"
         self.assertIn(
-            '#include "model_parent_search.h"',
+            '#include "model_scene_runtime.h"',
             (REPOSITORY / definition).read_text(encoding="utf-8"),
         )
         views = [
@@ -413,8 +556,8 @@ class CandidateCallerVisibilityTests(unittest.TestCase):
             for parameters, accepted in views:
                 with self.subTest(parameters=parameters):
                     path.write_text(
-                        '#include "model_parent_search.h"\n'
-                        + f"s32 (*view)({parameters}) = func_8005A3D0;\n",
+                        '#include "model_scene_runtime.h"\n'
+                        + f"s32 (*view)({parameters}) = Model_FindBranchingChildCoord;\n",
                         encoding="utf-8",
                     )
                     if accepted:

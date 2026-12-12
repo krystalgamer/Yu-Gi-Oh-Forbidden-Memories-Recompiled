@@ -87,6 +87,13 @@ Validate the convention with:
 make basic-types
 ```
 
+Pointers and the Psy-Q 32-bit `long` are written as plain C. Sources once
+carried `G32`, `CALL32(type, f)` and `PSXLONG` from a `port_ptr.h` header for a
+native 64-bit port, checked by `make check-g32`. Those macros expanded to
+exactly the plain spelling for every build here and were removed;
+historical notes and attempt records that mention them describe the
+earlier spelling, not a current rule.
+
 ## Function conversion
 
 For each candidate:
@@ -253,6 +260,34 @@ macros are not expanded and therefore do not cause false failures. Run this
 target after installing the matching compiler; the toolchain-backed CI build
 runs it separately from the toolchain-free metadata job.
 
+The game's hand-written model renderers (`0x800612C0`-`0x8006AF74`) have no
+stack frame and keep caller registers in their argument block, which GCC
+alone cannot produce. They used to match through register variables and
+private asm macros under a dedicated profile (`gcc_2_8_1_g0_handwritten_asm`,
+now retired; its ledger rows remain valid history). All of them now build
+from plain C through the assembly massage instead.
+
+That route needs no register declarations or private asm. A profile with
+`"asm_massage": true` (currently `gcc_2_8_1_o2_massaged`: plain `-O2` and the
+target flags, no scheduling switches, no MASPSX keys) builds plain C through
+`gcc -S`, `tools/project/asm_massage.py` and GNU as. The massage applies
+shared, documented rules, then a per-function register map and residual diff
+kept in one tracked edit file per function, in a directory beside the source
+(`<unit>.c` keeps `<unit>.massage/<function>.massage`). `make
+check-matching-source-contracts` limits such a unit to the resident manifest,
+forbids hard registers, accepts only asm statements whose template,
+constraints and clobbers are a stock `src/psyq/inline_c.h` macro's, and
+requires exactly one valid edit file per manifest function (an object built
+from part of the source, split by a define, simply leaves the other edits
+unused). `make check-asm-massage` rebuilds each function against the retail
+executable and proves that its residual preserves every data dependence.
+`integrate_verified_match.py` refuses these profiles; such units are
+integrated by hand. `src/game/wireframe_renderers.c`,
+`src/game/shared_polygon_renderers.c` and `src/game/polygon_renderers.c` are
+massaged units; see `notes/asm-massage.md`,
+`notes/wireframe-renderers.md`, `notes/shared-primitive-renderers.md` and
+`notes/direct-polygon-renderers.md`.
+
 For a larger untouched function, find exact-C instruction-shape siblings before
 writing a candidate:
 
@@ -401,8 +436,8 @@ free. It changes what the compiler is allowed to assume about aliasing.
 `Campaign_LoadScenePackageStage(FileTransferDescriptor *p, s32 stage)` is the
 worked example. Every offset it touches
 maps onto an existing `FileTransferDescriptor` field, and it calls
-`LoadImage2((RECT *)p, ...)`, which confirms the record opens with the `x/y/w/h`
-pair. Retyping the parameter and converting all ten accesses does not merely
+`LoadImage2(&p->rect, ...)` (once spelled `(RECT *)p`), which confirms the record
+opens with the `x/y/w/h` RECT. Retyping the parameter and converting all ten accesses does not merely
 fail the match, it produces a *better* function: the executable comes out eight
 bytes short and the object drops from 1948 to 1940 bytes.
 
@@ -455,34 +490,38 @@ Working through one batch of read-only candidates, every one was rejected
 before the alias question came up, each for a different reason. They are worth
 knowing because a scan reports all of them as clean:
 
-- **The file already says the conversion was tried.**
-  `ai_script_find_killer.c` opens by recording that it is a
-  `-fno-strength-reduce` user, that the walk's reads at +0, +2, +6 and +9 make
-  gcc build a second induction variable biased at +2, and that "an index form,
-  a struct cursor, dropping the named compare value and inlining the base were
-  all tried". The bias belongs to the reducer, not the spelling.
+- **The file already says the conversion was tried: treat that as a lead, not proof.**
+  The former `ai_script_find_killer.c` once recorded that it needed
+  `-fno-strength-reduce` because the walk's reads at +0, +2, +6 and +9 made
+  gcc build a second induction variable biased at +2, and that an index form
+  had been tried. Taking each record from the loop counter as
+  `&gDuel_aActiveCards[i]`, instead of advancing a separate cursor, later
+  matched under plain `gcc_2_8_1_g8_split`.
+  The same indexing later let `AiScript_MatchType` and
+  `AiScript_FindBestAttack` drop the flag too; all three now live in
+  `ai_script.c`.
 
 - **The base is a second symbol for storage another symbol already names.**
-  `D_800F3A10` is `D_800F2C40[0].field_DD0` and `D_800F56FC` is
-  `&D_800F56F0.vrx`; both headers keep the interior symbol deliberately,
-  because the matched sites reach the field through it and spelling it as an
-  offset from the enclosing object changes which symbol their relocations
-  name.
+  The former `gModel_awSlot0Position` was `gModel_aSlots[0].cached_position` and
+  `D_800F56FC` was `&gModel_RView.vrx`. Spelling them as members only changes
+  the relocation's symbol and addend, not the instruction bytes, so they were
+  removed; check the generated assembly before assuming an interior alias is
+  load-bearing.
 
 - **The width or signedness of the read does not match the named field.**
-  `sound_runtime.c` reads `*(u16 *)(e + 8)` where `SDCommand.field_0008` is
+  `SD_UpdateFades` (`sound_output_state.c`) reads `*(u16 *)(e + 8)` where `SDCommand.field_0008` is
   `s32`, and `e[2]` where `field_0002` is `s16`. Each such site needs a
   `*(u16 *)&...` device to keep its `lhu`, so the conversion buys spelling and
   pays noise.
 
-- **The arithmetic is the function's logic.** In `func_80058434` the base is
+- **The arithmetic is the function's logic.** In `Model_StepViewOrbit` the base is
   either `&D_800F56F0` or its interior `vrx` symbol depending on a sign, and
   the destination is `base ± 0xC`; the pointer arithmetic is how the function
   swaps which triple is source and which is destination.
 
 - **The stores are in a form the scan did not match.**
-  `display_effect_update_callbacks.c` stores with `*(DisplayObject **)p = o`
-  and `p[0x33] = 0`, and `library_runtime.c` uses `*(u16 *)(p + 2) += 0xC`.
+  `display_effect.c` stores with `*(DisplayObject **)p = o`
+  and `p[0x33] = 0`, and `library.c` uses `*(u16 *)(p + 2) += 0xC`.
   A store detector has to cover `*(T **)base =`, `base[i] =` and `+=`, or it
   will hand back store-through-pointer functions as read-only ones.
 
@@ -537,9 +576,10 @@ built resident and overlay source, rejects local forwards as well as foreign
 function prototypes, and delegates unmatched assembly declarations to
 `unmatched_contracts.py`. A matching source that needs an earlier declaration
 must take it from its own header, keeping the definition and every caller on
-one contract. Known external entry points and address-qualified SDK copies
-live in `src/external_funcs.h`; subsystem-owned and caller-specific aliases
-stay in their owning headers.
+one contract. A resident caller of an overlay function includes that overlay's
+header; entry points of modules that are not decompiled are declared in the
+calling subsystem's header (for example the boot module's two entries in
+`src/game/main_boot_frontend.h`). There is no catch-all external header.
 
 Each of these produced a wrong answer during the header-collection campaign
 before the source was read:
@@ -555,11 +595,11 @@ before the source was read:
   halfwords as `extern s16 gGraphics_sViewportX_data asm("gGraphics_sViewportX")`
   plus a `#define`. The alias identifier is not declared in any header, so it
   scans as an unhoused symbol needing a home, while the real name is already
-  declared in `graphics_frame.h` and the divergent spelling is deliberate.
+  declared in `main.h` (formerly `graphics_frame.h`) and the divergent spelling is deliberate.
 
 - **A file can opt out of a guarded header declaration.** `save_data_payload.c`
   defines `SAVE_DATA_DECLARE_MASK_STATE_LOCALLY` before including
-  `save_data.h`, so the header's copies are suppressed and its local ones are
+  `mem_card.h` (formerly `save_data.h`), so the header's copies are suppressed and its local ones are
   the only declarations in scope. A scan that does not evaluate the
   preprocessor sees a file redundantly repeating its own header. That file's
   comment records that the local position preserves the register allocation, so
@@ -588,20 +628,20 @@ adds two more of its own:
 - **An identical layout is not an identical record.** `DuelFieldPosition` in
   `duel_grid.h` and `ScreenPair` in `ygo_types.h` are both
   `{ s16 x; s16 y; }` and describe unrelated memory: the duel cursor, and one
-  entry of the projected slot table `D_800EA070`. Merging them would assert a
+  entry of the projected slot table `gDuel_aCardSlotScreenPositions`. Merging them would assert a
   relationship that does not exist. The reverse error is available too --
   `ProjectedPair` sits beside `ScreenPair` and differs only in
   that its `x` is `u16` where `ScreenPair`'s is `s16`, so a scan that
   normalises widths to compare shapes reports them as one record and hides the
   single distinction the header exists to record. Duplication worth collecting
-  looks like what `screen_projection.h` originally collected before the two
+  looks like what `model_slot_support.h` (formerly `screen_projection.h`) originally collected before the two
   proven projection values moved to their single owner in `ygo_types.h`:
   three textually identical spellings of one GTE result, in three files, for
   one address.
 
   Large game-owned records follow the same ownership rule even when they have
   only one current definition. `DuelEffectChannel` therefore lives beside its
-  `DuelEffectEntry` element type in `ygo_types.h`, while `duel_effect.h` retains
+  `DuelEffectEntry` element type in `ygo_types.h`, while `duel_effect_states.h` (formerly `duel_effect.h`) retains
   channel counts, state flags, storage declarations, and the duel-effect API.
   The measured size and member-offset assertions move with the record.
 
@@ -612,7 +652,9 @@ adds two more of its own:
 Single ownership applies to unique records too, not only duplicated shapes.
 The text/script pass moved `TextStreamOwner`, `EffectObject`,
 `SceneScriptSlot`, `ScriptImageEntry`, `SceneScriptRecordCallback`, and
-`TextBoxStateCallback` from six interface headers into `ygo_types.h`. Their
+`TextBoxStateCallback` from six interface headers into `ygo_types.h`
+(`TextStreamOwner` and `EffectObject` were later replaced by
+`DuelEffectChannel`). Their
 domain headers still own constants, globals, and function declarations; the
 shared type file owns the measured layouts and offset assertions.
 
@@ -628,7 +670,7 @@ An API-shaped header still is not an owner when it combines unrelated
 translation units. The old `display_object_api.h` mixed eight functions from
 `display_object_core.c` with `DisplayObject_FindAllocatedByTag` from
 `display_object_helpers.c`. Those declarations now live in
-`display_object_core.h` and `display_object_helpers.h`, and callers include
+`display_object_system.h` (formerly `display_object_core.h`) and `display_object_system.h` (formerly `display_object_helpers.h`), and callers include
 only the owner or owners they use.
 
 Aggregate entrypoint headers are transitional, not permanent owners. Once a
@@ -638,17 +680,18 @@ lifecycle belongs there too: the main-menu frontend lifecycle is declared in
 resident callers, and stored candidates all include that owner directly.
 
 The unmatched-data pass now gives the scan a hard end condition. Every
-linker-resolved data declaration used by built resident C or a stored candidate
-must have a canonical header declaration; genuinely homeless data lives in
-`src/unmatched.h`. Caller-specific scalar, array, pointer, signedness, and
-explicit `.data` spellings are selected through guarded arms there rather than
-redeclared in a C file. `make check-unmatched-contracts` scans both source
-families and reports the number of remaining headerless names and sites; both
-must stay zero. Moving a declaration must not remove a live candidate
-dependency from enforcement: retained configured keys keep included-header
-contracts in the fingerprint after a candidate-local `extern` is centralized.
-Regenerate hashes only after preserving that coverage and measuring the new
-canonical owner.
+linker-resolved data declaration used by built resident C or a stored
+resident candidate must have a canonical header declaration. The former catch-all `unmatched.h` has been
+retired: every declaration it held now lives in an owning subsystem header.
+Caller-specific scalar, array, pointer, signedness, and explicit `.data`
+spellings are selected through guarded arms in those owners rather than
+redeclared in a C file. `make check-unmatched-contracts` scans the built
+sources and the stored candidates and reports the number of remaining
+headerless names and sites; both must stay zero. Moving a declaration must not
+remove a live candidate dependency from enforcement: retained configured keys
+keep included-header contracts in the fingerprint after a candidate-local
+`extern` is centralized. Regenerate hashes only after preserving that coverage
+and measuring the new canonical owner.
 
 Magic-number replacement follows the same evidence threshold as naming. A
 repeated bit is promoted only when the record field and control flow establish
@@ -663,33 +706,38 @@ are, the two directions are not symmetric and neither is decided by looking.
 
 A caller that sets FEWER argument registers than the callee reads is
 repairable exactly when the values the callee reads can be named at the call
-site. `src/unmatched.h` records both outcomes for this one direction.
+site. The former `unmatched.h` recorded both cases below for this direction.
 
-`func_8004CB0C` is the case that cannot be repaired. `model_slot_setup.c`
-calls it with no arguments while the callee reads `$a0` through `$a3`, and
-only `$a0` is set, so the rest are whatever the register file happened to
-hold. There is no expression to write for them, and its `void (void)`
-declaration stays.
+`Model_InitSlot` looked like the case that cannot be repaired and is not.
+`Model_LoadSlot` used to call it through a `void (void)` declaration while
+the callee reads `$a0` through `$a3`. Retail sets none of the four before
+`jal 0x8004CB0C`; the only instructions there copy `$a0` and `$a1` into
+`$s1` and `$s0` for later use. So the callee receives `Model_LoadSlot`'s own
+four incoming arguments unchanged, and those can be named:
+`Model_InitSlot(arg0, arg1, arg2, arg3)` emits no argument moves and links
+byte-identically. The `void (void)` declaration and the
+`MODEL_SLOT_SETUP_EXPLICIT_TRANSFER_ARGS` switch that kept both spellings
+apart are gone; `model_slot_control.h` has the one four-argument prototype.
 
-`func_800540B4` is the same direction and the opposite outcome. A site that
+`Model_DrawSlot` is the same direction and the same outcome. A site that
 declared no parameters took the definition's true one-parameter signature,
 because `$a0` already held the value the caller would have written, so naming
 it cost nothing. The missing argument was recoverable, and once it is named
 the mismatch is gone.
 
-So the direction does not decide this one either. What decides it is whether
-the incoming values can be expressed at the call site: `func_8004CB0C`'s three
-extra registers cannot be, and `func_800540B4`'s single one already was.
+So the direction does not decide this. What decides it is whether the incoming
+values can be expressed at the call site, and a register the caller never
+writes before the call still holds the caller's own argument, which can be.
 
 A caller that passes MORE than the callee reads is the case that looks equally
-unfixable and is not. duel_card_effects.c declared
+unfixable and is not. duel_scene.c declared
 `s32 Duel_UpdateTrapPresentation(s32)` and called it with a flag at both sites;
 the definition takes void and never looks at the register. Dropping the
 argument and the parameter is byte-identical, so the declaration follows the
 definition. The instinct that retail sets $a0 because the declaration says to
 was wrong here.
 
-One more in the same family, also recorded in unmatched.h: func_80013C28
+One more in the same family, also recorded in the former unmatched.h: func_80013C28
 keeps two incompatible spellings on purpose.
 
 So: an arity mismatch is a measurement, not a reading. Try the definition's
@@ -709,13 +757,14 @@ spelling is decoration, and it lands on both sides.
 `extern volatile` declarations argued the volatile held an init block in
 source order, and dropping them built byte-identical.
 
-`func_80014294.c` is the same shape and the opposite answer. It
+`file_transfer_runtime.c` is the same shape and the opposite answer. It
 declares
 
     extern volatile u16 D_8009B124;
     extern volatile s32 D_8009B0E8;
 
-where `file_stream.c` declares both without the qualifier, and no header owns
+where the former `file_stream.c` (now part of `file_transfer_runtime.c`)
+declared both without the qualifier, and no header owns
 either symbol though `file_transfer.h` already owns the rest of that family.
 Dropping the two qualifiers does not merely change the encoding; the
 executable comes out four bytes short and fails on size alone. The cause is
@@ -752,8 +801,8 @@ disassembly is what settled it.
 
 The obvious conclusion from that is the guarded two-arm form `input.h` and
 `sound.h` use, one arm per spelling. It is also wrong, and it took a second
-build to find out. `file_stream.c` clears the pair once each inside
-`File_InitTransferState` and does nothing else with them, so giving *it* the
+build to find out. `File_InitTransferState`, then in `file_stream.c`, clears
+the pair once each and does nothing else with them, so giving *it* the
 volatile view costs nothing: one flat `extern volatile` declaration in
 `file_transfer.h` serves both files and builds byte for byte.
 

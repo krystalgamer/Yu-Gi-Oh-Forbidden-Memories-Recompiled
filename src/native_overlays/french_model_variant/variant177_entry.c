@@ -80,7 +80,7 @@ s32 func_8013B004(u8 *context, s32 command)
         face[14] = point + 7;
         face[15] = point + 4;
         for (i = 0; i < 2; i++) {
-            work->texture[i] = func_80059A50(Model_GetActiveSlotIndex(), 1, &D_8013C1AC[i]);
+            work->texture[i] = ModelTexture_PackPageClutCopy(Model_GetActiveSlotIndex(), 1, &D_8013C1AC[i]);
         }
         work->elapsed = 0;
         work->animation = 0;
@@ -91,7 +91,7 @@ s32 func_8013B004(u8 *context, s32 command)
         return 0;
     }
     config = work->config;
-    ot = func_80058F10();
+    ot = Graphics_GetDefaultOrderingTable();
     base = *(MATRIX *)Model_GetLightSourceMatrix();
     PushMatrix();
     SetPolyFT4(&quad);
@@ -213,7 +213,7 @@ s32 func_8013B004(u8 *context, s32 command)
         green = config->flash_green * (config->flash_duration - time) / config->flash_duration;
         blue = config->flash_blue * (config->flash_duration - time) / config->flash_duration;
         setRGB0(&flash, red, green, blue);
-        func_8005B260((u32 *)&flash, ot, 1, 1);
+        Graphics_SubmitDrawModePacket((u32 *)&flash, ot, 1, 1);
     }
     PopMatrix();
     work->elapsed += step;

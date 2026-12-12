@@ -107,7 +107,7 @@ s32 func_8013B004(u8 *context, s32 command)
                 p--;
             }
             p = work->targets;
-            Model_CopySlotPosition(Model_GetActiveSlotIndex() ^ 1, (u16 *)&vertices[0]);
+            Model_CopySlotPosition(Model_GetActiveSlotIndex() ^ 1, (SVECTOR *)&vertices[0]);
             Model_GetSlotDimensionsWithMinimums(Model_GetActiveSlotIndex() ^ 1, (ModelEffectAdjustment *)&vertices[1]);
             for (row = 0; row < 96; row++) {
                 p->vx = vertices[0].vx + (rand() % (config->spread * 2) - config->spread);
@@ -134,7 +134,7 @@ s32 func_8013B004(u8 *context, s32 command)
             return 0;
         }
         config = work->config;
-        ot = func_80058F10();
+        ot = Graphics_GetDefaultOrderingTable();
         if (work->elapsed < config->delay) {
             work->elapsed += Model_GetFrameStep();
             return 0;

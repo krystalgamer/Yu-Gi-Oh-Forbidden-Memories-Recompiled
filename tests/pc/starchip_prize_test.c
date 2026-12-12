@@ -13,7 +13,7 @@
         }                                                                       \
     } while (0)
 
-DuelResultDisplayState *G32 D_8009B1E8;
+DuelResultDisplayState *G32 gDuel_pResultDisplayState;
 
 /* The game's letters as ASCII, but for one that needs the extended form. */
 int Glyphs_Code(uint32_t character) { return character == 'x' ? 0x1F1 : (int)character; }
@@ -42,7 +42,7 @@ int main(void)
     /* Text_Resolve's question: only its own id, from the results record. */
     CHECK(StarchipPrize_Text(STARCHIP_PRIZE_TEXT_ID) == NULL);   /* no record yet */
     memset(&record, 0, sizeof(record));
-    D_8009B1E8 = &record;
+    gDuel_pResultDisplayState = &record;
     record.starchip_prize = 5;
     CHECK(StarchipPrize_Text(STARCHIP_PRIZE_TEXT_ID) == NULL);   /* the disc's row */
     record.starchip_prize = 1000;

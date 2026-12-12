@@ -46,7 +46,7 @@ A later post-terminal pass resolved the function completely. A direct
 three-case object-mode switch, together with a `volatile` declaration for
 the two independent `D_8009B0F4` read-modify-write sequences, matches all
 304 bytes and relocations under `gcc_2_8_1_g0`. The accepted source now lives
-in `src/game/script_image_objects.c`; the paragraph above remains the original
+in `src/game/script_scene.c` (formerly `script_image_objects.c`); the paragraph above remains the original
 campaign result.
 
 ## Preserved-candidate profile sweep
@@ -139,7 +139,7 @@ All ten GPREL-repair histories ended the recorded campaign as deferred. The sour
 successful—the candidates compile and link—but their C structure still does
 not reproduce retail code.
 
-`func_80058938` was manually reconstructed from GMS after m2c failed on two
+`Model_QueueTintRequest` was manually reconstructed from GMS after m2c failed on two
 unaligned 32-bit copies. Pure-C `memcpy`, packed-pointer assignment, and
 packed-parameter forms all trigger a GCC `cc1` signal-11 internal compiler
 error under 2.8.1 and under the retired legacy compiler. Its six-attempt history is terminal with the
@@ -240,7 +240,7 @@ The second continuous wave promoted three more terminal functions:
 | `0x80035748` | `Util_FillMemory` | The same duplicated-case source distinction yields a strict 160/160-byte match for the repeated-byte fill counterpart. |
 
 The utility pair is contiguous, uses `gcc_2_8_1_g8`, and now shares
-`src/game/util_memory.c`.
+`src/game/util.c`.
 
 Two new evidence-backed scheduler experiments did not match and remain under
 `tmp/candidates/continuous-wave-2/`:
@@ -366,7 +366,7 @@ State after this one-function checkpoint:
 ### Continuous wave 8
 
 `File_ActivateTransfer` (`0x800143DC`) matched after correcting the width of
-`D_8009B112`. Target instructions use `lhu`/`sh`, proving a 16-bit flag; the
+`gFile_wTransferStepFlags`. Target instructions use `lhu`/`sh`, proving a 16-bit flag; the
 previous local candidate declared it as `u8` and differed only at those two
 accesses. The corrected source matches 220/220 bytes with exact relocations.
 
@@ -643,7 +643,7 @@ State after this one-function checkpoint:
 
 `DisplayObject_Release` matched after enabling split addresses on the
 collaborator's typed slot-linking implementation. The split profile exposes the
-`D_800EFE48` and `D_800EFE38` address halves to the scheduler, removing the
+`D_800EFE48` and `gDisplayObject_awListHeads` address halves to the scheduler, removing the
 non-split extra instruction while preserving the branch-specific slot updates.
 The normalized pure-C source matches 148/148 bytes and exact relocations.
 

@@ -3,7 +3,7 @@
 #include "stars.h"
 #include "pc/mods/json.h"
 #include "pc/mods/mods.h"
-#include "game/duel_effect.h"
+#include "game/duel_effect_states.h"
 #include <stdio.h>
 #include <string.h>
 
@@ -122,7 +122,7 @@ static SavedColor *slot(struct DuelEffectChannel *channel, int make)
 void CardTextColors_Restore(struct DuelEffectChannel *channel)
 {
     SavedColor *state = slot(channel, 0);
-    if (state && state->active) channel->field_54 = state->saved;
+    if (state && state->active) channel->color_index = state->saved;
     if (state) state->active = 0;
 }
 
@@ -157,7 +157,7 @@ void CardTextColors_Apply(struct DuelEffectChannel *channel, int part, int star)
         if (!tint && star >= 1 && star <= STARS_MAX) tint = star_colors[star];
     }
     if (!tint || !(state = slot(channel, 1))) return;
-    state->saved = channel->field_54;
+    state->saved = channel->color_index;
     state->active = 1;
-    channel->field_54 = (unsigned char)(tint - 1);
+    channel->color_index = (unsigned char)(tint - 1);
 }

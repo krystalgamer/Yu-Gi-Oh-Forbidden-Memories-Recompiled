@@ -1,7 +1,7 @@
 #include "../model_gate_names.h"
 #include "../../types.h"
 #include "variant117_entry.h"
-#include "../../game/screen_projection.h"
+#include "../../game/model_slot_support.h"
 
 /* Header 117's entry: eight textured sprites fly out from a model part on
  * looping timers, a beam of quads then grows from the part towards the
@@ -98,7 +98,7 @@ s32 func_8013B004(u8 *context, s32 command)
         return 0;
     }
     config = work->config;
-    ot = func_80058F10();
+    ot = Graphics_GetDefaultOrderingTable();
     SetPolyFT4(&quad);
     SetPolyFT4(&unused_quad);
     SetPolyFT3(&tri);

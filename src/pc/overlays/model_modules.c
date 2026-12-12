@@ -3,9 +3,9 @@
 #include <stdlib.h>
 #include <string.h>
 
-#include "game/model_graphics_state.h"
-#include "game/model_spark_effect.h"
-#include "game/model_slot_properties.h"
+#include "game/model_slot_getters.h"
+#include "game/model_effect_handlers.h"
+#include "game/model_slot_support.h"
 #include "pc/guest/mips.h"
 #include "pc/guest/sha256.h"
 #include "pc/mods/model_rows.h"
@@ -136,14 +136,14 @@ static int native_primary(void *context, int command)
 static int native_variant(void *context, int command)
 {
     MemoriesModelImpact *impact = context;
-    unsigned char attacker = D_8009AFA0;
+    unsigned char attacker = gModel_bActiveSlotIndex;
     int i;
     int result;
 
-    D_8009AFA0 = attacker ^ 1;
+    gModel_bActiveSlotIndex = attacker ^ 1;
     if (command >= 0) {
         impact->age = 0;
-        result = func_8006F1B4(&impact->effect, command);
+        result = Model_UpdateSparkEffect(&impact->effect, command);
         /* Only the compact spark phase: the full presentation grows white
          * quads until they cover the monster, which is not a contact hit. */
         impact->effect.spark_count = 2;
@@ -155,12 +155,12 @@ static int native_variant(void *context, int command)
         }
     } else {
         if (impact->age < 6) {
-            result = func_8006F1B4(&impact->effect, command);
+            result = Model_UpdateSparkEffect(&impact->effect, command);
             impact->age++;
-            /* func_8006F1B4 fades its subject to black as part of a longer
+            /* Model_UpdateSparkEffect fades its subject to black as part of a longer
              * presentation; an impact must leave the defender visible until
              * its own dying animation. */
-            Model_SetSlotTintTarget(D_8009AFA0, 0, 0x80, 0x80, 0x80);
+            Model_SetSlotTintTarget(gModel_bActiveSlotIndex, 0, 0x80, 0x80, 0x80);
             /* 3 starts the losing monster's dying animation: after the last
              * impact frame, then complete on the next update. */
             if (impact->age == 6) {
@@ -170,7 +170,7 @@ static int native_variant(void *context, int command)
             result = 2;
         }
     }
-    D_8009AFA0 = attacker;
+    gModel_bActiveSlotIndex = attacker;
     return result;
 }
 
@@ -553,7 +553,7 @@ static int run_module(uint32_t module, int variant, void *context, int command)
         snprintf(way, sizeof(way), "mod:%s", Mods_Id(ran->owner));
     }
     LOG(LOG_MODEL, "%s slot=%u command=%d module %u in %c: %s", variant ? "variant" : "primary",
-        (unsigned)D_8009AFA0, command, (unsigned)identifier, slot ? 'B' : 'A',
+        (unsigned)gModel_bActiveSlotIndex, command, (unsigned)identifier, slot ? 'B' : 'A',
         ran ? way : native ? "native" : interpret ? "interpreter" : "stand-in");
     if (native) {
         uint32_t previous;

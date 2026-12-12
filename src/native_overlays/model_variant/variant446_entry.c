@@ -1,6 +1,6 @@
 #include "../../types.h"
-#include "../../game/model_get_frame_step.h"
-#include "../../game/model_copy_slot_position.h"
+#include "../../game/model_slot_getters.h"
+#include "../../game/model_slot_support.h"
 #include "variant446_entry.h"
 
 /* PAL images load the effect palette from VRAM x = 640. */
@@ -92,13 +92,13 @@ s32 func_8013B004(SVECTOR *point, s32 command)
         clut = GetClut(MODEL_VARIANT446_CLUT_X, 244);
         GetTPage(1, 1, 896, 0);
         GetClut(MODEL_VARIANT446_CLUT_X, 244);
-        packed = func_80059A50(work->slot, 1, (GsIMAGE *)(D_8013EBF4 + 0xC4));
+        packed = ModelTexture_PackPageClutCopy(work->slot, 1, (GsIMAGE *)(D_8013EBF4 + 0xC4));
         /* Reassigning packed keeps the page shift next to the first upload. */
         flat_page = packed >> 16;
         flat_clut = packed;
-        packed = func_80059A50(work->slot, 1, (GsIMAGE *)(D_8013EBF4 + 0x8C));
-        packed = func_80059A50(work->slot, 1, (GsIMAGE *)(D_8013EBF4 + 0x1C));
-        packed = func_80059A50(work->slot, 1, (GsIMAGE *)(D_8013EBF4 + 0x54));
+        packed = ModelTexture_PackPageClutCopy(work->slot, 1, (GsIMAGE *)(D_8013EBF4 + 0x8C));
+        packed = ModelTexture_PackPageClutCopy(work->slot, 1, (GsIMAGE *)(D_8013EBF4 + 0x1C));
+        packed = ModelTexture_PackPageClutCopy(work->slot, 1, (GsIMAGE *)(D_8013EBF4 + 0x54));
         SetPolyG3(triangle);
         SetSemiTrans(triangle, 1);
         SetPolyG4(quad);
@@ -403,9 +403,9 @@ s32 func_8013B004(SVECTOR *point, s32 command)
         work->angles[0] = ratan2(work->view_delta.vy, SquareRoot0(squared.vx + squared.vz));
         work->angles[1] = -ratan2(work->view_delta.vz, work->view_delta.vx) - 1024;
         if (work->slot == 0) {
-            Model_CopySlotPosition(1, (u16 *)&work->target);
+            Model_CopySlotPosition(1, (SVECTOR *)&work->target);
         } else {
-            Model_CopySlotPosition(0, (u16 *)&work->target);
+            Model_CopySlotPosition(0, (SVECTOR *)&work->target);
         }
         if (work->frame < work->config->part_frame) {
             GsGetLwUnit(work->parts[0], &work->matrix);
@@ -503,8 +503,8 @@ s32 func_8013B004(SVECTOR *point, s32 command)
         }
     }
     setVector(&work->offset, -512, -256, 0);
-    func_8005F5C8(work->slot, 3, &work->offset, 20);
-    func_800595C8(2, work->tint, work->tint, work->tint);
+    Model_QueueCameraOrbitFromPreset(work->slot, 3, &work->offset, 20);
+    Model_SetSlotAmbient(2, work->tint, work->tint, work->tint);
     if (work->phase < 8) {
         if (work->tint > 0) {
             work->tint -= 128;

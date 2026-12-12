@@ -3,14 +3,13 @@ __main = 0x80012A78; // type:func size:0x70
 ScriptImage_TransferCallback = 0x8002DDFC; // type:func
 DebugMenu_UpdateTwoPlayerDuelEntry = 0x80031000; // type:func
 text_end = 0x800906D4; // ignore:True
-runtime_gp = 0x8009AF08;
+gMain_nServiceResyncCountdown = 0x8009AF08;
 bss_start = 0x8009B090;
 bss_end = 0x800FE728;
 overlay_slots_start = 0x8013A000;
 tail_data_start = 0x801AC000;
 loaded_image_end = 0x801E0000; // absolute:True
 
-// Semantic names
 g_SDValue = 0x8009B45C;
 DuelCard_CanActThisTurn = 0x8001700C; // type:func
 Duel_GetCardViewerRequestId = 0x80017034; // type:func
@@ -23,6 +22,7 @@ Duel_ResetCardRecords = 0x8001778C; // type:func
 Duel_InitScene = 0x800179F4; // type:func
 Duel_UpdateLifePointDisplay = 0x80016DDC; // type:func
 Duel_DrawLifePointsAndDeckCounts = 0x80016E70; // type:func
+SD_ResetSecondaryPlaybackThunk = 0x8004A6D8; // type:func
 SD_SetVoiceEnvelopeFromTone = 0x8004A6F8; // type:func
 SD_ResetVoiceEnvelope = 0x8004A764; // type:func
 Movie_Play = 0x8003594C; // type:func
@@ -36,7 +36,6 @@ Movie_MoveDisplayImage = 0x8005C568; // type:func
 Movie_StartFadeOut = 0x8005C5C4; // type:func
 Movie_WaitFrameDecoded = 0x8005C5D4; // type:func
 
-// Semantic names
 gDebug_nLastSoundID = 0x8009B2C4;
 gDebug_nSceneOrSoundID = 0x8009B2C8;
 gCredits_awSecretNumbers = 0x80090B50;
@@ -47,6 +46,7 @@ gGraphics_aFrameBuffers = 0x8009B4A8;
 gDuel_wSelectedCardID = 0x8009B338;
 gDuel_bQuitDialogState = 0x8009B164;
 gDuel_bWinnerSide = 0x8009B165;
+gDuel_bSide0ControllerSelector = 0x8009B360;
 gDuel_bOpponentID = 0x8009B361;
 gDuel_bEffectRequestStatus = 0x8009B260;
 DuelScene_Update = 0x80024200; // type:func
@@ -78,11 +78,9 @@ gDuel_awSaPowCardDrops = 0x8017878C;
 gDuel_awBcdCardDrops = 0x80178D40;
 gDuel_awSaTecCardDrops = 0x801792F4;
 gDuel_awRankScoreChange = 0x801798A8;
-gDuel_wCardDropID = 0x80179A14;
 gDuel_aFusionTable = 0x8017C2D8;
-gMain_bMenuID = 0x80184594;
 gDuel_aDeckCardRecords = 0x801A7E20;
-gLibrary_aPasswordCardData = 0x801A8008;
+gSaveData_Workspace = 0x801D0000;
 gDuel_awPlayerDeck = 0x801D0200;
 gLibrary_abCardChest = 0x801D0250;
 gSaveData_aPlayerNameSjis = 0x801D060C;
@@ -97,6 +95,7 @@ gAiScript_State = 0x800F5BE8;
 gDuel_apSwordsEffectObjects = 0x8009B1F0;
 gDuel_sCardEffectIndex = 0x8009B1A8;
 gDuel_wEffectCardID = 0x8009B1D2;
+gDuelResult_wBgmId = 0x8009B1E0; // size:0x2
 gDuel_wCardEffectFlags = 0x8009B220;
 gDuel_wSceneStateFlags = 0x8009B23A;
 gDuel_pCardViewerBackground = 0x8009B240;
@@ -108,13 +107,14 @@ gDuel_pCardViewerCard = 0x8009B24C;
 gDuel_pCardViewerTextBox = 0x8009B250;
 gDuel_bEffectState = 0x8009B254;
 
-// Semantic names
 Main_Init = 0x80012B50; // type:func
 Main_VBlankCB = 0x80012CD4; // type:func
 Main_AdvanceFrame = 0x80012D4C; // type:func
 File_SetPositionTable = 0x800136E4; // type:func
 File_GetPosition = 0x800138F4; // type:func
+File_RequestSecondarySeek = 0x80013A94; // type:func
 File_RequestSecondaryRangeTransfer = 0x80013B68; // type:func
+File_RequestSecondarySlot = 0x80014C40; // type:func
 Duel_SetupCardRecord = 0x800249E0; // type:func
 SaveData_CalcCrc16 = 0x8003CEB8; // type:func
 SaveData_WritePrimarySecondaryIntegrity = 0x8003CF14; // type:func
@@ -147,9 +147,23 @@ SD_BGMPlay = 0x8003FF08; // type:func
 SD_BGMFadeOut = 0x8003FF34; // type:func
 SD_BGMFadeOutWithStep = 0x8003FF58; // type:func
 SD_StopAll = 0x8003FFFC; // type:func
+SD_BGMPreload = 0x800472A8; // type:func
+SD_BGMPlayDefaultStep = 0x80047314; // type:func
+SD_BGMPlayWithStep = 0x8004733C; // type:func
+SD_BGMStop = 0x800473CC; // type:func
+SD_BGMStopWithStep = 0x800473F0; // type:func
+SD_BGMFade = 0x80047430; // type:func
+SD_StartBgmFade = 0x80049108; // type:func
+SD_BGMFadeCopy = 0x80047458; // type:func
+SD_StartBgmFadeCopy = 0x800490F0; // type:func
+SD_KeyOffSilentSecondaryObjects = 0x80049920; // type:func
 SD_SetCdPan = 0x80044E90; // type:func
+SD_SetCdVolumeImmediate = 0x80044F58; // type:func
+SD_MeasureCdAudioLevel = 0x80045054; // type:func
 SD_KeyOffVoiceSlots = 0x80047EC4; // type:func
 SD_KeyOffVoice = 0x80047C70; // type:func
+SD_KeyOffVoiceGroup = 0x80047F38; // type:func
+SD_AllocateSoundEffectVoice = 0x800482B0; // type:func
 SD_SpatializeSecondaryObject = 0x8004A0FC; // type:func
 SD_SetVoiceVolume = 0x8004A27C; // type:func
 SD_UpdateSecondaryObjectVolumes = 0x8004A2F8; // type:func
@@ -157,9 +171,16 @@ SD_CalcPitchBend = 0x8004A3BC; // type:func
 SD_VabOpenHead = 0x800496C4; // type:func
 gSD_dwCurrentBgmCommand = 0x8009B400;
 gSaveDataSequence = 0x8009B3B8;
-gMemCard_szSaveFileName = 0x80010384;
+gText_DecimalDigitSjisKeys = 0x80010330;
+gSD_awNotePitchTable = 0x80010834;
+gGraphics_pPacketWorkCursor = 0x800FE240;
 gSaveData_aTransferBuffer = 0x801D3200;
 gSaveData_aHeaderTemplate = 0x801D4000;
+gSaveData_aPairWorkspace = 0x801D1200;
+gText_GlyphUploadScratch = 0x801DA000;
+gFile_abPackageStagingBuffer = 0x801DD000;
+gModel_abAuxiliaryPaletteSector = 0x801DD800;
+gModel_abTexturePaletteStaging = 0x801DE000;
 Duel_CheckEquip = 0x80019A08; // type:func
 Duel_CheckFusion = 0x80019A60; // type:func
 Duel_CalcGuardianStarBonus = 0x8001EE44; // type:func
@@ -184,6 +205,7 @@ Duel_CollectMatchingFieldCardObjects = 0x8002C9B4; // type:func
 Duel_CalcGuardianStarMatchup = 0x8002CB80; // type:func
 Duel_GetBaseCardStat = 0x8002CBF4; // type:func
 Library_UpdateCardUsedFlag = 0x8002CCE4; // type:func
+Main_StartDuel = 0x80024DC8; // type:func
 Main_RunDebugMenu = 0x8002CE08; // type:func
 Main_RunCampaign = 0x8002CE64; // type:func
 Main_RunDuel = 0x8002CEE8; // type:func
@@ -207,6 +229,7 @@ Main_RunTrade = 0x8002D7CC; // type:func
 Main_RunCredits = 0x8002DA1C; // type:func
 Main_RunTwoPlayerDuelSetup = 0x8002DC38; // type:func
 Main_Loop = 0x8002DD74; // type:func
+DisplayObject_CrossfadeReplace = 0x8004365C; // type:func
 Main_HoldBootScreen = 0x800438B8; // type:func
 Main_RunFrontendLoop = 0x80043BCC; // type:func
 ScriptImage_RequestTransfer = 0x8002DF2C; // type:func
@@ -234,8 +257,11 @@ Script_OpWait = 0x8002F968; // type:func
 Script_OpJumpIfDeckIncomplete = 0x8002F9D4; // type:func
 Script_OpReturnToMenu = 0x8002FA28; // type:func
 Script_RunTick = 0x8002FA54; // type:func
-BuildDeck_CompareCard = 0x80032B60; // type:func
+BuildDeck_CompareSortKeyDescending = 0x80032B60; // type:func
+BuildDeck_CompareSortKeyAscending = 0x80032BD4; // type:func
+BuildDeck_SortCardList = 0x80032C48; // type:func
 Util_CopyWords = 0x800356A0; // type:func
+CardList_DrawDecimalDigits = 0x800316F0; // type:func
 Text_EncodeDecimalDigits = 0x800357E8; // type:func
 Rand_GetInterval = 0x800358FC; // type:func
 rand = 0x8008E590; // type:func
@@ -247,22 +273,18 @@ File_RequestPasswordPackage = 0x8003BEB8; // type:func
 File_RequestEgyptOverworldPackage = 0x8003C0C0; // type:func
 File_Exists = 0x8005C4F0; // type:func
 
-// Semantic names
 gMemCard_aDirEntries = 0x800F2888;
 gMemCard_aIOEventHandles = 0x800F2AE0;
 gMemCard_aHwIOEventHandles = 0x800F2AF0;
 gMemCard_szRequestPath = 0x800F2B00;
 gAiScript_aMemory = 0x800F5B98;
-gAi_wBestDifference = 0x800F5C80;
-gAi_bBestAttacker = 0x800F5C82;
-gAi_bBestTarget = 0x800F5C83;
 gDuel_aActiveCards = 0x801AB000;
 gDuel_adwCardStats = 0x801D4244;
 AiScript_ReadByte = 0x8007058C; // type:func
 AiScript_ReadShort = 0x800705AC; // type:func
 AiScript_Init = 0x800705D8; // type:func
 AiScript_Run = 0x80070650; // type:func
-Ai_GetHandSize = 0x80070710; // type:func
+Ai_GetHandSearchCount = 0x80070710; // type:func
 Ai_GetWinningCardRange = 0x80070738; // type:func
 Ai_GetCardRange = 0x800707C4; // type:func
 Ai_IsCardInSet = 0x80070870; // type:func
@@ -283,17 +305,17 @@ AiScript_PlayFieldCard = 0x80070F1C; // type:func
 AiScript_EndHand = 0x80070FF8; // type:func
 AiScript_EndField = 0x80071000; // type:func
 AiScript_CalcCardPower = 0x80071008; // type:func
-AiScript_TestHighStat = 0x80071194; // type:func
+AiScript_TestDefenseAtLeastAttack = 0x80071194; // type:func
 AiScript_LoadCardType = 0x80071248; // type:func
 AiScript_LoadCardID = 0x800712B4; // type:func
-AiScript_SetFaceDown = 0x80071320; // type:func
+AiScript_LoadCardState = 0x80071320; // type:func
 AiScript_LoadLifePoint = 0x800713B8; // type:func
 AiScript_LoadOpponentID = 0x80071424; // type:func
 AiScript_LoadTerrain = 0x80071460; // type:func
 AiScript_LoadDeckSize = 0x8007149C; // type:func
-AiScript_LoadSelectionRandom = 0x80071510; // type:func
-AiScript_TestPinned = 0x8007154C; // type:func
-AiScript_StartCombo = 0x800715C4; // type:func
+AiScript_LoadHandFaceDownRequest = 0x80071510; // type:func
+AiScript_TestSwordsActive = 0x8007154C; // type:func
+AiScript_LoadFirstFieldComboSlot = 0x800715C4; // type:func
 AiScript_LoadBestDifference = 0x8007164C; // type:func
 AiScript_LoadBestAttacker = 0x80071688; // type:func
 AiScript_LoadBestTarget = 0x800716C4; // type:func
@@ -325,8 +347,8 @@ AiScript_AddCard = 0x80073310; // type:func
 AiScript_ClearCards = 0x80073380; // type:func
 AiScript_AddType = 0x800733A8; // type:func
 AiScript_ClearTypes = 0x80073420; // type:func
-AiScript_SetSelectionRandom = 0x80073448; // type:func
-AiScript_ClearSelectionRandom = 0x80073458; // type:func
+AiScript_SetHandFaceDownRequest = 0x80073448; // type:func
+AiScript_ClearHandFaceDownRequest = 0x80073458; // type:func
 AiScript_MoveCard = 0x80073480; // type:func
 AiScript_LoadOpponentData = 0x800734DC; // type:func
 AiScript_Store = 0x800735A0; // type:func
@@ -334,29 +356,50 @@ AiScript_SetRegister = 0x800735DC; // type:func
 AiScript_Add = 0x80073624; // type:func
 AiScript_Print = 0x800736C4; // type:func
 
-// Semantic names
 SD_SEPlayFull = 0x8003FEE0; // type:func
+SD_CdSoundPlay = 0x8003FF88; // type:func
+SD_CdSoundSeek = 0x8003FFB4; // type:func
 SD_ResetCdPan = 0x80044DA0; // type:func
 SD_CalcSpatialVolumePan = 0x8005A6A8; // type:func
+SD_DropQueuedCdPlayCommands = 0x800464F0; // type:func
+SD_FadeInStreamAudio = 0x8004666C; // type:func
+SD_FadeOutStreamAudio = 0x800466C8; // type:func
+SD_InitSpuCommonVolume = 0x8004671C; // type:func
 SD_InitState = 0x80046768; // type:func
 SD_ResetRuntime = 0x80046DE8; // type:func
 SD_SetOutputType = 0x80046FA0; // type:func
 SD_GetOutputType = 0x80047008; // type:func
+SD_SetDataSourceFlags = 0x8004701C; // type:func
+SD_PreloadBgmAndReplaceValueLink = 0x80047278; // type:func
 SD_VSync = 0x80047050; // type:func
+SD_UpdateBankLoad = 0x80046A08; // type:func
+SD_EnqueueRamTransfer = 0x800470B0; // type:func
+SD_EnqueueSpuTransfer = 0x80047140; // type:func
+SD_EnqueueSpuRamTransfer = 0x800471D0; // type:func
 SD_SEPlay = 0x80048658; // type:func
 SD_LoadSequenceBankPair = 0x80048D08; // type:func
 SD_SEStop = 0x80047DB0; // type:func
 SD_Init = 0x800492D8; // type:func
+SD_CancelMusicRequests = 0x80046294; // type:func
 SD_SESetVolume = 0x80048920; // type:func
+SD_SetCdVolume = 0x80044DC0; // type:func
+SD_SESetPan = 0x80048768; // type:func
+SD_SESetVolumePan = 0x80048A28; // type:func
+SD_FadeOutSoundEffectVoices = 0x80048C0C; // type:func
+SD_CopySeqBlock = 0x80048C70; // type:func
 SD_Term = 0x80049694; // type:func
 SD_VabTransCompleted = 0x800498BC; // type:func
 gFile_szModelMrgPath = 0x80011580;
-gFile_szSuMrgPath = 0x800117C8;
+gFile_szSuMrgPath = 0x800117C8; // defined:True
 gFile_apszName = 0x8009078C;
+gDuelResult_aSpriteSpecsOpponent = 0x80090928;
+gDuelResult_aSpriteSpecsNoOpponent = 0x80090960;
 gDuel_aTerrainBoost = 0x800909D4;
 gDuel_abMonsterRemovalRules = 0x80090A4C;
 gModel_aEffectEndpoints = 0x80091550;
+gModel_aCameraOrbitPresets = 0x80091570;
 gDuelEffect_awEntryRangeBoundaries = 0x80090E58;
+gText_SecondaryCommandHandlers = 0x80090EAC;
 gGraphics_bActiveBuffer = 0x8009B0AC;
 gCardGrid_bCursorColumn = 0x8009B258;
 gCardGrid_bCursorRow = 0x8009B259;
@@ -382,20 +425,18 @@ gMemCard_bDirFlags = 0x8009B44E;
 gMemCard_bRequestStep = 0x8009B44F;
 gMemCard_nIOResult = 0x8009B450;
 gFile_anLba = 0x800E9EA8;
-gPassword_abDigits = 0x8016D410;
 gDuel_awRitualData = 0x801799D8;
-gDuel_anRankScore = 0x80179A04;
 gDuel_awEquipTable = 0x8017A1D8;
 gCard_asNameSortKey = 0x801D4D8E;
 
-// Semantic names
 Duel_AwardCard = 0x80021894; // type:func
 
-// Semantic names
 Duel_ApplyCardObjectFlags = 0x80018080; // type:func
 Duel_UpdateCardPickCursor = 0x800240B0; // type:func
 DuelEffect_MarkObjectIfActive = 0x8002E370; // type:func
+DisplayEffect_ResetMenuRecords = 0x80039E9C; // type:func
 DisplayEffect_ProcessMenuRecords = 0x8003B50C; // type:func
+DuelEffect_ResetState = 0x80035A64; // type:func
 DuelEffect_InitEntry = 0x80035AF0; // type:func
 DuelEffect_InitEntryDefaultFlags = 0x8003B714; // type:func
 Input_IsPad1ConfirmPressed = 0x8003B734; // type:func
@@ -404,57 +445,61 @@ DuelEffect_ResetOccupancy = 0x80035CE4; // type:func
 DuelEffect_ClearMatchingMarker = 0x80035DB8; // type:func
 DuelEffect_ResetEntryMarkers = 0x80035DF4; // type:func
 DuelEffect_HasActiveEntry = 0x8003735C; // type:func
-Model_CopySlotU16Values = 0x80058FB0; // type:func
+Model_CopySlotPosition = 0x80058FB0; // type:func
 Model_GetCurrentDataEntry = 0x80058F74; // type:func
 Model_InitLightTriplet = 0x80059134; // type:func
 Model_GetFlatLight = 0x800591C0; // type:func
+tent_Model_GetSlotPartAnimationPosition = 0x8004DB14; // type:func
+Model_StepBackgroundVramAnimation = 0x8004E9A0; // type:func
+Model_DrawBackground = 0x8004DE24; // type:func
+Model_SeekSlotPartAnimation = 0x8004DC38; // type:func
 Model_ControlSlotAnimation = 0x80057AF4; // type:func
 Model_GetCameraViewBuffer = 0x800591FC; // type:func
+Model_UpdateBackgroundScroll = 0x8004E7B0; // type:func
 Model_UpdateViewMetrics = 0x80057F38; // type:func
 Model_UpdateDiscEffect = 0x8006C37C; // type:func
+Model_UpdateBurstEffect = 0x8006CD78; // type:func
+Model_UpdateSubdividedEffect = 0x8006AF74; // type:func
+Model_UpdateSparkEffect = 0x8006F1B4; // type:func
 Model_ApplyTextureTint = 0x800582C0; // type:func
 Model_RegisterHandlerKey = 0x80060170; // type:func
 Model_FindHandlerKey = 0x800601D0; // type:func
 Model_GetPrimitiveHandler = 0x8006041C; // type:func
 
-// Semantic names
 SaveData_ApplyRuntimeState = 0x8003D0F4; // type:func
 SaveData_HasSameDuelistCode = 0x8003D288; // type:func
 
-// Semantic names
 DuelEffect_CreateChannel = 0x8003D46C; // type:func
 
-// Semantic names
+SD_EnqueueCdFade = 0x80044FFC; // type:func
+SD_StartCdFade = 0x8004503C; // type:func
+SD_EnqueueCdStop = 0x80045114; // type:func
+SD_EnqueueCdSePlay = 0x800451E0; // type:func
+SD_EnqueueCdPlay = 0x80045208; // type:func
+SD_EnqueueCdSeek = 0x80045334; // type:func
 SD_ClearBusyFlag = 0x8004544C; // type:func
 SD_ArmBusyCallback = 0x8004545C; // type:func
 
-// Semantic names
 DuelEffect_UpdateState = 0x8002892C; // type:func
 
-// Semantic names
 Util_FillMemory = 0x80035748; // type:func
 
-// Semantic names
 SD_ProcessSequenceTracks = 0x8004C8C8; // type:func
 SD_SequenceTimerCallback = 0x8004B734; // type:func
 
-// Semantic names
 DuelEffect_UpdateObjectLayout = 0x80036DBC; // type:func
 
-// Semantic names
 SD_ResetSequenceTracks = 0x8004CA60; // type:func
 
-// Semantic names
 DuelEffect_PlaySoundCommand = 0x80038798; // type:func
 
-// Semantic names
 Text_EncodeDecimalNoPadding = 0x800358A0; // type:func
 
-// Semantic names
+File_FinishActiveTransfer = 0x800144B8; // type:func
 File_ActivateTransfer = 0x800143DC; // type:func
 
-// Semantic names
 Fade_Init = 0x800151B0; // type:func
+Fade_CutToWhite = 0x800156DC; // type:func
 Fade_StepBands = 0x800151D8; // type:func
 Fade_Update = 0x80015310; // type:func
 Fade_DrawOverlay = 0x800154E4; // type:func
@@ -462,6 +507,12 @@ Fade_FillBandLevels = 0x800156B8; // type:func
 Fade_InitOut = 0x800158B8; // type:func
 Fade_StartOut = 0x80015904; // type:func
 Fade_WaitOut = 0x80015B00; // type:func
+Fade_ApplyWhiteLatchToFadeIn = 0x8001572C; // type:func
+Fade_ApplyWhiteLatchToFadeOut = 0x80015870; // type:func
+Fade_WaitInitInKeepOverlay = 0x80015A50; // type:func
+Fade_WaitInitInKeepOverlayAndHideSecondaryTables = 0x80015A94; // type:func
+Fade_WaitInitOutKeepOverlay = 0x80015B50; // type:func
+Fade_WaitInitOutKeepOverlayAndHideSecondaryTables = 0x80015B94; // type:func
 Fade_WaitInitIn = 0x800159D8; // type:func
 Fade_WaitIn = 0x80015A00; // type:func
 Fade_WaitInitInColor = 0x80015A28; // type:func
@@ -483,6 +534,7 @@ Dialog_HighlightChoice = 0x80036F80; // type:func
 Dialog_OpenChoice = 0x800374F4; // type:func
 TextBox_BuildStep = 0x800393B0; // type:func
 TextBox_SetPos = 0x80039934; // type:func
+DisplayObject_StartAlphaTransition = 0x80019BA0; // type:func
 DisplayObject_FindFreeGeneralSlot = 0x8004002C; // type:func
 DisplayObject_FindFreeSlot = 0x8004006C; // type:func
 DisplayObject_AcquireSlot = 0x800400AC; // type:func
@@ -541,7 +593,7 @@ Model_HasInsufficientBufferSpace = 0x8005A8C4; // type:func
 Color_RgbToHsl = 0x8005A98C; // type:func
 Color_HslToRgb = 0x8005ABA0; // type:func
 Color_TintBgr555Pixel = 0x8005AE68; // type:func
-func_80058F10 = 0x80058F10; // type:func
+Graphics_GetDefaultOrderingTable = 0x80058F10; // type:func
 SaveData_RequestLoad = 0x8003F7D4; // type:func
 SaveData_PollLoad = 0x8003F810; // type:func
 SaveData_RequestWrite = 0x8003F87C; // type:func
@@ -549,77 +601,60 @@ Main_InitFreeDuelMenu = 0x8003B9BC; // type:func
 gDuel_wViewerCardID = 0x8009B246;
 gLibrary_aCardArtRecord = 0x801DC000;
 
-// Semantic names
 SaveData_NextMaskWord = 0x8003CE74; // type:func
 
-// Semantic names
 gDuel_abTrapAttackThresholds = 0x8009AF24;
 
-// Semantic names
 gDuel_bWidespreadRuinAttackThreshold = 0x8009AF29;
 
-// Semantic names
-gMain_apMenuEntries = 0x80184568;
 Duel_HasAllExodiaPieces = 0x80018CF8; // type:func
 
-// Semantic names
 File_RequestAsyncTransfer = 0x80014E1C; // type:func
 File_TryRequestAsyncTransfer = 0x80014EEC; // type:func
+File_CancelTransfers = 0x80014FA4; // type:func
+File_StopRangeTransfer = 0x80015010; // type:func
+File_StopActiveRangeTransfer = 0x80015038; // type:func
+File_StepTransferPhase = 0x8001513C; // type:func
 File_RequestSecondaryAsyncTransfer = 0x80015078; // type:func
 gFile_SecondaryTransferDescriptor = 0x800E9E18;
 gFile_PrimaryTransferDescriptor = 0x800E9E60;
 gDuel_awUniqueDeckCardIds = 0x80178130;
 
-// Semantic names
 File_InitTransferDescriptor = 0x80013998; // type:func
 File_TryStartPrimaryTransfer = 0x80013B04; // type:func
 
-// Semantic names
 BuildDeck_AddCard = 0x800320BC; // type:func
 
-// Semantic names
 gDuel_abDirectDamageUnits = 0x8009AF38;
 
-// Semantic names
 gDuel_abLifePointRecoveryUnits = 0x8009AF30;
 
-// Semantic names
 Duel_CollectFieldCardsBelowType = 0x80026C6C; // type:func
 Duel_CollectFieldCardsByType = 0x80026D18; // type:func
 
-// Semantic names
 SD_FindMidiTrackChunk = 0x8004BBBC; // type:func
 
-// Semantic names
 Text_StartCampaignDuel = 0x80038530; // type:func
 
-// Semantic names
 Text_SetCursorOffset = 0x80038BA8; // type:func
 
-// Semantic names
 Text_HandleChoiceCommand = 0x80038BF0; // type:func
 
-// Semantic names
 gDialog_bInputState = 0x8009B327;
 gDialog_bChoiceEnabled = 0x8009B336;
 gDialog_bChoiceCount = 0x8009B345;
 gDialog_bChoice = 0x8009B34D;
-gInput_wPad1Repeat = 0x8009B394;
-gInput_wPad2Repeat = 0x8009B396;
-gInput_wPad1Pressed = 0x8009B398;
-gInput_wPad2Pressed = 0x8009B39A;
+gInput_awPadRepeat = 0x8009B394;
+gInput_awPadPressed = 0x8009B398;
 gInput_wPad1RepeatBackup = 0x8009B39E;
 gInput_wPad1PressedBackup = 0x8009B3A0;
-gInput_wPad1Held = 0x8009B3A4;
-gInput_wPad2Held = 0x8009B3A6;
+gInput_awPadHeld = 0x8009B3A4;
 gInput_dwPendingHeld = 0x8009B3A8;
 gInput_wPad1HeldBackup = 0x8009B3AC;
 gInput_abRawPadBuffers = 0x800EF668;
 
-// Semantic names
 Widget_UpdatePulseColour = 0x80037110; // type:func
 
-// Semantic names
 DuelEffect_ProcessEntries = 0x80039D64; // type:func
 DuelEffect_ClearCardEffect = 0x80024E4C; // type:func
 DuelEffect_ApplyTerrain = 0x80024E58; // type:func
@@ -658,17 +693,16 @@ gDuel_apfnSceneStateHandler = 0x80090998;
 DuelEffect_MarkStateInitialized = 0x800282E8; // type:func
 DuelEffect_UpdateDialogState = 0x80028310; // type:func
 DuelEffect_UpdateCardViewerState = 0x800283F4; // type:func
+DuelEffect_ReleaseResourceObjects = 0x80029528; // type:func
 SD_CompareBytes = 0x8004BAA0; // type:func
 SD_ReadSequenceByte = 0x8004BAE4; // type:func
 SD_ReadVariableLengthValue = 0x8004BB34; // type:func
 SD_ReadSequenceU32BE = 0x8004BC2C; // type:func
 SD_ReadSequenceU16BE = 0x8004BCA8; // type:func
 
-// Semantic names
 Dialog_ReadChoiceInput = 0x8003700C; // type:func
 Dialog_UpdateChoice = 0x800371A8; // type:func
 
-// Semantic names
 Input_UpdatePads = 0x8003CCD8; // type:func
 Input_ResetPads = 0x8003CB7C; // type:func
 Input_ReadRawPads = 0x8003CC38; // type:func
@@ -677,16 +711,13 @@ Input_RestorePad1FromBackup = 0x8003CE48; // type:func
 Input_InitPads = 0x8003CBE8; // type:func
 BuildDeck_UpdatePaneTransition = 0x800338E4; // type:func
 
-// Semantic names
 gMovie_aStreamRanges = 0x8009151C;
 
-// Semantic names
 Duel_LoadPackageStage = 0x800171A8; // type:func
 
-// Semantic names
 gText_abColorSlots = 0x801D5708;
+gText_aGlyphSearchEntries = 0x801D9004;
 
-// Semantic names
 gDuel_abCardLevelAttr = 0x801D5332;
 
 // Psy-Q LIBAPI.LIB syscall thunks
@@ -1171,7 +1202,6 @@ Duel_RequestCombinedDeckData = 0x80024734; // type:func
 Duel_PopulateCombinedDeckData = 0x80024824; // type:func
 Model_SetSlotProperties = 0x80053248; // type:func
 
-// Semantic names
 CdDataCallback = 0x8007A860; // type:func
 DS_sync = 0x8007E2F0; // type:func
 DS_ready = 0x8007E320; // type:func
@@ -1184,57 +1214,46 @@ CdReadyCallback = 0x8007E860; // type:func
 CdSyncCallback = 0x8007E880; // type:func
 CdDataCallback_8007E8A0 = 0x8007E8A0; // type:func
 
-// Semantic names
-D_8009AF0C = 0x8009AF0C; // defined:True
-D_8009AF40 = 0x8009AF40; // defined:True
-D_8009AF44 = 0x8009AF44; // defined:True
-D_8009AF46 = 0x8009AF46; // defined:True
-D_8009AF4C = 0x8009AF4C; // defined:True
-D_8009AF54 = 0x8009AF54; // defined:True
-D_8009AF58 = 0x8009AF58; // defined:True
-D_8009AF5C = 0x8009AF5C; // defined:True
+gMain_bSoundVSyncBusy = 0x8009AF0C; // defined:True
+gDebugMenu_wMessageId = 0x8009AF44; // defined:True
+gDebugMenu_wCampaignScene = 0x8009AF46; // defined:True
+gDebugMenu_awNibbleMasks = 0x8009AF4C; // defined:True
+gOptions_SelectionRowPositions = 0x8009AF5C; // defined:True
+_ramsize = 0x8009AF10; // defined:True
+_stacksize = 0x8009AF14; // defined:True
+gMainMenu_pSuModuleBase = 0x8001002C;
 gSaveData_dwMaskStateLow = 0x8009AF64; // defined:True
 gSaveData_dwMaskStateHigh = 0x8009AF68; // defined:True
-D_8009AF88 = 0x8009AF88; // defined:True
-D_8009AF8C = 0x8009AF8C; // defined:True
-D_8009AF8E = 0x8009AF8E; // defined:True
-D_8009AF90 = 0x8009AF90; // defined:True
-D_8009AF92 = 0x8009AF92; // defined:True
-D_8009AF94 = 0x8009AF94; // defined:True
-D_8009AF96 = 0x8009AF96; // defined:True
-D_8009AF98 = 0x8009AF98; // defined:True
-D_8009AF99 = 0x8009AF99; // defined:True
-D_8009AF9A = 0x8009AF9A; // defined:True
-D_8009AF9B = 0x8009AF9B; // defined:True
-D_8009AF9C = 0x8009AF9C; // defined:True
-D_8009AFA0 = 0x8009AFA0; // defined:True
-D_8009AFA1 = 0x8009AFA1; // defined:True
-D_8009AFA2 = 0x8009AFA2; // defined:True
-D_8009AFA3 = 0x8009AFA3; // defined:True
-D_8009AFA4 = 0x8009AFA4; // defined:True
-D_8009AFA6 = 0x8009AFA6; // defined:True
-D_8009AFE4 = 0x8009AFE4; // defined:True
-D_8009AFE5 = 0x8009AFE5; // defined:True
-D_8009AFE6 = 0x8009AFE6; // defined:True
-D_8009AFE8 = 0x8009AFE8; // defined:True
-D_8009AFE9 = 0x8009AFE9; // defined:True
-D_8009AFEC = 0x8009AFEC; // defined:True
-D_8009AFF4 = 0x8009AFF4; // defined:True
-D_8009AFFC = 0x8009AFFC; // defined:True
+gModel_pBackgroundRecord = 0x8009AF88; // defined:True
+gModel_wProjectionDistance = 0x8009AF8C; // defined:True
+gModel_wBackgroundScrollX = 0x8009AF8E; // defined:True
+gModel_wBackgroundOffsetY = 0x8009AF90; // defined:True
+gModel_wScreenYOverride = 0x8009AF92; // defined:True
+gModel_bSceneMode = 0x8009AF94; // defined:True
+gModel_wPresentationBgmCommand = 0x8009AF96; // defined:True
+gModel_bOrbitDirectionTimer = 0x8009AF98; // defined:True
+gModel_bOrbitDirection = 0x8009AF99; // defined:True
+gModel_bPresentationPhase = 0x8009AF9A; // defined:True
+gModel_bDrawMaskedPartsOnly = 0x8009AF9B; // defined:True
+gModel_PartMaskAddress = 0x8009AF9C; // defined:True
+gModel_bActiveSlotIndex = 0x8009AFA0; // defined:True
+gModelDebug_bSelectedDigit = 0x8009AFA1; // defined:True
+gGraphics_bPacketBufferIndex = 0x8009AFA2; // defined:True
+gGraphics_bFrameStep = 0x8009AFA3; // defined:True
+gGraphics_FrameStepControl = 0x8009AFA4; // defined:True
+gModel_bCurrentDrawMode = 0x8009AFE4; // defined:True
+gModel_bBlendRateActive = 0x8009AFE5; // defined:True
+gModel_wDrawTintRedGreen = 0x8009AFE6; // defined:True
+gModel_bDrawTintBlue = 0x8009AFE8; // defined:True
+gModel_bPresentationTimer = 0x8009AFE9; // defined:True
+gModel_AnimatedBattleCameraEndpoint = 0x8009AFEC; // defined:True
+gModel_ExodiaOrbitOffset = 0x8009AFFC; // defined:True
 D_8009B004 = 0x8009B004; // defined:True
-D_8009B008 = 0x8009B008; // defined:True
-D_8009B00C = 0x8009B00C; // defined:True
-D_8009B014 = 0x8009B014; // defined:True
-D_8009B01C = 0x8009B01C; // defined:True
-D_8009B024 = 0x8009B024; // defined:True
-D_8009B02C = 0x8009B02C; // defined:True
-D_8009B030 = 0x8009B030; // defined:True
-D_8009B038 = 0x8009B038; // defined:True
-D_8009B040 = 0x8009B040; // defined:True
-D_8009B048 = 0x8009B048; // defined:True
-D_8009B050 = 0x8009B050; // defined:True
+gModelDebug_Display = 0x8009B008; // defined:True
 
 GsSortPoly = 0x80084320; // type:func
+SD_StepActiveCommand = 0x80045514; // type:func
+SD_RegisterSeqBlockNotes = 0x800476B4; // type:func
 SD_EnqueueCommand = 0x80045BE8; // type:func
 SD_UpdateFades = 0x80045C98; // type:func
 SD_UpdateRuntime = 0x80045F3C; // type:func
@@ -1242,6 +1261,83 @@ Graphics_SyncFrame = 0x80012DB4; // type:func
 Graphics_BeginFrame = 0x80012E5C; // type:func
 Graphics_SubmitTextureWindowPacket = 0x8005B36C; // type:func
 gGraphics_DispEnv = 0x800E9D28;
+gDuel_bAnimatedBattleRequested = 0x8009B229;
+GsDRAWENV = 0x800FE048;
+GsDISPENV = 0x800FE0A8;
+PSDOFSX = 0x800FE030;
+PSDOFSY = 0x800FE034;
+PSDBASEX = 0x800FE038;
+PSDBASEY = 0x800FE03C;
+POSITION = 0x800FE040;
+GsORGOFSX = 0x800FE0BC;
+GsORGOFSY = 0x800FE0BE;
+CLIP2 = 0x800FE0C0;
+PSDCNT = 0x800FE0C8;
+PSDGPU = 0x800FE0CE;
+GsLIGHTWSMATRIX = 0x800FE0E8;
+GsWSMATRIX_ORG = 0x800FE128;
+GsIDMATRIX = 0x800FE168;
+GsIDMATRIX2 = 0x800FE188;
+Vcount = 0x80092AC8;
+_spu_EVdma = 0x80092B10;
+_spu_keystat = 0x80092B14;
+_spu_trans_mode = 0x80092B18;
+_spu_rev_flag = 0x80092B1C;
+_spu_rev_reserve_wa = 0x80092B20;
+_spu_rev_offsetaddr = 0x80092B24;
+_spu_rev_attr = 0x80092B28;
+_spu_RQvoice = 0x80092B3C;
+_spu_RQmask = 0x80092B40;
+_spu_voice_centerNote = 0x80092B44;
+_spu_env = 0x80092B74;
+_spu_isCalled = 0x80092B78;
+_spu_RXX = 0x80092B88;
+_spu_tsa = 0x80092BA0;
+_spu_transMode = 0x80092BA4;
+_spu_mem_mode_plus = 0x80092BB0;
+_spu_inTransfer = 0x80092BBC;
+_spu_transferCallback = 0x80092BC0;
+_spu_IRQCallback = 0x80092BC4;
+_spu_AllocBlockNum = 0x80092BE8;
+_spu_AllocLastNum = 0x80092BEC;
+_spu_memList = 0x80092BF0;
+_spu_zerobuf = 0x80092BF8;
+_spu_rev_startaddr = 0x80093118;
+_spu_rev_param = 0x80093148;
+CD_cbsync = 0x800934E0;
+CD_cbready = 0x800934E4;
+CD_debug = 0x800934E8;
+DS_active = 0x80093500;
+GPU_printf = 0x80094664;
+rsin_tbl = 0x80094938;
+SQRT = 0x800951A8;
+rcossin_tbl = 0x80095638;
+_ctype_ = 0x80099EE8;
+_spu_RQ = 0x800F5D20;
+Stframe_no = 0x800F5D38;
+Stsector_offset = 0x800F5D3C;
+StRgb24 = 0x800F5D40;
+StCHANNEL = 0x800F5D48;
+StStartFrame = 0x800F5D4C;
+CChannel = 0x800F5D50;
+StFinalSector = 0x800F5D54;
+StEmu_Idx = 0x800F5D58;
+StRingIdx1 = 0x800F5D5C;
+StRingIdx2 = 0x800F5D60;
+StRingIdx3 = 0x800F5D64;
+StEmu_Addr = 0x800F5D68;
+StEndFrame = 0x800F5D6C;
+StSTART_FLAG = 0x800F5D70;
+StRingBase = 0x800F5D74;
+StRingAddr = 0x800F5D78;
+StRingSize = 0x800F5D7C;
+StFunc1 = 0x800F5D90;
+StFunc2 = 0x800F5D94;
+StMode = 0x800F5DD8;
+GlobalCallback = 0x800F8390;
+USTACK = 0x800FE278;
+gDuel_apSideSaveData = 0x8009B1D8; // size:0x8
+gFile_pDuelBankBase = 0x800101DC;
 File_WaitForTransfers = 0x800137E4; // type:func
 File_InitTransferState = 0x80013898; // type:func
 Fade_InitIn = 0x80015780; // type:func
@@ -1250,14 +1346,18 @@ Fade_InitInColor = 0x8001581C; // type:func
 Fade_InitOutColor = 0x80015944; // type:func
 Fade_Wait = 0x80015998; // type:func
 gFade_State = 0x800E9EC8;
+gFade_bKeepOverlayDepth = 0x8009B140;
+gFade_bOrderingTableMode = 0x8009B141;
+gFade_bWhiteLatch = 0x8009B145;
+gFade_bTargetBlue = 0x8009B14A;
+gFade_bTargetGreen = 0x8009B14B;
+gFade_bTargetRed = 0x8009B14C;
 gInput_dwPreviousHeld = 0x8009B390;
 gInput_dwDeferredRepeat = 0x8009B3B0;
 gInput_dwDeferredPressed = 0x8009B3B4;
 gInput_abRepeatTimers = 0x800EF6B0;
 DuelEffect_MarkInitialized = 0x80024E24; // type:func
-gAiScript_szSourceLineFormat = 0x8009B084;
 
-// Semantic names
 __do_global_dtors = 0x80012AE8; // type:func
 PCopen = 0x80073704; // type:func
 PCclose = 0x80073724; // type:func
@@ -1351,7 +1451,6 @@ GsGetLwUnit = 0x8008A4A0; // type:func
 GsGetLsUnit = 0x8008A760; // type:func
 GsGetLwsUnit = 0x8008AA30; // type:func
 
-// Semantic names
 SD_ReadSequenceHeader = 0x8004BCE8; // type:func
 SD_AdvanceSequencePosition = 0x8004BE6C; // type:func
 SD_IgnoreSequenceEvent = 0x8004BE80; // type:func
@@ -1367,11 +1466,13 @@ SD_OpenSequence = 0x80049A64; // type:func
 SD_PlaySequence = 0x80049AF4; // type:func
 SD_PlaySequenceFastForward = 0x80049BAC; // type:func
 SD_StopSequence = 0x80049C40; // type:func
+SD_CloseSequence = 0x80049CB0; // type:func
 SD_PollSequenceState = 0x80049F50; // type:func
 gDuelEffect_apfnGroupHandler = 0x80090A5C;
 gDuelEffect_abGroupByEffectId = 0x80090AD4;
 gDuelEffect_apfnStateHandler = 0x80090B3C;
 gMain_apfnModeRunner = 0x80090B64;
+gSceneScript_RecordCallbacks = 0x80090CAC;
 gCampaignSceneIndex = 0x8009B27A;
 gFile_szDiscWaMrgPath = 0x80090704;
 gFile_szDiscSuMrgPath = 0x80090718;
@@ -1383,14 +1484,12 @@ gFile_szDiscMasterXaPath = 0x80090778;
 Duel_StepCardDataTransfer = 0x800245EC; // type:func
 gInput_bRepeatDelay = 0x8009B39C;
 gInput_bRepeatInterval = 0x8009B3A2;
-gPassword_pDigitCursorWidget = 0x8016D420;
-gPassword_nDigitIndex = 0x8016D428;
 
-// Semantic names
 PCread = 0x80073758; // type:func
 HostFile_ReadRange = 0x80059908; // type:func
 Duel_ShowResultPage = 0x80021480; // type:func
 CardList_CreateSlotTextBox = 0x80031CD4; // type:func
+CardList_CreateSlotTextBoxes = 0x80031E04; // type:func
 DuelResult_UpdateOrbitSprite = 0x80020D4C; // type:func
 CardList_RenderDeckBoxStats = 0x80060B38; // type:func
 Main_RunFrameServices = 0x8001306C; // type:func
@@ -1405,6 +1504,8 @@ DisplayObjectStream_ToggleFlagAndJumpToOffset = 0x80041464; // type:func
 DisplayObjectStream_JumpToRandomOffset = 0x8004149C; // type:func
 DisplayObjectStream_ConfigureRotation = 0x80041534; // type:func
 DisplayObject_RenderSpriteSheet = 0x8004158C; // type:func
+DisplayObject_ProjectPackedRotationFacing = 0x80041E7C; // type:func
+DisplayObject_ProjectRotationFacing = 0x80041F90; // type:func
 DisplayObject_SubmitPacket = 0x80042188; // type:func
 DisplayObjectStream_ReadNextCommand = 0x80041C8C; // type:func
 DisplayObject_UpdateCommandStream = 0x80041D60; // type:func
@@ -1431,18 +1532,32 @@ Options_InitTextDisplay = 0x8003C4E0; // type:func
 GameOver_Init = 0x8003C950; // type:func
 Password_LoadPackageStage = 0x8003BD14; // type:func
 FreeDuel_LoadPackageStage = 0x8003B808; // type:func
+SD_KeyOffDynamicVoices = 0x80047A68; // type:func
+SD_ReplaceValueLink = 0x80047AD0; // type:func
 SD_RequestValueLink = 0x80047B68; // type:func
+SD_QueueValueLinkList = 0x80047BB4; // type:func
+SD_FilterCdFlaggedId = 0x80047C50; // type:func
+SD_KeyOffVoiceById = 0x80047CC4; // type:func
 Main_PrepareFrontendLoop = 0x8002CDE8; // type:func
 DisplayPositionGroup_SetPosition = 0x8003A95C; // type:func
 File_SetTransferLocation = 0x80013940; // type:func
 Script_ReadByte = 0x80030050; // type:func
+Model_UpdateCoordinateUnitMatrix = 0x8005922C; // type:func
 Model_BuildCameraRelativeCoordinateUnit = 0x800592AC; // type:func
 Model_IsExodiaPresentationComplete = 0x80059C88; // type:func
+Model_UpdateExodiaPresentation = 0x8004FE2C; // type:func
+Model_UpdateCreditsPresentation = 0x800507D0; // type:func
+Model_UpdateAnimatedBattle = 0x8004EB00; // type:func
+Model_GetImagePrimitiveHandler = 0x800603DC; // type:func
+Model_BindPrimitiveHandler = 0x8006086C; // type:func
+Model_GetSharedPrimitiveHandler = 0x800608B8; // type:func
+Model_BindSharedPrimitiveHandler = 0x80060AEC; // type:func
+Model_UpdateAnimationUnit = 0x8005C7BC; // type:func
 ViewState_ApplyViewpointOffset = 0x800134E0; // type:func
 File_StepActiveTransfer = 0x8001455C; // type:func
 File_ServiceTransfers = 0x80014A5C; // type:func
 SD_ConfigureTransferPhase = 0x80014B30; // type:func
-gModel_ImageCopyRect = 0x8009B468;
+gModel_ImageCopyRectX = 0x8009B468;
 Main_ClearFrameServiceCallbacks = 0x800134B4; // type:func
 
 // Semantic names that generated assembly needs once #3859 moved their
@@ -1451,31 +1566,1016 @@ Campaign_LoadScenePackage = 0x8002FD10; // type:func
 Text_ExtendGlyphCode = 0x80037D2C; // type:func
 Main_RunBootSequence = 0x80043960; // type:func
 
-// Semantic names
 Text_CompletePageAdvance = 0x8003741C; // type:func
 
-// Semantic names
 DebugMenu_DimPrimaryDisplayObject = 0x80030090; // type:func
 DebugMenu_RestorePrimaryDisplayObject = 0x800300AC; // type:func
 
-// Semantic names
 BuildDeck_ReturnCardToChest = 0x80031EE4; // type:func
 BuildDeck_TakeCardFromChest = 0x80031F7C; // type:func
 
-// Semantic names
 SD_SelectSecondaryObject = 0x8004A940; // type:func
 
-// Semantic names
 SD_FindLowestPrioritySecondaryObject = 0x8004A854; // type:func
 BuildDeck_RefreshCountDisplay = 0x80031E5C; // type:func
 
-// Semantic names
 SD_PrepareSecondaryObjectReuse = 0x8004A8E4; // type:func
 SD_InitVoiceState = 0x80047480; // type:func
 SD_QueueValueLinkTransfer = 0x80047788; // type:func
 
-// Semantic names
+SD_UpdateSecondaryObjectPitch = 0x8004A43C; // type:func
+SD_UpdateSecondaryObjectVoices = 0x8004AAFC; // type:func
 SD_ResetSecondaryPlayback = 0x8004A518; // type:func
 
-// Semantic names
+SD_HandleSequenceControlChange = 0x8004B49C; // type:func
+SD_ApplySequenceReverbParameter = 0x8004ACE4; // type:func
 SD_SetSequenceChannelProgram = 0x8004B6E8; // type:func
+SD_SetSequenceChannelPitchBendMsb = 0x8004B70C; // type:func
+gDebugEffect_pPreviewCard0 = 0x8009B180;
+gDebugEffect_pPreviewCard1 = 0x8009B184;
+gDisplayObjectStream_apfnCommandHandlers = 0x80090FEC;
+
+Model_ResetSlotAnimationTables = 0x8004D58C; // type:func
+Model_BuildSlotAnimationTables = 0x8004D75C; // type:func
+Model_LinkSlotAnimationRows = 0x8004D914; // type:func
+Model_AdvanceSlotLoad = 0x80056828; // type:func
+Model_DrawSlot = 0x800540B4; // type:func
+Model_InitSlot = 0x8004CB0C; // type:func
+tent_Model_RebaseTexturedPrimitives = 0x8004D134; // type:func
+Model_LoadSlot = 0x80056250; // type:func
+Model_ResetSlot = 0x8005611C; // type:func
+Model_DrawSlotUnitsOnly = 0x800590DC; // type:func
+Model_LinkSlotAnimationUnit = 0x8005C6A0; // type:func
+Model_GetAnimationInterpolationHandler = 0x8005C768; // type:func
+Model_InterpolateTransRot = 0x8005CEF0; // type:func
+Model_InterpolateTransRotScale = 0x8005D378; // type:func
+Model_ResetSceneView = 0x800530C4; // type:func
+Model_ResetSceneState = 0x800533D8; // type:func
+
+File_HandleCancelPauseEvent = 0x800141A8; // type:func
+File_HandleSeekEvent = 0x80014134; // type:func
+File_HandleReadEvent = 0x800140A0; // type:func
+File_HandleRangeReadEvent = 0x80014308; // type:func
+File_HandleRangePauseEvent = 0x80014220; // type:func
+File_HandleSetFilterEvent = 0x80014294; // type:func
+File_HandleLogicalPositionEvent = 0x80014390; // type:func
+gModel_pCurrentEffectKey = 0x8009B074;
+gModel_bEffectKeyCount = 0x8009B078;
+
+gModel_aEffectKeys = 0x800F5788;
+
+Library_UpdateGridScroll = 0x8002A660; // type:func
+SD_KeyOnSecondaryNote = 0x8004ADE8; // type:func
+SD_KeyOffSecondaryNote = 0x8004B374; // type:func
+SD_KeyOffSecondaryObject = 0x8004A7C0; // type:func
+SD_PitchFromNote = 0x80049FB4; // type:func
+SD_UpdateSecondaryObjectReuseCountdowns = 0x8004C84C; // type:func
+
+Model_CaptureKeyframePose = 0x8005F070; // type:func
+Model_UpdateEffectKeyframes = 0x8005DBA4; // type:func
+
+Model_ResetEffectKeyQueue = 0x8005FAE4; // type:func
+Model_IsEffectKeyQueueEmpty = 0x8005FB08; // type:func
+Model_GetCurrentEffectKeyAddress = 0x8005FB14; // type:func
+
+Model_PrepareEffectKey = 0x8005E808; // type:func
+Model_RefreshEffectKeySlotValues = 0x8005FB30; // type:func
+
+Model_ApplyEffectKeyQueueCommand = 0x8005F91C; // type:func
+
+Model_SetCameraTargetSlots = 0x8005A010; // type:func
+Model_QueueEffectEndpointSequences = 0x8005F828; // type:func
+
+Model_SetCameraMoveDurationFromMagnitude = 0x8005A074; // type:func
+
+Model_SetCameraFollowCountdown = 0x8005A0DC; // type:func
+
+Model_SetCameraOrbitStep = 0x8005A130; // type:func
+
+Model_RequestCameraMoveToSlots = 0x80059F18; // type:func
+
+Model_IsCameraMoveComplete = 0x8005A878; // type:func
+
+Library_UpdateCursorMotion = 0x8002A3CC; // type:func
+Library_StartCursorMotion = 0x8002A4A8; // type:func
+
+Library_UpdateCardView = 0x8002ACA4; // type:func
+
+Library_UpdateScreen = 0x8002BAB4; // type:func
+
+Library_InitializeScreen = 0x8002BFCC; // type:func
+
+Library_LoadPackageStage = 0x8002BD0C; // type:func
+
+Library_CreateGridSectionSprites = 0x80029590; // type:func
+
+Library_RefreshSelectedCardText = 0x8002A2F4; // type:func
+
+Library_DrawWireframeGlobe = 0x80029934; // type:func
+
+Library_DrawGlobeXSpan = 0x80029684; // type:func
+Library_DrawGlobeZSpan = 0x800297DC; // type:func
+
+Library_EnterGridState = 0x8002BAA0; // type:func
+
+Library_DrawFadingCardOutline = 0x8002A9C0; // type:func
+Library_CreateFadingCardOutline = 0x8002ABB4; // type:func
+
+CardPreview_DrawDetailPanel = 0x80028B08; // type:func
+
+CardPreview_HandleResourceTransfer = 0x800289BC; // type:func
+gCardPreview_Resources = 0x800EA0E8;
+
+CardPreview_RequestResourceTransfer = 0x80029164; // type:func
+
+CardPreview_CreateResourceObjects = 0x800291E0; // type:func
+
+Duel_MarkCreatedCardKnown = 0x80019CC8; // type:func
+
+gDuel_RitualResultCardId = 0x8009B1A0;
+
+Duel_DrawCardFrame = 0x80016784; // type:func
+
+Duel_CreateCardDisplayObject = 0x80017F04; // type:func
+
+Duel_UpdateCardDisplayState = 0x80017E3C; // type:func
+
+Duel_CreateFieldCardObject = 0x80024C1C; // type:func
+
+Duel_SetupFieldCardFromDeck = 0x80024D34; // type:func
+
+Duel_CreateHandCardDisplayObject = 0x80018004; // type:func
+
+Duel_UpdateCardDisplayMarker = 0x80017DB4; // type:func
+
+gDuel_aCardUploadRects = 0x80177EA4;
+Duel_BeginFieldPlacementSelection = 0x8001B938; // type:func
+Duel_ApplyAiHandSelection = 0x8001BAF0; // type:func
+gDuel_abHandCardRecordIndices = 0x800907CC;
+gDuel_abFieldGridCardRecordIndices = 0x800907D8;
+gDuel_aFieldGridGroundPositions = 0x80090800;
+gDuel_aCardSlotGroundPositions = 0x800908A0;
+Duel_ProjectCardSlotScreenPositions = 0x800177C4; // type:func
+Duel_ProjectCardSlotScreenX = 0x8001B0CC; // type:func
+Duel_InitGroundProjectionReference = 0x800178BC; // type:func
+ViewState_ResetDefaults = 0x80017130; // type:func
+Duel_StartViewTween = 0x80022D94; // type:func
+gDuel_wViewTweenFramesRemaining = 0x8009B204;
+gDuel_wViewTweenDistanceTarget = 0x8009B1EE;
+gDuel_dwViewTweenDistanceAccumulator = 0x8009B1C4;
+gDuel_dwViewTweenDistanceStep = 0x8009B1FC;
+gDuel_wViewTweenOrbitAngleTarget = 0x8009B192;
+gDuel_dwViewTweenOrbitAngleAccumulator = 0x8009B15C;
+gDuel_dwViewTweenOrbitAngleStep = 0x8009B198;
+gDuel_wViewTweenHeadingTarget = 0x8009B190;
+gDuel_dwViewTweenHeadingAccumulator = 0x8009B158;
+gDuel_dwViewTweenHeadingStep = 0x8009B194;
+gDuel_wViewTweenReferenceZTarget = 0x8009B166;
+gDuel_dwViewTweenReferenceZAccumulator = 0x8009B224;
+gDuel_dwViewTweenReferenceZStep = 0x8009B168;
+Duel_UpdateDisplayTransition = 0x800235C0; // type:func
+gDuel_wDisplayTransitionFlags = 0x8009B162;
+gDuel_pActiveSelectionRecord = 0x8009B1B4;
+gDuel_awFieldGridRowViewTargetZ = 0x800907AC;
+gDuel_awSideViewHeadings = 0x8009AF20;
+Text_SetOutputLimit = 0x800383B0; // type:func
+Text_SetPenX = 0x80038388; // type:func
+Text_SetColorIndex = 0x80038498; // type:func
+gGraphics_bExtraFrameStep = 0x8009B0C1;
+gGraphics_dwSyncVBlankCounter = 0x8009B0C8;
+gSaveData_dwVBlankCounter = 0x8009B0C4;
+Text_SetFastPrintMode = 0x800384E4; // type:func
+
+Ai_SelectMagicPlay = 0x8002712C; // type:func
+Ai_SelectFusionPlay = 0x80027228; // type:func
+Ai_SelectHandPlay = 0x80027508; // type:func
+Ai_FindFavorableFieldTarget = 0x8002778C; // type:func
+Ai_FindFavorableFaceUpFieldTarget = 0x800278A0; // type:func
+Ai_SelectFieldPlay = 0x800279BC; // type:func
+Duel_CompareBattleStrength = 0x8001EFD4; // type:func
+
+Ai_ExportSideSnapshot = 0x80027DF8; // type:func
+Ai_RefreshBoardSnapshot = 0x80028220; // type:func
+gAiSnapshot_aOwnCards = 0x801AB00C;
+
+DuelHand_RefreshSelectionColors = 0x8001B8B8; // type:func
+gDuelHand_aSlots = 0x800EA030;
+
+DuelField_GetGuardianStarDisplayCode = 0x80023090; // type:func
+DuelField_CreateCardInfoTextBox = 0x80023144; // type:func
+DuelField_RefreshCursorCardInfo = 0x8002348C; // type:func
+
+gDuelCursor_Direction = 0x8009B160;
+gDuelCursor_PickFlags = 0x8009B1D4;
+gDuelCursor_TargetColumn = 0x8009B1D6;
+gDuelCursor_TargetRow = 0x8009B1D7;
+
+Text_ExpandSelectedCardInfo = 0x80037DA4; // type:func
+Text_EmitSymbolGlyph = 0x80038024; // type:func
+Text_EmitGuardianStarGlyph = 0x80038070; // type:func
+Text_EmitNextSymbolGlyph = 0x80038094; // type:func
+Text_JumpBySelectorA = 0x800389D8; // type:func
+Text_JumpBySelectorB = 0x80038A44; // type:func
+gText_SelectedCardColorIndex = 0x8009B320;
+gText_GuardianGlyphCode = 0x8009B344;
+gText_BranchSelectorA = 0x8009B34E;
+gText_BranchSelectorB = 0x8009B355;
+
+Text_ResetPenXAndAdvanceY = 0x800380D4; // type:func
+Text_AdvancePenX = 0x80038110; // type:func
+Text_SetFontMode = 0x800382A8; // type:func
+Text_SetGlyphCellSize = 0x80038334; // type:func
+
+TextBox_DrawEntries = 0x80035E20; // type:func
+
+TextBox_UpdateOutline = 0x80039140; // type:func
+
+TextBox_RefreshDisplayObjects = 0x800391E4; // type:func
+
+TextBox_UpdateChannels = 0x80039794; // type:func
+
+gText_PumpedGlyphIndex = 0x8009B35A;
+
+gText_PreviousGlyphKind = 0x8009B356;
+
+gText_CurrentStreamCode = 0x8009B33A;
+
+gText_CommandDisposition = 0x8009B350;
+
+gText_ChoiceLayoutCallback = 0x8009B340;
+
+gText_apfnPrimaryCommands = 0x80090F18;
+
+DuelEffect_AppendEntry = 0x80036C14; // type:func
+
+DuelEffect_FindFreeOccupancySlot = 0x80035D10; // type:func
+
+gDuelEffect_OccupancyStartColumn = 0x8009B324;
+
+gDuelEffect_OccupancyStartRow = 0x8009B325;
+
+DuelEffect_SetEntryControlBytes = 0x800373C8; // type:func
+
+Text_BeginPageClear = 0x800374A8; // type:func
+
+Text_WaitForPageAdvance = 0x800375A4; // type:func
+
+gText_PageAdvanceHoldCountdown = 0x8009B32C;
+
+Text_WaitForDelay = 0x800379F8; // type:func
+
+Text_WaitWithViewportShake = 0x80037A58; // type:func
+
+gText_WaitCounter = 0x8009B322;
+
+gText_ShakeViewportOrigin = 0x8009B348;
+
+DuelEffect_WaitForFileTransfer = 0x8003798C; // type:func
+
+Text_WaitForBgmFade = 0x800379C4; // type:func
+
+Text_WaitForCdSoundTransfer = 0x80037B40; // type:func
+
+gText_CdSoundWaitPhase = 0x8009B335;
+
+gText_CdSoundPollBudget = 0x8009B33C;
+
+Text_StageScriptImage = 0x8003767C; // type:func
+
+Text_StartViewportTween = 0x8003771C; // type:func
+
+gText_ScriptDispatchGate = 0x8009B357;
+
+gScript_apfnCommandHandlers = 0x80090C50;
+
+Text_ContinueDisplayEffect = 0x800377C8; // type:func
+
+Text_WaitForDisplayEffectAndRelease = 0x8003787C; // type:func
+
+Text_WaitForDisplayEffect = 0x800378D8; // type:func
+
+Text_RequestDisplayEffectFadeOut = 0x80037914; // type:func
+
+Text_RequestDisplayEffectCrossfade = 0x80037950; // type:func
+
+DisplayEffect_ReleaseRecord = 0x80039FD4; // type:func
+
+gText_DisplayEffectRecord = 0x8009B328;
+
+DisplayEffect_MarkInitialized = 0x80039F1C; // type:func
+
+DisplayEffect_ResetRecordState = 0x80039F44; // type:func
+
+DisplayEffect_ReleaseObjectRow = 0x80039F90; // type:func
+
+DisplayEffect_FinishStepWhenIdle = 0x80039FF8; // type:func
+
+gDisplayEffect_apfnSteps = 0x80090F68;
+
+DisplayEffect_UpdatePositionTween = 0x8003A990; // type:func
+
+DisplayEffect_FadeInRecord = 0x8003AAE4; // type:func
+
+DisplayEffect_FadeOutRecord = 0x8003AC48; // type:func
+
+DisplayEffect_CrossfadeResources = 0x8003AD6C; // type:func
+
+DisplayEffect_UpdatePortraitTransition = 0x8003B054; // type:func
+
+DisplayEffect_SetObjectRowBlend = 0x8003A440; // type:func
+
+DisplayEffect_UpdateResourceAcquisition = 0x8003A560; // type:func
+
+gDisplayEffect_ResourceCacheWriteSlot = 0x8009B326;
+
+gDisplayEffect_CachedResourceIds = 0x8015C410;
+
+Dialog_UpdateSpotlightContraction = 0x8003D518; // type:func
+
+Dialog_UpdateCloseTransition = 0x8003D614; // type:func
+
+Dialog_UpdateOpenTransition = 0x8003D74C; // type:func
+
+Dialog_UpdateMessageTransition = 0x8003DA40; // type:func
+
+gDialog_apfnTransitionSteps = 0x80090F88;
+
+MemCardWork_InitializeOperation = 0x8003D300; // type:func
+
+MemCardWork_UpdateOperation = 0x8003DC1C; // type:func
+
+gMemCardWork_OperationMode = 0x8009B3C7;
+
+gMemCardWork_OperationState = 0x8009B3CF;
+
+gMemCardWork_Area = 0x800EF6D0;
+
+
+gMemCardWork_wFlags = 0x8009B3CC;
+
+gMemCardWork_bSlotIndex = 0x8009B3DD;
+
+gMemCardWork_bOperationResult = 0x8009B3D5;
+
+gMemCardWork_nRequestResult = 0x8009B3C8;
+
+gMemCardWork_nCompletedRequest = 0x8009B3E4;
+
+gMemCardWork_abFrame = 0x80210000;
+gMemCardWork_bFrameChecksum = 0x8021007F;
+
+
+
+
+
+gMemCard_bTransferRetriesRemaining = 0x8009B436;
+
+gMemCardDialog_apfnSteps = 0x80090F9C;
+
+gMemCardDialog_StepIndex = 0x8009B3DE;
+
+gMemCardDialog_Outcome = 0x8009B3EF;
+
+gMemCardDialog_ChannelIndex = 0x8009B3EE;
+
+gMemCardDialog_MessageCode = 0x8009B3C6;
+
+gMemCardDialog_FileNameBuffer = 0x800EFE18;
+
+gMemCardDialog_Port = 0x8009B3F9;
+
+gMemCardDialog_TransferSize = 0x8009B3C2;
+
+gMemCardDialog_TransferOffset = 0x8009B3C4;
+
+gMemCardDialog_BlockCount = 0x8009B3DC;
+
+gMemCardDialog_OperationState = 0x8009B3EB;
+
+gMemCardDialog_SyncStatus = 0x8009B3BC;
+
+gMemCardDialog_SyncCommand = 0x8009B3F0;
+
+gMemCardDialog_SyncResult = 0x8009B3F4;
+
+gSaveData_LoadPairState = 0x8009B3EA;
+
+gSaveData_PairSetupState = 0x8009B3ED;
+
+gSaveData_PairMessageCode = 0x8009B3C0;
+
+gMemCardDialog_DirectoryBuffer = 0x800EFBC0;
+
+gMemCardDialog_RetryCounter = 0x8009B3EC;
+
+gMemCardDialog_CardNumberArg = 0x801D5648;
+
+gSaveData_AllowIdentityBypass = 0x8009B3D4;
+
+DuelEffect_UpdateIdentitySave = 0x800289B4; // type:func
+
+gScript_SavePromptSceneOperand = 0x8009B2A6;
+
+gScript_StreamCursor = 0x8009B290;
+
+gScript_EventState = 0x8009B2A4;
+
+gScript_DialogCommandLatch = 0x8009B28C;
+
+gScript_ImageOperand = 0x8009B270;
+
+gScript_TransitionObject = 0x8009B280;
+
+gScript_WaitCounter = 0x8009B278;
+
+gScript_ViewportTargetX = 0x8009B2A8;
+
+gScript_ViewportTargetY = 0x8009B2AA;
+
+gScript_ViewportAccumulatorX = 0x8009B284;
+
+gScript_ViewportAccumulatorY = 0x8009B288;
+
+gScript_ViewportDeltaX = 0x8009B294;
+
+gScript_ViewportDeltaY = 0x8009B298;
+
+gScript_SharedOperand = 0x8009B29C;
+
+gCampaign_PrimaryDisplayObject = 0x8009B2A0;
+
+gSceneScript_Slots = 0x800EAE98;
+
+SceneScript_UpdateColorPulse = 0x8002FED8; // type:func
+
+gScriptImage_OverlayPairs = 0x80090BA8;
+
+gScriptImage_OverlayPlacements = 0x80090C00;
+
+DuelResult_LoadPackageStage = 0x8002F4C0; // type:func
+
+gFile_BeforePrimaryRequestCallback = 0x8009B10C;
+
+gFile_RangeReadCallback = 0x8009B0F0;
+
+gFile_RangePauseCallback = 0x8009B120;
+
+gFile_SecondaryPayloadCompleteCallback = 0x8009B128;
+
+gFile_ReadyTransferDescriptor = 0x8009AF18;
+
+gFile_ReadySourceCursor = 0x8009B0F8;
+
+gFile_ServiceCallGate = 0x8009B124;
+
+gFile_ServiceReentryLatch = 0x8009B0E8;
+
+gFile_ReadyEventCount = 0x8009B114;
+
+gFile_ReadyDataEventCount = 0x8009B138;
+
+gFile_CommandRetryCount = 0x8009B130;
+
+gFile_RangeWaitCountdown = 0x8009B0EC;
+
+DuelEffect_UpdateGlyphReveal = 0x80039AFC; // type:func
+
+DuelEffect_UpdateGlyphConceal = 0x80039BE0; // type:func
+
+DuelEffect_UpdateDelayedGlyphRotation = 0x80039C94; // type:func
+
+gDuelEffect_EntryHandlers = 0x80090F58;
+
+Text_PushFormattedDecimal = 0x80038148; // type:func
+
+Text_PushStagedString = 0x800383DC; // type:func
+
+gText_StagedStringId = 0x8009B32E;
+
+gText_DecimalDigitGlyphMap = 0x800EAFF8;
+
+Model_TransformPartVertex = 0x800593D0; // type:func
+
+Model_GetSlotScale = 0x8005949C; // type:func
+
+Model_SetSlotScale = 0x800594C0; // type:func
+
+Model_GetSlotTintDescriptor = 0x80059520; // type:func
+
+Model_SetSlotAmbient = 0x800595C8; // type:func
+
+Model_QueueTintRequestForAllParts = 0x80059AF8; // type:func
+gMain_bVBlankSoundPending = 0x8009B0C3;
+gDebug_nEditedBgmId = 0x8009B2CA;
+gDebug_nEditedCdSoundId = 0x8009B2CC;
+gDebug_nLastBgmId = 0x8009B2DA;
+gDuel_awBattleDamage = 0x8009B1A4;
+gDuel_abBattleOutcome = 0x8009B1B0;
+gDuel_bPendingDrawCount = 0x8009B1EC;
+
+Model_SetCameraOrbit = 0x8005F3B8; // type:func
+
+Model_SetCameraOrbitFromPreset = 0x8005F27C; // type:func
+
+ModelEffect_GetCoefficient = 0x8005F1A4; // type:func
+
+Model_AdjustCameraDistanceForSlot = 0x8005F1B8; // type:func
+
+Model_GetSlotCameraPresetYaw = 0x8005A618; // type:func
+
+Model_NextEffectKeyQueueMode = 0x8005F564; // type:func
+
+Model_SetEffectKeyBatchingEnabled = 0x8005F588; // type:func
+
+gModel_bEffectKeyPreparationPending = 0x8009B079;
+
+gModel_nEffectKeyBatchOrdinal = 0x8009B07A;
+
+Model_QueueRelativeCameraOrbit = 0x8005D994; // type:func
+
+Model_QueueCameraOrbitFromPreset = 0x8005F5C8; // type:func
+
+Model_QueueEffectEndpointPair = 0x8005F714; // type:func
+
+Model_QueueCameraShake = 0x8005F7B0; // type:func
+
+gRuntime_pSharedWorkBase = 0x80010000;
+gModel_pSlot1PayloadBase = 0x80010004;
+gModel_pAuxiliaryPayload = 0x80010008;
+gModel_pSlot0PrimaryModule = 0x8001000C;
+
+gModel_pSlot1PrimaryModule = 0x80010010;
+
+gModel_pSlot0VariantModule = 0x80010014;
+
+gModel_pSlot1VariantModule = 0x80010018;
+
+gModel_Slot0PrimaryDataAddress = 0x8001001C;
+
+gModel_Slot1PrimaryDataAddress = 0x80010020;
+
+gModel_Slot0VariantDataAddress = 0x80010024;
+
+gModel_Slot1VariantDataAddress = 0x80010028;
+gModel_CreditsModuleAddress = 0x80010030;
+gModel_pCreditsMusicTrackBuffer = 0x80010034;
+
+Model_LoadMonsterMergeStage = 0x80056D7C; // type:func
+
+Model_LoadAuxiliaryPackageStage = 0x80057544; // type:func
+
+Model_LoadSpecialBattlePackageStage = 0x800577B0; // type:func
+
+Model_GetSlotReadiness = 0x80058DD8; // type:func
+
+gModel_aShadowFanSteps = 0x800914E8;
+
+Model_GetSlotDimensionsWithMinimums = 0x80057E20; // type:func
+
+Model_GetSlotDimensionsWithOverrides = 0x80059000; // type:func
+
+Model_SetSlotDrawMode = 0x80059284; // type:func
+
+ModelTexture_UploadTimFile = 0x800599FC; // type:func
+
+ModelTexture_PackPageClutCopy = 0x80059A50; // type:func
+gModelDebug_szLoadStageFormat = 0x80011518;
+gModelDebug_szLoadModel0Format = 0x8001152C;
+gModelDebug_szLoadModel1Format = 0x80011540;
+gModelDebug_szSlotFlagsFormat = 0x80011554;
+gModelDebug_szStageFormat = 0x80011564;
+gModelDebug_abSlotAfFlags = 0x8009B48E;
+gModelDebug_abSlotGfFlags = 0x8009B490;
+gDebug_szEditorCaretLine = 0x800EAED8;
+
+gModel_bHandlerCallbackState = 0x8009B07C;
+
+
+Model_UpdateSlotControl = 0x800559D4; // type:func
+
+Model_GetHandlerCallbackState = 0x8005F18C; // type:func
+
+Model_SetHandlerCallbackState = 0x8005F198; // type:func
+gFile_dwTransferState = 0x8009B0F4;
+gFile_wStepState = 0x8009B100;
+gFile_TargetLoc = 0x8009B104;
+gFile_wTransferStepFlags = 0x8009B112;
+gFile_TransferBufferBase = 0x8009B118;
+gFile_FilterParams = 0x8009B11C;
+gFile_dwCancelRequestState = 0x8009B134;
+gModel_abBackgroundRecords = 0x80091008;
+
+gModel_SubdividedEffectConfig = 0x800915E8;
+
+gModel_DiscEffectConfig = 0x80091604;
+
+gModel_BurstImages = 0x80091610;
+
+gModel_BurstRingPalette = 0x800916D4;
+
+gModel_SubdividedEffectInitialScale = 0x8001185C;
+
+gModel_DiscEffectInitialScale = 0x8001187C;
+
+gModel_BurstEffectInitialScale = 0x8001188C;
+gDuel_pLifePointsPanel = 0x8009B21C;
+gMain_aAnimatedBattleModels = 0x800EF658;
+gMain_dwFrameCounter = 0x8009B09C;
+gMain_pfnExtraFrameService = 0x8009B0B8;
+gMain_apFrameServiceCallbacks = 0x800E9DB0;
+gMain_RecoveryJmpBuf = 0x800E9DC0;
+gDuel_dwFieldDimTarget = 0x8009B1BC;
+gDuel_wPendingEquipBonus = 0x8009B154;
+
+gModel_dwFogBaseColor = 0x8009B300;
+
+Model_DrawFogTexturedTriangles = 0x80033DB0; // type:func
+
+Model_DrawFogTexturedQuads = 0x80034830; // type:func
+
+Model_SetFogDrawFlags = 0x80035668; // type:func
+gMovie_bCopyDisplayOnStop = 0x8009B061; // defined:True
+gMovie_bFrameDecoded = 0x8009B062;
+gMovie_bStreamEnded = 0x8009B063;
+gMovie_bFadingOut = 0x8009B064;
+gMovie_bCdVolume = 0x8009B065;
+gMovie_bInputSlot = 0x8009B066;
+gMovie_bOutputSlot = 0x8009B067;
+gMovie_pWorkArea = 0x8009B498;
+gMovie_StreamLoc = 0x8009B49C;
+gMovie_FileInfo = 0x800F5750;
+gModel_dwPolyFt3Template = 0x8009AFAC;
+gModel_dwPolyFt4Template = 0x8009AFB0;
+gModel_dwPolyGt3Template = 0x8009AFB4;
+gModel_dwPolyGt4Template = 0x8009AFB8;
+gModel_dwPolyFt3SemiTemplate = 0x8009AFBC;
+gModel_dwPolyFt4SemiTemplate = 0x8009AFC0;
+gModel_dwPolyGt3SemiTemplate = 0x8009AFC4;
+gModel_dwPolyGt4SemiTemplate = 0x8009AFC8;
+gModel_dwLineF3Template = 0x8009AFCC;
+gModel_dwLineF4Template = 0x8009AFD0;
+gModel_dwDrawModeTemplate = 0x8009AFD4;
+gModel_dwTpageBlendRateBits = 0x8009AFD8;
+
+Graphics_SubmitDrawModePacket = 0x8005B260; // type:func
+
+Graphics_SubmitMaskWritePacket = 0x8005B4D8; // type:func
+gDebugMenu_szSoundEditorFormat = 0x80090CB4;
+gDebugMenu_szMessageEditorFormat = 0x80090CDC;
+gDebugMenu_szCampaignEditorFormat = 0x80090CF4;
+gDebugMenu_szMapEditorFormat = 0x80090D0C;
+gDebugMenu_szMenuEditorFormat = 0x80090D28;
+gDebugMenu_szMovieEditorFormat = 0x80090D44;
+gDisplayObject_FlatLightDown = 0x80090FCC;
+gDisplayObject_FlatLightUp = 0x80090FDC;
+
+CardList_LoadSharedGraphicsStage = 0x80032184; // type:func
+
+CardList_LoadSharedGraphics = 0x80032328; // type:func
+
+Library_PruneRecentCardDrops = 0x80032370; // type:func
+gDuel_pCardPreviewObject = 0x8009B1C0;
+gDuel_bDrawStepCountdown = 0x8009B1ED;
+gDuel_aCardSlotScreenPositions = 0x800EA070;
+gDuel_wAiHandStackPending = 0x8009B19E;
+gDuel_wMonsterRemovalCriterion = 0x8009B1AC;
+gDuel_wMonsterRemovalZone = 0x8009B1AE;
+gDuel_bAiSelectionCursor = 0x8009B1E2;
+gDuel_wAiSelectionStepDelay = 0x8009B1E4;
+
+MainMenu_CreateTradeReadyIndicator = 0x800610E0; // type:func
+
+MainMenu_CreateTradeDecisionMenu = 0x800611D0; // type:func
+gModel_szContinueTrace = 0x80011574;
+gDuel_szComSelCardError = 0x80010060;
+
+TextBox_BuildBlocking = 0x80039A14; // type:func
+
+TextBox_BuildBlockingWithGlyphScratch = 0x80039A60; // type:func
+gModel_apfnEffectHandlers = 0x800114E8;
+gModel_szSuMrgPath = 0x800114F8;
+gModel_SparkEffectInitialScale = 0x8001189C;
+
+Text_DisableCompletionWait = 0x800389C4; // type:func
+gSD_adwStatusDataByteCounts = 0x80011484;
+gModel_szAnimationSoundTraceFormat = 0x80011508;
+gSD_pFileRequest = 0x8009B460;
+gSD_dwSavedBgmCommand = 0x8009B404;
+gSD_pSecondaryState = 0x8009B458;
+gAiScript_abFieldScript = 0x801A9800;
+
+Text_NoOpSecondary12 = 0x80038888; // type:func
+
+Text_NoOpSecondary13 = 0x80038890; // type:func
+
+Text_OpenCampaignMap = 0x80038898; // type:func
+
+Duel_UpdateCardToSelectionView = 0x80022674; // type:func
+
+Duel_UpdateCardToFieldView = 0x800229F4; // type:func
+
+Model_MapToWireframePrimitiveHandler = 0x8005FC1C; // type:func
+
+Model_MapToBasePrimitiveHandler = 0x8005FE44; // type:func
+
+gModel_dwSecondPassClutBits = 0x8009AFDC;
+gModel_dwLitColorCacheBase = 0x8009AFE0;
+
+DebugEffect_UpdateViewControls = 0x800220B8; // type:func
+
+DebugEffect_UpdatePreview = 0x800222F4; // type:func
+
+Model_DrawFt3Wireframes = 0x80069E44; // type:func size:0x150
+
+Model_DrawGt3Wireframes = 0x80069F94; // type:func size:0x154
+
+Model_DrawFt4Wireframes = 0x8006A0E8; // type:func size:0x180
+
+Model_DrawGt4Wireframes = 0x8006A268; // type:func size:0x188
+
+Model_DrawFt3WindowRecordWireframes = 0x8006A3F0; // type:func size:0x150
+
+Model_DrawGt3WindowRecordWireframes = 0x8006A540; // type:func size:0x154
+
+Model_DrawFt4WindowRecordWireframes = 0x8006A694; // type:func size:0x180
+
+Model_DrawGt4WindowRecordWireframes = 0x8006A814; // type:func size:0x188
+
+Model_DrawSharedGt3Wireframes = 0x8006A99C; // type:func size:0x160
+
+Model_DrawSharedGt4Wireframes = 0x8006AAFC; // type:func size:0x18C
+
+Model_DrawSharedGt3WindowRecordWireframes = 0x8006AC88; // type:func size:0x160
+
+Model_DrawSharedGt4WindowRecordWireframes = 0x8006ADE8; // type:func size:0x18C
+
+Model_DrawFt3Primitives = 0x800612C0; // type:func size:0x25C
+
+Model_DrawGt3Primitives = 0x8006151C; // type:func size:0x2C4
+
+Model_DrawFt4Primitives = 0x800617E0; // type:func size:0x2A4
+
+Model_DrawGt4Primitives = 0x80061A84; // type:func size:0x358
+
+Model_DrawFt3WindowRecordPrimitives = 0x80061DDC; // type:func size:0x27C
+
+Model_DrawGt3WindowRecordPrimitives = 0x80062058; // type:func size:0x2E4
+
+Model_DrawFt4WindowRecordPrimitives = 0x8006233C; // type:func size:0x2C4
+
+Model_DrawGt4WindowRecordPrimitives = 0x80062600; // type:func size:0x378
+
+Model_DrawTwoSidedFt3Primitives = 0x80062978; // type:func size:0x248
+
+Model_DrawTwoSidedGt3Primitives = 0x80062BC0; // type:func size:0x2B0
+
+Model_DrawTwoSidedFt4Primitives = 0x80062E70; // type:func size:0x290
+
+Model_DrawTwoSidedGt4Primitives = 0x80063100; // type:func size:0x344
+
+Model_DrawTwoSidedFt3WindowRecordPrimitives = 0x80063444; // type:func size:0x268
+
+Model_DrawTwoSidedGt3WindowRecordPrimitives = 0x800636AC; // type:func size:0x2D0
+
+Model_DrawTwoSidedFt4WindowRecordPrimitives = 0x8006397C; // type:func size:0x2B0
+
+Model_DrawTwoSidedGt4WindowRecordPrimitives = 0x80063C2C; // type:func size:0x364
+
+Model_DrawSemiFt3Primitives = 0x80063F90; // type:func size:0x2B8
+
+Model_DrawSemiGt3Primitives = 0x80064248; // type:func size:0x320
+
+Model_DrawSemiFt4Primitives = 0x80064568; // type:func size:0x300
+
+Model_DrawSemiGt4Primitives = 0x80064868; // type:func size:0x3B4
+
+Model_DrawSemiFt3WindowRecordPrimitives = 0x80064C1C; // type:func size:0x2D8
+
+Model_DrawSemiGt3WindowRecordPrimitives = 0x80064EF4; // type:func size:0x340
+
+Model_DrawSemiFt4WindowRecordPrimitives = 0x80065234; // type:func size:0x320
+
+Model_DrawSemiGt4WindowRecordPrimitives = 0x80065554; // type:func size:0x3D4
+
+Model_DrawTwoSidedSemiFt3Primitives = 0x80065928; // type:func size:0x2A4
+
+Model_DrawTwoSidedSemiGt3Primitives = 0x80065BCC; // type:func size:0x30C
+
+Model_DrawTwoSidedSemiFt4Primitives = 0x80065ED8; // type:func size:0x2EC
+
+Model_DrawTwoSidedSemiGt4Primitives = 0x800661C4; // type:func size:0x3A0
+
+Model_DrawTwoSidedSemiFt3WindowRecordPrimitives = 0x80066564; // type:func size:0x2C4
+
+Model_DrawTwoSidedSemiGt3WindowRecordPrimitives = 0x80066828; // type:func size:0x32C
+
+Model_DrawTwoSidedSemiFt4WindowRecordPrimitives = 0x80066B54; // type:func size:0x30C
+
+Model_DrawTwoSidedSemiGt4WindowRecordPrimitives = 0x80066E60; // type:func size:0x3C0
+
+Model_PrepareSharedPrimitiveCaches = 0x80067220; // type:func size:0x134
+
+Model_DrawSharedGt3Primitives = 0x80067354; // type:func size:0x248
+
+Model_DrawSharedGt4Primitives = 0x8006759C; // type:func size:0x2BC
+
+Model_DrawSharedGt3WindowRecordPrimitives = 0x80067858; // type:func size:0x264
+
+Model_DrawSharedGt4WindowRecordPrimitives = 0x80067ABC; // type:func size:0x2D8
+
+Model_DrawSharedTwoSidedGt3Primitives = 0x80067D94; // type:func size:0x23C
+
+Model_DrawSharedTwoSidedGt4Primitives = 0x80067FD0; // type:func size:0x28C
+
+Model_DrawSharedTwoSidedGt3WindowRecordPrimitives = 0x8006825C; // type:func size:0x258
+
+Model_DrawSharedTwoSidedGt4WindowRecordPrimitives = 0x800684B4; // type:func size:0x2A8
+
+Model_DrawSharedSemiGt3Primitives = 0x8006875C; // type:func size:0x2A4
+
+Model_DrawSharedSemiGt4Primitives = 0x80068A00; // type:func size:0x318
+
+Model_DrawSharedSemiGt3WindowRecordPrimitives = 0x80068D18; // type:func size:0x2C0
+
+Model_DrawSharedSemiGt4WindowRecordPrimitives = 0x80068FD8; // type:func size:0x334
+
+Model_DrawSharedTwoSidedSemiGt3Primitives = 0x8006930C; // type:func size:0x298
+
+Model_DrawSharedTwoSidedSemiGt4Primitives = 0x800695A4; // type:func size:0x2E8
+
+Model_DrawSharedTwoSidedSemiGt3WindowRecordPrimitives = 0x8006988C; // type:func size:0x2B4
+
+Model_DrawSharedTwoSidedSemiGt4WindowRecordPrimitives = 0x80069B40; // type:func size:0x304
+
+Model_BuildViewRelativeCoordinateUnit = 0x800580D4; // type:func size:0x1EC
+
+Model_GetSlot0OffsetWorldPosition = 0x80059B90; // type:func size:0x88
+
+CardList_BuildRowSetTextBoxes = 0x80060E70; // type:func size:0x198
+
+gCardList_SortIconTable = 0x80090DD8; // defined:True size:0x20
+
+ViewState_ApplyAlternateOrbit = 0x800135FC; // type:func size:0xD8
+
+SD_CdBgmPlay = 0x8003FFD8; // type:func size:0x24
+
+Duel_UpdateCardMarkerRemovalTurn = 0x80019BD0; // type:func size:0xF8
+
+DisplayObject_UpdateCosineSlideWithRollReset = 0x8001ED20; // type:func size:0x124
+
+Library_CheckCardInChest = 0x8002C570; // type:func size:0x28
+
+CardGrid_GetColumnX = 0x8002C400; // type:func size:0x84
+
+CardGrid_GetRowY = 0x8002C484; // type:func size:0x58
+gGraphics_apOrderingTables = 0x800E9D90; // size:0x10
+gGraphics_bClearBlue = 0x8009B142;
+gGraphics_bClearGreen = 0x8009B143;
+gGraphics_bClearRed = 0x8009B144;
+gGraphics_wFlags = 0x8009B098;
+gGraphics_abOrderingTableLengths = 0x8009B0A0;
+gGraphics_bSkipDisplaySwap = 0x8009B0A8;
+gGraphics_bDither = 0x8009B0AD;
+gGraphics_bSyncVBlankTarget = 0x8009B0C0;
+gGraphics_dwSyncedFrameCount = 0x8009B0CC;
+gGraphics_bClearBackground = 0x8009B0D0;
+gGraphics_nBaseFrameStep = 0x8009B0D8;
+gGraphics_abPacketBuffers = 0x800A5768;
+gGraphics_aImageTransferRects = 0x800E9D70;
+
+Library_NoOpScreenState3 = 0x8002BAAC; // type:func
+DebugMenu_NoOpBustUpFrame = 0x8003134C; // type:func
+AiScript_SetUnreadFlag = 0x80073464; // type:func
+AiScript_ClearUnreadFlag = 0x80073474; // type:func
+gDuel_sGroundReferenceScreenX = 0x8009B200;
+gDuel_sGroundReferenceScreenY = 0x8009B202;
+gCampaignMap_bEntryLocation = 0x8009B363;
+gDuel_aFieldCardRecords = 0x801A7B64;
+gDebugEffect_aPreviewCardRecords = 0x801A7B80;
+gDebugEffect_szOperandsFormat = 0x80010074;
+gDebugEffect_szSecondOperandMarker = 0x80010090;
+gDebugEffect_szFirstOperandMarker = 0x800100A8;
+gDuel_awCampaignSceneByOutcome = 0x8009B370;
+gDuel_wAnimatedBattleBgmCommand = 0x8009B374;
+gScript_pMenuRecord = 0x8009B274;
+gDuel_DroppedCardTextValue = 0x801D56A8;
+gText_PrimaryStringOffsets = 0x801C0000;
+gText_GlobalStringOffsets = 0x801D5800;
+gText_PrimaryStringAddressAnchor = 0x801B0000;
+gDialog_bChoiceControl = 0x8009B34C;
+gDialog_bCallbackState = 0x8009B3C1;
+gText_aCurrentPlayerNameGlyphs = 0x801B125A;
+gText_aFirstPlayerNameGlyphs = 0x801B122B;
+gText_aSecondPlayerNameGlyphs = 0x801B1238;
+gDuelEffect_nCompactionRequested = 0x8009B330;
+gLibCd_nDeferredStreamInterrupt = 0x800F5D44;
+gLibrary_sCapturedReferenceY = 0x80181002;
+gLibrary_sSampledReferenceY = 0x80181012;
+gDuelEffect_aOccupancyValues = 0x800EAF08;
+gDisplayEffect_aMenuRecords = 0x800EB010;
+gText_aChannels = 0x800EB0F8;
+gDuelEffect_aEntries = 0x800EB288;
+gDuelEffect_bRequestFinished = 0x8009B261;
+gDuelEffect_pActiveRequest = 0x8009B264;
+gDuelEffect_aRequests = 0x800EAD88;
+gAi_Selection = 0x800EAE88;
+D_8009B2B2 = 0x8009B2B2;
+gDebug_abEditorCaretColumns = 0x8009B2B4;
+gDebug_bEditorLeadingLineCount = 0x8009B2B8;
+gDebugMenu_bCampaignEditField = 0x8009B2BC;
+gDebug_abEditorDigitCounts = 0x8009B2C0;
+gDebug_bEditorRow = 0x8009B2DC;
+D_8009B2DE = 0x8009B2DE;
+D_8009B4A0 = 0x8009B4A0;
+D_8009B4A1 = 0x8009B4A1;
+D_8009B4A2 = 0x8009B4A2;
+gFile_DsInitialized = 0x8009B0FC;
+D_8009B108 = 0x8009B108;
+D_8009B110 = 0x8009B110;
+D_8009B12C = 0x8009B12C;
+D_8009B0E0 = 0x8009B0E0;
+D_800E9DF0 = 0x800E9DF0;
+D_8009B0A4 = 0x8009B0A4;
+D_8009B0B0 = 0x8009B0B0;
+D_8009B0BC = 0x8009B0BC;
+D_8009B0D1 = 0x8009B0D1;
+D_8009B0D4 = 0x8009B0D4;
+gDebug_bEditorRowCount = 0x8009B2E0;
+gDebugMenu_pCursorQuad = 0x8009B2E4;
+gDebugMenu_bLastMapId = 0x8009B2E8;
+gDebug_bEditorDigit = 0x8009B2E9;
+gDebug_bEditorFlags = 0x8009B2EA;
+gDebugMenu_bStep = 0x8009B2EB;
+gDebug_pszEditorFormat = 0x8009B2EC;
+gDebugMenu_bPage = 0x8009B2F0;
+gDebugMenu_bCursor = 0x8009B2F1;
+gModel_aPoseSnapshot = 0x800F5768;
+gSortedEntry_pBase = 0x8009B304;
+gSortedEntry_nSortedCount = 0x8009B308;
+gModel_dwFogDrawFlags = 0x8009B30C;
+gModel_ImageCopyRectY = 0x8009B46A;
+gModel_ImageCopyRectW = 0x8009B46C;
+gModel_ImageCopyRectH = 0x8009B46E;
+gModel_sTextureTintRectX = 0x8009B470;
+gModel_sTextureTintRectY = 0x8009B472;
+gModel_sTextureTintRectW = 0x8009B474;
+gModel_sTextureTintRectH = 0x8009B476;
+gModel_wViewDistance = 0x8009B478;
+gModel_wViewYaw = 0x8009B47A;
+gModel_wViewPitch = 0x8009B47C;
+gModel_ViewSnapshot = 0x8009B480;
+gModel_awSlotModelIds = 0x8009B488;
+gModel_CameraMove = 0x800F2B20;
+gModel_aTintRequests = 0x800F2B50;
+gModel_aSlots = 0x800F2C40;
+gModel_CameraCoordinateUnit = 0x800F56A0;
+gModel_RView = 0x800F56F0;
+gModel_SavedRefView = 0x800F5710;
+gSortedEntry_pCursor = 0x8009B310;
+gSortedEntry_nCount = 0x8009B314;
+gScript_wCommandWord = 0x8009B27C;
+gDisplayObject_apWorkSlots = 0x800E9EF0;
+gDisplayObject_wUnlinkCount = 0x8009B410;
+gDisplayObject_wAcquireCount = 0x8009B412;
+gDisplayObject_fRenderRetry = 0x8009B424;
+gDisplayObject_awListHeads = 0x800EFE38;
+gDisplayObject_aPool = 0x800EFE48;
+gViewState_Current = 0x800F2848;
+gDisplayObject_awListKeys = 0x800F2878;
+gDebugEffect_bPlacementCounter = 0x8009B16E;
+gDuel_wPlacementCardId = 0x8009B150;
+gDuel_bConfirmFlags = 0x8009B152;
+gDuel_wOutcomeFlags = 0x8009B16C;
+gDuel_awSavedStatModifiers = 0x8009B170;
+gDuel_bSceneSubStep = 0x8009B174;
+gDuel_awSavedRecordFlags = 0x8009B178;
+gDuel_pFlipLeftMarker = 0x8009B188;
+gDuel_pFlipRightMarker = 0x8009B18C;
+gDuel_bCardMoveSlot = 0x8009B19C;
+gDuel_bSelectedTrapSlot = 0x8009B1B8;
+gDuel_bPresentationCursor = 0x8009B1B9;
+gDuel_pActiveSideState = 0x8009B1C8;
+gDuel_pActionCard = 0x8009B1CC;
+gDuel_wStepCounter = 0x8009B1D0;
+gDuel_bActiveSide = 0x8009B1D5;
+gDuel_pResultDisplayState = 0x8009B1E8;
+gDuel_pActionReadyMarker = 0x8009B1F8;
+gDuel_wEquipCardId = 0x8009B206;
+gDuel_bBattleRemovalSlot0 = 0x8009B208;
+gDuel_bBattleRemovalSlot1 = 0x8009B209;
+gDuel_bAiCursorTarget = 0x8009B20A;
+gDuel_wActionSubstate = 0x8009B20C;
+gDuel_sEffectWorkCounter = 0x8009B20E;
+gDuel_wTrapPresentationMode = 0x8009B210;
+gDuel_pTerrainIcon = 0x8009B214;
+gDuel_bPlacementNeedsCardMoveSetup = 0x8009B218;
+gDuel_bFieldActionAutoCommit = 0x8009B21A;
+gDuel_wSelectedTrapCardId = 0x8009B22A;
+gDuel_pActiveFieldGrid = 0x8009B22C;
+gDuel_bTwoPlayerCardViewMode = 0x8009B230;
+gDuel_wTwoPlayerSide0LifePoints = 0x8009B234;
+gDuel_wTwoPlayerSide1LifePoints = 0x8009B236;
+gDuel_bOutroWinnerSide = 0x8009B238;
+gDuel_abSelectionSides = 0x800E9F10;
+gDuel_aSideStates = 0x800E9FF0;
+gDuelEffect_pTrackedRequest = 0x8009B17C;

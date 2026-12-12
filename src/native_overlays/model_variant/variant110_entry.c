@@ -1,7 +1,7 @@
 #include "../model_gate_names.h"
 #include "../../types.h"
 #include "variant110_entry.h"
-#include "../../game/screen_projection.h"
+#include "../../game/model_slot_support.h"
 
 /* Header 110's entry: after the delay two fans of triangles open and fade in
  * front of the slot, a sprite plays eight frames of the texture, a cloud of
@@ -81,7 +81,7 @@ s32 func_8013B004(u8 *context, s32 command)
         return 0;
     }
     config = work->config;
-    ot = func_80058F10();
+    ot = Graphics_GetDefaultOrderingTable();
     SetPolyFT4(&quad);
     SetPolyG3(&fan);
     dot.attribute = 0x50000000;

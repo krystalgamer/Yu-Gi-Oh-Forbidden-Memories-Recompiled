@@ -86,7 +86,7 @@ s32 func_8013B004(u8 *context, s32 command)
         t++;
     }
     g_span_sink[0] = t + D_8013B110 * 3;
-    g_span_sink[1] = func_80059A50(0, 1, &D_8013B114);
+    g_span_sink[1] = ModelTexture_PackPageClutCopy(0, 1, &D_8013B114);
     return table[0];
 }
 """,
@@ -521,7 +521,7 @@ class Table(unittest.TestCase):
         for name in ("src/port_ptr.h", "src/types.h", "src/psyq/libgte.h", "src/pc/overlays/model_stale_locals.h"):
             self.assertIn(name, names)
         for name in ("tools/pc/model_gate_scan.py", "tools/pc/model_gate.py", "tools/pc/model_gate_port.py",
-                     "src/game/model_texture_upload.c", "src/game/func_80059A50.c"):
+                     "src/game/model_texture_upload.c", "src/game/model_scene_runtime.c"):
             self.assertIn(name, model_span_words.TOOL_FILES)
         self.assertTrue(any(name.startswith("src/psyq/") for name in names), names)
         with tempfile.TemporaryDirectory(prefix="span-words-") as folder:
@@ -589,7 +589,7 @@ PRELUDE2 = """#include "types.h"
 typedef struct { s16 vx, vy, vz, pad; } SpanV;
 extern s32 g_span_sink[8];
 extern s32 Model_GetActiveSlotIndex(void);
-extern u32 func_80059A50(s32, s32, GsIMAGE *);
+extern u32 ModelTexture_PackPageClutCopy(s32, s32, GsIMAGE *);
 """
 
 
@@ -620,7 +620,7 @@ COUNTER2 = {
     "pure_ratan2": (exempt2("ratan2(D_8013B100, 1)"), {0x100: "unsafe"}),
     "pure_SquareRoot0": (exempt2("SquareRoot0(D_8013B100)"), {0x100: "unsafe"}),
     "pure_SquareRoot12": (exempt2("SquareRoot12(D_8013B100)"), {0x100: "unsafe"}),
-    "pure_packcopy_slot": (exempt2("func_80059A50(0, 1, &D_8013B100)", "GsIMAGE D_8013B100"), {0x104: "unsafe"}),
+    "pure_packcopy_slot": (exempt2("ModelTexture_PackPageClutCopy(0, 1, &D_8013B100)", "GsIMAGE D_8013B100"), {0x104: "unsafe"}),
     "pure_pack_slot": (exempt2("ModelTexture_PackPageClut(0, 1, &D_8013B100)", "GsIMAGE D_8013B100"),
                        {0x104: "unsafe"}),
     # rand keeps state srand sets: the seed from the data, rand() at a sink.
@@ -644,7 +644,7 @@ s32 func_8013B004(u8 *context, s32 command)
     s32 local[4];
     u32 r;
     image = D_8013B100;
-    r = func_80059A50(0, 1, &image);
+    r = ModelTexture_PackPageClutCopy(0, 1, &image);
     local[r & 0xF] = 1;
     return 1000 / (s32)(r & 0xF) + local[0];
 }

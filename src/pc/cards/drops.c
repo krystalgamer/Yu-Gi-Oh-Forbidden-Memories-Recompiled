@@ -17,8 +17,8 @@
 #include "pc/debug/log.h"
 #include "pc/tower/tower.h"
 #include "game/card_constants.h"
-#include "game/duel_rewards.h"
-#include "game/save_data.h"
+#include "game/duel_scene.h"
+#include "game/mem_card.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>

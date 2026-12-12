@@ -3,7 +3,7 @@
 /* At each place a state can be taken (a VSync(0) from game code; both
  * backends' state points): how long the game went since the one before, in
  * VBlanks, traced as MEMORIES_TRACE=state when it is half a second or more or
- * the longest so far, with the mode byte (D_8009B26C) it ended in. That is the longest a seek
+ * the longest so far, with the mode byte (gMain_bActiveModeState) it ended in. That is the longest a seek
  * may have to run from the checkpoint before it, whatever the interval
  * between checkpoints (notes/pc-build.md, "States in memory"). */
 void Memories_StateNoteGap(unsigned mode);

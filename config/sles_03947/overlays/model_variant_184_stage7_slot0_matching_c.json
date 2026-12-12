@@ -1,0 +1,23 @@
+{
+  "functions": [
+    {
+      "address": "0x8013B004",
+      "profile": "gcc_2_8_1_g0_split",
+      "size": "0xE64",
+      "source": "src/overlays/model_variant/e338_entry_pal.c"
+    },
+    {
+      "address": "0x8013BE68",
+      "profile": "gcc_2_8_1_g0_split",
+      "size": "0x9FC",
+      "source": "src/overlays/model_variant/e338_ribbons_pal.c"
+    },
+    {
+      "address": "0x8013C864",
+      "profile": "gcc_2_8_1_g0_split",
+      "size": "0x5E8",
+      "source": "src/overlays/model_variant/e338_sheets.c"
+    }
+  ],
+  "schema": 1
+}

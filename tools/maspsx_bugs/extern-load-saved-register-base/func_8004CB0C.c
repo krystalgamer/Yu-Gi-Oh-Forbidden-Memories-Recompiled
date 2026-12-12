@@ -39,14 +39,14 @@ extern void func_8008A280(u8 *);
 extern void func_8004D58C(s32, u8 *);
 extern s32 func_80089F80(s32 *, Event *, void *, void *);
 extern Rec *func_8008A420(u8 *, s32 *);
-extern s32 func_8004D134(s32, Event *, void *, s32 *, s32 *);
-extern void func_8006086C(Event *);
-extern void func_80060AEC(Event *);
+extern s32 tent_Model_RebaseTexturedPrimitives(s32, Event *, void *, s32 *, s32 *);
+extern void Model_BindPrimitiveHandler(Event *);
+extern void Model_BindSharedPrimitiveHandler(Event *);
 extern void func_80060220(s32, Event *, void *);
-extern void func_8005C6A0(Event *, u8 *);
-extern s32 func_8005A3D0(u8 *, Rec *);
+extern void Model_LinkSlotAnimationUnit(Event *, u8 *);
+extern s32 Model_FindBranchingChildCoord(u8 *, Rec *);
 
-void func_8004CB0C(s32 index, u8 *arg1, s32 arg2, s32 arg3)
+void Model_InitSlot(s32 index, u8 *arg1, s32 arg2, s32 arg3)
 {
     u8 *base;
     register u8 *slot __asm__("$20");
@@ -195,18 +195,18 @@ void func_8004CB0C(s32 index, u8 *arg1, s32 arg2, s32 arg3)
                 dispatch:
                     switch (tag) {
                     case 0:
-                        *(u16 *)(base + 0xE04) += func_8004D134(index, &ev, scratch, &acc, &count);
-                        func_8006086C(&ev);
+                        *(u16 *)(base + 0xE04) += tent_Model_RebaseTexturedPrimitives(index, &ev, scratch, &acc, &count);
+                        Model_BindPrimitiveHandler(&ev);
                         break;
                     case 1:
-                        *(u16 *)(base + 0xE04) += func_8004D134(index, &ev, scratch, 0, &count);
-                        func_80060AEC(&ev);
+                        *(u16 *)(base + 0xE04) += tent_Model_RebaseTexturedPrimitives(index, &ev, scratch, 0, &count);
+                        Model_BindSharedPrimitiveHandler(&ev);
                         break;
                     case 2:
                         func_80060220(index, &ev, scratch);
                         break;
                     case 3:
-                        func_8005C6A0(&ev, base);
+                        Model_LinkSlotAnimationUnit(&ev, base);
                         break;
                     default:
                     {
@@ -254,7 +254,7 @@ void func_8004CB0C(s32 index, u8 *arg1, s32 arg2, s32 arg3)
         base[0xE18] = i;
         q = *(Rec **)(base + 0xD14) + i;
         *(Rec **)(base + 0xD18) = q;
-        base[0xE19] = func_8005A3D0(base, q);
+        base[0xE19] = Model_FindBranchingChildCoord(base, q);
         if (!(base[0xE19] < base[0xE17])) {
             base[0xE19] = base[0xE18];
         }
@@ -283,7 +283,7 @@ void func_8004CB0C(s32 index, u8 *arg1, s32 arg2, s32 arg3)
                     break;
                 }
             }
-            next = func_8005A3D0(base, cur);
+            next = Model_FindBranchingChildCoord(base, cur);
             if (!(next < base[0xE17])) {
                 break;
             }

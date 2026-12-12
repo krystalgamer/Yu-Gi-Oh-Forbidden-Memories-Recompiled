@@ -1,12 +1,14 @@
 """peek and poke by name reach the game's small data (.sdata and .sbss).
 
-The game's small-data variables (gGraphics_sViewportX, section(".sbss")) are
-defined by game units, so a build keeps them in its own game_data or
-game_bss, not at the retail address config/pc/guest_addresses.txt lists (only
-a variable the units leave undefined is pinned there). A peek by that address
-read the guest RAM beside it: 0 with the Deck on screen, and a poke of 40 did
-nothing. Game.peek and Game.poke now ask the game where a name is
-(`peek @NAME`, from the build's symbols/<id>.vars.txt).
+The variables game units define (initialized data, and the small data
+upstream defines in C) a build keeps in its own game_data or game_bss, not
+at the retail address config/pc/guest_addresses.txt lists (only a variable
+the units leave undefined is pinned there). A peek by that address read the
+guest RAM beside it. Game.peek and Game.poke ask the game where a name is
+(`peek @NAME`, from the build's symbols/<id>.vars.txt). Since the decomp
+sync (#520) the view below is declared, not defined, by upstream's C, so the
+build pins it at its retail address, and a module's variables stay in the
+module's retail image.
 
 In the running game, on Build Deck (the Chest and the Deck sit side by side
 and the view slides between them by gGraphics_sViewportX, 0 on the Chest and
@@ -14,15 +16,16 @@ and the view slides between them by gGraphics_sViewportX, 0 on the Chest and
   * the name reads 320 on the Deck and 0 back on the Chest;
   * a poke by name shows (the picture four frames on, from the same state, differs) and
     a peek by name reads it;
-  * a read or write past the variable's end is an error, not the next
-    variable, and a name nothing knows is a KeyError;
-  * a pinned global (D_8009B26C, the mode) still reads by name as at its
+  * a variable the build defines (gNameEntry_aRowLinks) is in the process,
+    a poke by name reads back, and a read or write past its end is an
+    error, not the next variable; a name nothing knows is a KeyError;
+  * a pinned global (gMain_bActiveModeState, the mode) still reads by name as at its
     retail address, which the game's table gives;
   * a variable native code defines outside game_data (gRand_dwSeed, which
-    runs on after a poke) and a module's (gCampaignMap_Location, an ovl_*
-    section) are found in the process, not at their retail addresses;
-  * a constant in read-only data (D_80180004) reads and a poke into it is
-    refused ("read-only"), where writing it would fault the game;
+    runs on after a poke) is found in the process, not at its retail address;
+    a module's (gCampaignMap_Location) is pinned in the module's retail image;
+  * a constant in read-only data (gDuel_szComSelCardError) reads and a poke
+    into it is refused ("read-only"), where writing it would fault the game;
   * a retail name the build neither defines nor pins (gDuel_wPlayerLifePoint:
     no code of the game's refers to it) is read from guest RAM at its retail
     address, 8000 at the start of a duel;
@@ -44,7 +47,7 @@ sys.path.insert(0, str(ROOT / "tools/pc"))
 from yfm_control import ControlError, Game  # noqa: E402
 
 SETTINGS = {"mod.3d-monsters": 0, "mod.hand-camera": 0, "deck_slots": 0}
-MODE = 0x8009B26C   # D_8009B26C, pinned: the active mode
+MODE = 0x8009B26C   # gMain_bActiveModeState, pinned: the active mode
 
 checks: list[tuple[str, bool]] = []
 
@@ -94,10 +97,17 @@ def main() -> int:
         check("the poke is in the variable, not beside it",
               game.peek("gGraphics_sViewportX", 2, 0) == (40).to_bytes(2, "little")
               and game.peek("gGraphics_sViewportX", 1, 1) == b"\0")
+        # A variable the build defines (host data, 21 bytes; Build Deck does
+        # not read it): found in the process, with its extent.
+        links = game.peek("gNameEntry_aRowLinks", 21)
+        game.poke("gNameEntry_aRowLinks", bytes([5]))
+        check("a variable the build defines is in the process and a poke by name reads back",
+              isinstance(game.locate("gNameEntry_aRowLinks"), str) and game.u8("gNameEntry_aRowLinks") == 5)
+        game.poke("gNameEntry_aRowLinks", links)
         check("a read past the variable's end is an error",
-              raises(ControlError, lambda: game.peek("gGraphics_sViewportX", 3)))
+              raises(ControlError, lambda: game.peek("gNameEntry_aRowLinks", 22)))
         check("a write past the variable's end is an error",
-              raises(ControlError, lambda: game.poke("gGraphics_sViewportX", bytes(3))))
+              raises(ControlError, lambda: game.poke("gNameEntry_aRowLinks", bytes(22))))
         check("a name nothing knows is a KeyError", raises(KeyError, lambda: game.peek("gNoSuchVariable", 1)))
         check("a name with an offset in it is refused, not sent", raises(ValueError, lambda: game.peek("gFoo+4", 1)))
         check("a function's static (a dot in its name) is a name, not an error: unknown, so a KeyError",
@@ -108,22 +118,18 @@ def main() -> int:
         game.step(30)
         check("a variable native code defines (gRand_dwSeed) is the live one",
               game.u32("gRand_dwSeed") != 1234 and isinstance(game.locate("gRand_dwSeed"), str))
-        # A module's variable (an ovl_* section): in the process as well.
+        # A module's variable: pinned in the module's retail image (#520).
         game.poke("gCampaignMap_Location", bytes([9]))
-        check("a module's variable (gCampaignMap_Location) is in the process, not at its retail address",
-              isinstance(game.locate("gCampaignMap_Location"), str) and game.u8("gCampaignMap_Location") == 9
-              and game.peek(0x8016960C, 1) != bytes([9]))
+        check("a module's variable (gCampaignMap_Location) is at its retail address in the module's image",
+              game.locate("gCampaignMap_Location") == 0x8016960C and game.u8("gCampaignMap_Location") == 9
+              and game.peek(0x8016960C, 1) == bytes([9]))
         check("a pinned global is at the retail address the build gives",
-              game.locate("D_8009B26C") == MODE)
-        # Another module's (password's; which modules have ovl_* sections of
-        # their own differs by target, the build's markers say).
-        game.poke("gPassword_ModuleState", bytes([5]))
-        check("another module's variable (gPassword_ModuleState) is in the process",
-              isinstance(game.locate("gPassword_ModuleState"), str) and game.u8("gPassword_ModuleState") == 5)
+              game.locate("gMain_bActiveModeState") == MODE)
         # A constant in read-only data: read, and a write is refused, not a crash.
-        check("a constant (D_80180004, read-only data) reads", len(game.peek("D_80180004", 4)) == 4)
+        check("a constant (gDuel_szComSelCardError, read-only data) reads",
+              game.peek("gDuel_szComSelCardError", 9) == b"Com Error")
         check("a poke into it is refused as read-only, and the game goes on",
-              raises(ControlError, lambda: game.poke("D_80180004", bytes(4))) and game.step(1) is not None)
+              raises(ControlError, lambda: game.poke("gDuel_szComSelCardError", bytes(4))) and game.step(1) is not None)
         # A name the build neither defines nor pins (no code of the game's
         # refers to it): its only copy is guest RAM at the retail address.
         game.goto("duel", opponent=3, deck="1-40")
@@ -133,7 +139,7 @@ def main() -> int:
         check("a retail name the build does not define reads from guest RAM (the life points, 8000)",
               isinstance(game.locate("gDuel_wPlayerLifePoint"), int) and game.u16("gDuel_wPlayerLifePoint") == 8000)
         check("a pinned global still reads by name, as at its retail address",
-              game.u8("D_8009B26C") == game.peek(MODE, 1)[0] != 0)
+              game.u8("gMain_bActiveModeState") == game.peek(MODE, 1)[0] != 0)
     failed = [what for what, ok in checks if not ok]
     print(f"{len(checks) - len(failed)}/{len(checks)} checks hold")
     return 1 if failed else 0

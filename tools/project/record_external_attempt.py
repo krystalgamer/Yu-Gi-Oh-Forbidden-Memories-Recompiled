@@ -48,7 +48,53 @@ TERMINAL_RESULTS = {"matched", "deferred"}
 # removed from compiler_profiles.json. Validation accepts them so terminal
 # provenance stays byte-for-byte intact; recording a new row still requires a
 # profile the manifest currently defines, so these cannot be selected again.
-RETIRED_PROFILES = frozenset({"gcc_2_7_2_g0", "gcc_2_7_2_g8"})
+RETIRED_PROFILES = frozenset(
+    {
+        "gcc_2_7_2_g0",
+        "gcc_2_7_2_g8",
+        # Psy-Q GCC 2.7.2 (decompals/old-gcc gcc-2.7.2-psx) for the safechk
+        # boot module, replaced by the Cygnus 2.7.2 profile that builds all
+        # nine of its functions.
+        "gcc_2_7_2_psx_g0_gnu_reorder",
+        # Register-variable C with hand-written asm macros for the model
+        # renderers, retired once every one of them matched as plain C through
+        # the asm massage (gcc_2_8_1_o2_massaged; notes/asm-massage.md).
+        "gcc_2_8_1_g0_handwritten_asm",
+        # The assembler now runs at -G0 for every unit, so profiles that gave
+        # it a different -G from the compiler and MASPSX no longer exist.
+        "gcc_2_8_1_cc_g0_as_g8",
+        "gcc_2_8_1_cc_g0_as_g8_no_split",
+        "gcc_2_8_1_cc_g0_as_g8_split",
+        "gcc_2_8_1_cc_g8_as_g0",
+        "gcc_2_8_1_cc_g8_as_g0_no_strength_reduce",
+        "gcc_2_8_1_cc_g8_as_g0_split",
+        "gcc_2_8_1_cc_g8_as_g1_split",
+        "gcc_2_8_1_cc_g8_as_g1_split_comm",
+        "gcc_2_8_1_cc_g8_as_g2_split",
+        "gcc_2_8_1_cc_g8_as_g4_no_split",
+        "gcc_2_8_1_cc_g8_as_g4_split",
+        # -fno-strength-reduce profiles retired once their units matched the
+        # ordinary profile without it.
+        "gcc_2_8_1_g8_split_no_strength_reduce_psyq_rtps",
+        # Unused -fno-cse-follow-jumps, -fno-schedule-insns[2] and
+        # -fno-strength-reduce variants retired with the same campaign.
+        "gcc_2_8_1_g0_no_cse_follow_jumps",
+        "gcc_2_8_1_g0_no_sched1",
+        "gcc_2_8_1_g0_no_sched2",
+        "gcc_2_8_1_g0_no_sched2_split",
+        "gcc_2_8_1_g0_no_split_no_strength_reduce",
+        "gcc_2_8_1_g0_split_no_sched1",
+        "gcc_2_8_1_g8_no_sched1",
+        "gcc_2_8_1_g8_no_sched2",
+        "gcc_2_8_1_g8_split_no_sched1",
+        "gcc_2_8_1_g8_split_no_strength_reduce_comm",
+        "gcc_2_8_1_g8_split_no_strength_reduce_no_cse_skip_blocks",
+        "gcc_2_8_1_g0_split_no_cse_follow_jumps",
+        "gcc_2_8_1_g8_split_no_strength_reduce",
+        "gcc_2_8_1_g8_no_sched1_comm",
+        "gcc_2_8_1_g0_split_no_strength_reduce",
+    }
+)
 MAX_ATTEMPTS = 6
 MODE_MAX_ATTEMPTS = {
     "reference_match": MAX_ATTEMPTS,

@@ -3,154 +3,153 @@
 
 #include "../types.h"
 
-/* The three 0x4C-byte records at D_800EB010. Every accessor agrees on the
+/* The three 0x4C-byte records at gDisplayEffect_aMenuRecords. Every accessor agrees on the
  * stride: Text_HandleDisplayEffectCommand indexes
- * `D_800EB010 + slot * 0x4C`, Script_OpShowMenu
- * selects a record with `((bit >> 7) * 0x4C)`, and func_80039E9C and
+ * `gDisplayEffect_aMenuRecords + slot * 0x4C`, Script_OpShowMenu
+ * selects a record with `((bit >> 7) * 0x4C)`, and DisplayEffect_ResetMenuRecords and
  * DuelEffect_MarkObjectIfActive both walk indices 2..0.
  *
- * field_30 is the signed marker the walkers test for `>= 0`;
- * display_effect_step selects the D_80090F68 lifecycle handler; field_34 is
- * the halfword Script_OpShowMenu seeds with 0xD8 and
- * DuelEffect_MarkObjectIfActive later ORs bit 1 into.
+ * effect_id is the signed marker the walkers test for `>= 0`;
+ * display_effect_step selects the gDisplayEffect_apfnSteps lifecycle handler;
+ * x and y are the screen position the record's objects are placed at.
  */
-typedef struct {
-    /* Four DisplayPositionGroup children arrays, packed. Each row is
-       the three DisplayPositionChild pointers that type begins with,
-       and display_effect_update_callbacks.c hands rows 0 to 3 to
-       func_8003A920 as (DisplayPositionGroup *)(p + 0), (p + 0xC),
-       (p + 0x18) and (p + 0x24). Four rows of three pointers is 0x30,
-       exactly this member's extent.
+typedef struct MenuRecord {
+    /* Four rows of three display objects, 0x30 bytes.
+       display_effect.c hands rows 0 to 3 to
+       DisplayPositionGroup_SetChildPositions, which writes the x/y pair of
+       each non-null object in the row, and DisplayPositionGroup_SetPosition
+       sets the record's own x/y and pushes it to row 0.
 
-       The apparent contradiction is worth writing down, because it is
-       what makes the reading safe rather than reckless:
-       DisplayPositionGroup is 0x38 bytes, so a view based at 0x24
-       would run to 0x5C and overrun this 0x4C record. It does not,
-       because func_8003A920 touches only children[0..2] -- the first
-       twelve bytes -- and never the x/y pair at the type's tail. Only
-       DisplayPositionGroup_SetPosition reads that tail, and nothing
-       passes it a row.
-
-       Kept as s32 grid[4][3], with the pointer casts written out at
-       each use (ILP32, so a slot is exactly one pointer word). The
-       converted display_effect_update_callbacks.c reads these words
-       through several views: rows go to func_8003A440 and
-       DisplayEffect_BuildResourceObjects as DisplayObject ** and to
-       func_80039F90 as void **, the
-       record itself goes to func_8003A920 as the DisplayPositionGroup *
-       for row 0, and single slots such as grid[0][0] and grid[0][1]
-       hold DisplayObject pointers. No one element type fits all of
-       those users, so the integer slots stay and each user's cast
-       states the view it takes. */
-    s32 grid[4][3];
-    s8 field_30;
-    /* DisplayEffectState names this same byte field_31 on this same
-       memory; Script_OpShowMenu and display_effect_update_callbacks.c
-       reach it too. Named to agree with that view. */
-    u8 field_31;
-    u8 field_32;
+       Each slot holds one DisplayObject pointer: rows go to
+       DisplayEffect_SetObjectRowBlend, DisplayEffect_BuildResourceObjects
+       and DisplayEffect_ReleaseObjectRow as DisplayObject **, and single
+       slots such as grid[0][0] and grid[0][1] are read as objects. */
+    struct DisplayObject *G32 grid[4][3];
+    s8 effect_id;
+    /* DisplayEffect_ResetRecordState clears it; Script_OpShowMenu and
+       display_effect.c reach it too. */
+    u8 resource_entry_index;
+    /* Resource-variant activity/control bits, separate from the step byte. */
+    u8 variant_update_flags;
     u8 display_effect_step;
-    u16 field_34;
-    /* The second half of the pair func_80039F44 seeds -- 0x34 with 0x68 and
-       this with 0xB2 -- and the pair func_8003A990 and func_8003AAE4 hand to
-       the position helpers as x and y. DisplayEffectState in
-       display_effect_lifecycle.h names the same halfword field_36 on this
-       same memory. */
-    u16 field_36;
+    /* The screen position of the record's objects. DisplayEffect_ResetRecordState
+       seeds it to (0x68, 0xB2) and Script_OpShowMenu moves x to 0xD8 for
+       the second slot; the resource setup passes the pair to
+       DisplayObject_ConfigureSpriteAtPositionWithResource and
+       DisplayObject_ConfigureScreenSprite as x and y; and
+       DisplayEffect_UpdatePositionTween eases it toward 0x40/0x42 and hands
+       it to the position helpers as x and y. x is signed: the text
+       dialog command parks it off-screen at -0x38. */
+    s16 x;
+    u16 y;
     u8 pad_38[2];
-    u8 field_3A;
-    u8 field_3B;
-    /* Written by Script_OpShowMenu and Text_HandleDisplayEffectCommand and read by
-       display_effect_update_callbacks.c and
-       duel_effect_state_callbacks.c. Four sites prove a byte is
-       here; none of them says what it carries. */
-    u8 field_3C;
+    /* Last explicit grid[0][2] request, not the live object's selector. */
+    u8 requested_variant;
+    /* The grid[0][2] update paths count both down and up. */
+    u8 variant_update_counter;
+    /* Selected shared record index: script stores bit 7's 0/1 and text
+       stores the chosen 0/1/2 slot. Consumers preserve raw coordinate
+       arithmetic and zero/nonzero resource-bank and side tests; it is not
+       normalized to a Boolean or cleared by the partial state reset. */
+    u8 slot_index;
     u8 pad_3D;
-    /* DisplayEffectState names this same halfword field_3E on this
-       same memory, and DisplayEffect_UpdateMenuRecord works it as a countdown: it
-       seeds it from rand() and decrements it to zero. Named to agree
-       with that view, as field_31 was in #3534. */
-    u16 field_3E;
-    /* The six halfwords the sweep in func_8003A990 works, and the tail this
-       record had no names for.
+    /* DisplayEffect_ResetRecordState seeds it from rand(), and
+       DisplayEffect_UpdateMenuRecord works it as a countdown to zero. */
+    u16 variant_countdown;
+    /* The six halfwords the step handlers work. 0x40 and 0x44 hold
+       different values depending on display_effect_step, so they are unions
+       with one member per reading: step_arg and tween_arg.
 
-       0x40 and 0x42 are the destination the sweep eases toward: it hands
-       them to DisplayPositionGroup_SetPosition as the final x and y, and
-       subtracts a cosine fraction of 0x44/0x46 from them on the way.
-       func_8003AAE4 uses 0x40 differently -- a 0..0x80 fade ramp it steps by
-       D_8009B0D8 * 8 -- so neither reading governs and the offsets stay the
-       names.
+       0x40:
+       - tween_target_x: DisplayEffect_UpdatePositionTween (step 3) eases x
+         toward it and hands it to DisplayPositionGroup_SetPosition, with
+         tween_target_y at 0x42 as the y.
+       - fade_level: the 0..0x80 ramp DisplayEffect_FadeInRecord (step 7),
+         DisplayEffect_FadeOutRecord (step 6) and
+         DisplayEffect_CrossfadeResources (step 4) step by
+         gGraphics_nBaseFrameStep * 8.
+       - next_step: the step queued behind resource acquisition (step 2).
+         The text display-effect command stores 3, or 7 when its flags ask
+         for a fade, and Text_ContinueDisplayEffect moves to it once step 2
+         has finished.
+       - closing: a portrait record's direction in
+         DisplayEffect_UpdatePortraitTransition (step 5). The command stores
+         0 when it opens the portrait and 1 when it dismisses it.
 
-       0x44 and 0x46 are the distance still to travel: the sweep seeds them
-       with 0x40 - 0x34 and 0x42 - 0x36 on its first tick.
+       0x44:
+       - tween_duration: the sweep's length in ticks, whose sign picks which
+         end of the cosine it starts from. The command stores 0x10 and
+         Text_ContinueDisplayEffect -0x10, and the sweep divides the quarter
+         turn by it on its first tick.
+       - tween_delta_x: from that first tick, the x distance still to
+         travel (tween_target_x - x). 0x46 is its y counterpart.
 
        0x48 is the eased angle, running to TRIG_ANGLE_QUARTER_TURN, and 0x4A
-       the per-tick step derived from it, whose sign picks which end of the
-       cosine the sweep starts from.
+       the per-tick step derived from it.
 
-       Signed, because the sweep compares 0x4A against zero and passes 0x40,
-       0x42, 0x44 and 0x46 through s16 casts. The sites that want the
-       unsigned load spell it `*(u16 *)&record->field_40`, which keeps the
-       lhu the target issues there and still names the field. */
-    s16 field_40;
-    s16 field_42;
-    s16 field_44;
-    s16 field_46;
-    s16 field_48;
-    s16 field_4A;
+       Signed, because the sweep compares 0x4A against zero and passes these
+       through s16 casts. The sites that want the unsigned load spell it
+       `*(u16 *)&record->step_arg.<member>`, which keeps the lhu the target
+       issues there. */
+    union {
+        s16 tween_target_x;
+        s16 fade_level;
+        s16 next_step;
+        s16 closing;
+    } step_arg;
+    s16 tween_target_y;
+    union {
+        s16 tween_duration;
+        s16 tween_delta_x;
+    } tween_arg;
+    s16 tween_delta_y;
+    s16 tween_angle;
+    s16 tween_angle_step;
 } MenuRecord;
-
-#define MENU_RECORD_OFFSET(member) ((u32)&(((MenuRecord *)0)->member))
 
 typedef char MenuRecord_size_must_be_0x4C[
     sizeof(MenuRecord) == 0x4C ? 1 : -1
 ];
-typedef char MenuRecord_field_30_must_be_at_0x30[
-    MENU_RECORD_OFFSET(field_30) == 0x30 ? 1 : -1
+typedef char MenuRecord_effect_id_must_be_at_0x30[
+    OFFSETOF(MenuRecord, effect_id) == 0x30 ? 1 : -1
 ];
-typedef char MenuRecord_field_31_must_be_at_0x31[
-    MENU_RECORD_OFFSET(field_31) == 0x31 ? 1 : -1
+typedef char MenuRecord_resource_entry_index_must_be_at_0x31[
+    OFFSETOF(MenuRecord, resource_entry_index) == 0x31 ? 1 : -1
 ];
 typedef char MenuRecord_display_effect_step_must_be_at_0x33[
-    MENU_RECORD_OFFSET(display_effect_step) == 0x33 ? 1 : -1
+    OFFSETOF(MenuRecord, display_effect_step) == 0x33 ? 1 : -1
 ];
-typedef char MenuRecord_field_34_must_be_at_0x34[
-    MENU_RECORD_OFFSET(field_34) == 0x34 ? 1 : -1
+typedef char MenuRecord_x_must_be_at_0x34[
+    OFFSETOF(MenuRecord, x) == 0x34 ? 1 : -1
 ];
-typedef char MenuRecord_field_36_must_be_at_0x36[
-    MENU_RECORD_OFFSET(field_36) == 0x36 ? 1 : -1
+typedef char MenuRecord_y_must_be_at_0x36[
+    OFFSETOF(MenuRecord, y) == 0x36 ? 1 : -1
 ];
-typedef char MenuRecord_field_3C_must_be_at_0x3C[
-    MENU_RECORD_OFFSET(field_3C) == 0x3C ? 1 : -1
+typedef char MenuRecord_slot_index_must_be_at_0x3C[
+    OFFSETOF(MenuRecord, slot_index) == 0x3C ? 1 : -1
 ];
-typedef char MenuRecord_field_40_must_be_at_0x40[
-    MENU_RECORD_OFFSET(field_40) == 0x40 ? 1 : -1
+typedef char MenuRecord_step_arg_must_be_at_0x40[
+    OFFSETOF(MenuRecord, step_arg) == 0x40 ? 1 : -1
 ];
-typedef char MenuRecord_field_4A_must_be_at_0x4A[
-    MENU_RECORD_OFFSET(field_4A) == 0x4A ? 1 : -1
+typedef char MenuRecord_tween_angle_step_must_be_at_0x4A[
+    OFFSETOF(MenuRecord, tween_angle_step) == 0x4A ? 1 : -1
 ];
-
-#undef MENU_RECORD_OFFSET
 
 #define MENU_RECORD_COUNT 3
 
-extern MenuRecord D_800EB010[];
-
-/* Script_OpShowMenu selects element 0 or 1 from D_800EB010 using operand bit
- * 7, arms it, then polls its display_effect_step on subsequent ticks. */
-extern MenuRecord *G32 D_8009B274;
+extern MenuRecord gDisplayEffect_aMenuRecords[];
 
 /* The effect record Text_HandleDisplayEffectCommand last armed: it stores an element of
-   D_800EB010 here at three sites, and that is the whole of its provenance.
-   It was declared u8 * in display_effect_lifecycle.h while its readers
+   gDisplayEffect_aMenuRecords here at three sites, and that is the whole of its provenance.
+   It was declared u8 * in the display-effect lifecycle header while its readers
    walked the record by byte offset -- 0x30, 0x32, 0x33, 0x3C, 0x40, 0x42
    and 0x44. This record names every one of those, the last of them in
    #3534, so the gap that justified the byte view is closed and the
    declaration now lives with its type.
 
-   func_80039FD4 takes this record too, so the sites that hand it this
+   DisplayEffect_ReleaseRecord takes this record too, so the sites that hand it this
    pointer no longer cast. Retail reaches the pointer gp-relative at every
    one of its thirteen sites. */
-extern MenuRecord *G32 D_8009B328;
+extern MenuRecord *G32 gText_DisplayEffectRecord;
 
 #endif

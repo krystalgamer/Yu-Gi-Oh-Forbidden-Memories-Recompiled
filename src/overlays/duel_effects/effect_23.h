@@ -5,7 +5,7 @@
 #include "effect_6.h"
 #include "../../game/duel_card.h"
 #include "../../game/display_object.h"
-#include "../../game/screen_projection.h"
+#include "../../game/model_slot_support.h"
 #include "../../game/sound.h"
 
 typedef struct {
@@ -27,10 +27,5 @@ typedef struct {
     u16 count;
     CVECTOR color;
 } DuelEffect23Work;
-
-extern VECTOR D_801461A8;
-extern u32 D_8015B7A0[21];
-
-void func_80152048(void *buffer, s32 phase);
 
 #endif

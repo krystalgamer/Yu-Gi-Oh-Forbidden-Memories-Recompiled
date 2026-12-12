@@ -85,7 +85,7 @@ s32 func_8013B004(u8 *context, s32 command)
             point->vz = otz * csin(k) / 4096;
             point++;
         }
-        Model_CopySlotPosition(Model_GetActiveSlotIndex() ^ 1, (u16 *)&work->target);
+        Model_CopySlotPosition(Model_GetActiveSlotIndex() ^ 1, (SVECTOR *)&work->target);
         work->target.vy = -10;
         for (i = 0; i < 6; i++) {
             work->texture[i] = ModelTexture_PackPageClutCopy(Model_GetActiveSlotIndex(), 1, &D_8013C5E4[i]);
@@ -96,7 +96,7 @@ s32 func_8013B004(u8 *context, s32 command)
         return 0;
     }
     config = work->config;
-    ot = func_80058F10();
+    ot = Graphics_GetDefaultOrderingTable();
     if (work->elapsed < 0) {
         work->elapsed += Model_GetFrameStep();
         return 0;

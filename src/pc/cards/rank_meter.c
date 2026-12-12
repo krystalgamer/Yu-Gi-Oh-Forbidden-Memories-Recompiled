@@ -8,21 +8,15 @@
 #include "pc/platform/settings.h"
 #include "pc/platform/platform.h"
 #include "rank_art.h"
-#include "game/duel_scene_state.h"
-#include "game/duel_effect.h"
-#include "game/duel_check_quit_input.h"
-#include "game/duel_action_lock.h"
-#include "game/duel_result_display.h"
-#include "game/ai_opponent_data.h"
-#include "game/duel_side_state.h"
-#include "game/duel_init_scene.h"
-#include "game/duel_effect_resource_record.h"
+#include "game/duel_scene.h"
+#include "game/duel_effect_states.h"
+#include "game/ai_script.h"
 #include "game/display_object.h"
 #include "duel_ui.h"
 #include "pc/platform/ui_config.h"
 #include <stdio.h>
 
-extern unsigned char D_8009B26C, D_8009B26E;
+extern unsigned char gMain_bActiveModeState, gMain_bModeRunnerStep;
 
 /* Scene phases (gDuel_apfnSceneStateHandler) from the first draw to the turn
  * switch; 12 on are the outro and the result screens, which show the rank.
@@ -37,7 +31,7 @@ static int checked;
 
 static int cpu_duel(void)
 {
-    return (D_8009B26C & 31) == 3 && D_8009B26E == 0x81 && D_8009B360[0] < 0 && gDuel_bOpponentID >= 0;
+    return (gMain_bActiveModeState & 31) == 3 && gMain_bModeRunnerStep == 0x81 && gDuel_bSide0ControllerSelector[0] < 0 && gDuel_bOpponentID >= 0;
 }
 
 /* A duel preview uses a linked pair of display objects. Check the existing
@@ -47,11 +41,11 @@ static int large_card_preview_visible(void)
     int i;
 
     for (i = 0; i < 2; i++) {
-        const DuelEffectResourceRecord *entry = &D_800EA0E8[i];
-        const DisplayObject *card = (const DisplayObject *)entry->object_00;
-        const DisplayObject *details = (const DisplayObject *)entry->object_04;
+        const DuelEffectResourceRecord *entry = &gCardPreview_Resources[i];
+        const DisplayObject *card = (const DisplayObject *)entry->primary_object;
+        const DisplayObject *details = (const DisplayObject *)entry->secondary_object;
 
-        if (!card || !details || details->field_54 != card) continue;
+        if (!card || !details || details->field_54.link != card) continue;
         if ((card->flags & DISPLAY_OBJECT_RENDERABLE_MASK) != DISPLAY_OBJECT_RENDERABLE_MASK) continue;
         if ((details->flags & DISPLAY_OBJECT_RENDERABLE_MASK) != DISPLAY_OBJECT_RENDERABLE_MASK) continue;
         if (details->attribute & 0x80000000u) continue; /* GsDOFF */
@@ -64,11 +58,11 @@ static int large_card_preview_visible(void)
  * record with the adjustment the duel ended with against the game's own. */
 static void check_result(void)
 {
-    const DuelResultDisplayState *result = D_8009B1E8;
+    const DuelResultDisplayState *result = gDuel_pResultDisplayState;
     int ours, tec, tier;
     if (checked || !result) return;
     checked = 1;
-    ours = Rank_Score(&D_800E9FF0[0], D_800E9FF0[0].rank.result_adjustment);
+    ours = Rank_Score(&gDuel_aSideStates[0], gDuel_aSideStates[0].rank.result_adjustment);
     Rank_Grade(ours, &tec, &tier);
     fprintf(stderr, "memories-pc: duel rank: ours %d, the game's %d (winner side %d, %s)\n", ours,
             (int)result->side_scores[0], gDuel_bWinnerSide,
@@ -89,12 +83,12 @@ static void update(void)
     if (phase == PHASE_CARD_USE) return;
     if (large_card_preview_visible()) return;
     /* The card viewer, a card's effect being shown, the quit dialog. */
-    if (gDuel_bEffectState || gDuel_wCardEffectFlags || gDuel_bQuitDialogState || !D_8009B214) return;
+    if (gDuel_bEffectState || gDuel_wCardEffectFlags || gDuel_bQuitDialogState || !gDuel_pTerrainIcon) return;
     /* The plate goes with the FIELD box (Duel_InitScene's sprite), which
      * slides off the left edge for battles, the opponent's turn and the
      * field views; while it is not all on screen the plate is not shown. */
-    view.box_x = (s16)D_8009B214->field_30.h.field_30;
-    view.box_y = (s16)D_8009B214->field_30.h.field_32;
+    view.box_x = (s16)gDuel_pTerrainIcon->xy.h.x;
+    view.box_y = (s16)gDuel_pTerrainIcon->xy.h.y;
     if (view.box_x < 0 || view.box_y < 0) return;
     /* A mod's "ui" moving the box (duel_ui.h): the plate goes with it. */
     {
@@ -103,8 +97,8 @@ static void update(void)
         view.box_x += dx;
         view.box_y += dy;
     }
-    adjustment = D_800E9FF0[0].rank.result_adjustment;
-    score = Rank_Score(&D_800E9FF0[0], adjustment ? adjustment : ADJUST_LP_WIN);
+    adjustment = gDuel_aSideStates[0].rank.result_adjustment;
+    score = Rank_Score(&gDuel_aSideStates[0], adjustment ? adjustment : ADJUST_LP_WIN);
     if (score == RANK_SCORE_UNKNOWN) return;
     view.visible = 1;
     view.level = level;

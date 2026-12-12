@@ -1,5 +1,20 @@
 # Main Menu Overlay
 
+The frontend's Start-button prompt and its shared, separately loaded
+display-resource bank now have canonical C bindings. The two other frontend
+singleton sprites and the value-setup sprite are bound as
+`gMainMenu_pTitleLogo`, `gMainMenu_pCopyrightNotice` and
+`gTwoPlayerDuel_pSetupPanel` from their decoded artwork. That artwork was
+rendered only from the North American `SU.MRG` resource bank and uploads;
+the Japanese and PAL banks were not rendered, so those images inherit the
+bindings through the shared C and selectors only. The two default-resource
+handles are `gTwoPlayerDuel_pBackground` and `gTrade_pBackground`: an
+emulator trace that hid each one showed the yellow brick-wall background of
+the 2P Duel setup and Trade screens disappear. See
+[display ownership](../../../notes/overlays/main-menu-display-ownership.md)
+for the input/lifecycle evidence, the decode, exact storage views and
+regional scope.
+
 This directory contains matching source from the main-menu runtime
 module.
 
@@ -51,7 +66,7 @@ the descriptor to the overlay destination stored at `0x8001002C`, whose
 retail value is `0x80180000`.
 
 The final `0x800` bytes are loaded only after the executable. The main-menu
-overlay passes `D_801AF800` throughout `frontend.c` and `value_setup.c` to the
+overlay passes `gDisplay_abResourceBank1` throughout `frontend.c` and `value_setup.c` to the
 shared display-object resource initializer, identifying this phase as the
 overlay's display-resource bank rather than executable padding.
 
@@ -76,7 +91,7 @@ rather than initialised content.
 `MainMenu_UpdateFrontendMenu` and `MainMenu_DestroyFrontendMenu`.
 All three build from matching C. `MainMenu_UpdateFrontendMenu` was
 reclassified in #3859 because its old match used register bindings; the
-binding-free replacement is now [`frontend_update.c`](frontend_update.c).
+binding-free replacement now follows the initializer in [`frontend.c`](frontend.c).
 These frontend entries are distinct from the Trade-screen entries below.
 
 The loaded bytes contain resident call targets throughout `0x80180xxx` and
@@ -130,11 +145,15 @@ argument and initializes the selected byte from `menu % 11`. It allocates
 three singleton objects and all eleven menu entries, seeds an entrance
 transition and installs the background callback. It is not the archive
 loader or input pump. Final state is not simply all zero: the transition
-starter sets active byte `D_80184599` to 1, and nonzero selection sets
-`D_80184597` to `0x80`. Individual allocation checks do not make the final
-third-singleton access in that nonzero-selection path null-safe. The
-singleton artwork and the meaning of the retained sound argument `0x7000`
-remain unassigned.
+starter sets active byte `gMainMenu_bTransitionActive` to 1, and nonzero selection sets
+`gMainMenu_bShadeLevel` to `0x80`. Individual allocation checks do not make the final
+third-singleton access in that nonzero-selection path null-safe. The three
+singletons are the title logo, copyright notice and Start prompt (variants
+0, 2 and 1 of resource 5/0); the first two identities come from the North
+American `SU.MRG` artwork decode only, with Japanese and PAL artwork not
+rendered.
+
+The meaning of the retained sound argument `0x7000` remains unassigned.
 
 `MainMenu_StartFrontendEntryTransition` (`0x80180D2C`) is the internal
 endpoint initializer, not the interpolator. It skips null entries, but
@@ -153,10 +172,9 @@ separate value/Trade setup. Clearing the callback has no ownership test, so
 valid frontend lifecycle remains a caller precondition. The resident-facing
 declarations in `entrypoints.h` are included by definitions and both callers.
 
-The init entry point is [`frontend.c`](frontend.c); the transition
-initializer and teardown, the background drawer and the afterimage pair are
-[`frontend_background.c`](frontend_background.c), after the standalone update
-entry point -- see *The frontend translation unit* below.
+The init entry point, the update entry point, the transition initializer and
+teardown, the background drawer and the afterimage pair are all in
+[`frontend.c`](frontend.c) -- see *The frontend translation unit* below.
 
 ## Trade-screen ownership
 
@@ -178,8 +196,8 @@ itself establish atomic persistence across two memory cards.
 
 After the updater finishes, the resident caller performs its fades and calls
 `MainMenu_ReleaseTradeDisplayHandles` (`0x80183FE4`). That helper releases
-and clears only `D_801845DC` and `D_801845E0`, then clears the Trade drawing
-callback. It does not itself clear inventory cursors, offers, counts or
+and clears only `gTrade_pBackground` and `gTrade_pStatsModeDisplay` (`0x801845E0`),
+then clears the Trade drawing callback. It does not itself clear inventory cursors, offers, counts or
 navigation, save data, fade or unload the module. Its release helper handles
 null handles.
 
@@ -189,23 +207,37 @@ conditional linker imports in `c_symbols.ld` only after the image is loaded.
 The semantic registry records these entrypoint names as `overlay/main_menu/function`,
 without adding them to resident function inventory or primary symbols.
 
-### Trade lifecycle translation unit
+### Trade translation unit
 
-`trade_update.c` keeps `MainMenu_InitTradeScreen` immediately before
-`MainMenu_UpdateTradeScreen`. The initializer creates and resets the two
-inventory panes and calls the refresh for each side. The updater owns input,
-offers, confirmation and save completion for the rest of the screen's
-lifetime, and calls the same refresh after save restore, sort changes, card
-offers and completed exchanges.
+The whole Trade screen is one `gcc_2_8_1_g0_split` object,
+[`trade_screen.c`](trade_screen.c), covering NA/JP
+`0x80181F68..0x80184558` (`0x25F0` bytes) and EU `0x801820C0..0x80184784`.
+It defines its seventeen functions in executable order:
 
-The three functions form one contiguous `gcc_2_8_1_g0_split` run:
-`MainMenu_InitTradeScreen` occupies `0x80181F68..0x801821DC`, followed by
-`MainMenu_UpdateTradeScreen` through `0x8018338C`, then
-`MainMenu_RefreshTradeInventory` through `0x80183514`; the differently
-profiled card-stat comparator unit starts immediately afterward.
-`trade_update.c` supplies one grouped C subsegment for the first two
-functions, and the refresh keeps its own C subsegment at `0x338C` in
-[`trade_inventory.c`](trade_inventory.c).
+| Functions | NA range |
+|---|---|
+| `MainMenu_InitTradeScreen`, `MainMenu_UpdateTradeScreen`, `MainMenu_RefreshTradeInventory` | `0x80181F68..0x80183514` |
+| MaxStat, Attack, Defense and Type comparators | `0x80183514..0x80183B2C` |
+| `MainMenu_DrawTradeOffersAndHighlights`, `MainMenu_DrawThreeDigitNumber`, `MainMenu_ReleaseTradeDisplayHandles`, `MainMenu_ApplyTradeOfferInventoryDelta`, `MainMenu_AdjustTradeCardCount` | `0x80183B2C..0x8018416C` |
+| Name and Count comparators | `0x8018416C..0x80184344` |
+| `MainMenu_DrawCardTypeIcon`, `MainMenu_DrawTradeColumnOverlay`, `MainMenu_RebuildTradeInventoryRows` | `0x80184344..0x80184558` |
+
+The run is bounded by the value-setup unit below and the module's data
+above, and every region places these functions in the same contiguous order.
+It was five sources (`trade_update.c`, `card_stat_comparators.c`,
+`trade_offers.c`, `card_name_count_comparators.c` and
+`trade_screen_helpers.c`) until #39 merged them: the six comparators are
+reached only through the refresh's pointer table, the offers and helpers only
+from the Trade init/update and its drawing callback, and none of the five
+owns data or rodata. The Japanese and every PAL `main_menu*` image build it
+through the `../japanese/main_menu/trade_screen.c` wrapper and a
+`VERSION_EUROPE` entry define respectively, in place of seventeen per-function
+wrappers.
+
+The initializer creates and resets the two inventory panes and calls the
+refresh for each side. The updater owns input, offers, confirmation and save
+completion for the rest of the screen's lifetime, and calls the same refresh
+after save restore, sort changes, card offers and completed exchanges.
 
 The updater was reclassified in #3859 because its exact source pinned four
 variables to hard registers. Its replacement is pure C: natural restore-copy
@@ -216,40 +248,25 @@ instructions without register bindings.
 
 ### The two readiness flags are one array and two names at once
 
-`D_80185CC8` is a two-byte, per-side readiness flag.
+`gTrade_abReady` (`0x80185CC8`) is a two-byte, per-side readiness flag.
 `MainMenu_UpdateTradeScreen` proves the shape: it clears both entries in a
-loop, forms `D_80185CC8 + i` as a pointer, and compares `D_80185CC8[0]`
-against `D_80185CC8[1]` when deciding whether both players have confirmed.
+loop, forms `gTrade_abReady + i` as a pointer, and compares
+`gTrade_abReady[0]` against `gTrade_abReady[1]` when deciding whether both
+players have confirmed.
 
-The second byte also has its own name, `D_80185CC9`, and both spellings are
-live *in the same function*. The trade updater reads side 1 as
-`D_80185CC8[1]` and writes it as `D_80185CC9 = 1`. `trade_offers.c` goes
-further and declares the pair as two independent scalars, never indexing at
-all.
-
-This is not drift to be tidied. The generated assembly for the trade updater
-materialises `%hi`/`%lo` of both names independently, so retail addressed the
-byte both ways and the declarations reproduce that. It is the same shape as the
-ordering-table pointers recorded in `notes/memory-map.md`, with the difference
-that here a single file uses both forms rather than two files disagreeing.
-
-Three consequences:
-
-- Do not unify the declarations. `trade_offers.c`'s scalars and the trade
-  updater's `[2]` are different addressing forms of one object.
-- A symbol-size heuristic based on the gap to the next name reports one byte
-  here, because the next name is the array's own second element.
-- The scalar spelling is still worth reading carefully: it hides that a second
-  side exists, so a reader who only opens `trade_offers.c` will not see that
-  this is per-side state.
+The second byte used to carry a second label, `gTrade_bSide1Ready`
+(`0x80185CC9`), which the trade updater wrote and the offer draw read.
+Both now spell it `gTrade_abReady[1]`: a constant index addresses
+`%hi`/`%lo(gTrade_abReady + 1)` independently, exactly as the label did, so
+the overlay still matches and the byte has one name.
 
 ### Offer rendering and working inventory
 
-The contiguous `gcc_2_8_1_g0_split` leaf helpers
-`MainMenu_DrawCardTypeIcon` and `MainMenu_DrawTradeColumnOverlay` share
-[`trade_draw_helpers.c`](trade_draw_helpers.c) in executable order. Both are
+The leaf helpers `MainMenu_DrawCardTypeIcon` and
+`MainMenu_DrawTradeColumnOverlay` are adjacent in
+[`trade_screen.c`](trade_screen.c). Both are
 consumed by the installed Trade drawing callback and submit primitives to
-`D_800E9D94`.
+`gGraphics_apOrderingTables[1]`.
 
 `MainMenu_DrawTradeOffersAndHighlights` (`0x80183B2C`) is the installed
 Trade drawing callback. It animates or dims the two inventory-cursor
@@ -278,6 +295,16 @@ normalize that cross-side loop: refreshing one side can deduct the other
 side's outstanding offers again. This is a static observation, not a
 runtime reproduction or a proposed behavior change.
 
+The stats-mode display `gTrade_pStatsModeDisplay` (`0x801845E0`): its `resource_variant`
+byte is a resource variant encoding four plus the two players' stats bits.
+The row rebuild passes the selected side's raw bit, including 2 for side 1,
+to the resident text/stat renderer boundary. Separately,
+`gFile_StagingBuffer` keeps the `CardListRowSet` row sets (its
+`card_list_rows` view) in shared staging RAM at `0x801A8000`; refresh writes each row object's sort-icon
+selection through that view. Sort choice and stats flags are distinct.
+See [Trade row/display state](../../../notes/overlays/trade-row-display-state.md)
+for the complete handoff, original type boundaries and storage evidence.
+
 The offer pass is `MainMenu_ApplyTradeOfferInventoryDelta` (`0x80184030`).
 It visits each offered ID and adjusts that card's working inventory quantity,
 converting the supplied signed amount to the existing unsigned modular API.
@@ -296,7 +323,7 @@ existing missing-ID/no-slot-validation behavior remain unchanged.
 `MainMenu_RebuildTradeInventoryRows` (`0x801844D8`) refreshes seven visible
 rows, not just the selected card. The starting address is
 `inventoryBase + side * 2888 + currentTop * 4`, where `2888 = 722 * 4`.
-`D_80185C8C[side][0]` is the current scrolling top; `[1]` is its target.
+`gTrade_aListScroll[side].current` is the current scrolling top; `.target` is its target.
 The cursor row is a separate offset.
 
 The wrapper derives flags from the display selector minus 4 and passes
@@ -337,8 +364,8 @@ non-strict relation, not stable sorting or evidence of uniform shuffling.
 The RNG calls and their effects must remain intact.
 
 The name key is the signed `s16` table `gCard_asNameSortKey`
-(`D_801D4D8E`), indexed by ID minus one, not a string comparison.
-`gDuel_adwCardStats` (`D_801D4244`) supplies packed **base** values:
+(`0x801D4D8E`), indexed by ID minus one, not a string comparison.
+`gDuel_adwCardStats` (`0x801D4244`) supplies packed **base** values:
 ATK is `(stats & 0x1FF) * 10`, DEF is `((stats >> 9) & 0x1FF) * 10`,
 and type is `(stats >> 26) & 0x1F`; see
 [`notes/card-catalog.md`](../../../notes/card-catalog.md).
@@ -369,21 +396,19 @@ no selecting caller was established. That is a reachability caveat, not a
 claim that the function is globally unused or that a sixth UI mode exists.
 No direct resident callers or new resident linker imports are indicated.
 
-The family is grouped along its two contiguous same-profile source ranges:
+The family lives in [`trade_screen.c`](trade_screen.c) as two runs, with the
+offer functions between them:
 
-| Source | Functions in definition order | Complete text range | Object offsets |
-|---|---|---|---|
-| [`card_stat_comparators.c`](card_stat_comparators.c) | MaxStat, Attack, Defense, Type | `0x80183514-0x80183B2C` (`0x618` bytes) | `0`, `0x1E0`, `0x370`, `0x500` |
-| [`card_name_count_comparators.c`](card_name_count_comparators.c) | Name, Count | `0x8018416C-0x80184344` (`0x1D8` bytes) | `0`, `0xE8` |
+| Functions in definition order | Complete text range | Offsets within the run |
+|---|---|---|
+| MaxStat, Attack, Defense, Type | `0x80183514-0x80183B2C` (`0x618` bytes) | `0`, `0x1E0`, `0x370`, `0x500` |
+| Name, Count | `0x8018416C-0x80184344` (`0x1D8` bytes) | `0`, `0xE8` |
 
-Both units retain `gcc_2_8_1_g0_no_sched2_split`, the original definition
-order and all six individual sizes. Neither contributes data or rodata.
-The intervening Trade helpers remain separate; these six functions are not
-one contiguous object. Grouping reuses the common declarations without
-changing keys, sentinels, RNG effects or table order. Count's signed locals
-are `countKeyA` and `countKeyB`, distinguishing effective comparison keys
-from the stored unsigned count. This is a source-organization choice, not
-proof of the original author's translation-unit boundaries.
+Each comparator returns directly from its tied-ID branch, which keeps the
+return copy ahead of the `ra` restore. The original definition order and all
+six individual sizes are kept, and none contributes data or rodata.
+Count's signed locals are `countKeyA` and `countKeyB`, distinguishing
+effective comparison keys from the stored unsigned count.
 
 ## Value-setup input and write-back
 
@@ -400,18 +425,21 @@ editor, not merely the LP fields. `MainMenu_StartValueSetup`,
 
 **Cancellation is not a rollback.** The finish helper writes the target
 values and normalized binary option back on either nonzero result, before
-the caller distinguishes cancel from accept. The option occupies only the
-low byte of the caller's wider `D_8009B230` view. Its address is explicitly
-viewed as `u8 *` at the shared setup boundary, preserving the wider resident
-declaration and emitted address setup.
+the caller distinguishes cancel from accept. The option is the caller's
+byte `gDuel_bTwoPlayerCardViewMode`, passed directly as the `u8 *` toggle.
 
 The two twelve-byte state records hold target/display halfwords at offsets
 `0/2` and `0x0C/0x0E`, with output pointers at `+4/+0x10`.
-`D_801845BC[0/1]` are side modes, and `[2]` is **one shared choice**.
-Modes 0/1 address its two positions; mode 2 is a side's value-bar position.
+`gTwoPlayerDuel_abSetupChoices[0/1]` are side modes, and `[2]` is
+**one shared choice**. `MAIN_MENU_VALUE_SETUP_CHOICE_LEFT/RIGHT` are 0/1;
+`MAIN_MENU_VALUE_SETUP_CHOICE_VALUE` is 2, a side's value-bar position.
 Setup initializes the choice to `(*toggle == 0)`, and finish writes
 `(choice != 1)`: choice 0 writes 1, choice 1 writes 0. The visible option
-caption remains unproved. The
+caption remains unproved. The finish step reads it as
+`gTwoPlayerDuel_abSetupChoices[2]` (once a separate label,
+`gMainMenu_bValueSetupToggleChoice`, formerly `D_801845BE`). See
+[choice lifecycle](../../../notes/overlays/main-menu-value-choices.md)
+for the input, draw, tween, commit and real data-owner evidence. The
 [resident handoff](../../../notes/duel-card-record.md#per-side-view-mode-handoff)
 conditionally copies the byte into per-side view state with known
 card-object/text consumers; it is not itself a literal image-resource index
@@ -499,7 +527,7 @@ same alternation.
 
 Both modes animate x at `+0x30`; `+0x36` and `+0x38` are not separate
 axes. `MainMenu_StartFrontendEntryTransition` selects entrance for zero and exit for nonzero by
-swapping the parked and centered endpoints. The sample's `D_80184596 = 0`
+swapping the parked and centered endpoints. The sample's `gMainMenu_bTransitionMode = 0`
 and `+0x38 = 160` therefore identify the entrance setup, not a
 horizontal-versus-vertical switch.
 
@@ -549,7 +577,7 @@ Texture UV limits and the other geometry values are not reinterpreted as
 screen constants. Submission order, colors, flags and local value lifetimes
 retain the matching behavior.
 
-The optional grey quad uses `D_80184597` as all three input color bytes.
+The optional grey quad uses `gMainMenu_bShadeLevel` as all three input color bytes.
 It is submitted at priority 0, followed by five 64-pixel textured columns
 at priority 4095 and a black-top/white-bottom Gouraud quad at 4094.
 These are submission facts, not a claim about final opaque pixel order.
@@ -564,7 +592,7 @@ uniquely; see the [SDK evidence](../../../notes/psyq.md).
 These callers share the canonical `libgs.h` interface with `GsOT *` and an
 unsigned-halfword priority rather than maintaining local prototypes. This
 SDK entry remains assembly and is distinct from the game-owned packet helper
-`func_8005B260`. `main_menu_linker_symbols.txt` supplies its resident import;
+`Graphics_SubmitDrawModePacket`. `main_menu_linker_symbols.txt` supplies its resident import;
 it is not an additional overlay function.
 
 ## Frontend entry afterimages
@@ -591,7 +619,7 @@ included by definitions and callers. The release call explicitly passes the
 object instead of relying on an unwritten argument-register assumption.
 
 Producer and update callback are the last two definitions in
-[`frontend_background.c`](frontend_background.c), in that order. Their contiguous `0xE4 + 0x88`
+[`frontend.c`](frontend.c), in that order. Their contiguous `0xE4 + 0x88`
 bytes cover `0x80180E6C-0x80180FD8` exactly, with callback object offset
 `0xE4`, and the unit ends there: `MainMenu_StartValueSetup` begins at
 `0x80180FD8` and belongs to the value-setup screen.
@@ -600,11 +628,16 @@ bytes cover `0x80180E6C-0x80180FD8` exactly, with callback object offset
 
 The front-end screen is `0x8018001C..0x80180FD8`, one contiguous
 `gcc_2_8_1_g0_split` run. It was five sources, then one, `frontend.c`; #3859
-later restored generated assembly for the register-bound updater. The run now
-uses three C subsegments: `frontend.c` at module offset `0x1C` holds the
-initializer, `frontend_update.c` at `0x390` holds the binding-free updater,
-and `frontend_background.c` at `0xB4C` holds the five following functions.
-Their boundaries and compiler profile are unchanged.
+later restored generated assembly for the register-bound updater and split
+the run into three C subsegments. It is one again: `frontend.c` at module
+offset `0x1C` holds the initializer, the binding-free updater at `0x390`
+(formerly `frontend_update.c`) and the five functions from `0xB4C` (formerly
+`frontend_background.c`). The Japanese and every PAL `main_menu*` image build
+it as the same single object, through the `../japanese/main_menu/frontend.c`
+wrapper (#39) and a `VERSION_EUROPE` entry define respectively, in place of seven per-function wrappers that each selected one
+function through a `VERSION_*_MAIN_MENU_*` guard; those guards are gone. Every
+region keeps these seven functions together, in NA order, under the one
+profile. Their boundaries and compiler profile are unchanged.
 
 The updater retains a shared scratch value for menu-group selection, the
 signed endpoint, and the phase limit. Keeping the limit live through both
@@ -618,7 +651,7 @@ existing `DisplayObject` layout and configuration view.
 | Address | Function | Was |
 |---|---|---|
 | `0x8018001C` | `MainMenu_InitFrontendMenu` | `frontend_init.c` |
-| `0x80180390` | `MainMenu_UpdateFrontendMenu` | `frontend_update.c` |
+| `0x80180390` | `MainMenu_UpdateFrontendMenu` | `frontend.c` |
 | `0x80180B4C` | `MainMenu_DrawFrontendBackground` | `draw_frontend_background.c` |
 | `0x80180D2C` | `MainMenu_StartFrontendEntryTransition` | `frontend_lifecycle.c` |
 | `0x80180DD0` | `MainMenu_DestroyFrontendMenu` | `frontend_lifecycle.c` |
@@ -637,29 +670,33 @@ calls `MainMenu_SpawnFrontendEntryAfterimage`, which installs
 `MainMenu_UpdateFrontendEntryAfterimage` into the copy's `+0x24` slot.
 
 **Two declarations that disagreed now cannot.** `frontend.h` recorded
-`D_80184598` as deliberately absent because `frontend_init.c` spelled it `u8`
+`gMainMenu_nFadeDirection` as deliberately absent because `frontend_init.c` spelled it `u8`
 and `frontend_update.c` spelled it `s8`, and spreading the wrong one is worse
 than leaving it local. One unit forces the choice and the evidence is
 one-sided: the updater assigns `1` and `-1` and tests `< 0`, so it is a signed
 fade direction; the init file only ever wrote `0`, which is why its `u8` was
-harmless rather than right. `D_80184558/5C/60` were the same shape, `u8 *` in
-two sources and `void *` in a third; `u8 *` wins because two of the three
+harmless rather than right. `gMainMenu_pTitleLogo`, `gMainMenu_pCopyrightNotice`
+and `gMainMenu_pStartPrompt` were the same shape, `u8 *` in two sources and `void *` in a third; `u8 *` wins because two of the three
 index them by byte offset while the third only passes them to a `void *`
 parameter. All four now live in `frontend.h`.
 
-`GINPUT_PAD1_PRESSED_IS_VOLATILE` was defined for the whole unit rather than
-for one function, because it has to precede `input.h`. That was safe:
 `MainMenu_UpdateFrontendMenu` is the only front-end function that reads
-`gInput_wPad1Pressed` at all. `frontend_update.c` keeps the define; neither
-other C file needs it.
+`gInput_awPadPressed[0]`, which every unit declares as the same volatile
+two-pad array; the initializer reads no pad state.
 
 ## Value-setup translation unit
 
 `value_setup.c` is the whole value-setup screen: the three lifecycle entry
-points `main_run_two_player_duel_setup.c` calls and the four helpers that only
+points `main_mode_runners.c` calls and the four helpers that only
 they and each
 other reach. It covers `0x80180FD8..0x80181F68` as one contiguous
 `gcc_2_8_1_g0_split` run, wired as one C subsegment at module offset `0xFD8`.
+The Japanese image (also at `0xFD8`) and every PAL `main_menu*` image (at
+`0x1050`, EU `0x80181050..0x801820C0`) keep these seven functions together
+in the same order under the same profile, so they build it as the same single
+object, through the `../japanese/main_menu/value_setup.c` wrapper (#39) and
+a `VERSION_EUROPE` entry define respectively. These replaced seven
+per-function wrappers per region and their `VERSION_*_MAIN_MENU_*` guards.
 
 | Address | Function | Callers |
 |---|---|---|
@@ -678,24 +715,24 @@ compiler profile, so no profile boundary marks this grouping - the call graph
 does.
 
 One unit settles the three symbols `value_setup.h` had listed as deliberately
-absent because their declarers disagreed. `D_801845B0` was spelled `u8 *[]`,
+absent because their declarers disagreed. `gTwoPlayerDuel_apSetupCursors` was spelled `u8 *[]`,
 `void *[]` and `ValueWidgetView *[]`; the typed spelling wins, because the
 renderer dereferences it through named fields more than twenty times while
 the other three users only do byte arithmetic, which a cast covers.
-`D_801845A0` and `D_801845A4` were each `void *` and `u8 *`; `u8 *` wins,
+`gTwoPlayerDuel_pBackground` and `gTwoPlayerDuel_pSetupPanel` were each `void *` and `u8 *`; `u8 *` wins,
 because the starter does pointer arithmetic on them and the finisher only
 passes and clears them. All three are byte-identical, which is the argument.
 
-`D_801845BC[2]` and `D_801845BE` remain two names for one byte. One unit does
-not force that one: they are distinct symbols at distinct addresses as far as
-C is concerned, so it stays exactly as `value_setup.h` recorded it.
+`gTwoPlayerDuel_abSetupChoices[2]` is the byte formerly also labelled
+`gMainMenu_bValueSetupToggleChoice`; it now has the array name only.
 
 The renderer and the widget tween it drives, previously the subject of this
 section, remain adjacent inside the unit. Both read the same displayed-value halfword table
-`D_801845C0` and the same per-side mode array `D_801845BC`, and both work in
+`gTwoPlayerDuel_aSetupEntries` and the same per-side mode array
+`gTwoPlayerDuel_abSetupChoices`, and both work in
 the value-lane geometry described below: the tween drives a side widget
 toward the bar endpoint at Y 111/139 that the renderer draws, and it writes
-the settled mode back into `D_801845BC` when the tween expires.
+the settled mode back into `gTwoPlayerDuel_abSetupChoices` when the tween expires.
 
 The definitions remain in executable order: `MainMenu_DrawValueSetup`
 occupies `0x80181728..0x80181CB8` and `MainMenu_UpdateValueWidgetTween` runs
@@ -706,11 +743,10 @@ complete contiguous `0x708`-byte text range, ending exactly where
 
 This is the **visual** slice of the value editor only. It is not the whole
 editor: `MainMenu_StartValueSetup`, `MainMenu_FinishValueSetup` and the input
-and write-back routines remain separate units. The two files kept distinct
-views of neighbouring globals — the renderer's `ValueWidgetView *D_801845B0[]`
-and the tween's `u8 *D_801845B8` — and those are preserved as-is rather than
-reconciled into one array access, because no evidence establishes that
-`D_801845B8` is an element of `D_801845B0`.
+and write-back routines remain separate units. The tween's cursor, once
+labelled `gTwoPlayerDuel_pSetupMainCursor` at `0x801845B8`, is element 2 of
+`gTwoPlayerDuel_apSetupCursors` (the slot `MainMenu_StartValueSetup` fills
+with its third cursor sprite), and the tween now reads it as that element.
 
 ## Value-editor rendering
 
@@ -720,7 +756,7 @@ The old filename `starchip_bars.c` did not establish a currency role: this
 renders the two-value/shared-option editor, with 2P life points as its known
 caller context.
 
-It reads the **displayed** `u16` values at `D_801845C0[1]` and `[7]`,
+It reads the **displayed** `u16` values at `gTwoPlayerDuel_aSetupEntries[1]` and `[7]`,
 not the targets at `[0]` and `[6]`. It places the shared marker at X 116
 for choice zero or 220 otherwise, with Y 74. A side widget remains visible
 while its update callback is active or its mode equals 2. During an active

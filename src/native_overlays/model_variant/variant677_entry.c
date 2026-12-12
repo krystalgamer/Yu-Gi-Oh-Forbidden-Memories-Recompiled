@@ -30,7 +30,7 @@
     depth = RotAverage4(a, b, c, d, (PSXLONG *)&work->sprite.x0, (PSXLONG *)&work->sprite.x1, \
         (PSXLONG *)&work->sprite.x2, (PSXLONG *)&work->sprite.x3, &interpolation, &flag); \
     if (flag >= 0) {                                                           \
-        GsSortPoly(&work->sprite, func_80058F10(), (u16)depth);                \
+        GsSortPoly(&work->sprite, Graphics_GetDefaultOrderingTable(), (u16)depth);                \
     }
 
 #define DRAW_STRIP(element, a, b, c, d)                                        \
@@ -46,7 +46,7 @@
     depth = RotAverage4(a, b, c, d, (PSXLONG *)&work->strip.x0, (PSXLONG *)&work->strip.x1, \
         (PSXLONG *)&work->strip.x2, (PSXLONG *)&work->strip.x3, &interpolation, &flag); \
     if (flag >= 0) {                                                           \
-        GsSortPoly(&work->strip, func_80058F10(), (u16)depth);                 \
+        GsSortPoly(&work->strip, Graphics_GetDefaultOrderingTable(), (u16)depth);                 \
     }
 
 #define INIT_ELEMENT(element, length, first)                                   \
@@ -143,7 +143,7 @@ s32 func_8013B004(u8 *context, s32 command)
         work->height = D_8013D898[command].height;
         for (i = 0; i < 5; i++) {
             PushMatrix();
-            m = D_800FE168;
+            m = GsIDMATRIX;
             switch (command) {
             case 0:
             case 1:
@@ -156,7 +156,7 @@ s32 func_8013B004(u8 *context, s32 command)
         }
         for (i = 0; i < 5; i++) {
             PushMatrix();
-            m = D_800FE168;
+            m = GsIDMATRIX;
             switch (command) {
             case 0:
             case 1:
@@ -258,7 +258,7 @@ s32 func_8013B004(u8 *context, s32 command)
             for (i = 0; i < work->row_count; i++) {
                 if (work->sparks[i][j].active == 1) {
                     unit.flg = 0;
-                    unit.matrix = D_800FE168;
+                    unit.matrix = GsIDMATRIX;
                     ScaleMatrix(&unit.matrix, &work->sparks[i][j].scale);
                     RotMatrixZ(work->sparks[i][j].rotation.vz, &unit.matrix);
                     RotMatrixX(work->sparks[i][j].rotation.vx - (view.pitch - 4096) * work->direction,
@@ -296,7 +296,7 @@ s32 func_8013B004(u8 *context, s32 command)
             for (i = 0; i < work->row_count; i++) {
                 if (work->rings[i][j].active == 1) {
                     unit.flg = 0;
-                    unit.matrix = D_800FE168;
+                    unit.matrix = GsIDMATRIX;
                     value = (work->rings[i][j].elapsed << 13) / work->rings[i][j].duration + 4096;
                     setVector(&work->rings[i][j].scale, value, value, value);
                     ScaleMatrix(&unit.matrix, &work->rings[i][j].scale);
@@ -320,7 +320,7 @@ s32 func_8013B004(u8 *context, s32 command)
                     value = j % 2 * 2 - 1;
                     for (k = 0; k < 5; k++) {
                         unit.flg = 0;
-                        unit.matrix = D_800FE168;
+                        unit.matrix = GsIDMATRIX;
                         ScaleMatrix(&unit.matrix, &work->rings[i][j].scale);
                         RotMatrixZ(work->rings[i][j].rotation.vz, &unit.matrix);
                         RotMatrixX(work->rings[i][j].rotation.vx - (view.pitch - 4096) * work->direction,
@@ -341,7 +341,7 @@ s32 func_8013B004(u8 *context, s32 command)
                             &work->wave_corners[3]);
                     }
                     unit.flg = 0;
-                    unit.matrix = D_800FE168;
+                    unit.matrix = GsIDMATRIX;
                     value = (work->rings[i][j].elapsed << 14) / work->rings[i][j].duration;
                     setVector(&work->rings[i][j].scale, value, value, value);
                     ScaleMatrix(&unit.matrix, &work->rings[i][j].scale);
@@ -390,7 +390,7 @@ s32 func_8013B004(u8 *context, s32 command)
                     FADE(work->bursts[i][j], 3);
                     for (k = 0; k < 5; k++) {
                         unit.flg = 0;
-                        unit.matrix = D_800FE168;
+                        unit.matrix = GsIDMATRIX;
                         ScaleMatrix(&unit.matrix, &work->bursts[i][j].scale);
                         RotMatrixZ(work->bursts[i][j].rotation.vz, &unit.matrix);
                         RotMatrixX(work->bursts[i][j].rotation.vx - (view.pitch - 4096) * work->direction,

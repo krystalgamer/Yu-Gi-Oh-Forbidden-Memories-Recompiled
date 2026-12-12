@@ -36,7 +36,7 @@
 #include "pc/overlays/model_module_class.h"
 #include "pc/saves/deck_menu.h"
 #include "pc/saves/save_transfer.h"
-#include "game/save_data.h"
+#include "game/mem_card.h"
 #include "pc/sdk/disc.h"
 #include "pc/text/language.h"
 #include "pc/debug/recorder.h"
@@ -2570,11 +2570,13 @@ static void import_confirmed(int button, int *quit)
                     saves_ok, 1, 0, NULL);
 }
 
+static int save_sound(unsigned char *state) { return SaveData_ValidateIntegrity((SaveDataSeals *)state); }
+
 static void import_saves(const char *file)
 {
     static const char *const buttons[] = {"Replace and restart", "Cancel"};
     char why[600], holds[400], text[700];
-    int ok = SaveTransfer_Prepare(Paths_UserDir(), file, SaveData_ValidateIntegrity, holds, sizeof(holds), why, sizeof(why));
+    int ok = SaveTransfer_Prepare(Paths_UserDir(), file, save_sound, holds, sizeof(holds), why, sizeof(why));
 #ifdef __ANDROID__
     remove(file);   /* the copy the picker's document was read into */
 #endif

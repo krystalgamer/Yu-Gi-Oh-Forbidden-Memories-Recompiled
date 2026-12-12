@@ -1,7 +1,31 @@
 #include "../../types.h"
+#include "color_semantic_views.h"
 #include "effect_11.h"
+#include "geometry_semantic_views.h"
+#include "packet_semantic_views.h"
+#include "texture_semantic_views.h"
+#include "primitive_semantic_views.h"
+#include "drawing_semantic_views.h"
+#include "layered_semantic_views.h"
+#include "render_state_semantic_views.h"
+#include "texture_state_semantic_views.h"
+#include "row_strike_semantic_views.h"
+#include "fallback_semantic_views.h"
+#include "../../game/duel_effect_object_pool.h"
 
-void func_80146760(void *buffer, s32 phase)
+const VECTOR gDuelEffect_CardBreakupInitialScale = { ONE, ONE, ONE, 0 };
+
+#ifdef MEMORIES_PC
+/* The PC build reads it in the module's retail image (pinned by name): a gated module keeps no data of its own. */
+extern DuelEffect11Config gDuelEffect_CardBreakupConfig;
+#else
+DuelEffect11Config gDuelEffect_CardBreakupConfig = {
+    8, 4, 16, 8, 16, 360, { 128, 96, 32, 0 }, 4, 32, 64, 32, 4, 32,
+    64, 8, 12, 16, 16, 128, { 8, 16, 32 }, 8,
+};
+#endif
+
+void DuelEffect_RunCardBreakup(void *buffer, s32 phase)
 {
     MATRIX world;
     MATRIX saved;
@@ -22,7 +46,7 @@ void func_80146760(void *buffer, s32 phase)
     s32 variant;
 
     memset(&zero, 0, sizeof(zero));
-    scale = D_80146004;
+    scale = gDuelEffect_CardBreakupInitialScale;
     packet = &polygon;
     gradient_packet = &gradient;
     work = buffer;
@@ -32,13 +56,13 @@ void func_80146760(void *buffer, s32 phase)
             work->cross = 1;
         } else {
             work->cross = 0;
-            work->config = &D_8015A4E4;
-            func_8014F5D0(work->base_texture, &D_8015A430.variant.images[0]);
-            image = &D_8015A430.variant.images[variant];
-            func_8014F5D0(work->texture, image);
+            work->config = &gDuelEffect_CardBreakupConfig;
+            DuelEffect_PackFixedPageClut(work->base_texture, &gDuelEffect_TextureModesAndVariants.variant.images[0]);
+            image = &gDuelEffect_TextureModesAndVariants.variant.images[variant];
+            DuelEffect_PackFixedPageClut(work->texture, image);
             work->uv[0] = image->px;
             work->uv[1] = image->py;
-            copyVector(&work->origin, &D_8015B7F8);
+            copyVector(&work->origin, &gDuelEffect_DrawOffset);
             for (i = 0; i < 4; i++) {
                 for (j = 0; j < 7; j++) {
                     setVector(&work->positions[i][j], i * 12 - 18, 0, j * 8 - 24);
@@ -51,11 +75,11 @@ void func_80146760(void *buffer, s32 phase)
                               ratan2(work->velocities[i][j].vz, work->velocities[i][j].vy) / 8,
                               ratan2(work->velocities[i][j].vx, work->velocities[i][j].vz) / 8,
                               ratan2(work->velocities[i][j].vy, work->velocities[i][j].vx) / 8);
-                    func_8014F608(work->particles[i][j], work->config->spread,
+                    DuelEffect_InitRandomVectorsXYZ(work->particles[i][j], work->config->spread,
                                  work->config->spread, work->config->spread, 16);
                     addVector(&work->positions[i][j], &work->origin);
-                    func_8014F010((u8 *)&work->colors[i][j], 128);
-                    func_8014F010((u8 *)&work->particle_colors[i][j], 255);
+                    DuelEffect_SetGrayColor(&work->colors[i][j], 128);
+                    DuelEffect_SetGrayColor(&work->particle_colors[i][j], 255);
                     work->states[i][j] = 0;
                     work->frames[i][j] = rand() % 4;
                     for (k = 0; k < 16; k++) {
@@ -70,17 +94,17 @@ void func_80146760(void *buffer, s32 phase)
                     }
                 }
             }
-            func_8014F754(work->rays, work->config->ray_length, work->config->ray_length,
+            DuelEffect_InitRandomVectorsNegatedY(work->rays, work->config->ray_length, work->config->ray_length,
                          work->config->ray_length, work->config->ray_count);
-            func_8014F180(work->config->dust_speed, work->dust,
+            DuelEffect_InitParticleVectorsNegatedY(work->config->dust_speed, work->dust,
                          work->dust_velocities, work->config->dust_count);
             work->width = work->config->width;
             work->height = work->config->height;
             for (i = 0; i < 3; i++) {
-                func_8014EE0C(work->config->radii[i], work->config->radii[i],
+                DuelEffect_InitXZRingVertices(work->config->radii[i], work->config->radii[i],
                              work->config->ring_height * i, work->rings[i], 32);
             }
-            func_8014F020((u8 *)&work->glow, work->config->color.r,
+            DuelEffect_SetRgbColor(&work->glow, work->config->color.r,
                          work->config->color.g, work->config->color.b);
             work->scale = 4096;
             work->completed = 0;
@@ -88,33 +112,33 @@ void func_80146760(void *buffer, s32 phase)
         }
     } else if (work->cross) {
         if (work->cross == 1) {
-            func_8014E35C(1);
+            DuelEffect_DrawErrorCross(1);
         } else {
-            func_8014E35C(0);
+            DuelEffect_DrawErrorCross(0);
         }
         work->cross++;
         if (work->cross > 180) {
-            D_8009B261 = 1;
+            gDuelEffect_bRequestFinished = 1;
         }
     } else {
         Model_SetFrameStepOverride(1);
         PushMatrix();
-        world = *(MATRIX *)Model_GetLightSourceMatrix();
+        world = *Model_GetLightSourceMatrix();
         setPolyFT4(packet);
         setPolyGT4(gradient_packet);
-        func_801513F4(&world, &saved, &work->origin, &zero, &scale, 2);
-        if ((u16)func_8014D3AC((u8 *)&work->glow)) {
-            func_80156E58((u8 *)&work->glow, work->config->ray_width, work->rays,
+        DuelEffect_SetTransformMatrix(&world, &saved, &work->origin, &zero, &scale, 2);
+        if ((u16)DuelEffect_HasNonzeroColor(&work->glow)) {
+            DuelEffect_DrawSharedBaseTriangles(&work->glow, work->config->ray_width, work->rays,
                          work->config->ray_count, 64);
             for (i = 0; i < work->config->dust_count; i++) {
-                func_8014F2D4(vertices, &work->dust[i]);
-                func_80156064((u8 *)&work->glow, vertices, 1);
+                DuelEffect_InitOffsetQuadVertices(vertices, &work->dust[i]);
+                DuelEffect_DrawRandomTileQuad(&work->glow, vertices, 1);
                 addVector(&work->dust[i], &work->dust_velocities[i]);
                 work->dust_velocities[i].vy += 0;
             }
-            func_80155BC0((u8 *)&work->glow, work->config->glow_size, 64, &zero);
-            gradient_packet->tpage = D_8015B748.pairs[11][0];
-            gradient_packet->clut = D_8015B748.pairs[11][1];
+            DuelEffect_DrawLayeredTileQuad(&work->glow, work->config->glow_size, 64, &zero);
+            gradient_packet->tpage = gDuelEffect_TexturePageClutPairs.pairs[11][0];
+            gradient_packet->clut = gDuelEffect_TexturePageClutPairs.pairs[11][1];
             setUV4(gradient_packet, 0, 0, 31, 0, 0, 127, 31, 127);
             setRGB0(gradient_packet, 0, 0, 0);
             setRGB1(gradient_packet, 0, 0, 0);
@@ -124,7 +148,7 @@ void func_80146760(void *buffer, s32 phase)
             setVector(&vertices[1], work->width, -work->height, 0);
             setVector(&vertices[2], -work->width, 0, 0);
             setVector(&vertices[3], work->width, 0, 0);
-            func_8015131C(gradient_packet, vertices, 32, 1);
+            DuelEffect_ProjectSubmitGt4(gradient_packet, vertices, 32, 1);
             work->width -= work->config->shrink;
             if (work->width < work->config->min_width) {
                 work->width = work->config->min_width;
@@ -134,25 +158,25 @@ void func_80146760(void *buffer, s32 phase)
                 work->height = work->config->max_height;
             }
             if (work->height == work->config->max_height && work->width == work->config->min_width) {
-                func_80153F28((u8 *)&work->glow, 8);
+                DuelEffect_DarkenColor(&work->glow, 8);
             }
             color = work->glow;
             color.r >>= 1;
             color.g >>= 1;
             color.b >>= 1;
             setVector(&scale, work->scale, 4096, work->scale);
-            func_801513F4(&world, &saved, &work->origin, &zero, &scale, 3);
-            func_8015616C((u8 *)&color, work->rings[0], work->rings[1], work->rings[2], 1);
+            DuelEffect_SetTransformMatrix(&world, &saved, &work->origin, &zero, &scale, 3);
+            DuelEffect_DrawTexturedRingStrip(&color, work->rings[0], work->rings[1], work->rings[2], 1);
             setVector(&scale, work->scale >> 1, 6144, work->scale >> 1);
-            func_801514BC(&saved, &scale);
-            func_8015616C((u8 *)&work->glow, work->rings[0], work->rings[1], work->rings[2], 1);
+            DuelEffect_SetScaledLocalScreenMatrix(&saved, &scale);
+            DuelEffect_DrawTexturedRingStrip(&work->glow, work->rings[0], work->rings[1], work->rings[2], 1);
             if (work->scale < 16384) {
                 work->scale += 4096;
             }
         }
         for (i = 0; i < 4; i++) {
             for (j = 0; j < 7; j++) {
-                if ((u16)func_8014D3AC((u8 *)&work->particle_colors[i][j])) {
+                if ((u16)DuelEffect_HasNonzeroColor(&work->particle_colors[i][j])) {
                     if (work->states[i][j] == 0) {
                         if (work->modes[i][j] == 1) {
                             packet->tpage = work->base_texture[0];
@@ -170,23 +194,23 @@ void func_80146760(void *buffer, s32 phase)
                                    work->uv[0] + i * 12 + 12, work->uv[1] + j * 8 + 8);
                         }
                         setRGB0(packet, work->colors[i][j].r, work->colors[i][j].g, work->colors[i][j].b);
-                        func_8014F3E8(vertices, 6, 0, 4);
-                        func_801513F4(&world, &saved, &work->positions[i][j], &work->rotations[i][j], &scale, 2);
-                        func_80151218(packet, vertices, 1, 0);
+                        DuelEffect_InitXZRectVertices(vertices, 6, 0, 4);
+                        DuelEffect_SetTransformMatrix(&world, &saved, &work->positions[i][j], &work->rotations[i][j], &scale, 2);
+                        DuelEffect_ProjectSubmitFt4(packet, vertices, 1, 0);
                     }
                     if (work->velocities[i][j].vy > 0 && work->states[i][j] == 0 &&
                         work->positions[i][j].vy >= -31) {
                         if (rand() % work->chances[i][j] == 0) {
                             work->states[i][j] = 1;
-                            func_8014F010((u8 *)&work->colors[i][j], 0);
+                            DuelEffect_SetGrayColor(&work->colors[i][j], 0);
                         } else {
                             work->chances[i][j]--;
                         }
                     }
                     if (work->states[i][j]) {
-                        func_801513F4(&world, &saved, &work->positions[i][j], &zero, &scale, 0);
-                        packet->tpage = D_8015B748.pairs[4][0];
-                        packet->clut = D_8015B748.pairs[4][1];
+                        DuelEffect_SetTransformMatrix(&world, &saved, &work->positions[i][j], &zero, &scale, 0);
+                        packet->tpage = gDuelEffect_TexturePageClutPairs.pairs[4][0];
+                        packet->clut = gDuelEffect_TexturePageClutPairs.pairs[4][1];
                         setRGB0(packet, work->particle_colors[i][j].r,
                                 work->particle_colors[i][j].g, work->particle_colors[i][j].b);
                         setUV4(packet, 128 + work->frames[i][j] * 32, 64,
@@ -194,11 +218,11 @@ void func_80146760(void *buffer, s32 phase)
                                128 + work->frames[i][j] * 32, 127,
                                159 + work->frames[i][j] * 32, 127);
                         for (k = 0; k < work->states[i][j]; k++) {
-                            func_8014F490(vertices, (s16)work->sizes[i][j][k], work->sizes[i][j][k] * 2);
+                            DuelEffect_InitRectVertices(vertices, (s16)work->sizes[i][j][k], work->sizes[i][j][k] * 2);
                             for (l = 0; l < 4; l++) {
                                 addVector(&vertices[l], &work->particles[i][j][k]);
                             }
-                            func_80151218(packet, vertices, 1, 1);
+                            DuelEffect_ProjectSubmitFt4(packet, vertices, 1, 1);
                             work->sizes[i][j][k]--;
                         }
                         work->frames[i][j] = (work->frames[i][j] + 1) % 4;
@@ -206,7 +230,7 @@ void func_80146760(void *buffer, s32 phase)
                         if (work->states[i][j] > 16) {
                             work->states[i][j] = 16;
                         }
-                        func_80153F28((u8 *)&work->particle_colors[i][j], 31);
+                        DuelEffect_DarkenColor(&work->particle_colors[i][j], 31);
                     }
                     if (work->states[i][j]) {
                         work->positions[i][j].vy -= 8;
@@ -243,7 +267,7 @@ void func_80146760(void *buffer, s32 phase)
                             work->states[i][j] = 1;
                         }
                     }
-                    if ((u16)func_8014D378((u8 *)&work->particle_colors[i][j])) {
+                    if ((u16)DuelEffect_IsColorBlack(&work->particle_colors[i][j])) {
                         work->completed++;
                     }
                 }
@@ -251,8 +275,8 @@ void func_80146760(void *buffer, s32 phase)
         }
         work->tick++;
         PopMatrix();
-        if (work->completed == 28 && (u16)func_8014D378((u8 *)&work->glow)) {
-            D_8009B261 = 1;
+        if (work->completed == 28 && (u16)DuelEffect_IsColorBlack(&work->glow)) {
+            gDuelEffect_bRequestFinished = 1;
         }
     }
 }

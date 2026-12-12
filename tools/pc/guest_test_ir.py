@@ -49,6 +49,9 @@ def run_translated_fixture(units, harness, out, *, sanitize=False, extra_sources
         "-std=gnu11",
         "-DMEMORIES_PC",
         "-DMEMORIES_TRANSLATED",
+        # As the game units: Psy-Q's kernel.h declares nothing without them.
+        "-D_LANGUAGE_C",
+        "-DLANGUAGE_C",
         "-fms-extensions",
         "-I" + str(ROOT / "src"),
         "-w",

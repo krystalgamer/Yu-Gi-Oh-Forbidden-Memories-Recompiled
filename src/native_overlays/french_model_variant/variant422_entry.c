@@ -65,16 +65,16 @@ s32 func_8013B004(SVECTOR *point, s32 command)
                   work->target.vx - work->matrix.t[0],
                   work->target.vy - work->matrix.t[1],
                   work->target.vz - work->matrix.t[2]);
-        packed = func_80059A50(work->slot, 1, (GsIMAGE *)D_8013E834);
+        packed = ModelTexture_PackPageClutCopy(work->slot, 1, (GsIMAGE *)D_8013E834);
         page = packed >> 16;
         stack.texture_cluts[1] = packed;
-        packed = func_80059A50(work->slot, 1, (GsIMAGE *)(D_8013E834 + 0x1C));
+        packed = ModelTexture_PackPageClutCopy(work->slot, 1, (GsIMAGE *)(D_8013E834 + 0x1C));
         flat_page = packed >> 16;
         stack.texture_cluts[0] = packed;
-        packed = func_80059A50(work->slot, 1, (GsIMAGE *)D_8013E834);
+        packed = ModelTexture_PackPageClutCopy(work->slot, 1, (GsIMAGE *)D_8013E834);
         halo_page = packed >> 16;
         halo_clut = packed;
-        packed = func_80059A50(work->slot, 1, (GsIMAGE *)(D_8013E834 + 0x1C));
+        packed = ModelTexture_PackPageClutCopy(work->slot, 1, (GsIMAGE *)(D_8013E834 + 0x1C));
         SetPolyG3(triangle);
         SetSemiTrans(triangle, 1);
         SetPolyG4(quad);
@@ -289,9 +289,9 @@ s32 func_8013B004(SVECTOR *point, s32 command)
         work->angles[0] = ratan2(work->view_delta.vy, SquareRoot0(squared.vx + squared.vz));
         work->angles[1] = -ratan2(work->view_delta.vz, work->view_delta.vx) - 1024;
         if (work->slot == 0) {
-            Model_CopySlotU16Values(1, (u16 *)&work->target);
+            Model_CopySlotPosition(1, (SVECTOR *)&work->target);
         } else {
-            Model_CopySlotU16Values(0, (u16 *)&work->target);
+            Model_CopySlotPosition(0, (SVECTOR *)&work->target);
         }
         GsGetLwUnit(work->parts[0], &work->matrix);
         setVector(&work->direction,
@@ -330,7 +330,7 @@ s32 func_8013B004(SVECTOR *point, s32 command)
             work->animation_frame = frame;
         }
     }
-    func_800595C8(2, work->tint, work->tint, work->tint);
+    Model_SetSlotAmbient(2, work->tint, work->tint, work->tint);
     if (work->phase < 5) {
         if (work->tint > 0) {
             work->tint -= 128;

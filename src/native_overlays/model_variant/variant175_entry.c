@@ -1,6 +1,6 @@
 #include "../../types.h"
 #include "variant175_entry.h"
-#include "../../game/screen_projection.h"
+#include "../../game/model_slot_support.h"
 
 /* Two waves of rings leave one of this slot's parts, swing sideways and fly
  * to the other slot. While a ring spins in and out it warps the screen behind
@@ -64,14 +64,14 @@ s32 func_8013B004(u8 *context, s32 command)
         return 0;
     }
     config = work->config;
-    ot = func_80058F10();
+    ot = Graphics_GetDefaultOrderingTable();
     base = *(MATRIX *)Model_GetLightSourceMatrix();
     PushMatrix();
     SetPolyGT4(&quad);
     SetPolyG4(&unused_quad);
     line.attribute = 0x50000000;
     SetSemiTrans(&quad, 1);
-    Model_CopySlotPosition(Model_GetActiveSlotIndex() ^ 1, (u16 *)&target);
+    Model_CopySlotPosition(Model_GetActiveSlotIndex() ^ 1, (SVECTOR *)&target);
     target.vy = -350;
     point = work->positions;
     for (i = 0; i < config->count; point++, i++) {

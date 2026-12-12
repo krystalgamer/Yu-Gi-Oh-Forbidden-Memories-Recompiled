@@ -1,6 +1,6 @@
 #include "../../types.h"
 #include "variant77_entry.h"
-#include "../../game/screen_projection.h"
+#include "../../game/model_slot_support.h"
 #include "../../psyq/libhmd.h"
 
 #define CLAMP(value, lower, upper) \
@@ -46,7 +46,7 @@ s32 func_8013B004(u8 *context, s32 command)
             velocity->vz = direction * config->speed;
         }
         for (i = 0; i < 1; i++) {
-            work->texture[i] = func_80059A50(Model_GetActiveSlotIndex(), 1, &D_8013BC28[i]);
+            work->texture[i] = ModelTexture_PackPageClutCopy(Model_GetActiveSlotIndex(), 1, &D_8013BC28[i]);
         }
         work->completed = 0;
         return 0;
@@ -128,7 +128,7 @@ s32 func_8013B004(u8 *context, s32 command)
             + config->amplitude * a * ccos(work->elapsed * 24) / 4096;
         i = config->width * csin((distance << 11) / (right - left));
         setXY3(&triangle, x, (b - i) / 4096, x + step, b / 4096, x, (b + i) / 4096);
-        func_8005B260((u32 *)&triangle, func_80058F10(), (u16)depth, 3);
+        Graphics_SubmitDrawModePacket((u32 *)&triangle, Graphics_GetDefaultOrderingTable(), (u16)depth, 3);
     }
     velocity = work->velocities;
     for (i = 0; i < 32; i++) {
@@ -157,7 +157,7 @@ s32 func_8013B004(u8 *context, s32 command)
             setUV4(&quad, a % 4 * 32, a / 4 * 32, a % 4 * 32 + 31, a / 4 * 32,
                    a % 4 * 32, a / 4 * 32 + 31, a % 4 * 32 + 31, a / 4 * 32 + 31);
             if (depth >= 0 && flag >= 0) {
-                GsSortPoly(&quad, func_80058F10(), (u16)depth);
+                GsSortPoly(&quad, Graphics_GetDefaultOrderingTable(), (u16)depth);
             }
             velocity++;
         }

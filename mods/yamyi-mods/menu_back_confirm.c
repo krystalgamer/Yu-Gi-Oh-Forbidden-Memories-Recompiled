@@ -14,14 +14,14 @@
  *
  *   0x80184594 -> gMain_bMenuID      the highlighted row, and the destination
  *                                    a leave carries (MainMenuSelection)
- *   0x80184595 -> D_80184595         the leave-requested flag
- *   0x800EF66A -> gInput_wPad1Pressed and its Held/Repeat twins, already
+ *   0x80184595 -> gMainMenu_bBackRequested         the leave-requested flag
+ *   0x800EF66A -> gInput_awPadPressed and its Held/Repeat twins, already
  *                                    derived, active high, byte order sorted
  *
  * HOW THE LEAVE IS CANCELLED
  *
  * MainMenu_UpdateFrontendMenu's tail reads the pad. Circle on a row >= 5 plays
- * SE 8, sets D_80184595 and falls into MainMenu_StartFrontendEntryTransition(1).
+ * SE 8, sets gMainMenu_bBackRequested and falls into MainMenu_StartFrontendEntryTransition(1).
  * A later call sees the transition running, finds the flag set with the row
  * still >= 5, and rewrites gMain_bMenuID to 1 (LOAD) -- which builds the title
  * screen.
@@ -79,7 +79,7 @@
 #include "pc/mods/modapi.h"
 
 #include "game/input.h"
-#include "game/main_menu_selection.h"
+#include "game/main_mode_runners.h"
 #include "game/ordering_tables.h"
 #include "overlays/main_menu/frontend.h"
 
@@ -94,8 +94,8 @@ int SaveMenu_Active(void);
 int Menu_IsOpen(void);
 
 /* The sprite ordering table the game's own screen-space primitives go to,
- * D_800E9D90 (game/ordering_tables.h, which brings GsSortPoly, LoadImage and
- * DrawSync with it): func_80015EF4.c takes `tab = D_800E9D90` and sorts into
+ * gGraphics_apOrderingTables (game/ordering_tables.h, which brings GsSortPoly, LoadImage and
+ * DrawSync with it): func_80015EF4.c takes `tab = gGraphics_apOrderingTables` and sorts into
  * `tab[2]`. */
 
 /* psyq/libgpu.h layouts, spelled here as the mod first had them. The port's
@@ -179,7 +179,7 @@ typedef struct {
 /* The mark the port's renderer reads to know a primitive is a glyph
  * (src/pc/text/hd_text.h, HD_TEXT_MARK): bit 15 of the texture-page word,
  * which the hardware leaves unused -- bits 11-14 are the texture bank. The
- * game's own text sets it in func_80035E20, and gl_picture.c offers only
+ * game's own text sets it in TextBox_DrawEntries, and gl_picture.c offers only
  * marked primitives to HdText_Cell. Without it the prompt's letters are
  * drawn as plain textured quads and Video > HD text passes them by; the box
  * furniture is not marked, because it is not the charset. */
@@ -273,14 +273,14 @@ int DeckMenu_Active(void);
 static unsigned s_sig;
 /* The press that opened the prompt, still to be let go of. The frame that
  * opens one reads the disc and uploads the sheet, so it overruns; the vblank
- * counter Input_UpdatePads tests (D_8009B0C8) is then past 0, which both
+ * counter Input_UpdatePads tests (gGraphics_dwSyncVBlankCounter) is then past 0, which both
  * delivers Circle and stashes it in gInput_dwDeferredPressed, and the next
  * frame replays it. Without this latch that replay is read as the answer and
  * shuts the prompt the frame after it opened. */
 static int s_wait_release;
 /* Set by update_frontend, cleared by the frame callback: the mode-select
  * screen's own update ran this frame, so that screen is still the one up.
- * The mode byte (D_8009B26C) is not read for this: the first wheel after
+ * The mode byte (gMain_bActiveModeState) is not read for this: the first wheel after
  * boot runs from Main_RunFrontendLoop before Main_Loop sets mode 8, so the
  * byte is still 0 there. The mod's own hook running is the fact we need,
  * and it cannot disagree with itself. */
@@ -307,7 +307,7 @@ static int s_ui_recent;
 
 static GsOT *table(void)
 {
-    return D_800E9D90[OT_INDEX];
+    return gGraphics_apOrderingTables[OT_INDEX];
 }
 
 static void quad(int x, int y, int w, int h, u8 r, u8 g, u8 b, unsigned pri)
@@ -617,7 +617,7 @@ static void prompt_open(void)
 static void leave_to_title(void)
 {
     SD_SEPlay(SE_BACK, 0xFF, 0);
-    D_80184595 = 1;
+    gMainMenu_bBackRequested = 1;
     ((void (*)(s32))orig_transition)(1);
 }
 
@@ -640,7 +640,7 @@ static int port_screen_open(void)
  * the wheel on a mode-select row is the leave starting. */
 static void transition(s32 mode)
 {
-    const int leaving = mode == 1 && D_80184595 != 0 &&
+    const int leaving = mode == 1 && gMainMenu_bBackRequested != 0 &&
                         gMain_bMenuID >= FIRST_MODE_ROW;
 
     /* A leave that begins while one of the port's own overlays is up came
@@ -652,7 +652,7 @@ static void transition(s32 mode)
         return;
     }
     if (leaving && (port_ui_open() || s_ui_recent > 0)) {
-        D_80184595 = 0;
+        gMainMenu_bBackRequested = 0;
         return;
     }
 
@@ -660,7 +660,7 @@ static void transition(s32 mode)
         ((void (*)(s32))orig_transition)(mode);
         return;
     }
-    D_80184595 = 0;
+    gMainMenu_bBackRequested = 0;
     prompt_open();
     if (host->log_enabled(host)) {
         host->log(host, "menu-back-confirm: asking, row %u", (unsigned)gMain_bMenuID);
@@ -676,19 +676,19 @@ static void update_pads(void)
     ((void (*)(void))orig_pads)();
     s_pad_taken = s_open;
     if (s_pad_taken) {
-        s_pad_pressed = gInput_wPad1Pressed;
-        s_pad_repeat = gInput_wPad1Repeat;
-        gInput_wPad1Pressed = 0;
-        gInput_wPad1Repeat = 0;
+        s_pad_pressed = gInput_awPadPressed[0];
+        s_pad_repeat = gInput_awPadRepeat[0];
+        gInput_awPadPressed[0] = 0;
+        gInput_awPadRepeat[0] = 0;
     }
 }
 
 static s32 update_frontend(void)
 {
     /* the words as the rest of the frame sees them, put back after */
-    const u16 seen_pressed = gInput_wPad1Pressed, seen_repeat = gInput_wPad1Repeat;
+    const u16 seen_pressed = gInput_awPadPressed[0], seen_repeat = gInput_awPadRepeat[0];
     const u16 pressed = s_pad_taken ? s_pad_pressed : seen_pressed;
-    const u16 held = gInput_wPad1Held;
+    const u16 held = gInput_awPadHeld[0];
     int leave = 0;
     s32 result;
 
@@ -742,18 +742,18 @@ static s32 update_frontend(void)
             }
         }
 
-        gInput_wPad1Pressed = 0;
-        gInput_wPad1Held = 0;
-        gInput_wPad1Repeat = 0;
+        gInput_awPadPressed[0] = 0;
+        gInput_awPadHeld[0] = 0;
+        gInput_awPadRepeat[0] = 0;
     }
 
     s_saw_update = 1;
 
     result = ((s32 (*)(void))orig_update)();
 
-    gInput_wPad1Pressed = seen_pressed;
-    gInput_wPad1Held = held;
-    gInput_wPad1Repeat = seen_repeat;
+    gInput_awPadPressed[0] = seen_pressed;
+    gInput_awPadHeld[0] = held;
+    gInput_awPadRepeat[0] = seen_repeat;
     s_pad_taken = 0;
 
     /* Queued here, inside the frame the screen just built, rather than from

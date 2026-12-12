@@ -74,8 +74,13 @@
  * saved stack cannot be carried into it: on Windows, where symbols have no
  * sizes, a function whose extent stayed the same passed for unchanged and
  * the state resumed a byte off (Graphics_SyncFrame's call to VSync). So
- * states from before 3 are refused. */
-#define VERSION 3u
+ * states from before 3 are refused.
+ * 4: the game on upstream's decomp of 2026-11-21 (#520): its variables are laid
+ * out anew (renamed, folded, some pinned to guest RAM and some not), which a
+ * state cannot be carried across, and on Windows and Android the data chunks
+ * would load by size into the wrong variables. States from before are
+ * refused, as an update's. */
+#define VERSION 4u
 
 /* Provided by the link: the fixed-address sections of the game objects. */
 extern char __start_game_text[], __stop_game_text[];
@@ -1005,7 +1010,7 @@ void Memories_StatePoint(unsigned presented_frames)
 {
     static const MemoriesStateActions actions = {save, load_requested};
     if (!from_game_code()) return;
-    Memories_StateNoteGap(*(const volatile uint8_t *)(uintptr_t)(MEMORIES_GUEST_RAM + 0x9B26Cu)); /* D_8009B26C */
+    Memories_StateNoteGap(*(const volatile uint8_t *)(uintptr_t)(MEMORIES_GUEST_RAM + 0x9B26Cu)); /* gMain_bActiveModeState */
     Memories_StateProcess(&requests, presented_frames, &actions);
 }
 

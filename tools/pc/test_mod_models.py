@@ -57,7 +57,7 @@ ROOT = Path(__file__).resolve().parents[2]
 RECORD_SECTORS = 0x114
 DARK_MAGICIAN = 35                  # card 35: record 34, below the first gap
 MOD_MODEL_CARD = 0x8000 + 1         # the first mod model, as Cards_ModelId gives it
-SLOTS = "D_800F2C40"                # the two battle model slots (src/game/model.h)
+SLOTS = "gModel_aSlots"                # the two battle model slots (src/game/model.h)
 SLOT_SIZE, SLOT_MODEL = 0xE20, 0xDF8
 SLOT_DATA = (0x80100000, 0x80140000)   # where a record's 96 model sectors go
 MODEL_DATA = 96 * 2048
@@ -109,7 +109,7 @@ def disc_record(disc: Path, card: int) -> bytes:
 def page_words(record: bytes, parsed: bytes) -> list[int]:
     """Where the record's model data holds the page word of a polygon on its
     first texture page (authored column 10 of the lower row, 8 or 4 bits): a
-    halfword that func_8004D134 lowered by 10 in the battle's parsed copy."""
+    halfword that tent_Model_RebaseTexturedPrimitives lowered by 10 in the battle's parsed copy."""
     found = []
     for at in range(0, MODEL_DATA, 2):
         authored, = struct.unpack_from("<H", record, at)

@@ -57,7 +57,7 @@ s32 func_8013B004(SVECTOR *point, s32 command)
                   work->target.vz - work->matrix.t[2]);
         tpage = GetTPage(1, 1, 896, 0);
         clut = GetClut(MODEL_VARIANT405_CLUT_X, 244);
-        packed = func_80059A50(work->slot, 1, (GsIMAGE *)(D_8013CFBC + 0x1C));
+        packed = ModelTexture_PackPageClutCopy(work->slot, 1, (GsIMAGE *)(D_8013CFBC + 0x1C));
         flat_page = packed >> 16;
         stack.texture_cluts[0] = packed;
         SetPolyG3(triangle);
@@ -240,9 +240,9 @@ s32 func_8013B004(SVECTOR *point, s32 command)
         work->angles[1] = -ratan2(work->view_delta.vz, work->view_delta.vx) - 1024;
         if (work->frame < work->config->field_1C) {
             if (work->slot == 0) {
-                Model_CopySlotPosition(1, (u16 *)&work->target);
+                Model_CopySlotPosition(1, (SVECTOR *)&work->target);
             } else {
-                Model_CopySlotPosition(0, (u16 *)&work->target);
+                Model_CopySlotPosition(0, (SVECTOR *)&work->target);
             }
             GsGetLwUnit(work->parts[0], &work->matrix);
             if (work->frame <= work->config->field_10) {

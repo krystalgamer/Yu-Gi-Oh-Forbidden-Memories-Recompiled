@@ -648,7 +648,7 @@ s32 func_8013B004(u8 *context, s32 command)
         for (i = 0; i < work->rows; i++) {
             if (work->streaks[i].active == 1) {
                 unit.flg = 0;
-                unit.matrix = D_800FE168;
+                unit.matrix = GsIDMATRIX;
                 ScaleMatrix(&unit.matrix, &work->streaks[i].scale);
                 unit.matrix.t[0] = work->streaks[i].position.vx;
                 unit.matrix.t[1] = work->streaks[i].position.vy;
@@ -723,7 +723,7 @@ s32 func_8013B004(u8 *context, s32 command)
                         (PSXLONG *)&work->quad.x2, (PSXLONG *)&work->quad.x3,
                         &interpolation, &flag);
                     if (flag >= 0) {
-                        Graphics_SubmitDrawModePacket((u32 *)&work->quad, func_80058F10(), (u16)depth,
+                        Graphics_SubmitDrawModePacket((u32 *)&work->quad, Graphics_GetDefaultOrderingTable(), (u16)depth,
                             work->streaks[i].mode);
                     }
                     setPolyG4(&work->quad);
@@ -736,7 +736,7 @@ s32 func_8013B004(u8 *context, s32 command)
                         (PSXLONG *)&work->quad.x2, (PSXLONG *)&work->quad.x3,
                         &interpolation, &flag);
                     if (flag >= 0) {
-                        Graphics_SubmitDrawModePacket((u32 *)&work->quad, func_80058F10(), (u16)depth,
+                        Graphics_SubmitDrawModePacket((u32 *)&work->quad, Graphics_GetDefaultOrderingTable(), (u16)depth,
                             work->streaks[i].mode);
                     }
                     for (k = 0; k < 2; k++) {
@@ -757,7 +757,7 @@ s32 func_8013B004(u8 *context, s32 command)
         for (i = 0; i < work->burst_count; i++) {
             if (work->bursts[i].active == 1) {
                 unit.flg = 0;
-                unit.matrix = D_800FE168;
+                unit.matrix = GsIDMATRIX;
                 value = work->bursts[i].elapsed * 0xAAA / work->bursts[i].duration + 0x800;
                 setVector(&work->bursts[i].scale, value, value, value);
                 ScaleMatrix(&unit.matrix, &work->bursts[i].scale);
@@ -791,10 +791,10 @@ s32 func_8013B004(u8 *context, s32 command)
                     (PSXLONG *)&work->sprite.x2, (PSXLONG *)&work->sprite.x3,
                     &interpolation, &flag);
                 if (flag >= 0) {
-                    GsSortPoly(&work->sprite, func_80058F10(), (u16)depth);
+                    GsSortPoly(&work->sprite, Graphics_GetDefaultOrderingTable(), (u16)depth);
                 }
                 unit.flg = 0;
-                unit.matrix = D_800FE168;
+                unit.matrix = GsIDMATRIX;
                 value = work->bursts[i].elapsed * 5 * 4096 / work->bursts[i].duration;
                 setVector(&work->bursts[i].scale, value, value, value);
                 ScaleMatrix(&unit.matrix, &work->bursts[i].scale);
@@ -825,7 +825,7 @@ s32 func_8013B004(u8 *context, s32 command)
                         (PSXLONG *)&work->strip.x2, (PSXLONG *)&work->strip.x3,
                         &interpolation, &flag);
                     if (flag >= 0) {
-                        GsSortPoly(&work->strip, func_80058F10(), (u16)depth);
+                        GsSortPoly(&work->strip, Graphics_GetDefaultOrderingTable(), (u16)depth);
                     }
                 }
                 work->bursts[i].elapsed += step;
@@ -848,7 +848,7 @@ s32 func_8013B004(u8 *context, s32 command)
                     }
                     for (k = 0; k < 8; k++) {
                         unit.flg = 0;
-                        unit.matrix = D_800FE168;
+                        unit.matrix = GsIDMATRIX;
                         value = 0x800;
                         scale = work->sparks[i][j].elapsed * 5 * 4096 / work->sparks[i][j].duration + value;
                         setVector(&work->sparks[i][j].scale, value, scale, value);
@@ -877,7 +877,7 @@ s32 func_8013B004(u8 *context, s32 command)
                             (PSXLONG *)&work->sprite.x2, (PSXLONG *)&work->sprite.x3,
                             &interpolation, &flag);
                         if (flag >= 0) {
-                            GsSortPoly(&work->sprite, func_80058F10(), (u16)depth);
+                            GsSortPoly(&work->sprite, Graphics_GetDefaultOrderingTable(), (u16)depth);
                         }
                     }
                     work->sparks[i][j].elapsed += step;

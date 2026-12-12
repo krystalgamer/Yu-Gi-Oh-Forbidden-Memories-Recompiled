@@ -1,13 +1,153 @@
 /* Layout symbols the generated section script does not define. */
 loaded_image_end = 0x801E0000;
-D_80181000 = 0x80181000;
+
+/* The startup code clears bss from the first small zero-initialized object. */
+bss_start = text_SBSS_START;
 
 /* Address-based call target retained by unmatched DuelScene_UpdateBattle. */
-func_8001F0D0 = Duel_SelectAttackTrap;
-func_8001F364 = Duel_UpdateTrapPresentation;
 
 /* Unmatched func_8002ACA4 still names the primary orbit by address. */
-func_8001352C = ViewState_ApplyOrbit;
 
 /* Interior byte of the model/graphics state's four-byte A4-A7 owner. */
-D_8009AFA6 = D_8009AFA4 + 2;
+
+CampaignMap_SetLocation = 0x8016866C;
+DuelEffect_DispatchRequest = 0x801462B0;
+
+func_800612C0 = Model_DrawFt3Primitives;
+func_8006151C = Model_DrawGt3Primitives;
+func_800617E0 = Model_DrawFt4Primitives;
+func_80061A84 = Model_DrawGt4Primitives;
+func_80061DDC = Model_DrawFt3WindowRecordPrimitives;
+func_80062058 = Model_DrawGt3WindowRecordPrimitives;
+func_8006233C = Model_DrawFt4WindowRecordPrimitives;
+func_80062600 = Model_DrawGt4WindowRecordPrimitives;
+func_80062978 = Model_DrawTwoSidedFt3Primitives;
+func_80062BC0 = Model_DrawTwoSidedGt3Primitives;
+func_80062E70 = Model_DrawTwoSidedFt4Primitives;
+func_80063100 = Model_DrawTwoSidedGt4Primitives;
+func_80063444 = Model_DrawTwoSidedFt3WindowRecordPrimitives;
+func_800636AC = Model_DrawTwoSidedGt3WindowRecordPrimitives;
+func_8006397C = Model_DrawTwoSidedFt4WindowRecordPrimitives;
+func_80063C2C = Model_DrawTwoSidedGt4WindowRecordPrimitives;
+func_80063F90 = Model_DrawSemiFt3Primitives;
+func_80064248 = Model_DrawSemiGt3Primitives;
+func_80064568 = Model_DrawSemiFt4Primitives;
+func_80064868 = Model_DrawSemiGt4Primitives;
+func_80064C1C = Model_DrawSemiFt3WindowRecordPrimitives;
+func_80064EF4 = Model_DrawSemiGt3WindowRecordPrimitives;
+func_80065234 = Model_DrawSemiFt4WindowRecordPrimitives;
+func_80065554 = Model_DrawSemiGt4WindowRecordPrimitives;
+func_80065928 = Model_DrawTwoSidedSemiFt3Primitives;
+func_80065BCC = Model_DrawTwoSidedSemiGt3Primitives;
+func_80065ED8 = Model_DrawTwoSidedSemiFt4Primitives;
+func_800661C4 = Model_DrawTwoSidedSemiGt4Primitives;
+func_80066564 = Model_DrawTwoSidedSemiFt3WindowRecordPrimitives;
+func_80066828 = Model_DrawTwoSidedSemiGt3WindowRecordPrimitives;
+func_80066B54 = Model_DrawTwoSidedSemiFt4WindowRecordPrimitives;
+func_80066E60 = Model_DrawTwoSidedSemiGt4WindowRecordPrimitives;
+
+func_80067220 = Model_PrepareSharedPrimitiveCaches;
+func_80067354 = Model_DrawSharedGt3Primitives;
+func_8006759C = Model_DrawSharedGt4Primitives;
+func_80067858 = Model_DrawSharedGt3WindowRecordPrimitives;
+func_80067ABC = Model_DrawSharedGt4WindowRecordPrimitives;
+func_80067D94 = Model_DrawSharedTwoSidedGt3Primitives;
+func_80067FD0 = Model_DrawSharedTwoSidedGt4Primitives;
+func_8006825C = Model_DrawSharedTwoSidedGt3WindowRecordPrimitives;
+func_800684B4 = Model_DrawSharedTwoSidedGt4WindowRecordPrimitives;
+func_8006875C = Model_DrawSharedSemiGt3Primitives;
+func_80068A00 = Model_DrawSharedSemiGt4Primitives;
+func_80068D18 = Model_DrawSharedSemiGt3WindowRecordPrimitives;
+func_80068FD8 = Model_DrawSharedSemiGt4WindowRecordPrimitives;
+func_8006930C = Model_DrawSharedTwoSidedSemiGt3Primitives;
+func_800695A4 = Model_DrawSharedTwoSidedSemiGt4Primitives;
+func_8006988C = Model_DrawSharedTwoSidedSemiGt3WindowRecordPrimitives;
+func_80069B40 = Model_DrawSharedTwoSidedSemiGt4WindowRecordPrimitives;
+
+
+
+func_80059B90 = Model_GetSlot0OffsetWorldPosition;
+
+func_80060E70 = CardList_BuildRowSetTextBoxes;
+
+func_800135FC = ViewState_ApplyAlternateOrbit;
+
+func_8003FFD8 = SD_CdBgmPlay;
+
+
+
+func_8002C400 = CardGrid_GetColumnX;
+func_8002C484 = CardGrid_GetRowY;
+
+
+AiScript_SetSelectionRandom = AiScript_SetHandFaceDownRequest;
+AiScript_ClearSelectionRandom = AiScript_ClearHandFaceDownRequest;
+AiScript_LoadSelectionRandom = AiScript_LoadHandFaceDownRequest;
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+/* Canonical view of the retained native countdown entry point. */
+
+/* Canonical view of the retained handler-key registry. */
+
+/* Auxiliary slot's retained load-step byte view. */
+
+/* Other names for game/duel_scene's small data (#2602). */
+
+/* Other names for game/script_scene's small data (#2602). */
+
+/* Other names for game/build_deck's small data (#2602). */
+
+/* Other names for game/duel_effect_states's small data (#2602). */
+
+/* Other names for game/debug_menu's small data (#2602). */
+
+/* Other names for game/sound_frontend's small data (#2602). */
+
+/* Other names for game/fade_runtime's small data (#2602). */
+
+/* Other names for game/file_transfer_runtime's zero-initialized data (#2602). */
+
+/* Other names for game/duel_scene's small data (#2602). */
+
+/* Other names for game/main_run_campaign's small data (#2602). */
+
+/* Other names for game/duel_effect_text's small data (#2602). */
+
+/* Other names for game/input_pads's small data (#2602). */
+
+/* Other names for game/mem_card_dialog's small data (#2602). */
+
+/* Other names for game/display_object_core's small data (#2602). */
+
+/* Other names for game/mem_card_driver's small data (#2602). */
+
+/* Other names for game/model's small data (former model_slot_control part) (#2602). */
+
+/* Other names for game/model_slot_support's small data (#2602). */
+
+/* Other names for game/model_scene_runtime's small data (#2602). */
+
+/* Other names for game/model_camera_effects's small data (#2602). */
+
+/* Other names for game/ai_script's small data (#2602). */
+
+/* Other names for game/model's small data (former model_scene_controllers part) (#2602). */
+
+/* Other names for game/input_pads's small data (#2602). */
+
+/* Other names for game/model's small data (former model_scene_controllers part) (#2602). */
+initialized_data_start = D_800906E0;

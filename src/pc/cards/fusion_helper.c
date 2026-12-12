@@ -13,21 +13,15 @@
 #include "pc/mods/hooks.h"
 #include "pc/text/overlay_text.h"
 #include "game/duel_card.h"
-#include "game/duel_hand.h"
-#include "game/duel_scene_state.h"
-#include "game/duel_card_checks.h"
-#include "game/duel_scene_card_placement.h"
-#include "game/duel_terrain_boost.h"
+#include "game/ai_script.h"
+#include "game/duel_scene.h"
 #include "game/display_object.h"
-#include "game/duel_effect.h"
-#include "game/duel_action_lock.h"
-#include "game/duel_check_quit_input.h"
+#include "game/duel_effect_states.h"
 #define D_8009B360_AS_SIDE_ARRAY
-#include "game/duel_side_state.h"
 #include <stdio.h>
 #include <string.h>
 
-extern unsigned char D_8009B26C, D_8009B26E, D_8009B174;
+extern unsigned char gMain_bActiveModeState, gMain_bModeRunnerStep, gDuel_bSceneSubStep;
 /* The card types a terrain bonus can be for: retail's and a mod's (tables.c). */
 #define FUSION_HELPER_TYPES 256
 static struct { int x, y, w, h; } viewport;
@@ -58,7 +52,7 @@ static FusionCard card(int id)
     return result;
 }
 
-/* Not the duel's own `D_801D5800 & 0xFFFF0000` bank arithmetic: clang can
+/* Not the duel's own `gText_GlobalStringOffsets & 0xFFFF0000` bank arithmetic: clang can
  * fold that to 0 for the pinned symbol (it did in the Windows build, leaving
  * a blank name). Cards_NameUtf8 uses the bank's address. */
 static void name(int id, char out[256])
@@ -92,31 +86,31 @@ static void update(void)
     static const FusionRules rules = {card, CardRules_Fusion, CardRules_Equip, NULL, bonuses};
     FusionCard hand[FUSION_HAND] = {{0}};
     int prefix[FUSION_HAND] = {-1, -1, -1, -1, -1};
-    int slot, picked = 0, count = 0, side = D_8009B1D5;
+    int slot, picked = 0, count = 0, side = gDuel_bActiveSide;
     memset(&view, 0, sizeof(view));
-    if (!Settings_Get(SET_FUSION_HELPER) || (D_8009B26C & 31) != 3 || D_8009B26E != 0x81 ||
+    if (!Settings_Get(SET_FUSION_HELPER) || (gMain_bActiveModeState & 31) != 3 || gMain_bModeRunnerStep != 0x81 ||
         (gDuel_wSceneStateFlags & DUEL_SCENE_PHASE_MASK) != 4 ||
-        (D_8009B174 & 15) != 1 || side > 1 || D_8009B360[side] >= 0 || gDuel_bEffectState ||
+        (gDuel_bSceneSubStep & 15) != 1 || side > 1 || gDuel_bSide0ControllerSelector[side] >= 0 || gDuel_bEffectState ||
         gDuel_wCardEffectFlags || gDuel_bQuitDialogState) return;
     for (slot = 0; slot < FUSION_HAND; slot++) {
-        const DuelHandSlot *pick = &D_800EA030[slot];
+        const DuelHandSlot *pick = &gDuelHand_aSlots[slot];
         const DisplayObject *object = (const DisplayObject *)pick->object;
         const DuelCardRecord *record;
         int index;
         if (!object) continue;
         /* The object's actual record also works for side 2 and moved hands. */
-        index = object->field_6A;
+        index = object->kind_index.card_record_index;
         if (index < 0 || index >= DUEL_CARD_RECORD_COUNT) return;
-        record = &D_801A7AD8[index];
-        if (!Cards_Valid(record->card_id) || !(record->flags & DUEL_CARD_FLAG_OCCUPIED)) return;
+        record = &gDuel_aCardRecords[index];
+        if (!Cards_Valid(record->card_id) || !(record->status.f.flags & DUEL_CARD_FLAG_OCCUPIED)) return;
         hand[slot] = (FusionCard){record->card_id, Cards_Type(record->card_id),
-            record->attack, record->defense, record->stat_modifier, record->terrain_modifier,
+            record->attack, record->defense, record->stat_modifier, record->status.f.terrain_modifier,
             record->defense_modifier};
-        view.card_x[slot] = (short)object->field_30.h.field_30;
-        view.card_y[slot] = (short)object->field_30.h.field_32;
+        view.card_x[slot] = (short)object->xy.h.x;
+        view.card_y[slot] = (short)object->xy.h.y;
         count++;
-        if (pick->child) {
-            int order = pick->active_09;
+        if (pick->order_marker) {
+            int order = pick->selection_order;
             if (order < 1 || order > FUSION_HAND || prefix[order - 1] >= 0) return;
             prefix[order - 1] = slot;
             picked++;

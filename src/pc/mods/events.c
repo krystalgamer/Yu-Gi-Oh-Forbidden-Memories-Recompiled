@@ -177,7 +177,7 @@ int Mods_DamageLife(int side, int life, int damage, int kind)
     return event.result;
 }
 
-/* End-of-duel StarChip award (func_800218F0). Before hooks may edit a or
+/* End-of-duel StarChip award (DuelScene_UpdateResultRewards). Before hooks may edit a or
  * handle to skip; after sees result as the amount actually credited. */
 int Mods_AwardStarchips(unsigned *balance, int prize)
 {

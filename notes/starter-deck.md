@@ -82,7 +82,7 @@ remembers the cards a mod added beside the flags instead
 ## Limits
 
 * A deck is forty cards. The save holds forty
-  (`player_deck`, `src/game/save_data.h`), so a deck of any other size is
+  (`player_deck`, `src/game/mem_card.h`), so a deck of any other size is
   left out, with a line in the Mods window saying what it counted.
 * A card that is not one is left out, which usually leaves the forty short,
   and both are said.

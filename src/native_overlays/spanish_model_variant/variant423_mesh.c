@@ -19,7 +19,7 @@ void func_8013BE18(u8 *context)
     s32 size;
     s32 depth;
 
-    ot = func_80058F10();
+    ot = Graphics_GetDefaultOrderingTable();
     ratan2(state->direction[2], state->direction[0]);
     ratan2(state->direction[1], state->direction[2]);
     polygon = &state->polygon;
@@ -77,7 +77,7 @@ void func_8013BE18(u8 *context)
                                  (PSXLONG *)&polygon->x2, (PSXLONG *)&polygon->x3,
                                  &interpolation, &flag);
             if (depth >= 0 && flag >= 0) {
-                func_8005B260((u32 *)polygon, ot, (u16)depth, 1);
+                Graphics_SubmitDrawModePacket((u32 *)polygon, ot, (u16)depth, 1);
             }
         }
     }

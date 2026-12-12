@@ -1,0 +1,424 @@
+name: SLES_039.48
+sha1: 56986aacf2c0c36242cbebcc152433f929873158
+options:
+  basename: sles_03948
+  base_path: ../..
+  target_path: game/france/SLES_039.48
+  elf_path: tmp/splat/sles_03948/build/sles_03948.elf
+  platform: psx
+  compiler: PSYQ
+  endianness: little
+  asm_path: tmp/splat/sles_03948/asm
+  src_path: src
+  build_path: tmp/splat/sles_03948/build
+  asset_path: tmp/splat/sles_03948/assets
+  cache_path: tmp/splat/sles_03948/cache
+  ld_script_path: tmp/splat/sles_03948/sles_03948.ld
+  generated_asm_macros_directory: tmp/splat/sles_03948/include
+  undefined_funcs_auto_path: tmp/splat/sles_03948/undefined_funcs_auto.txt
+  undefined_syms_auto_path: tmp/splat/sles_03948/undefined_syms_auto.txt
+  symbol_addrs_path:
+  - config/sles_03948/symbols.txt
+  reloc_addrs_path:
+  - config/sles_03948/relocations.txt
+  gp_value: 2148123288
+  find_file_boundaries: false
+  check_consecutive_segment_types: false
+  o_as_suffix: true
+  create_c_files: false
+  use_legacy_include_asm: false
+  create_asm_dependencies: true
+  ld_dependencies: true
+  extensions_path: tools/splat_extensions
+  subalign: 2
+  section_order:
+  - .rodata
+  - .text
+  - .data
+  - .sdata
+  - .sbss
+  - .bss
+  string_encoding: ASCII
+  data_string_encoding: ASCII
+segments:
+- name: header
+  type: header
+  start: 0
+- name: main
+  type: code
+  start: 2048
+  vram: 2147549184
+  align: 4
+  subsegments:
+  - - 2048
+    - .rodata
+    - game/high_memory_addresses
+  - - 2104
+    - .rodata
+    - game/file_setup
+  - - 2115
+    - pad
+  - - 2116
+    - .rodata
+    - game/file_transfer_runtime
+  - - 2144
+    - .rodata
+    - game/duel_scene
+  - - 2520
+    - .rodata
+    - game/file_bank_addresses
+  - - 2540
+    - .rodata
+    - game/library
+  - - 2612
+    - .rodata
+    - game/main_mode_runners
+  - - 2656
+    - .rodata
+    - game/debug_menu
+  - - 2712
+    - .rodata
+    - game/build_deck
+  - - 2772
+    - .rodata
+    - game/frontend_package_stages
+  - - 2820
+    - .rodata
+    - game/mem_card
+  - - 3212
+    - .rodata
+    - game/display_object_system
+  - - 3236
+    - .rodata
+    - game/main_boot_frontend
+  - - 3268
+    - .rodata
+    - game/mem_card_driver
+  - - 3332
+    - .rodata
+    - game/sound_output_state
+  - - 3856
+    - .rodata
+    - game/sound_driver
+  - - 3936
+    - .rodata
+    - game/sound_secondary_voice
+  - - 7088
+    - .rodata
+    - game/sound_sequence_parser
+  - - 7152
+    - .rodata
+    - game/model
+  - - 7924
+    - .rodata
+    - game/model_animation_unit
+  - - 8067
+    - pad
+  - - 8068
+    - .rodata
+    - game/model_primitive_handler
+  - - 8188
+    - .rodata
+    - game/main_menu_load_package_stage
+  - - 8224
+    - .rodata
+    - game/model_effect_handlers
+  - - 8288
+    - .rodata
+    - game/ai_script
+  - - 8380
+    - rodata
+    - initial_data_20bc
+  - - 12492
+    - asm
+    - text_128cc
+  - - 12868
+    - c
+    - game/main
+  - - 15356
+    - c
+    - game/view_state_orbit
+  - - 15856
+    - c
+    - game/file_setup
+  - - 16308
+    - c
+    - game/file_transfer_runtime
+  - - 22732
+    - c
+    - game/fade_runtime
+  - - 25652
+    - c
+    - game/display_projection
+  - - 25880
+    - c
+    - game/duel_scene
+  - - 101232
+    - c
+    - game/duel_effect_states
+  - - 103072
+    - c
+    - game/card_preview
+  - - 106280
+    - c
+    - game/library_graphics
+  - - 107212
+    - c
+    - game/library_draw_wireframe_globe
+  - - 108616
+    - c
+    - game/library
+  - - 118636
+    - c
+    - game/duel_effect_object_pool
+  - - 120148
+    - c
+    - game/duel_card_stat_rules
+  - - 120444
+    - c
+    - game/campaign_story_flags
+  - - 120672
+    - c
+    - game/main_mode_runners
+  - - 124904
+    - c
+    - game/script_scene
+  - - 133860
+    - c
+    - game/debug_menu
+  - - 138816
+    - c
+    - game/build_deck
+  - - 150008
+    - c
+    - game/sorted_entry_render
+  - - 156576
+    - c
+    - game/util
+  - - 157260
+    - c
+    - game/movie_playback_control
+  - - 157540
+    - c
+    - game/duel_effect_text
+  - - 174764
+    - c
+    - game/display_effect
+  - - 180568
+    - c
+    - game/text_helpers
+  - - 180980
+    - c
+    - game/frontend_package_stages
+  - - 185156
+    - c
+    - game/game_over
+  - - 185720
+    - c
+    - game/input_pads
+  - - 186432
+    - c
+    - game/mem_card
+  - - 199076
+    - c
+    - game/sound_frontend
+  - - 199504
+    - c
+    - game/display_object_system
+  - - 212568
+    - c
+    - game/main_boot_frontend
+  - - 215556
+    - c
+    - game/mem_card_driver
+  - - 219576
+    - c
+    - game/mem_card_io_result_callbacks
+  - - 219652
+    - c
+    - game/sound_output_state
+  - - 226088
+    - c
+    - game/sound_driver
+  - - 229648
+    - c
+    - game/sound_effect
+  - - 236452
+    - c
+    - game/sound_music
+  - - 237764
+    - c
+    - game/sound_secondary
+  - - 240708
+    - c
+    - game/sound_secondary_voice
+  - - 244084
+    - c
+    - game/sound_sequence_events
+  - - 247200
+    - c
+    - game/sound_sequence_parser
+  - - 250352
+    - c
+    - game/sound_sequence_tracks
+  - - 251804
+    - c
+    - game/model_draw_gouraud_primitives
+  - - 253368
+    - c
+    - game/gpu_packets
+  - - 254292
+    - c
+    - game/model_word_memory
+  - - 254372
+    - c
+    - game/model_camera_effects
+  - - 263212
+    - c
+    - game/model_slot_setup
+  - - 267368
+    - c
+    - game/model
+  - - 312340
+    - c
+    - game/model_texture_load_tim
+  - - 313032
+    - c
+    - game/model_slot_getters
+  - - 313368
+    - asm
+    - text_5c018
+  - - 313384
+    - c
+    - game/model_slot_support
+  - - 315300
+    - c
+    - game/model_scene_runtime
+  - - 320148
+    - c
+    - game/model_texture_pack_page_clut
+  - - 320344
+    - c
+    - game/model_animation_unit
+  - - 325244
+    - c
+    - game/model_primitive_handler
+  - - 327712
+    - c
+    - game/polygon_renderers
+  - - 350564
+    - c
+    - game/shared_polygon_renderers
+  - - 361864
+    - c
+    - game/color_transform
+  - - 364124
+    - c
+    - game/model_handler_registry
+  - - 365664
+    - c
+    - game/wireframe_renderers
+  - - 370064
+    - c
+    - game/movie_pipeline
+  - - 373660
+    - c
+    - game/trade_screen_widgets
+  - - 375632
+    - c
+    - game/main_menu_load_package_stage
+  - - 376244
+    - c
+    - game/model_effect_handlers
+  - - 398264
+    - c
+    - game/ai_script
+  - - 410700
+    - asm
+    - text_73c4c
+  - - 532700
+    - data
+    - resident_tail
+  - [0x8210C, .data, game/file_setup]
+  - [0x821B4, .data, game/duel_field_layout]
+  - [0x822A8, .data, game/duel_scene]
+  - [0x82768, .data, game/main_mode_runners]
+  - [0x827C0, .data, game/script_scene]
+  - [0x828CC, .data, game/debug_menu]
+  - [0x82A14, .data, game/build_deck]
+  - [0x82A64, .data, game/duel_effect_text]
+  - [0x82AB8, .data, game/duel_effect_command_table]
+  - [0x82B94, .data, game/display_effect]
+  - [0x82BC8, .data, game/mem_card]
+  - [0x82BDC, .data, game/display_object_system]
+  - [0x82C34, .data, game/model_camera_effects]
+  - [0x82CCC, .data, game/model_background_records]
+  - [0x831CC, .data, game/model_image_copy_frames]
+  - [0x831D4, .data, game/movie_pipeline]
+  - [0x83208, .data, game/model_effect_handlers]
+  - [0x83300, .data, game/ai_script]
+  - [0x83578, data, resident_tail_80092d78]
+  - [0x8CA98, .sdata, game/main]
+  - [0x8CA9D, pad]
+  - [0x8CAA0, .sdata, game/file_transfer_runtime]
+  - [0x8CAB0, .sdata, game/duel_scene]
+  - [0x8CAD5, pad]
+  - [0x8CAD8, .sdata, game/debug_menu]
+  - [0x8CAEC, .sdata, game/mem_card]
+  - [0x8CAF6, pad]
+  - [0x8CAF8, .sdata, game/display_object_system]
+  - [0x8CB00, .sdata, game/mem_card_driver]
+  - [0x8CB02, pad]
+  - [0x8CB04, .sdata, game/sound_sequence_parser]
+  - [0x8CB09, pad]
+  - [0x8CB0C, .sdata, game/model_camera_effects]
+  - [0x8CB18, .sdata, game/model]
+  - [0x8CBE6, pad]
+  - [0x8CBE8, .sdata, game/movie_pipeline]
+  - [0x8CBFC, .sdata, game/main_menu_load_package_stage]
+  - [0x8CC04, pad]
+  - [0x8CC08, sbss_commons, main_commons]
+  - [0x8CC58, sbss_commons, file_setup_commons]
+  - [0x8CC60, sbss_commons, file_transfer_runtime_commons]
+  - [0x8CCB8, sbss_commons, fade_runtime_commons]
+  - [0x8CCCC, sbss_commons, duel_scene_commons]
+  - [0x8CDD8, sbss_commons, duel_effect_states_commons]
+  - [0x8CDF0, .sbss, game/library]
+  - [0x8CDF8, sbss_commons, duel_effect_object_pool_commons]
+  - {start: 0x8CE08, type: bin, name: resident_tail_8009c608, linker_section_order: .sbss}
+  - [0x8CE10, sbss_commons, script_scene_commons]
+  - [0x8CE50, sbss_commons, debug_menu_commons]
+  - [0x8CE80, .sbss, game/build_deck]
+  - [0x8CE88, sbss_commons, sorted_entry_render_commons]
+  - {start: 0x8CEA0, type: bin, name: resident_tail_8009c6a0, linker_section_order: .sbss}
+  - [0x8CF08, sbss_commons, input_pads_commons]
+  - [0x8CF30, sbss_commons, mem_card_commons]
+  - [0x8CF80, sbss_commons, sound_frontend_commons]
+  - [0x8CF94, sbss_commons, display_object_system_commons]
+  - [0x8CFA8, .sbss, game/main_boot_frontend]
+  - [0x8CFB0, sbss_commons, mem_card_driver_commons]
+  - [0x8CFD8, sbss_commons, sound_driver_commons]
+  - [0x8CFE8, sbss_commons, model_commons]
+  - [0x8D018, sbss_commons, movie_pipeline_commons]
+  - [0x8D038, bss_commons, main_bss_commons]
+  - [0xDB970, bss_commons, file_setup_bss_commons]
+  - [0xDB998, bss_commons, file_transfer_runtime_bss_commons]
+  - [0xDBA48, bss_commons, fade_runtime_bss_commons]
+  - [0xDBA78, bss_commons, duel_scene_bss_commons]
+  - [0xDBD70, .bss, game/library_graphics]
+  - [0xDC910, bss_commons, duel_effect_object_pool_bss_commons]
+  - [0xDCA10, bss_commons, main_mode_runners_commons]
+  - [0xDCA60, bss_commons, debug_menu_bss_commons]
+  - [0xDCA90, bss_commons, duel_effect_text_commons]
+  - [0xE11F0, bss_commons, input_pads_bss_commons]
+  - [0xE1258, bss_commons, mem_card_bss_commons]
+  - [0xE19C0, bss_commons, display_object_system_bss_commons]
+  - [0xE4410, bss_commons, mem_card_driver_bss_commons]
+  - [0xE46A8, bss_commons, model_camera_effects_bss_commons]
+  - [0xE4858, bss_commons, model_bss_commons]
+  - [0xE73D8, bss_commons, model_scene_runtime_bss_commons]
+  - [0xE7488, .bss, game/model_handler_registry]
+  - [0xE7708, bss_commons, movie_pipeline_bss_commons]
+  - [0xE7720, .bss, game/ai_script]
+  - {start: 0xE7844, type: bin, name: resident_tail_800f7044, linker_section_order: .bss}
+- - 1902592

@@ -3,7 +3,7 @@
 #include "variant648_entry.h"
 #include "../../psyq/memory.h"
 #include "../../psyq/stdio.h"
-#include "../../game/screen_projection.h"
+#include "../../game/model_slot_support.h"
 
 /* Header 648's entry: one or two rows of up to 48 elements, each set up from
  * a command row and released in waves; every element spins a cluster of
@@ -348,7 +348,7 @@ s32 func_8013B004(u8 *context, s32 command)
                             offset.vy /= value;
                             offset.vz /= value;
                             unit.flg = 0;
-                            unit.matrix = D_800FE168;
+                            unit.matrix = GsIDMATRIX;
                             value = grow * (n + value) / 9;
                             setVector(&work->bursts[i][j].scale, value, value, value);
                             ScaleMatrix(&unit.matrix, &work->bursts[i][j].scale);
@@ -387,12 +387,12 @@ s32 func_8013B004(u8 *context, s32 command)
                                 (PSXLONG *)&work->sprite.x2, (PSXLONG *)&work->sprite.x3,
                                 &interpolation, &flag);
                             if (flag >= 0) {
-                                GsSortPoly(&work->sprite, func_80058F10(), (u16)depth);
+                                GsSortPoly(&work->sprite, Graphics_GetDefaultOrderingTable(), (u16)depth);
                             }
                         }
                     }
                     unit.flg = 0;
-                    unit.matrix = D_800FE168;
+                    unit.matrix = GsIDMATRIX;
                     value = (work->bursts[i][j].elapsed << 12) / work->bursts[i][j].duration;
                     setVector(&scale, value, value, value);
                     ScaleMatrix(&unit.matrix, &scale);
@@ -422,7 +422,7 @@ s32 func_8013B004(u8 *context, s32 command)
                             (PSXLONG *)&work->strip.x2, (PSXLONG *)&work->strip.x3,
                             &interpolation, &flag);
                         if (flag >= 0) {
-                            GsSortPoly(&work->strip, func_80058F10(), (u16)depth);
+                            GsSortPoly(&work->strip, Graphics_GetDefaultOrderingTable(), (u16)depth);
                         }
                     }
                     work->bursts[i][j].u += 32;

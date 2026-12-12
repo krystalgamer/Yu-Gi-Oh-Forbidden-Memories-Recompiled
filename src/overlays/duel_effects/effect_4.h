@@ -2,16 +2,14 @@
 #define MEMORIES_DECOMP_DUEL_EFFECT_4_H
 
 #include "../../types.h"
-#include "../../game/duel_effect_request.h"
-#include "../../game/func_80058E1C.h"
-#include "../../game/model_state_setters.h"
+#include "../../game/duel_effect_object_pool.h"
+#include "../../game/model_slot_getters.h"
+#include "../../game/model_scene_runtime.h"
 #include "../../psyq/string.h"
-#include "utility_helpers.h"
-#include "layered_drawing.h"
+#include "effect_geometry.h"
+#include "effect_drawing.h"
 #include "drawing_tail.h"
 #include "color_helpers.h"
-#define D_8009B264_VISIBLE
-#include "../../unmatched.h"
 
 typedef struct {
     CVECTOR color;
@@ -41,10 +39,5 @@ typedef struct {
     CVECTOR card_color;
     CVECTOR screen_color;
 } DuelEffect4Work;
-
-extern VECTOR D_80146248;
-extern DuelEffect4Config D_8015B704[2];
-
-void func_80159AAC(void *buffer, s32 phase);
 
 #endif

@@ -1,7 +1,7 @@
 #include "../model_gate_names.h"
 #include "../../types.h"
 #include "variant162us_entry.h"
-#include "../../game/screen_projection.h"
+#include "../../game/model_slot_support.h"
 
 /* The entry spins a textured tube that swirls around the active slot, raises
  * a spinning ring of beam sprites along the swirl trail and releases 96
@@ -52,7 +52,7 @@ s32 func_8013B004(u8 *context, s32 command)
                 point++;
             }
         }
-        Model_CopySlotPosition(Model_GetActiveSlotIndex(), (u16 *)&work->centre);
+        Model_CopySlotPosition(Model_GetActiveSlotIndex(), (SVECTOR *)&work->centre);
         work->centre.vy = 0;
         work->angle = 0;
         for (i = 0; i < 1; i++) {
@@ -73,7 +73,7 @@ s32 func_8013B004(u8 *context, s32 command)
                 point++;
             }
         }
-        Model_CopySlotPosition(Model_GetActiveSlotIndex() ^ 1, (u16 *)&corner[0]);
+        Model_CopySlotPosition(Model_GetActiveSlotIndex() ^ 1, (SVECTOR *)&corner[0]);
         point = work->sparks;
         for (i = 0; i < 96; i++) {
             point->vx = corner[0].vx + rand() % config->scatter * 2 - config->scatter;
@@ -115,7 +115,7 @@ s32 func_8013B004(u8 *context, s32 command)
         return 0;
     }
     config = work->config;
-    ot = func_80058F10();
+    ot = Graphics_GetDefaultOrderingTable();
     base = *(MATRIX *)Model_GetLightSourceMatrix();
     PushMatrix();
     SetPolyFT4(&quad);
@@ -209,7 +209,7 @@ s32 func_8013B004(u8 *context, s32 command)
             point->vz = offset.vz;
         }
         work->angle = (work->angle + config->spin * step) % 4096;
-        Model_CopySlotPosition(Model_GetActiveSlotIndex(), (u16 *)&work->centre);
+        Model_CopySlotPosition(Model_GetActiveSlotIndex(), (SVECTOR *)&work->centre);
         work->centre.vy = 0;
     }
     t = work->elapsed - config->delay;

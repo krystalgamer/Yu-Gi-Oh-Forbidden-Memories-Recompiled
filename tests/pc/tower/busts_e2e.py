@@ -51,7 +51,7 @@ MARKS = {"calm": (40, 200, 60), "angry": (220, 40, 40), "sad": (40, 90, 230)}
 MARK = (52, 20, 76, 36)              # the face's mark: x0, y0, x1, y1 of the picture
 EYES = ((46, 44, 54, 50), (74, 44, 82, 50))
 MOUTH_AT = (56, 62, 72, 74)
-# The left side's anchor (func_80039F44: x 0x68): the picture's middle there,
+# The left side's anchor (DisplayEffect_ResetRecordState: x 0x68): the picture's middle there,
 # its top at the screen's (taller than the 178 rows above the box).
 LEFT_X = 0x68 - W // 2
 

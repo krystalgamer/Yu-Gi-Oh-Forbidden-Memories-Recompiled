@@ -134,7 +134,7 @@ static int make(int star, uint16_t *bank)
             /* The indexed 16x16 form is the console/1x texture; above 1x
              * the PNG itself, where the icon is drawn through its own
              * palette. Not one in the disc's: the game fades that one,
-             * and func_80035E20's shaded pass draws over the icon through
+             * and TextBox_DrawEntries's shaded pass draws over the icon through
              * another, which the PNG's colors would not follow. */
             TexturePack_BankSpritesUseOwner(TEXTURE_BANK_OWNER_STARS);
             TexturePack_AddBankSprite(ICON_BANK, ICON_PAGE * 64, 0, 0, 0, OWN_CLUT_Y + star, (star - 1) * SIDE, 0,
@@ -171,7 +171,7 @@ int Stars_IconCell(unsigned code, int *tpage, int *u, int *v, int *clut_x, int *
     SoftGpu_Settle(544, 0xFF, 16, 1);
     memcpy(&bank[STAR_CLUT_Y * SOFT_GPU_WIDTH + STAR_CLUT_X],
            &SoftGpu_VramRaw()[STAR_CLUT_Y * SOFT_GPU_WIDTH + STAR_CLUT_X], 16 * sizeof(uint16_t));
-    /* And the one func_80035E20's shaded pass (GT4) draws over it with. */
+    /* And the one TextBox_DrawEntries's shaded pass (GT4) draws over it with. */
     memcpy(&bank[0xFF * SOFT_GPU_WIDTH + 544], &SoftGpu_VramRaw()[0xFF * SOFT_GPU_WIDTH + 544], 16 * sizeof(uint16_t));
     *tpage = ICON_PAGE | (ICON_BANK << 11);
     *u = (star - 1) * SIDE;

@@ -1,7 +1,7 @@
 #include "../model_gate_names.h"
 #include "../../types.h"
 #include "variant843_entry.h"
-#include "../../game/screen_projection.h"
+#include "../../game/model_slot_support.h"
 
 /* Header 843's entry: while the ambient light dims, orbs and comets leave
  * two model parts for jittered points on the opposing slot, the orbs
@@ -84,7 +84,7 @@ s32 func_8013B004(u8 *context, s32 command)
         return 0;
     }
 
-    ot = func_80058F10();
+    ot = Graphics_GetDefaultOrderingTable();
     step = Model_GetFrameStep();
     Model_SetFrameStepOverride(1);
     if (work->phase == 0) {
@@ -152,7 +152,7 @@ s32 func_8013B004(u8 *context, s32 command)
                 GsGetLwUnit(Model_GetSlotDataEntry(Model_GetActiveSlotIndex(), work->config->parts[i]), &matrix);
                 setVector(&position, matrix.t[0], matrix.t[1], matrix.t[2]);
                 addVector(&work->orbs[i][work->orb_count], &position);
-                Model_CopySlotPosition(slot ^ 1, (u16 *)&position);
+                Model_CopySlotPosition(slot ^ 1, (SVECTOR *)&position);
                 Model_GetSlotDimensionsWithMinimums(slot ^ 1, (ModelEffectAdjustment *)&rotation);
                 setVector(&work->orb_targets[i][work->orb_count],
                           position.vx + rotation.vx / 2 * ((rand() - rand()) % 256) / 256,
@@ -170,7 +170,7 @@ s32 func_8013B004(u8 *context, s32 command)
                 GsGetLwUnit(Model_GetSlotDataEntry(Model_GetActiveSlotIndex(), work->config->parts[i]), &matrix);
                 setVector(&position, matrix.t[0], matrix.t[1], matrix.t[2]);
                 addVector(&work->comets[i][work->comet_count], &position);
-                Model_CopySlotPosition(slot ^ 1, (u16 *)&position);
+                Model_CopySlotPosition(slot ^ 1, (SVECTOR *)&position);
                 Model_GetSlotDimensionsWithMinimums(slot ^ 1, (ModelEffectAdjustment *)&rotation);
                 setVector(&work->comet_targets[i][work->comet_count],
                           position.vx + rotation.vx / 2 * ((rand() - rand()) % 256) / 256,

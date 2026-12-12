@@ -61,7 +61,7 @@ static void reverb_mode_defaults(PSXLONG mode)
     reverb_feedback = mode == SPU_REV_MODE_ECHO ? 0x7f : 0;
 }
 
-/* As the retail SpuSetReverbModeParam (func_80075DE0): a mask of 0 is every
+/* As the retail SpuSetReverbModeParam (SpuSetReverbModeParam): a mask of 0 is every
  * field. Setting the mode loads its preset and work area and zeroes both
  * depths, whatever the call says of them (the game's own start-up asks for
  * Studio A at full depth and gets it at depth 0); the depth only changes in
@@ -102,7 +102,7 @@ PSXLONG SpuSetReverbModeParam(SpuReverbAttr *attr)
     return 0;
 }
 
-/* As the retail SpuSetReverbModeType (func_80077FF0): the mode's preset and
+/* As the retail SpuSetReverbModeType (SpuSetReverbModeType): the mode's preset and
  * work area, depth 0. */
 PSXLONG SpuSetReverbModeType(PSXLONG type)
 {

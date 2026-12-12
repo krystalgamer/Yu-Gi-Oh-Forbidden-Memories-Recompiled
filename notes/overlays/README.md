@@ -16,11 +16,34 @@ its resident load banks.
   explanation half of them should be retested rather than trusted.
 - [`module-crosswalk.md`](module-crosswalk.md) correlates verified archive
   slices and load ranges with the external per-screen symbol files.
+- [`japanese-model-us-layouts.md`](japanese-model-us-layouts.md) records how
+  the Japanese MODEL and SU images reuse the US sources and profiles, with
+  Japanese linker symbols for their resident references.
+- [`french-options.md`](french-options.md) records the partial PAL options
+  registration, its thirteen exact routines and the remaining boundary caveats.
+- [`european-model-french-layouts.md`](european-model-french-layouts.md)
+  records how the European MODEL and SU images reuse the French sources and
+  profiles, with European linker symbols for their resident references.
 - [`constant-audit.md`](constant-audit.md) records which overlay magic numbers
   adopted existing named constants, and which same-valued literals were
   deliberately left as numbers because the constant names a different concept.
 - `tools/project/overlay_diff.py` compares one candidate against the retail
   module bytes without building the module; see below.
+- [`spanish-options.md`](spanish-options.md) records nine independently
+  verified options helpers, five physical copies counted once, and Spanish
+  storage ownership and runtime caveats.
+- [`spanish-model-french-layouts.md`](spanish-model-french-layouts.md)
+  records how the Spanish MODEL images reuse the French sources, profiles and
+  linker symbols.
+- [`italian-model-french-layouts.md`](italian-model-french-layouts.md)
+  records how the Italian MODEL images reuse the French sources, profiles and
+  linker symbols.
+- [`german-model-french-layouts.md`](german-model-french-layouts.md)
+  records how the German MODEL images and WA_MRG duel-effect and options
+  modules reuse the French sources, profiles and linker symbols.
+- [`european-options.md`](european-options.md) records how the English
+  European options module reuses the French C, with English resident linker
+  symbols as the only difference.
 - [`../mrg-files.md`](../mrg-files.md) documents the MRG container evidence and
   development-path strings.
 - [`../research/Unchiga_Symbols/modules.md`](../research/Unchiga_Symbols/modules.md)
@@ -68,6 +91,10 @@ reinterpreting old compiler measurements as behavior guarantees.
 
 Record an accepted overlay function name in
 `notes/semantic-symbol-map.csv` with kind `overlay/<module>/function`.
+Per-family MODEL variant rows (`ModelVariant<N>_`, `ModelVariant<N>Us_`,
+`FrenchModelVariant<N>_`, `SpanishModelVariant<N>_`) go in that family's file under
+[`notes/semantic-symbol-map.d/`](../semantic-symbol-map.d/) instead,
+so concurrent family changes never append to the shared map.
 The resident naming tool validates the record against that module's
 inventory but does not apply it to the resident namespace. Update the
 module's C definition and callers, function inventory, matching manifest
@@ -106,6 +133,33 @@ Every configured module is extracted from its archive, split by a
 module-specific Splat layout, rebuilt, and compared byte-for-byte against the
 verified slice by `make match-overlays`.
 
+C units are compiled once per distinct preprocessed source and profile into
+`tmp/overlay-object-cache/` and copied into each module that links them;
+`make clean` removes the store. To check only modules whose inputs changed
+since a full verified build, record the build with
+`tools/project/overlay_build.py record --output tmp/overlay-verified.txt`
+and pass `OVERLAY_FLAGS="--skip-verified tmp/overlay-verified.txt"` to
+`make match-overlays` (see `notes/continuous-integration.md`). A module is
+skipped when its preprocessed sources or, failing that, its compiled object
+bytes match the record, so after a shared-header edit only the modules whose
+objects changed are rebuilt and compared.
+
+Extraction and verification hash each distinct archive once per invocation,
+not once per module. All modules retain their own expected archive hash,
+payload hash, sector bounds and duplicate-copy checks. Payloads are read
+through the same open files used for hashing; file identity, size and
+modification metadata are checked again before any extracted output is
+written. Observable identity, size or timestamp changes fail the batch.
+Retail inputs must remain immutable throughout extraction: metadata checks
+are not an atomic snapshot and cannot detect every same-size write within a
+filesystem timestamp tick.
+
+This removes redundant work from clean builds, without an object cache or
+saved hash results. Every invocation verifies the archives afresh. The build
+still clears generated assembly before Splat so that assembly for a function
+newly replaced by C cannot remain as a stale owner. Compiler, assembler,
+linker and whole-image matching steps are unchanged.
+
 | Module | Archive | Sectors | Load address | Function inventory |
 |---|---|---:|---:|---|
 | `free_duel` | `WA_MRG.MRG` | `7898` x5 | `0x80168000` | Yes |
@@ -113,6 +167,8 @@ verified slice by `make match-overlays`.
 | `overworld_before_coup` | `WA_MRG.MRG` | `8153` x6 | `0x80168000` | Yes |
 | `overworld_after_coup` | `WA_MRG.MRG` | `8311` x6 | `0x80168000` | Yes |
 | `main_menu` | `SU.MRG` | `98` x16 | `0x80180000` | Yes |
+| `name_entry` | `WA_MRG.MRG` | `7968` x15 | `0x80168000` | Yes |
+| `safecheck2003` | `WA_MRG.MRG` | `5827` x3 | `0x80168000` | Yes |
 
 A module joins the build gate once `config/slus_01411/overlays.json` gives it a
 `layout`. A `config/slus_01411/overlays/<module>_matching_c.json` then lets
@@ -186,15 +242,25 @@ output arriving *after* the error.
 The metadata half of that target is also reachable on its own, as `make
 check-metadata`. It reads `config/` and `notes/`, touches no overlay image and
 needs no retail data, no toolchain and no bootstrapped Python, so
-`.github/workflows/metadata.yml` runs it as a separate job that is a checkout
-and one command, with **no path filter** — which is what covers the three tracked
-CSV tables that live under `notes/` and that the overlay build deliberately
-ignores. `make verify-overlays` still runs everything, so nothing is lost
+`.github/workflows/metadata.yml` runs it as a separate job with a checkout
+and lightweight text checks, filtered only for `tools/trace/**` — which covers the
+three tracked CSV tables that live under `notes/` and that the overlay build
+deliberately ignores. `make verify-overlays` still runs everything, so nothing is lost
 locally.
 
-Name entry has no module of its own: its package's executable phase is the
-same image as the password screen, entered at different functions. See
-[`../../src/overlays/name_entry/README.md`](../../src/overlays/name_entry/README.md).
+All resident and overlay build workflows ignore the root `README.md` and
+`tools/trace/**` for both pushes and pull requests. A README-only progress
+snapshot therefore runs Metadata without downloading retail inputs or
+rebuilding game images, and a trace-only change runs no workflow at all.
+A mixed change containing source, build configuration or workflow changes
+still runs the normal build checks; manual `workflow_dispatch` builds remain
+available. The regression suite exercises change selection through
+`test_ci_build_scope.py`; literal workflow-text snapshots are not retained.
+
+Name entry's executable phase is the same image as the password screen,
+entered at different functions; its module builds from the password sources.
+The boot protection module, Sony's safechk 2.0.0.3, is described in [`safecheck2003.md`](safecheck2003.md). See
+[`../../src/overlays/password/README.md`](../../src/overlays/password/README.md#name-entry-package-and-shared-image).
 
 Per-module decompilation counts are generated into the README progress
 section by `tools/project/progress.py`; they are deliberately not duplicated
@@ -470,7 +536,7 @@ harder, which is worth knowing before starting.
 
 Password's blob runs `0x5400`–`0x7800`, 9216 bytes, and only **1499 of them
 are non-zero**, the first at `0x5590`. Everything before that — the whole
-`D_8016D400` block of flags, pointers and counters this module works through —
+`gNameEntry_bStateFlags` block of flags, pointers and counters this module works through —
 is zeros, and the non-zero part is sparse rather than tabular: `04` at
 `0x5590`, `10` at `0x55CA`, and so on. That is a struct with a few non-default
 fields, not a lookup table.
@@ -579,7 +645,7 @@ whole overlay set contains exactly one `jtbl` symbol.
 
 A historical scan of the then-unmatched functions found the local-initializer
 pattern in `func_80168CDC`. `MainMenu_UpdateTradeScreen` (`0x801821DC`) also
-copies blocks, but **between regions of `D_801D1200`** backing its working
+copies blocks, but **between regions of `gSaveData_aPairWorkspace`** backing its working
 and staged saves, rather than into a local array in the stack frame.
 Those Trade staging/completion copies are not scrolling and do not create
 a C-owned initializer-data placement requirement.
@@ -604,8 +670,8 @@ lw    $v0, 0x18($fp)             # ... and reloaded on the next instruction
 addu  $a0, $v0, $zero            # redundant copies kept
 andi  $v1, $v0, 0x20             # an already-masked value masked again
 andi  $v0, $v1, 0xFFFF
-lui   $at, %hi(D_8016A2B8)       # absolute addresses through the assembler
-sw    $v0, %lo(D_8016A2B8)($at)  # temporary, 22 times
+lui   $at, %hi(gCampaignMapAlt_MoveState)       # absolute addresses through the assembler
+sw    $v0, %lo(gCampaignMapAlt_MoveState)($at)  # temporary, 22 times
 ```
 
 Confirmed by compiling a reduced version of the opening block directly: `-O0`
@@ -672,7 +738,7 @@ five modules. In the original scan, `MainMenu_DrawTradeOffersAndHighlights`,
 the volatile-local control, reported 3 and `MainMenu_UpdateFrontendMenu`
 reported 1. Those are historical measurements. Both functions now match;
 the frontend updater's binding-free replacement is
-[`src/overlays/main_menu/frontend_update.c`](../../src/overlays/main_menu/frontend_update.c),
+in [`src/overlays/main_menu/frontend.c`](../../src/overlays/main_menu/frontend.c),
 superseding the register-bound source reclassified in #3859.
 
 ### The second tell: a reload of the address a store just wrote
@@ -688,8 +754,8 @@ the qualifier:
 
 ```
 jal  DuelEffect_ClearResourceObjectPointers
-sw   v0,%lo(D_8016D430)(s0)      # store, in the call's delay slot
-lw   v1,%lo(D_8016D430)(s0)      # reload into a different register
+sw   v0,%lo(gPassword_pCardCache)(s0)      # store, in the call's delay slot
+lw   v1,%lo(gPassword_pCardCache)(s0)      # reload into a different register
 li   v0,320
 sh   v0,40(v1)
 ```
@@ -709,7 +775,7 @@ the store that precedes it in the listing, so the two belong to different
 blocks and the reload is not redundant at all.
 
 That flaw produced a confident false lead. `func_80169734` clears bit `0x20` of
-`D_8016D400` and then tests bit `0x20`, which reads as redundant — except the
+`gNameEntry_bStateFlags` and then tests bit `0x20`, which reads as redundant — except the
 clear is conditional and the test is at the branch target, so on the other path
 the bit is whatever it was. Reported as a volatile candidate, it was neither.
 
@@ -922,14 +988,14 @@ the argument move to the end:
 
 ```c
     *(s16 *)(w + 0x60) = 2;
-    node = TextBox_GetGlyphAt(3, D_8016D42C << 4, 0);
+    node = TextBox_GetGlyphAt(3, gNameEntry_bCaretPos << 4, 0);
 ```
 
 Carried in the third argument it is emitted after `a1` is computed, falls to
 the end of the block, and lets the argument move take the head, which matches:
 
 ```c
-    node = TextBox_GetGlyphAt(3, D_8016D42C << 4, (*(s16 *)(w + 0x60) = 2, 0));
+    node = TextBox_GetGlyphAt(3, gNameEntry_bCaretPos << 4, (*(s16 *)(w + 0x60) = 2, 0));
 ```
 
 Which argument matters. The same store folded into the first or the second
@@ -1003,12 +1069,16 @@ Temporary candidate sources disappear when a session ends and can drift from
 the state their inventory rows describe. Once a candidate is worth preserving,
 put its exact source under `src/candidates/<module>/`, its retail target under
 `src/candidates_target/<module>/`, and its profile and fingerprints in
-`config/slus_01411/candidates.json`.
+`config/slus_01411/candidates.json` with `"module": "<module>"`. The function
+stays `unmatched_asm` in `config/slus_01411/overlays/<module>_functions.csv`
+and keeps building from its generated assembly. Several candidates of one
+module may each select a different named profile.
 
-`make match-overlays` compiles every integrated overlay candidate even though
-the candidate object is not mapped into the module. The stored object and
-canonical-contract fingerprints therefore fail as soon as a symbol,
-declaration, profile, or source detail drifts.
+`make match-overlays` (through `make build-overlays`) compiles every
+integrated overlay candidate even though the candidate object is not mapped
+into the module. The stored object and canonical-contract fingerprints
+therefore fail as soon as a symbol, declaration, profile, or source detail
+drifts. See [`src/candidates/README.md`](../../src/candidates/README.md).
 
 ## Decode a divide's magic constant instead of guessing the divisor
 
@@ -1278,7 +1348,7 @@ argument matched the function outright.
 
 The store is the part worth understanding, because it explains why the
 difference showed up as a register name. In the target the same `a1` serves
-twice: once as the argument and once as the source of `D_801695D4 =
+twice: once as the argument and once as the source of `gCampaignMap_nTweenFramesLeft =
 gCampaignMap_MoveState`, which GCC then folds into the call's delay slot. That
 is only possible because argument setup has already put the value in a
 caller-saved register that is live across the delay slot but dead after the
@@ -1498,7 +1568,7 @@ instruction *before* a window, everything after it shifts and the window no
 longer covers the code it was chosen for. The numbers still print, they are
 still plausible, and they are measuring something else.
 
-On `func_8016A37C` a `volatile` qualifier on `D_801D0000` appeared to be the
+On `func_8016A37C` a `volatile` qualifier on `gSaveData_Workspace` appeared to be the
 first thing ever to move three of the four windows, from five, six and
 thirty-six to four, five and thirty. It adds one instruction in the case that
 precedes two of those windows, so the improvement is the shift and not a
@@ -1537,8 +1607,8 @@ is free there. On `func_80180390` the unordered split was worth two of six and
 the correct order was worth all six.
 
 Neither reaches the other two near-misses. On `func_8016A37C`, qualifying the
-stores to `D_8016D438` or `D_8016D49C` is byte-identical and qualifying the
-stores to `D_8016D424` costs five, all of them `nop`. On `func_8016913C`, four
+stores to `gPassword_dwPriceRemaining` or `D_8016D49C` is byte-identical and qualifying the
+stores to `gPassword_wShopState` costs five, all of them `nop`. On `func_8016913C`, four
 splittings of the one two-assignment arm it has are worth nothing or cost two,
 because the arm's `gx` assignment is not paired with a matching one in the
 other arm and the split leaves an empty branch rather than a filled slot.

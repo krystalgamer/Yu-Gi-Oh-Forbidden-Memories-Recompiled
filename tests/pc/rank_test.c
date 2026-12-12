@@ -4,18 +4,16 @@
  * record and the result display left as they were. The rest of the game
  * unit's references are rank_test_stubs.c. */
 #include "pc/cards/rank.h"
-#include "game/duel_rank.h"
-#include "game/duel_result_display.h"
-#include "game/duel_rewards.h"
+#include "game/duel_scene.h"
 #include "game/text_staging.h"
 #include <assert.h>
 #include <stdio.h>
 #include <string.h>
 
-DuelSideState D_800E9FF0[DUEL_SIDE_COUNT];
+DuelSideState gDuel_aSideStates[DUEL_SIDE_COUNT];
 DuelRankScoreChangeEntry gDuel_awRankScoreChange[10][DUEL_RANK_SCORE_THRESHOLD_COUNT];
-DuelResultDisplayState *D_8009B1E8;
-TextStagingValues D_801D5608[1];
+DuelResultDisplayState *gDuel_pResultDisplayState;
+TextStagingValues gText_StagedValues[1];
 u8 gDuel_bWinnerSide;
 static DuelResultDisplayState display;
 
@@ -76,19 +74,19 @@ static void compare(void)
     DuelResultDisplayState display_before;
     int i, ours;
     gDuel_bWinnerSide = (u8)next(2);
-    D_8009B1E8 = &display;
-    memcpy(before, D_800E9FF0, sizeof(before));
+    gDuel_pResultDisplayState = &display;
+    memcpy(before, gDuel_aSideStates, sizeof(before));
     Duel_CalcRankScore();
-    assert(!memcmp(before, D_800E9FF0, sizeof(before)));
+    assert(!memcmp(before, gDuel_aSideStates, sizeof(before)));
     memcpy(&display_before, &display, sizeof(display));
     for (i = 0; i < DUEL_SIDE_COUNT; i++) {
-        ours = Rank_Score(&D_800E9FF0[i], D_800E9FF0[i].rank.result_adjustment);
+        ours = Rank_Score(&gDuel_aSideStates[i], gDuel_aSideStates[i].rank.result_adjustment);
         if (ours != display.side_scores[i]) {
             fprintf(stderr, "side %d: ours %d, the game's %d\n", i, ours, (int)display.side_scores[i]);
             assert(0);
         }
     }
-    assert(!memcmp(before, D_800E9FF0, sizeof(before)));
+    assert(!memcmp(before, gDuel_aSideStates, sizeof(before)));
     assert(!memcmp(&display_before, &display, sizeof(display)));
 }
 
@@ -112,36 +110,36 @@ int main(void)
     /* A duel's first turn: no turns, full LP, five cards drawn, and the
      * +2 of an LP win: 101, S-POW (what the meter shows in game). */
     memcpy(gDuel_awRankScoreChange, retail, sizeof(retail));
-    memset(D_800E9FF0, 0, sizeof(D_800E9FF0));
-    D_800E9FF0[0].life_points.signed_value = 8000;
-    D_800E9FF0[0].deck_draw_cursor = 5;
-    assert(Rank_Score(&D_800E9FF0[0], 2) == 101);
+    memset(gDuel_aSideStates, 0, sizeof(gDuel_aSideStates));
+    gDuel_aSideStates[0].life_points.signed_value = 8000;
+    gDuel_aSideStates[0].deck_draw_cursor = 5;
+    assert(Rank_Score(&gDuel_aSideStates[0], 2) == 101);
     /* A deck-out win with everything else neutral. */
-    D_800E9FF0[0].rank.turns_taken = 20;
-    D_800E9FF0[0].rank.effective_attacks = 5;
-    D_800E9FF0[0].rank.face_down_plays = 10;
-    D_800E9FF0[0].rank.pure_magic_used = 5;
-    D_800E9FF0[0].rank.traps_triggered = 2;
-    D_800E9FF0[0].rank.fusions_initiated = 3;
-    D_800E9FF0[0].rank.equips_used = 3;
-    D_800E9FF0[0].deck_draw_cursor = 40;
-    D_800E9FF0[0].life_points.signed_value = 3000;
-    D_800E9FF0[0].rank.result_adjustment = -40;
+    gDuel_aSideStates[0].rank.turns_taken = 20;
+    gDuel_aSideStates[0].rank.effective_attacks = 5;
+    gDuel_aSideStates[0].rank.face_down_plays = 10;
+    gDuel_aSideStates[0].rank.pure_magic_used = 5;
+    gDuel_aSideStates[0].rank.traps_triggered = 2;
+    gDuel_aSideStates[0].rank.fusions_initiated = 3;
+    gDuel_aSideStates[0].rank.equips_used = 3;
+    gDuel_aSideStates[0].deck_draw_cursor = 40;
+    gDuel_aSideStates[0].life_points.signed_value = 3000;
+    gDuel_aSideStates[0].rank.result_adjustment = -40;
     compare();
-    assert(Rank_Score(&D_800E9FF0[0], -40) == 50 - 40 + 0 + 0 - 2 - 8 - 8 - 7 + 0 + 0 + 0);
+    assert(Rank_Score(&gDuel_aSideStates[0], -40) == 50 - 40 + 0 + 0 - 2 - 8 - 8 - 7 + 0 + 0 + 0);
     for (round = 0; round < 20000; round++) {
         if (round % 50 == 0) {
             if (round % 100) random_table();
             else memcpy(gDuel_awRankScoreChange, retail, sizeof(retail));
         }
-        random_side(&D_800E9FF0[0]);
-        random_side(&D_800E9FF0[1]);
+        random_side(&gDuel_aSideStates[0]);
+        random_side(&gDuel_aSideStates[1]);
         compare();
     }
     /* No threshold above the value anywhere up to the table's end: the
      * game's lookup would walk past it, ours stops. */
     memset(gDuel_awRankScoreChange, 0, sizeof(gDuel_awRankScoreChange));
-    assert(Rank_Score(&D_800E9FF0[0], 0) == RANK_SCORE_UNKNOWN);
+    assert(Rank_Score(&gDuel_aSideStates[0], 0) == RANK_SCORE_UNKNOWN);
 
     /* DuelScene_UpdateResultRewards's ten ranks. */
     grade(-140, "S-TEC"); grade(0, "S-TEC"); grade(9, "S-TEC"); grade(10, "A-TEC"); grade(19, "A-TEC");

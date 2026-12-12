@@ -925,7 +925,7 @@ void Platform_PollTime(void)
 /* DrawSync's service point (libgpu.c). The console takes its VBlank
  * interrupts while the game computes and draws a frame, so when a frame runs
  * past a VBlank, Graphics_SyncFrame's read of the game's VBlank counter
- * (D_8009B0C8) already counts it: that frame gets D_8009B0D8 = 2, then
+ * (gGraphics_dwSyncVBlankCounter) already counts it: that frame gets gGraphics_nBaseFrameStep = 2, then
  * VSync(0) returns at the next VBlank with the counter at 0. The cooperative
  * clock took those VBlanks only at VSync(0)'s entry, after Graphics_SyncFrame
  * had read the counter and set it to -1, so a slow frame left the counter at

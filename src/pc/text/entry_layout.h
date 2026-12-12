@@ -2,7 +2,7 @@
 #define MEMORIES_PC_TEXT_ENTRY_LAYOUT_H
 /* The text boxes' letters are entries of one table, each of the four text
  * channels a slice of it (gDuelEffect_awEntryRangeBoundaries). The US
- * executable has 620 entries at D_800EB288, sliced 255, 160, 160 and 45;
+ * executable has 620 entries at gDuelEffect_aEntries, sliced 255, 160, 160 and 45;
  * the five PAL executables (SLES-03947 to 03951) have 800, sliced 280, 220,
  * 220 and 80, because their text is longer: the French card shop's menu
  * alone has 54 letters, past the US channel 3's 44. With a PAL language on,
@@ -33,7 +33,7 @@ void TextEntries_UseLayout(int pal);
 /* As the game starts, after the port's startup picture of the game data
  * (main.c, Memories_StateRunGame's entry): the launch's boundaries. */
 void TextEntries_Start(void);
-/* The table in use, DuelEffectEntry[]: D_800EB288, or the PAL one
+/* The table in use, DuelEffectEntry[]: gDuelEffect_aEntries, or the PAL one
  * (duel_effect.h). */
 void *TextEntries_Pool(void);
 /* Its entries: 620, or 800. */

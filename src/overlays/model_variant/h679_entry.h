@@ -1,0 +1,65 @@
+#ifndef MEMORIES_DECOMP_MODEL_VARIANT679US_ENTRY_H
+#define MEMORIES_DECOMP_MODEL_VARIANT679US_ENTRY_H
+
+#include "../../types.h"
+#include "model_variant.h"
+#include "../../game/model_slot_getters.h"
+#include "../../game/model_slot_support.h"
+#include "../../game/model_texture_upload.h"
+#include "../../game/model_update_view_metrics.h"
+#include "../../game/camera_view.h"
+#include "../../psyq/libgte.h"
+#include "../../psyq/libgs.h"
+#include "../../psyq/libhmd.h"
+#include "../../psyq/sdk_internal.h"
+#include "../../psyq/string.h"
+
+/* ModelVariantElement here: a shell, a spark or a burst sprite. */
+
+typedef struct {
+    ModelVariantEntryHead head;
+    s32 direction;
+    ModelVariantEntryPlacement place;
+    u16 tpage[4];
+    u16 clut[4], unknown_22;
+    POLY_FT4 quad;
+    POLY_GT4 band;
+    /* A five-by-five lattice: five rings of five points round the axis. */
+    SVECTOR grid[5][5];
+    /* The spark square. */
+    SVECTOR square[4];
+    /* The inner and outer rims of the shell's skirt. */
+    SVECTOR inner[6];
+    SVECTOR outer[6];
+    /* The burst square and the trail square. */
+    SVECTOR burst[4];
+    SVECTOR trail[4];
+    /* Shell cursor and, in [4], the finished latch. */
+    u8 flags[5];
+    u8 count;
+    /* Model joints the shells start from, in spawn order. */
+    u8 joints[12];
+    /* Texture origins of the eight burst animation frames. */
+    u8 frame_u[8];
+    u8 frame_v[8];
+    VECTOR spark_offsets[5];
+    VECTOR trail_offsets[5];
+    ModelVariantElement shells[64];
+    ModelVariantElement sparks[64];
+    ModelVariantElement bursts[64];
+} Model679UsState;
+
+extern MATRIX GsIDMATRIX;
+#ifndef VERSION_FRENCH
+/* "E_DATA size = %x byte\n"; the image keeps it in data because the
+ * byte after its terminator is a nonzero alignment pad. */
+extern char gModelVariant679Us_szWorkSizeFormat[];
+#endif
+extern GsIMAGE gModelVariant679Us_aImages[11];
+/* One 0xC-byte command row: the start delay, the effect radius, the
+ * height and two colours (the shells, then the sparks and bursts). */
+extern ModelVariantTwoColorCommand gModelVariant679Us_aConfigs[];
+
+s32 ModelVariant679Us_HandleRequest(Model679UsState *context, s32 command);
+
+#endif

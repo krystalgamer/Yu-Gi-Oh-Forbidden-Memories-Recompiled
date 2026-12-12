@@ -1,7 +1,7 @@
 #include "../model_gate_names.h"
 #include "../../types.h"
 #include "variant167_entry.h"
-#include "../../game/screen_projection.h"
+#include "../../game/model_slot_support.h"
 
 /* The North American build reports the work size once per setup command. */
 #if defined(VARIANT167_PRINT_WORK_SIZE)
@@ -45,7 +45,7 @@ s32 func_8013B004(u8 *context, s32 command)
         }
         work->phase = 0;
         point = work->points;
-        Model_CopySlotU16Values(Model_GetActiveSlotIndex() ^ 1, (u16 *)&vertices[0]);
+        Model_CopySlotPosition(Model_GetActiveSlotIndex() ^ 1, (SVECTOR *)&vertices[0]);
         vertices[0].vy = -350;
         for (i = 0; i < config->count; point++, i++) {
             value = rand() % config->radius;
@@ -58,9 +58,9 @@ s32 func_8013B004(u8 *context, s32 command)
             point->vy += vertices[0].vy;
             point->vz += vertices[0].vz;
         }
-        work->texture[0] = func_80059A50(Model_GetActiveSlotIndex(), 2, &D_8013BEE8[0]);
+        work->texture[0] = ModelTexture_PackPageClutCopy(Model_GetActiveSlotIndex(), 2, &D_8013BEE8[0]);
         for (i = 1; i < 2; i++) {
-            work->texture[i] = func_80059A50(Model_GetActiveSlotIndex(), 1, &D_8013BEE8[i]);
+            work->texture[i] = ModelTexture_PackPageClutCopy(Model_GetActiveSlotIndex(), 1, &D_8013BEE8[i]);
         }
         work->elapsed = 0;
         work->started = 0;
@@ -70,24 +70,24 @@ s32 func_8013B004(u8 *context, s32 command)
         return 0;
     }
     config = work->config;
-    ot = func_80058F10();
+    ot = Graphics_GetDefaultOrderingTable();
     base = *(MATRIX *)Model_GetLightSourceMatrix();
     PushMatrix();
     SetPolyFT4(&quad);
     time = work->elapsed - config->delay;
     if (time >= 0 && time < config->fade_duration) {
         value = 2048 - time * 6144 / config->fade_duration;
-        func_800595C8(2, value, value, value);
+        Model_SetSlotAmbient(2, value, value, value);
     } else if (time >= config->fade_duration) {
-        func_800595C8(2, -4096, -4096, -4096);
+        Model_SetSlotAmbient(2, -4096, -4096, -4096);
     }
     time = work->elapsed - config->delay - config->particle_delay
         - config->count * config->stagger - config->particle_duration;
     if (time >= 0 && time < config->fade_duration) {
         value = -4096 + time * 6144 / config->fade_duration;
-        func_800595C8(2, value, value, value);
+        Model_SetSlotAmbient(2, value, value, value);
     } else if (time >= config->fade_duration) {
-        func_800595C8(2, 2048, 2048, 2048);
+        Model_SetSlotAmbient(2, 2048, 2048, 2048);
     }
     time = work->elapsed - config->delay;
     if (time < config->stagger * config->count + config->particle_duration

@@ -42,7 +42,7 @@ s32 func_8013B004(u8 *context, s32 command)
     if (command >= 0) {
         work->config = &D_8013C58C[command];
         Model_GetSlotDimensionsWithMinimums(slot ^ 1, (ModelEffectAdjustment *)&pos);
-        Model_CopySlotPosition(slot ^ 1, (u16 *)&rot);
+        Model_CopySlotPosition(slot ^ 1, (SVECTOR *)&rot);
         for (i = 0; i < work->config->count; i++) {
             /* J holds the angular step here, which fixes the register allocation. */
             j = 4096 / work->config->count;
@@ -80,7 +80,7 @@ s32 func_8013B004(u8 *context, s32 command)
         return 0;
     }
 
-    ot = func_80058F10();
+    ot = Graphics_GetDefaultOrderingTable();
     step = Model_GetFrameStep();
     Model_SetFrameStepOverride(1);
     if (work->elapsed < work->config->launch) {

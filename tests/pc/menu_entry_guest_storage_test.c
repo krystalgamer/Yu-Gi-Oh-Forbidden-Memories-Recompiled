@@ -33,18 +33,18 @@ int main(void)
     MainMenu_StartFrontendEntryTransition(0);
     for (i = 0; i < 2; ++i) {
         s16 offset = i ? 480 : -160;
-        assert(half(objects[i], offsetof(DisplayObject, field_34.h.field_36)) == offset);
-        assert(half(objects[i], offsetof(DisplayObject, field_38.h.field_38)) == 160);
-        assert(half(objects[i], offsetof(DisplayObject, field_30.h.field_30)) == offset);
-        assert(objects[i][offsetof(DisplayObject, field_60)] == 16);
+        assert(half(objects[i], offsetof(DisplayObject, field_34.entry_slide.from_x)) == offset);
+        assert(half(objects[i], offsetof(DisplayObject, field_38.entry_slide.to_x)) == 160);
+        assert(half(objects[i], offsetof(DisplayObject, xy.h.x)) == offset);
+        assert(objects[i][offsetof(DisplayObject, field_60.frames)] == 16);
         assert(Memories_ReadLE32(entries + 4 * i) == addresses[i]);
     }
     MainMenu_StartFrontendEntryTransition(1);
     for (i = 0; i < 2; ++i) {
         s16 offset = i ? 480 : -160;
-        assert(half(objects[i], offsetof(DisplayObject, field_34.h.field_36)) == 160);
-        assert(half(objects[i], offsetof(DisplayObject, field_38.h.field_38)) == offset);
-        assert(half(objects[i], offsetof(DisplayObject, field_30.h.field_30)) == 160);
+        assert(half(objects[i], offsetof(DisplayObject, field_34.entry_slide.from_x)) == 160);
+        assert(half(objects[i], offsetof(DisplayObject, field_38.entry_slide.to_x)) == offset);
+        assert(half(objects[i], offsetof(DisplayObject, xy.h.x)) == 160);
     }
     assert(*(u8 *)Memories_Resolve(memory, 0x80184599u, 1, 1) == 1);
     assert(slide_hooks == 2);

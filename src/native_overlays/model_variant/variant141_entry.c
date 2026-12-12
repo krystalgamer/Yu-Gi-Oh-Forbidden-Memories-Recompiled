@@ -1,7 +1,7 @@
 #include "../model_gate_names.h"
 #include "../../types.h"
 #include "variant141_entry.h"
-#include "../../game/screen_projection.h"
+#include "../../game/model_slot_support.h"
 #include "../../game/graphics_constants.h"
 
 /* The entry scrolls a wavy background in and out, grows a tube from one of
@@ -73,7 +73,7 @@ s32 func_8013B004(u8 *context, s32 command)
             point++;
         }
         point = work->spark_targets;
-        Model_CopySlotPosition(Model_GetActiveSlotIndex() ^ 1, (u16 *)&corner[0]);
+        Model_CopySlotPosition(Model_GetActiveSlotIndex() ^ 1, (SVECTOR *)&corner[0]);
         for (i = 0; i < 72; i++) {
             value = rand() % 4096;
             side = rand() % config->spark_spread;
@@ -146,7 +146,7 @@ s32 func_8013B004(u8 *context, s32 command)
         return 0;
     }
     config = work->config;
-    ot = func_80058F10();
+    ot = Graphics_GetDefaultOrderingTable();
     base = *(MATRIX *)Model_GetLightSourceMatrix();
     PushMatrix();
     SetPolyFT4(&quad);
@@ -606,7 +606,7 @@ s32 func_8013B004(u8 *context, s32 command)
         setVector(&corner[2], 0, 0, 0);
         setVector(&scale, 4096, 4096, 4096);
         setVector(&rotation, 0, 0, 0);
-        Model_CopySlotPosition(Model_GetActiveSlotIndex() ^ 1, (u16 *)&u.middle);
+        Model_CopySlotPosition(Model_GetActiveSlotIndex() ^ 1, (SVECTOR *)&u.middle);
         /* c is reused as the ribbon's strip state (-1 start, 1/0 alternate). */
         for (j = 1; j < 4; j++) {
             c = -1;
@@ -684,7 +684,7 @@ s32 func_8013B004(u8 *context, s32 command)
         quad.tpage = work->texture[5] >> 16;
         quad.clut = work->texture[5];
         SetSemiTrans(&quad, 1);
-        Model_CopySlotPosition(Model_GetActiveSlotIndex() ^ 1, (u16 *)&position);
+        Model_CopySlotPosition(Model_GetActiveSlotIndex() ^ 1, (SVECTOR *)&position);
         position.vy = -350;
         setVector(&scale, 4096, 4096, 4096);
         value = csin((t << 13) / config->ribbon_time) / 8;

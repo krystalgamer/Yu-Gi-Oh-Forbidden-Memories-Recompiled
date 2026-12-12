@@ -1,0 +1,62 @@
+#ifndef MEMORIES_DECOMP_MODEL_VARIANT675US_ENTRY_H
+#define MEMORIES_DECOMP_MODEL_VARIANT675US_ENTRY_H
+
+#include "../../types.h"
+#include "model_variant.h"
+#include "../../game/model_slot_getters.h"
+#include "../../game/model_slot_support.h"
+#include "../../game/model_update_view_metrics.h"
+#include "../../game/camera_view.h"
+#include "../../psyq/sdk_internal.h"
+#include "../../game/model_scene_runtime.h"
+#include "../../game/model_texture_upload.h"
+#include "../../game/gpu_packets.h"
+#include "../../game/graphics_packet_submission.h"
+#include "../../psyq/libhmd.h"
+#include "../../psyq/string.h"
+
+/* ModelVariantTickedBurst here: an effect record: a ring, a bolt, a fading
+ * bolt trail or a spark curtain. Bolts keep their trail cursor in ticks and
+ * their target point in growth. */
+
+/* The work area: the command, the slot, the packets, the flash square, the
+ * upper, lower and middle ring outlines, the 17-point fan with its centre,
+ * the upper and lower curtain edges (nine rows of sixteen bolts), the model
+ * origin, the flags, the record counts, and the rings, bolts, bolt trails and
+ * spark curtains. */
+typedef struct {
+    ModelVariantEntryHead head;
+    s32 direction;
+    ModelVariantEntryPlacement place;
+    ModelVariantTextureIds textures;
+    u16 unknown_1E;
+    POLY_FT4 flat;
+    POLY_GT4 shaded;
+    POLY_GT3 fan_tri;
+    GsLINE line;
+    SVECTOR square[4];
+    SVECTOR ring_upper[17];
+    SVECTOR ring_lower[17];
+    SVECTOR ring_middle[17];
+    SVECTOR fan[17];
+    SVECTOR center;
+    SVECTOR curtain_upper[9][16];
+    SVECTOR curtain_lower[9][16];
+    SVECTOR origin;
+    u8 flags[5];
+    u8 ring_count, bolt_count, trail_count;
+    ModelVariantTickedBurst rings[3];
+    ModelVariantTickedBurst bolts[16];
+    ModelVariantTickedBurst trails[8][16];
+    ModelVariantTickedBurst sparks[16];
+} Model675UsState;
+
+extern MATRIX GsIDMATRIX;
+extern GsIMAGE gModelVariant675Us_aImages[5];
+/* One 0xC-byte command row: the start delay, the ring radius, the bolt
+ * reach, the ring colour and the bolt colour. */
+extern ModelVariantTwoColorCommand gModelVariant675Us_aConfigs[];
+
+s32 ModelVariant675Us_HandleRequest(Model675UsState *context, s32 command);
+
+#endif

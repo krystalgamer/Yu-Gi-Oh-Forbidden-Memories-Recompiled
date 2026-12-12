@@ -1,7 +1,7 @@
 #include "../model_gate_names.h"
 #include "../../types.h"
-#include "../../game/model_get_frame_step.h"
-#include "../../game/model_copy_slot_position.h"
+#include "../../game/model_slot_getters.h"
+#include "../../game/model_slot_support.h"
 #include "variant451_entry.h"
 
 /* PAL images load the effect palette from VRAM x = 640. */
@@ -314,10 +314,10 @@ s32 func_8013B004(SVECTOR *point, s32 command)
         work->angles[0] = angle;
         work->angles[1] = -ratan2(work->view_delta.vz, work->view_delta.vx) - 1024;
         if (work->slot == 0) {
-            Model_CopySlotPosition(1, (u16 *)&work->target);
+            Model_CopySlotPosition(1, (SVECTOR *)&work->target);
             setVector(&work->center, 0, -300, 0);
         } else {
-            Model_CopySlotPosition(0, (u16 *)&work->target);
+            Model_CopySlotPosition(0, (SVECTOR *)&work->target);
             setVector(&work->center, 0, -300, 0);
         }
         if (work->frame < work->config->origin_end) {
@@ -396,7 +396,7 @@ s32 func_8013B004(SVECTOR *point, s32 command)
             work->animation_frame = frame;
         }
     }
-    func_800595C8(2, work->tint, work->tint, work->tint);
+    Model_SetSlotAmbient(2, work->tint, work->tint, work->tint);
     if (work->phase < 6) {
         if (work->tint > 0) {
             work->tint -= 128;

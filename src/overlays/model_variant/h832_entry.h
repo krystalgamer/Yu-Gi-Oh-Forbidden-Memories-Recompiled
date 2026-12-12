@@ -1,0 +1,82 @@
+#ifndef MEMORIES_DECOMP_MODEL_VARIANT832_ENTRY_H
+#define MEMORIES_DECOMP_MODEL_VARIANT832_ENTRY_H
+
+#include "../../types.h"
+#include "model_variant.h"
+#include "../../game/model_slot_getters.h"
+#include "../../game/model_slot_support.h"
+#include "../../game/model_scene_runtime.h"
+#include "../../game/model_texture_upload.h"
+#include "../../game/model_camera_effects.h"
+#include "../../game/model.h"
+#include "../../game/graphics_packet_submission.h"
+#include "../../psyq/libhmd.h"
+#include "../../psyq/sdk_internal.h"
+#include "../../psyq/memory.h"
+#include "../../psyq/rand.h"
+
+/* The work area: the command row; per bolt its position, step, strip
+ * angle, ring offsets, target, sixteen-point trail and origin; the impact
+ * embers and their velocities; the smoke puffs and their velocities; the
+ * flare sprites and their velocities; the sixteen inner and outer fan
+ * points; the sparks; the glow motes and their velocities; the shock
+ * debris and its velocities; the burst shards and their velocities; the spinning blade angles; then the timer,
+ * the flight counters, the fan growth, the blade stretch, the puff and
+ * spark frames, the debris frames, the trail lengths, the spark counts,
+ * the trail heads, the launched bolt count, the arrival flags, the phase,
+ * the ambient level, the shared texture page, the textures and the
+ * per-bolt bolt, glow and flare colours. */
+typedef struct {
+    ModelVariantBoltVolleyConfig *G32 config;
+    SVECTOR pos[4];
+    SVECTOR step[4];
+    SVECTOR angle[4];
+    SVECTOR ring[4][16];
+    SVECTOR target[4];
+    SVECTOR trail[4][16];
+    SVECTOR origin[4];
+    SVECTOR embers[4][8];
+    SVECTOR ember_velocity[4][8];
+    SVECTOR puffs[4][8];
+    SVECTOR puff_velocity[4][8];
+    SVECTOR flares[4][16];
+    SVECTOR flare_velocity[4][16];
+    SVECTOR fan[16][2];
+    SVECTOR sparks[4][48];
+    SVECTOR motes[4][16];
+    SVECTOR mote_velocity[4][16];
+    SVECTOR debris[4][16];
+    SVECTOR debris_velocity[4][16];
+    SVECTOR shards[4][64];
+    SVECTOR shard_velocity[4][64];
+    SVECTOR blades[4][32];
+    u16 elapsed;
+    u16 flight[4];
+    u16 growth[4];
+    u16 unknown_2BB6[4];
+    u16 stretch[4];
+    u16 puff_frame[4][8];
+    u16 spark_frame[4][48];
+    u16 debris_frame[4];
+    u16 tail[4];
+    u16 unknown_2D96;
+    u16 spark_count[4];
+    u16 trail_head[4];
+    u16 launched;
+    u16 arrived[4];
+    u16 phase;
+    s32 ambient;
+    u16 tpage;
+    u16 clut;
+    s32 texture[12];
+    CVECTOR bolt[4];
+    CVECTOR glow[4];
+    CVECTOR flare[4];
+} Model832State;
+
+extern GsIMAGE gModelVariant832_aImages[12];
+extern ModelVariantBoltVolleyConfig gModelVariant832_aConfigs[];
+
+s32 ModelVariant832_HandleRequest(Model832State *context, s32 command);
+
+#endif

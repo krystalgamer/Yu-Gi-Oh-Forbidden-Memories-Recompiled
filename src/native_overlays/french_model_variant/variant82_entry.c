@@ -32,13 +32,13 @@ s32 func_8013B004(u8 *context, s32 command)
             setVector(point, 0, 0, 0);
             work->remaining[i] = 8;
         }
-        work->texture = func_80059A50(Model_GetActiveSlotIndex(), 1, D_8013BDF4);
+        work->texture = ModelTexture_PackPageClutCopy(Model_GetActiveSlotIndex(), 1, D_8013BDF4);
         work->elapsed = -config->delay;
         work->completed = 0;
         return 0;
     }
     config = work->config;
-    ot = func_80058F10();
+    ot = Graphics_GetDefaultOrderingTable();
     if (work->elapsed < 0) {
         PushMatrix();
         /* Native delay path passes this stack matrix without initializing it. */

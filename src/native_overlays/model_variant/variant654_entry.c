@@ -3,7 +3,7 @@
 #include "variant654_entry.h"
 #include "../../psyq/memory.h"
 #include "../../psyq/stdio.h"
-#include "../../game/screen_projection.h"
+#include "../../game/model_slot_support.h"
 
 /* Header 654's entry: bursts of textured quads fly out of the slot one column
  * at a time, or start together in front of it, and each column's first burst
@@ -265,7 +265,7 @@ s32 func_8013B004(u8 *context, s32 command)
             for (i = 0; i < work->rows; i++) {
                 if (work->bursts[i][j].active == 1) {
                     unit.flg = 0;
-                    unit.matrix = D_800FE168;
+                    unit.matrix = GsIDMATRIX;
                     n = (work->bursts[i][j].elapsed << 12) / work->bursts[i][j].duration;
                     setVector(&work->bursts[i][j].scale, n, n, n);
                     ScaleMatrix(&unit.matrix, &work->bursts[i][j].scale);
@@ -295,7 +295,7 @@ s32 func_8013B004(u8 *context, s32 command)
                         (PSXLONG *)&work->flat.x0, (PSXLONG *)&work->flat.x1,
                         (PSXLONG *)&work->flat.x2, (PSXLONG *)&work->flat.x3, &interpolation, &flag);
                     if (flag >= 0) {
-                        GsSortPoly(&work->flat, func_80058F10(), (u16)depth);
+                        GsSortPoly(&work->flat, Graphics_GetDefaultOrderingTable(), (u16)depth);
                     }
                     work->bursts[i][j].u += 32;
                     if (work->bursts[i][j].u >= 0xE0) {
@@ -322,7 +322,7 @@ s32 func_8013B004(u8 *context, s32 command)
             for (i = 0; i < work->ring_count; i++) {
                 if (work->rings[i][j].active == 1) {
                     unit.flg = 0;
-                    unit.matrix = D_800FE168;
+                    unit.matrix = GsIDMATRIX;
                     n = (work->rings[i][j].elapsed << 12) / work->rings[i][j].duration + 0x1000;
                     setVector(&work->rings[i][j].scale, n, n, n);
                     ScaleMatrix(&unit.matrix, &work->rings[i][j].scale);
@@ -358,7 +358,7 @@ s32 func_8013B004(u8 *context, s32 command)
                         (PSXLONG *)&work->flat.x0, (PSXLONG *)&work->flat.x1,
                         (PSXLONG *)&work->flat.x2, (PSXLONG *)&work->flat.x3, &interpolation, &flag);
                     if (flag >= 0) {
-                        GsSortPoly(&work->flat, func_80058F10(), (u16)depth);
+                        GsSortPoly(&work->flat, Graphics_GetDefaultOrderingTable(), (u16)depth);
                     }
                     work->rings[i][j].u += 32;
                     if (work->rings[i][j].u >= 0xE0) {
@@ -377,7 +377,7 @@ s32 func_8013B004(u8 *context, s32 command)
         for (i = 0; i < work->columns; i++) {
             if (work->spheres[i].active == 1) {
                 unit.flg = 0;
-                unit.matrix = D_800FE168;
+                unit.matrix = GsIDMATRIX;
                 n = (work->spheres[i].elapsed << 12) / work->spheres[i].duration;
                 setVector(&work->spheres[i].scale, n, n, n);
                 ScaleMatrix(&unit.matrix, &work->spheres[i].scale);
@@ -410,7 +410,7 @@ s32 func_8013B004(u8 *context, s32 command)
                         RotTransPers(&work->grid[k][j], (PSXLONG *)&work->line.x0, &interpolation, &flag);
                         depth = RotTransPers(&work->grid[k][j], (PSXLONG *)&work->line.x1, &interpolation, &flag);
                         if (flag >= 0) {
-                            GsSortGLine(&work->line, func_80058F10(), (u16)depth);
+                            GsSortGLine(&work->line, Graphics_GetDefaultOrderingTable(), (u16)depth);
                         }
                     }
                 }

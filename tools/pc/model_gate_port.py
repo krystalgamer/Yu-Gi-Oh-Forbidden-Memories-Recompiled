@@ -49,7 +49,7 @@ shape 433 has two of header 450's). The layouts of a shape's images must name
 the same files, but for rule 7, or the shape is refused.
 
 The resident functions the C calls by a name the port spells otherwise
-(upstream's Model_CopySlotPosition is the port's Model_CopySlotU16Values,
+(upstream's Model_CopySlotPosition is the port's Model_CopySlotPosition,
 0x80058FB0) are found from upstream's symbol files by address and written to
 config/pc/model_gate_names.txt, which the build reads as more names of those
 addresses (build_game32.py's aliases)."""

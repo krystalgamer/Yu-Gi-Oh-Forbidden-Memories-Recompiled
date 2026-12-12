@@ -229,7 +229,7 @@ s32 func_8013B004(u8 *context, s32 command)
                 work->shards[i][0].active = 1;
                 PushMatrix();
                 offset = work->shards[i][0].offset;
-                m = D_800FE168;
+                m = GsIDMATRIX;
                 RotMatrixY(work->slot << 11, &m);
                 ApplyMatrixLV(&m, &offset, &work->shards[i][0].position);
                 /* Adding 0 to vx leaves the original's dead load of it. */
@@ -248,7 +248,7 @@ s32 func_8013B004(u8 *context, s32 command)
                 work->shards[i][0].active = 1;
                 PushMatrix();
                 offset = work->shards[i][0].offset;
-                m = D_800FE168;
+                m = GsIDMATRIX;
                 RotMatrixY(work->slot << 11, &m);
                 ApplyMatrixLV(&m, &offset, &work->shards[i][0].position);
                 applyVector(&work->shards[i][0].position, 0, -300, work->direction * 450, +=);
@@ -282,7 +282,7 @@ s32 func_8013B004(u8 *context, s32 command)
             for (j = 0; j < work->shard_count; j++) {
                 PushMatrix();
                 offset = work->shards[j][i].offset;
-                m = D_800FE168;
+                m = GsIDMATRIX;
                 RotMatrixZ(work->rings[i].rotation.vz, &m);
                 RotMatrixX(work->rings[i].rotation.vx, &m);
                 RotMatrixY(work->rings[i].rotation.vy, &m);
@@ -312,7 +312,7 @@ s32 func_8013B004(u8 *context, s32 command)
             for (j = 0; j < work->shard_count; j++) {
                 PushMatrix();
                 offset = work->shards[j][i].offset;
-                m = D_800FE168;
+                m = GsIDMATRIX;
                 RotMatrixZ(work->rings[i].rotation.vz, &m);
                 RotMatrixX(work->rings[i].rotation.vx, &m);
                 RotMatrixY(work->rings[i].rotation.vy, &m);
@@ -343,7 +343,7 @@ s32 func_8013B004(u8 *context, s32 command)
             for (j = 0; j < work->shard_count; j++) {
                 PushMatrix();
                 offset = work->shards[j][i].offset;
-                m = D_800FE168;
+                m = GsIDMATRIX;
                 RotMatrixZ(work->rings[i].rotation.vz, &m);
                 RotMatrixX(work->rings[i].rotation.vx, &m);
                 RotMatrixY(work->rings[i].rotation.vy, &m);
@@ -373,7 +373,7 @@ s32 func_8013B004(u8 *context, s32 command)
             for (j = 0; j < work->shard_count; j++) {
                 PushMatrix();
                 offset = work->shards[j][i].offset;
-                m = D_800FE168;
+                m = GsIDMATRIX;
                 RotMatrixZ(work->rings[i].rotation.vz, &m);
                 RotMatrixX(work->rings[i].rotation.vx, &m);
                 RotMatrixY(work->rings[i].rotation.vy, &m);
@@ -404,7 +404,7 @@ s32 func_8013B004(u8 *context, s32 command)
             for (j = 0; j < work->shard_count; j++) {
                 PushMatrix();
                 offset = work->shards[j][i].offset;
-                m = D_800FE168;
+                m = GsIDMATRIX;
                 RotMatrixZ(work->rings[i].rotation.vz, &m);
                 RotMatrixX(work->rings[i].rotation.vx, &m);
                 RotMatrixY(work->rings[i].rotation.vy, &m);
@@ -435,7 +435,7 @@ s32 func_8013B004(u8 *context, s32 command)
             for (j = 0; j < work->shard_count; j++) {
                 PushMatrix();
                 offset = work->shards[j][i].offset;
-                m = D_800FE168;
+                m = GsIDMATRIX;
                 RotMatrixZ(work->rings[i].rotation.vz, &m);
                 RotMatrixX(work->rings[i].rotation.vx, &m);
                 RotMatrixY(work->rings[i].rotation.vy, &m);
@@ -466,7 +466,7 @@ s32 func_8013B004(u8 *context, s32 command)
             for (j = 0; j < work->shard_count; j++) {
                 PushMatrix();
                 offset = work->shards[j][i].offset;
-                m = D_800FE168;
+                m = GsIDMATRIX;
                 RotMatrixZ(work->rings[i].rotation.vz, &m);
                 RotMatrixX(work->rings[i].rotation.vx, &m);
                 RotMatrixY(work->rings[i].rotation.vy, &m);
@@ -498,7 +498,7 @@ s32 func_8013B004(u8 *context, s32 command)
             for (j = 0; j < work->shard_count; j++) {
                 PushMatrix();
                 offset = work->shards[j][i].offset;
-                m = D_800FE168;
+                m = GsIDMATRIX;
                 RotMatrixZ(work->rings[i].rotation.vz, &m);
                 RotMatrixX(work->rings[i].rotation.vx, &m);
                 RotMatrixY(work->rings[i].rotation.vy, &m);
@@ -518,7 +518,7 @@ s32 func_8013B004(u8 *context, s32 command)
     for (i = 0; i < work->ring_count; i++) {
         if (work->rings[i].active == 1) {
             unit.flg = 0;
-            unit.matrix = D_800FE168;
+            unit.matrix = GsIDMATRIX;
             if (work->rings[i].elapsed < work->rings[i].duration / 4) {
                 value = (work->rings[i].elapsed << 14) / work->rings[i].duration;
             } else {
@@ -596,7 +596,7 @@ s32 func_8013B004(u8 *context, s32 command)
                         (PSXLONG *)&work->strip.x2, (PSXLONG *)&work->strip.x3,
                         &interpolation, &flag);
                     if (flag >= 0) {
-                        GsSortPoly(&work->strip, func_80058F10(), (u16)depth);
+                        GsSortPoly(&work->strip, Graphics_GetDefaultOrderingTable(), (u16)depth);
                     }
                 }
             }
@@ -611,7 +611,7 @@ s32 func_8013B004(u8 *context, s32 command)
     for (i = 0; i < work->ring_count; i++) {
         if (work->bands[i].active == 1) {
             unit.flg = 0;
-            unit.matrix = D_800FE168;
+            unit.matrix = GsIDMATRIX;
             /* An if/else, not a preset, keeps the order of the hoisted &unit
              * and &unit.matrix spill slots. */
             if (work->bands[i].elapsed < work->bands[i].duration / 2) {
@@ -699,7 +699,7 @@ s32 func_8013B004(u8 *context, s32 command)
                         (PSXLONG *)&work->strip.x2, (PSXLONG *)&work->strip.x3,
                         &interpolation, &flag);
                     if (flag >= 0) {
-                        GsSortPoly(&work->strip, func_80058F10(), (u16)depth);
+                        GsSortPoly(&work->strip, Graphics_GetDefaultOrderingTable(), (u16)depth);
                     }
                 }
             }
@@ -715,7 +715,7 @@ s32 func_8013B004(u8 *context, s32 command)
     for (i = 0; i < work->ring_count; i++) {
         if (work->caps[i].active == 1) {
             unit.flg = 0;
-            unit.matrix = D_800FE168;
+            unit.matrix = GsIDMATRIX;
             if (work->caps[i].elapsed < work->caps[i].duration / 4) {
                 value = (work->caps[i].elapsed << 14) / work->caps[i].duration;
             } else {
@@ -772,7 +772,7 @@ s32 func_8013B004(u8 *context, s32 command)
                         (PSXLONG *)&work->strip.x2, (PSXLONG *)&work->strip.x3,
                         &interpolation, &flag);
                     if (flag >= 0) {
-                        GsSortPoly(&work->strip, func_80058F10(), (u16)depth);
+                        GsSortPoly(&work->strip, Graphics_GetDefaultOrderingTable(), (u16)depth);
                     }
                 }
             }
@@ -788,7 +788,7 @@ s32 func_8013B004(u8 *context, s32 command)
         for (i = 0; i < work->shard_count; i++) {
             if (work->shards[i][j].active == 1) {
                 unit.flg = 0;
-                unit.matrix = D_800FE168;
+                unit.matrix = GsIDMATRIX;
                 if (work->shards[i][j].elapsed < work->shards[i][j].duration / 4) {
                     value = (work->shards[i][j].elapsed << 14) / work->shards[i][j].duration;
                 } else {
@@ -827,7 +827,7 @@ s32 func_8013B004(u8 *context, s32 command)
                     (PSXLONG *)&work->sprite.x2, (PSXLONG *)&work->sprite.x3,
                     &interpolation, &flag);
                 if (flag >= 0) {
-                    GsSortPoly(&work->sprite, func_80058F10(), (u16)depth);
+                    GsSortPoly(&work->sprite, Graphics_GetDefaultOrderingTable(), (u16)depth);
                 }
                 work->shards[i][j].u += 32;
                 if (work->shards[i][j].u >= 225) {

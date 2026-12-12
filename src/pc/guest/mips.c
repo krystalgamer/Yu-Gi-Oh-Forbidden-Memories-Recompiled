@@ -84,7 +84,7 @@ static void s16(uint32_t a, uint16_t v) { *(uint16_t *)AT(a) = v; }
 static void s8(uint32_t a, uint8_t v) { *(uint8_t *)AT(a) = v; }
 
 /* The bank at 0x80180000 holds the natively linked main-menu overlay, but
- * the credits (func_800507D0) load 16 SU sectors of MIPS there and call
+ * the credits (Model_UpdateCreditsPresentation) load 16 SU sectors of MIPS there and call
  * into them: interpret that region whenever no native module is resident. */
 static int native_module_resident_at(uint32_t bank)
 {

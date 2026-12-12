@@ -1,5 +1,5 @@
 #include "../../types.h"
-#include "../../game/model_graphics_state.h"
+#include "../../game/model_slot_getters.h"
 
 #define MODEL_VARIANT443_CLUT_X 512
 #define MODEL_VARIANT426_ENTRY_PAIRED_SCREEN

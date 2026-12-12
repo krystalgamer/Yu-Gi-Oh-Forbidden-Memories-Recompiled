@@ -21,7 +21,7 @@ void func_8013BDB4(u8 *context)
     s32 depth;
     u8 r0, g0, b0, r1, g1, b1;
 
-    ot = func_80058F10();
+    ot = Graphics_GetDefaultOrderingTable();
     GsGetActiveBuff();
     ratan2(state->direction_b[2], state->direction_b[0]);
     ratan2(state->direction_b[1], state->direction_b[0]);
@@ -89,7 +89,7 @@ void func_8013BDB4(u8 *context)
                     setRGB3(quad, tube->colors[k+1].r, tube->colors[k+1].g, tube->colors[k+1].b);
                 }
                 if (depth >= 0 && flag >= 0) {
-                    func_8005B260((u32 *)quad, ot, (u16)depth, 1);
+                    Graphics_SubmitDrawModePacket((u32 *)quad, ot, (u16)depth, 1);
                 }
             }
         }

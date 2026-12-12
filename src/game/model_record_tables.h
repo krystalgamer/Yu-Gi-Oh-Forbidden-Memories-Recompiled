@@ -7,18 +7,18 @@
 /* The display-object stream handler table, the 0xB2-byte model record
    table and the corner table, declared here so the source that defines
    them and the three that read them cannot drift apart. */
-extern s32 (*TRANSLATED_G32 D_80090FEC[])(DisplayObjectStreamState *, const u8 *);
-extern u8 D_80091008[];
-extern u16 D_800914E8[];
+struct DisplayObject;
+extern s32 (*TRANSLATED_G32 gDisplayObjectStream_apfnCommandHandlers[])(struct DisplayObject *, const u8 *);
+extern u8 gModel_abBackgroundRecords[];
 
-/* How func_800540B4 reads D_800914E8: eight x/z direction pairs in Q12, one
-   per 45 degrees, which are the rim points of the ground shadow fan. The
-   definition stays sixteen halfwords; the reader indexes it through this
-   view so loop.c turns the index into retail's walking pointer. */
+/* gModel_aShadowFanSteps: eight x/z direction pairs in Q12, one per 45
+   degrees, which are the rim points of Model_DrawSlot's ground shadow fan. */
 typedef struct {
     s16 x;
     s16 z;
 } ModelShadowFanStep;
+
+extern ModelShadowFanStep gModel_aShadowFanSteps[];
 
 typedef char ModelShadowFanStep_size_must_be_4[
     sizeof(ModelShadowFanStep) == 4 ? 1 : -1

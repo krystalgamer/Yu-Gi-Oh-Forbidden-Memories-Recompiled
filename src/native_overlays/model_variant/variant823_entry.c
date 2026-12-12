@@ -91,7 +91,7 @@ s32 func_8013B004(u8 *context, s32 command)
         return 0;
     }
 
-    ot = func_80058F10();
+    ot = Graphics_GetDefaultOrderingTable();
     step = Model_GetFrameStep();
     Model_SetFrameStepOverride(1);
     if (work->elapsed < work->config->start) {
@@ -123,7 +123,7 @@ s32 func_8013B004(u8 *context, s32 command)
 
     PushMatrix();
     light = *(MATRIX *)Model_GetLightSourceMatrix();
-    Model_CopySlotPosition(slot ^ 1, (u16 *)&target);
+    Model_CopySlotPosition(slot ^ 1, (SVECTOR *)&target);
     if (work->elapsed <= work->config->end && work->count < 36) {
         GsGetLwUnit(Model_GetSlotDataEntry(Model_GetActiveSlotIndex(), work->config->part), &m);
         setVector(&pos, m.t[0], m.t[1], m.t[2]);

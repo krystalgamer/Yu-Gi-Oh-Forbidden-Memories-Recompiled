@@ -1,7 +1,7 @@
 #include "../model_gate_names.h"
 #include "../../types.h"
 #include "variant828_entry.h"
-#include "../../game/screen_projection.h"
+#include "../../game/model_slot_support.h"
 
 /* Header 828's entry: one of three camera sequences, picked at random, follows
  * the slot while a fan of light rays opens in front of it and fades, sparks
@@ -72,7 +72,7 @@ s32 func_8013B004(u8 *context, s32 command)
         work->spark_count = 0;
         return 0;
     }
-    ot = func_80058F10();
+    ot = Graphics_GetDefaultOrderingTable();
     step = Model_GetFrameStep();
     Model_SetFrameStepOverride(1);
     if (work->camera == 0) {

@@ -1,0 +1,64 @@
+#ifndef MEMORIES_DECOMP_MODEL_VARIANT636_ENTRY_H
+#define MEMORIES_DECOMP_MODEL_VARIANT636_ENTRY_H
+
+#include "../../types.h"
+#include "model_variant.h"
+#include "../../game/model_slot_getters.h"
+#include "../../game/model_slot_support.h"
+#include "../../game/model_texture_upload.h"
+#include "../../game/model_update_view_metrics.h"
+#include "../../game/camera_view.h"
+#include "../../psyq/libhmd.h"
+#include "../../psyq/sdk_internal.h"
+#include "../../psyq/string.h"
+
+/* One 0xC-byte flight path of a streak: the forward reach, the frame of
+ * the apex, then two sideways and two vertical arc factors. */
+typedef struct {
+    u16 reach, apex;
+    s16 rise_scale, rise_divisor;
+    s16 side_scale, side_divisor;
+} Model636Path;
+
+/* One 0x50-byte effect part placed through its own coordinate unit. */
+typedef struct {
+    ModelVariantElementHead head;
+    /* Set once a streak has landed; the ring count of a dome. */
+    u16 stage;
+    u16 unknown_12;
+    ModelVariantElementTransform xform;
+    /* A streak's launch point; a sprite's drift over its lifetime. */
+    VECTOR target;
+} Model636Part;
+
+typedef struct {
+    ModelVariantEntryHead head;
+    s16 delay;
+    u16 radius, height;
+    u16 tpage, unknown_10[2];
+    u16 clut, unknown_16[3];
+    GsGLINE line;
+    POLY_FT4 sprite;
+    /* The last 17 positions of each streak, newest first. */
+    SVECTOR trail[17][8];
+    /* Eight meridians of nine points of a dome. */
+    SVECTOR dome[8][9];
+    SVECTOR corners[4];
+    /* Three launch cursors, then the finish flag at flags[4]. */
+    u8 flags[5];
+    u8 rows, cols, unknown_6FF;
+    Model636Path paths[8];
+    Model636Part streaks[8];
+    Model636Part domes[8];
+    Model636Part sprites[16][8];
+} Model636State;
+
+extern MATRIX GsIDMATRIX;
+extern GsIMAGE gModelVariant636_Image;
+/* One 0xC-byte command row: the start delay, the arc radius and the sprite
+ * half-size, then the streak and the sprite colours. */
+extern ModelVariantTwoColorCommand gModelVariant636_aConfigs[];
+
+s32 ModelVariant636_HandleRequest(Model636State *context, s32 command);
+
+#endif

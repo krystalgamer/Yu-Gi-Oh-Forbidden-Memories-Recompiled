@@ -11,21 +11,22 @@
 #include "game/model.h"
 #define MODEL_SLOT_SETUP_EXPLICIT_TRANSFER_ARGS
 #include "game/model_slot_setup.h"
+#include "game/model_slot_control.h"
 #include <stdint.h>
 #include <string.h>
 
-extern s32 D_800FE240;   /* GsSetWorkBase's cursor */
-extern u8 D_8009AFA2;    /* the frame's half of the packet buffers */
+extern s32 gGraphics_pPacketWorkCursor;   /* GsSetWorkBase's cursor */
+extern u8 gGraphics_bPacketBufferIndex;    /* the frame's half of the packet buffers */
 
 #define ARENAS 3                          /* slot 0's, slot 1's, the check's */
 #define PACKETS(slot) (0x80100000u + (unsigned)(slot) * 0x40000u)
 #define PACKET_AREA 0x35000u              /* the record's model data and what follows it */
 #define HALF (PACKET_AREA / 2)
-#define WORK_PARTS (MODEL_SLOT_PART_COUNT * 0x14)   /* func_80056828's phase 4, at most */
+#define WORK_PARTS (MODEL_SLOT_PART_COUNT * 0x14)   /* Model_AdvanceSlotLoad's phase 4, at most */
 /* A model's own texture pages: its slot samples texture bank 17 or 18
  * (soft_gpu.h; not 16, which a stray bit 10 alone would name), which holds
  * the slot's VRAM block (256x256 halfwords at slot * 256, 256), its palette
- * rows and the pages. A page is 64x256 halfwords where func_8004D134 puts
+ * rows and the pages. A page is 64x256 halfwords where tent_Model_RebaseTexturedPrimitives puts
  * the page its polygons were authored on: column - 10 + slot * 4. The disc's
  * models use authored columns 10-13 of the lower row; a model's pages are,
  * in order, 14 and 15 of the lower row, then 10 to 15 of the upper. */
@@ -34,7 +35,7 @@ extern u8 D_8009AFA2;    /* the frame's half of the packet buffers */
 #define PAGE_H 256
 static const unsigned char page_places[][2] = {{14, 1}, {15, 1}, {10, 0}, {11, 0}, {12, 0}, {13, 0}, {14, 0}, {15, 0}};
 
-/* What func_8004CB0C counted of the model each arena holds, for the cursor
+/* What Model_InitSlot counted of the model each arena holds, for the cursor
  * of the half each slot draws into. */
 static struct {
     s32 packets[ARENAS], normals[ARENAS];
@@ -64,7 +65,7 @@ static int slot_arena(int index)
 {
     int k;
     if (index < 0 || index >= 2) return -1;
-    k = arena_of((const void *)(uintptr_t)D_800F2C40[index].field_DE0);
+    k = arena_of((const void *)(uintptr_t)gModel_aSlots[index].animation_snapshot_buffer);
     return k < 2 ? k : -1;
 }
 
@@ -73,7 +74,7 @@ static void begin_frame(int k)
 {
     if (!begun[k]) {
         begun[k] = 1;
-        cursor[k] = (s32)(PACKETS(k) + D_8009AFA2 * HALF);
+        cursor[k] = (s32)(PACKETS(k) + gGraphics_bPacketBufferIndex * HALF);
         refused_draw[k] = 0;
     }
 }
@@ -83,7 +84,7 @@ void BattleModels_BeginFrame(void) { begun[0] = begun[1] = 0; }
 static s32 room(int k)
 {
     begin_frame(k);
-    return (s32)(PACKETS(k) + D_8009AFA2 * HALF + HALF) - cursor[k];
+    return (s32)(PACKETS(k) + gGraphics_bPacketBufferIndex * HALF + HALF) - cursor[k];
 }
 
 void BattleModels_Parsed(const void *hmd, int packet_bytes, int normals)
@@ -222,14 +223,14 @@ int BattleModels_Check(int slot)
                       "it fights as its base", slot, hmd_size);
         return 0;
     }
-    /* func_8004CB0C takes 60 units and drops the rest, as a byte. */
+    /* Model_InitSlot takes 60 units and drops the rest, as a byte. */
     units = *(u32 *)(check + 0xC);
     if (units > 0x3C) {
         LOG(LOG_MODS, "battle slot %d: a bigger model has %u units (60 at most); it fights as its base", slot,
             units);
         return 0;
     }
-    p = &D_800F2C40[slot];
+    p = &gModel_aSlots[slot];
     keep = *p;
     too_many_parts = 0;
     parsed.packets[2] = parsed.normals[2] = 0;
@@ -237,13 +238,13 @@ int BattleModels_Check(int slot)
     refused_page = -1;
     refused_image = 0;
     checking = slot;
-    func_8004CB0C(slot, check, hmd_size, -1);
+    Model_InitSlot(slot, check, hmd_size, -1);
     checking = -1;
-    parts = p->field_E1B;
+    parts = p->animation_sequence_count;
     /* Its work area, from its type-2 unit on, must be in the arena: the
        slot's draws are told from others' by it (slot_arena). */
-    inside = (uintptr_t)p->field_DE0 >= (uintptr_t)check && (uintptr_t)p->field_DE0 - (uintptr_t)check < size;
-    work = inside ? (s32)((uintptr_t)p->field_DE0 - (uintptr_t)check) + WORK_PARTS + parsed.normals[2] * 4 : -1;
+    inside = (uintptr_t)p->animation_snapshot_buffer >= (uintptr_t)check && (uintptr_t)p->animation_snapshot_buffer - (uintptr_t)check < size;
+    work = inside ? (s32)((uintptr_t)p->animation_snapshot_buffer - (uintptr_t)check) + WORK_PARTS + parsed.normals[2] * 4 : -1;
     *p = keep;
     if (refused_page >= 0x100)
         LOG(LOG_MODS, "battle slot %d: a bigger model's polygons name a texture bank of their own in their page "
@@ -282,8 +283,8 @@ int BattleModels_BeginSort(int index, s32 *saved)
         refused_draw[k] = 1;
         return -1;
     }
-    *saved = D_800FE240;
-    D_800FE240 = cursor[k];
+    *saved = gGraphics_pPacketWorkCursor;
+    gGraphics_pPacketWorkCursor = cursor[k];
     return k + 1;
 }
 
@@ -291,13 +292,13 @@ void BattleModels_EndSort(int begun, s32 saved)
 {
     int k = begun - 1;
     if (begun <= 0) return;
-    textures(k, cursor[k], D_800FE240);
-    if (!drawn[k] && D_800FE240 > cursor[k]) {   /* once a load, when it is first seen */
-        LOG(LOG_MODS, "battle slot %d: %d bytes of packets drawn in its own RAM", k, D_800FE240 - cursor[k]);
+    textures(k, cursor[k], gGraphics_pPacketWorkCursor);
+    if (!drawn[k] && gGraphics_pPacketWorkCursor > cursor[k]) {   /* once a load, when it is first seen */
+        LOG(LOG_MODS, "battle slot %d: %d bytes of packets drawn in its own RAM", k, gGraphics_pPacketWorkCursor - cursor[k]);
         drawn[k] = 1;
     }
-    cursor[k] = D_800FE240;
-    D_800FE240 = saved;
+    cursor[k] = gGraphics_pPacketWorkCursor;
+    gGraphics_pPacketWorkCursor = saved;
 }
 
 int BattleModels_Insufficient(int index, int type)

@@ -158,7 +158,7 @@ s32 func_8013B004(u8 *context, s32 command)
 #endif
     } else {
         config = work->config;
-        ot = func_80058F10();
+        ot = Graphics_GetDefaultOrderingTable();
         PushMatrix();
         base = *(MATRIX *)Model_GetLightSourceMatrix();
         SetPolyFT4(&quad);
@@ -547,7 +547,7 @@ s32 func_8013B004(u8 *context, s32 command)
         setRGB0(&quad, config->spark_colour[0], config->spark_colour[1], config->spark_colour[2]);
         setVector(&scale, 4096, 4096, 4096);
         setVector(&rotation, 0, 0, 0);
-        Model_CopySlotPosition(Model_GetActiveSlotIndex() ^ 1, (u16 *)&origin);
+        Model_CopySlotPosition(Model_GetActiveSlotIndex() ^ 1, (SVECTOR *)&origin);
         origin.vy = -350;
         vertex = work->burst;
         for (i = 0; i < 48; i++) {

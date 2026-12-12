@@ -1,13 +1,13 @@
 /* Card Name Color - API 4 mod
  *
  * Card names and card descriptions are built by the same text box. The
- * F8 text command handled by func_80037DA4 distinguishes them:
+ * F8 text command handled by Text_ExpandSelectedCardInfo distinguishes them:
  *
  *   bit 0x20 = card name
  *   bit 0x40 = card description
  *
- * Hooking func_80039A14() is too late: by then the name and description share
- * the same field_54 colour. This hooks func_80037DA4(), changes field_54 only
+ * Hooking TextBox_BuildBlocking() is too late: by then the name and description share
+ * the same field_54 colour. This hooks Text_ExpandSelectedCardInfo(), changes field_54 only
  * after a name command, and restores the colour that was in effect before the
  * name when the following description command is encountered.
  *
@@ -47,10 +47,10 @@
 #include "types.h"
 #include "psyq/libgte.h"
 #include "psyq/libgpu.h"
-#include "game/duel_effect.h"
-#include "game/duel_effect_command.h"
-#include "game/duel_effect_init_entry.h"
-#include "game/text_box_lifecycle.h"
+#include "game/duel_effect_states.h"
+#include "game/duel_effect_text.h"
+#include "game/main_mode_runners.h"
+#include "game/library_graphics.h"
 #include "pc/mods/modapi.h"
 
 #include <ctype.h>
@@ -160,12 +160,12 @@ typedef struct {
 static SavedNameColor saved_colors[TRACKED_BOXES];
 
 /*
- * The core card_text_colors system now runs inside func_80037DA4().
+ * The core card_text_colors system now runs inside Text_ExpandSelectedCardInfo().
  *
  * Our hook deliberately wraps that implementation:
  *
  *   1. restore our previous name override
- *   2. call the game's original func_80037DA4()
+ *   2. call the game's original Text_ExpandSelectedCardInfo()
  *      - CardTextColors_Restore() runs there
  *      - CardTextColors_Apply() applies manifest colours
  *   3. for a card-name command, save whatever colour the core selected
@@ -820,7 +820,7 @@ static void remember_name_color(DuelEffectChannel *object)
         if (!saved_colors[i].active) {
             saved_colors[i].guest_offset = (u32)(uintptr_t)object - 0x80000000u;
             saved_colors[i].override_color = card_color[gDuel_wSelectedCardID];
-            saved_colors[i].saved_color = object->field_54;
+            saved_colors[i].saved_color = object->color_index;
             saved_colors[i].active = 1;
             return;
         }
@@ -832,8 +832,8 @@ static void restore_name_color(DuelEffectChannel *object)
     SavedNameColor *slot = find_saved_color(object);
     if (slot == NULL)
         return;
-    if (object->field_54 == slot->override_color)
-        object->field_54 = slot->saved_color;
+    if (object->color_index == slot->override_color)
+        object->color_index = slot->saved_color;
     slot->active = 0;
     slot->guest_offset = 0;
 }
@@ -857,13 +857,13 @@ static void ensure_config(void);
 
 static void process_text_command(DuelEffectChannel *object)
 {
-    TextStreamOwner *owner = (TextStreamOwner *)object;
+    DuelEffectChannel *owner = object;
     u8 *current;
     u8 command;
     s16 id;
     void (*original)(DuelEffectChannel *);
 
-    current = owner->streams[(s8)object->stream_58];
+    current = owner->streams[(s8)object->stream_index];
     command = *current;
 
     original = (void (*)(DuelEffectChannel *))original_func_80037DA4;
@@ -881,7 +881,7 @@ static void process_text_command(DuelEffectChannel *object)
             if (!ramps_done)
                 upload_ramps();
             remember_name_color(object);
-            if (find_saved_color(object)) object->field_54 = card_color[id];
+            if (find_saved_color(object)) object->color_index = card_color[id];
         }
     } else if ((command & 0x40) != 0) {
         /* The same box is switching to the description: put back whatever
@@ -979,9 +979,9 @@ static int tier_score(int duelist, int pool, int weight)
  * reflected -- the same call the game's own drop picker makes. Its array is
  * indexed by card id; the disc's row is indexed by id - 1.
  *
- * Main_Loop dispatches on the low five bits of D_8009B26C (main_modes.c), so
+ * Main_Loop dispatches on the low five bits of gMain_bActiveModeState (main_modes.c), so
  * the Library is the running screen exactly while those bits are
- * MAIN_MODE_LIBRARY and the 0x40 "already entered" bit is set. D_800EA1E8's
+ * MAIN_MODE_LIBRARY and the 0x40 "already entered" bit is set. gLibrary_State's
  * low nibble is then the screen's own state, and 1 is the card grid. Both are
  * read directly, so nothing depends on how often a callback happens to run:
  * mod->frame is called from GsDrawOt -- once per draw list, not once per game
@@ -1001,15 +1001,14 @@ enum { TABLES_POOL_DECK, TABLES_POOL_POW };
 #define MAIN_MODE_LIBRARY 4
 #define MAIN_MODE_MASK    0x1F
 #define MAIN_MODE_ENTERED 0x40
-#define LIBRARY_GRID      1        /* func_8002BAB4's state for the card grid */
+#define LIBRARY_GRID      1        /* Library_UpdateScreen's state for the card grid */
 
 const unsigned short *Tables_PoolFor(int duelist, int pool,
                                      const unsigned short *retail);
-extern u8 D_8009B26C[];
-extern u8 D_800EA1E8[];
-void func_8002BAB4(void);
+
+void Library_UpdateScreen(void);
 s32 Library_GetGridCursorCardId(u8 *state);
-/* Bit 0x80 is whether the grid draws the card's cell at all (func_80029EC4),
+/* Bit 0x80 is whether the grid draws the card's cell at all (Library_DrawCardGrid),
  * which is the same test the screen makes before it will open one. */
 unsigned int Library_GetCardFlags(unsigned char *base, int index);
 /* The port's menu bar, which the overlay canvas includes. */
@@ -1159,7 +1158,7 @@ static void build_rows(int id)
  * so the panel cannot outlive the screen or blink out under one. */
 static int cursor_card(void)
 {
-    const unsigned mode = D_8009B26C[0];
+    const unsigned mode = gMain_bActiveModeState;
     int id;
 
     if (!opt_drops)
@@ -1167,14 +1166,14 @@ static int cursor_card(void)
     if ((mode & MAIN_MODE_MASK) != MAIN_MODE_LIBRARY ||
         (mode & MAIN_MODE_ENTERED) == 0)
         return 0;
-    if ((D_800EA1E8[0] & 0xF) != LIBRARY_GRID)
+    if ((((u8 *)&gLibrary_State)[0] & 0xF) != LIBRARY_GRID)
         return 0;
-    id = (int)Library_GetGridCursorCardId(D_800EA1E8);
+    id = (int)Library_GetGridCursorCardId((u8 *)&gLibrary_State);
     if (id < 1 || id > gCard_nCount)
         return 0;
     /* Nothing is said about a card the Library itself does not show yet: the
      * panel would be telling the player what is in a cell they cannot see. */
-    if ((Library_GetCardFlags(D_800EA1E8, id) & 0x80) == 0)
+    if ((Library_GetCardFlags((unsigned char *)&gLibrary_State, id) & 0x80) == 0)
         return 0;
     return id;
 }
@@ -1462,10 +1461,10 @@ int YamyiColors_Init(const MemoriesModHost *from, MemoriesMod *mod)
     memset(saved_colors, 0, sizeof saved_colors);
     if (!host->register_state(host, saved_colors, sizeof saved_colors, 1)) return 0;
 
-    token = host->hook(host, (void *)func_80037DA4,
+    token = host->hook(host, (void *)Text_ExpandSelectedCardInfo,
                        (void *)process_text_command, &original_func_80037DA4);
     if (!token) {
-        host->log(host, "card-name-color: failed to hook func_80037DA4");
+        host->log(host, "card-name-color: failed to hook Text_ExpandSelectedCardInfo");
         return 0;
     }
 
@@ -1473,7 +1472,7 @@ int YamyiColors_Init(const MemoriesModHost *from, MemoriesMod *mod)
         !host->hook(host, (void *)TextBox_Destroy, (void *)destroy_box, &original_destroy)) return 0;
 
     /* A package requires all its advertised features to load. */
-    if (host->hook(host, (void *)func_8002BAB4, (void *)library_frame,
+    if (host->hook(host, (void *)Library_UpdateScreen, (void *)library_frame,
                    &orig_dispatch) == 0)
         return 0;
 

@@ -20,7 +20,7 @@ void func_8013B93C(u8 *context)
     s32 depth;
     SVECTOR *point;
 
-    ot = func_80058F10();
+    ot = Graphics_GetDefaultOrderingTable();
     unused = ratan2(work->view_delta.vz, work->view_delta.vx);
     unused = ratan2(work->view_delta.vy, work->view_delta.vx);
     quad = &work->quad;
@@ -103,7 +103,7 @@ void func_8013B93C(u8 *context)
                 quad->g3 = mesh->colors[k + 1].g;
                 quad->b3 = mesh->colors[k + 1].b;
                 if (depth >= 0 && flag >= 0) {
-                    func_8005B260((u32 *)quad, ot, depth & 0xFFFF, 1);
+                    Graphics_SubmitDrawModePacket((u32 *)quad, ot, depth & 0xFFFF, 1);
                 }
             }
         }

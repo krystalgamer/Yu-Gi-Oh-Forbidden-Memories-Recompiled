@@ -3,7 +3,7 @@
 #include "variant634_entry.h"
 #include "../../psyq/memory.h"
 #include "../../psyq/stdio.h"
-#include "../../game/screen_projection.h"
+#include "../../game/model_slot_support.h"
 
 /* Header 634's entry: tilted rings of gouraud bands open one a frame in front
  * of the slot and grow, while a cluster of sparks flashes through four frames
@@ -184,7 +184,7 @@ s32 func_8013B004(u8 *context, s32 command)
         for (i = 0; i < work->ring_count; i++) {
             if (work->rings[i].active == 1) {
                 unit.flg = 0;
-                unit.matrix = D_800FE168;
+                unit.matrix = GsIDMATRIX;
                 ScaleMatrix(&unit.matrix, &work->rings[i].scale);
                 RotMatrixY(work->rings[i].rotation.vy, &unit.matrix);
                 RotMatrixZ(work->rings[i].rotation.vz, &unit.matrix);
@@ -231,7 +231,7 @@ s32 func_8013B004(u8 *context, s32 command)
                         (PSXLONG *)&work->quad.x2, (PSXLONG *)&work->quad.x3,
                         &interpolation, &flag);
                     if (flag >= 0) {
-                        GsSortPoly(&work->quad, func_80058F10(), (u16)depth);
+                        GsSortPoly(&work->quad, Graphics_GetDefaultOrderingTable(), (u16)depth);
                     }
                 }
                 work->rings[i].elapsed += step;
@@ -245,7 +245,7 @@ s32 func_8013B004(u8 *context, s32 command)
         for (i = 0; i < work->spark_count; i++) {
             if (work->sparks[i].active == 1) {
                 unit.flg = 0;
-                unit.matrix = D_800FE168;
+                unit.matrix = GsIDMATRIX;
                 ScaleMatrix(&unit.matrix, &work->sparks[i].scale);
                 RotMatrixZ(work->sparks[i].rotation.vz, &unit.matrix);
                 RotMatrixX(work->sparks[i].rotation.vx
@@ -278,7 +278,7 @@ s32 func_8013B004(u8 *context, s32 command)
                     (PSXLONG *)&work->flat.x2, (PSXLONG *)&work->flat.x3,
                     &interpolation, &flag);
                 if (flag >= 0) {
-                    GsSortPoly(&work->flat, func_80058F10(), (u16)depth);
+                    GsSortPoly(&work->flat, Graphics_GetDefaultOrderingTable(), (u16)depth);
                 }
                 work->sparks[i].u += 32;
                 if (work->sparks[i].u == 128) {

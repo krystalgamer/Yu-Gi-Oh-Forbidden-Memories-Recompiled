@@ -1,11 +1,11 @@
 /* Browsing cards in the card viewer (card_browse.h).
  *
  * The viewer (DuelEffect_UpdateCardViewerState) opens by loading the card
- * into resource slot 3 (func_80029164 starts the disc read, whose callback
- * puts its art in VRAM), making the card's picture (func_800291E0) and a
+ * into resource slot 3 (CardPreview_RequestResourceTransfer starts the disc read, whose callback
+ * puts its art in VRAM), making the card's picture (CardPreview_CreateResourceObjects) and a
  * text box of its description, then sliding them in; while they slide it
  * waits for the read, then fades the card in, then shows it until Circle.
- * Closing lets the card go with func_80029528(3) and destroys the text box.
+ * Closing lets the card go with DuelEffect_ReleaseResourceObjects(3) and destroys the text box.
  *
  * Another card is shown the same way without the slides: the card and its
  * text box are let go as closing does, the opening's steps are taken again
@@ -31,14 +31,14 @@
  * browsing.
  *
  * Build Deck (mode 7): the active pane's list (build_deck_pane_input.c).
- * The pane is idle while the viewer is up (func_800339D0 only runs it when
+ * The pane is idle while the viewer is up (BuildDeck_UpdateExitConfirmation only runs it when
  * DuelEffect_UpdateState is).
  *
  * The pre-duel chest (mode 3, Main_RunDuel's own step 0, "which deck first"
  * before a campaign duel): Build Deck's own screen, reused in place
- * (main_run_duel.c calls the same func_800323F8 Build Deck does, so
+ * (main_run_duel.c calls the same BuildDeck_InitScreen Build Deck does, so
  * gBuildDeck_pState is the same list, and move_build_deck_cursor needs no
- * change) -- only while it is actually open and interactive, D_8009B26E ==
+ * change) -- only while it is actually open and interactive, gMain_bModeRunnerStep ==
  * 0x80 (deck_menu.c's own duel_chest()), never during the duel proper,
  * which reuses the same main mode but a different step. */
 #define GINPUT_PAD1_REPEAT_SIZED_VOLATILE /* both pads: [0] and [1] */
@@ -53,25 +53,19 @@
 #include "game/sound.h"
 #include "game/main_modes.h"
 #include "game/display_object.h"
-#include "game/display_object_core.h"
-#include "game/display_object_helpers.h"
-#include "game/display_object_interpolation.h"
-#include "game/duel_effect.h"
+#include "game/display_object_system.h"
+#include "game/duel_effect_states.h"
 #include "game/duel_card.h"
 #define DUEL_CARD_VIEWER_ADDRESS_ALIASES /* the viewer's card, background and text box */
 #include "game/duel_card_viewer.h"
-#include "game/duel_effect_resource_record.h"
-#include "game/duel_effect_resource_setup.h"
-#include "game/func_800291E0.h"
-#include "game/func_80029574.h"
+#include "game/duel_scene.h"
+#include "game/card_preview.h"
 #include "game/card_constants.h"
-#include "game/text_box_lifecycle.h"
-#include "game/text_box_runtime.h"
-#include "game/card_list_text_boxes.h"
-#include "game/build_deck_transition_state.h"
+#include "game/duel_effect_text.h"
+#include "game/build_deck.h"
 
-extern u8 D_8009B26C; /* main_mode_state.h: the active mode */
-extern u8 D_8009B26E; /* main_run_duel.c: Main_RunDuel's own step, 0x80 once its screen is up */
+extern u8 gMain_bActiveModeState; /* main_mode_state.h: the active mode */
+extern u8 gMain_bModeRunnerStep; /* main_run_duel.c: Main_RunDuel's own step, 0x80 once its screen is up */
 
 /* DuelEffect_UpdateCardViewerState's opening: the resource slot and where
  * its texture goes, where the card slides to (its slide-in's end), its
@@ -88,7 +82,7 @@ extern u8 D_8009B26E; /* main_run_duel.c: Main_RunDuel's own step, 0x80 once its
 #define VIEWER_TEXT_W 0xA8
 #define VIEWER_TEXT_H 0xC0
 #define VIEWER_TEXT_STYLE 0x15
-/* The viewer's state byte (D_8009B248): 0x40 while its pieces slide and it
+/* The viewer's state byte (gDuel_bEffectHandlerFlags): 0x40 while its pieces slide and it
  * waits for the card's read, 0x20 once the card has faded in, 0x10 while
  * closing. */
 #define VIEWER_WAITING 0x40
@@ -144,10 +138,10 @@ static u16 move_build_deck_cursor(int pad, int step)
         if (list->entries[row].flags == 0) continue;
         first = page_for(row, list->cursor, rows, BUILD_DECK_PAGE_ROWS);
         list->cursor = (s8)(row - first);
-        list->cursor_box->field_30.h.field_32 = list->cursor * BUILD_DECK_ROW_HEIGHT + BUILD_DECK_ROW_TOP;
+        list->cursor_box->xy.h.y = list->cursor * BUILD_DECK_ROW_HEIGHT + BUILD_DECK_ROW_TOP;
         if (first != list->first) {
             list->first = list->first_target = (s16)first;
-            func_80031E04(list, BUILD_DECK_PAGE_ROWS);
+            CardList_CreateSlotTextBoxes(list, BUILD_DECK_PAGE_ROWS);
         }
         return row_card(state, list, row);
     }
@@ -171,18 +165,18 @@ static u16 vary_build_deck(int step)
         return NOT_THIS_LIST;
     }
     if (!BuildDeckFold_Step(state, state->chest_card_quantities, state->deck_card_quantities, head, step)) return 0;
-    func_80031E04(list, BUILD_DECK_PAGE_ROWS);
+    CardList_CreateSlotTextBoxes(list, BUILD_DECK_PAGE_ROWS);
     return row_card(state, list, at);
 }
 
 static u16 vary_duel_chest(int step)
 {
-    if (D_8009B26E != 0x80) return NOT_THIS_LIST;
+    if (gMain_bModeRunnerStep != 0x80) return NOT_THIS_LIST;
     return vary_build_deck(step);
 }
 
 /* The pre-duel chest: Build Deck's own list and cursor (gBuildDeck_pState is
- * never cleared between the two, main_run_duel.c's own func_800323F8 call),
+ * never cleared between the two, main_run_duel.c's own BuildDeck_InitScreen call),
  * so move_build_deck_cursor needs no change -- only guarded to the chest's
  * own step, since Main_RunDuel reuses MAIN_MODE_DUEL for the duel proper
  * too, where gBuildDeck_pState is still whatever the chest last left it
@@ -190,7 +184,7 @@ static u16 vary_duel_chest(int step)
  * apart). */
 static u16 move_duel_chest_cursor(int pad, int step)
 {
-    if (D_8009B26E != 0x80) return NOT_THIS_LIST;
+    if (gMain_bModeRunnerStep != 0x80) return NOT_THIS_LIST;
     return move_build_deck_cursor(pad, step);
 }
 
@@ -209,37 +203,37 @@ static const struct {
 /* The viewer's opening for `id`, its pieces already where they slide to. */
 static void show(u16 id)
 {
-    DuelEffectResourceRecord *record = &D_800EA0E8[VIEWER_SLOT];
-    DisplayObject *background = D_8009B240, *card;
-    DuelEffectChannel *channel = D_800EB0F8;
+    DuelEffectResourceRecord *record = &gCardPreview_Resources[VIEWER_SLOT];
+    DisplayObject *background = gDuel_pCardViewerBackground, *card;
+    DuelEffectChannel *channel = gText_aChannels;
     int i;
 
-    func_80029528(VIEWER_SLOT);
-    if (D_8009B250) TextBox_Destroy(D_8009B250);
-    D_8009B250 = 0;
+    DuelEffect_ReleaseResourceObjects(VIEWER_SLOT);
+    if (gDuel_pCardViewerTextBox) TextBox_Destroy(gDuel_pCardViewerTextBox);
+    gDuel_pCardViewerTextBox = 0;
 
     DuelEffect_ClearResourceObjectPointers(VIEWER_SLOT);
     record->src_y = VIEWER_TEXTURE_Y;
     record->src_x = VIEWER_TEXTURE_X;
-    record->field_2C = 0;
-    record->field_2E = 0xFF;
+    record->clut_x = 0;
+    record->clut_y = 0xFF;
     gDuel_wViewerCardID = id;
-    func_80029164(VIEWER_SLOT, (s16)id);
-    card = (DisplayObject *)func_800291E0(VIEWER_SLOT, -1, -1);
-    *(s16 *)&card->field_30.h.field_30 = VIEWER_CARD_X;
-    card->field_20.b.field_21 = VIEWER_CARD_FADE;
-    card->field_30.h.field_32 += gDuel_bCardViewerYOffset;
+    CardPreview_RequestResourceTransfer(VIEWER_SLOT, (s16)id);
+    card = (DisplayObject *)CardPreview_CreateResourceObjects(VIEWER_SLOT, -1, -1);
+    *(s16 *)&card->xy.h.x = VIEWER_CARD_X;
+    card->field_20.b.rotation_y = VIEWER_CARD_FADE;
+    card->xy.h.y += gDuel_bCardViewerYOffset;
     card->flags |= DISPLAY_OBJECT_FLAG_CLIP_TEST;
-    DisplayObject_SavePosition((DisplayObjectSnapshot *)card);
-    card->field_60 = 0;
+    DisplayObject_SavePosition((DisplayObject *)card);
+    card->field_60.word = 0;
     DisplayObject_SelectOrderingTable1(card);
     DisplayObject_SetDepthOffset(card, VIEWER_DEPTH);
-    D_8009B24C = card;
+    gDuel_pCardViewerCard = card;
 
     for (i = 0; i < VIEWER_TEXT_BOXES; i++, channel++) {
         DuelEffectChannel *box;
         int kind = 3;
-        if (channel->flags_34 & DUEL_EFFECT_CHANNEL_FLAG_ACTIVE) continue;
+        if (channel->status.f.flags & DUEL_EFFECT_CHANNEL_FLAG_ACTIVE) continue;
         gDuel_wSelectedCardID = id;
         /* A monster a mod gave no star has the magic cards' layout too (stars.h). */
         if (((gDuel_adwCardStats[(s16)id - 1] >> CARD_STAT_TYPE_SHIFT) & CARD_STAT_TYPE_MASK) >= CARD_TYPE_MAGIC ||
@@ -247,33 +241,33 @@ static void show(u16 id)
             kind = 4;
         }
         box = TextBox_Create(i, kind, VIEWER_TEXT_X, VIEWER_TEXT_Y, VIEWER_TEXT_W, VIEWER_TEXT_H);
-        box->field_53 = 1;
-        box->field_54 = 0;
-        box->field_59 = VIEWER_TEXT_STYLE;
-        D_8009B250 = box;
-        func_80039A14((struct DuelEffectChannel *)box);
-        TextBox_SetPos(box, *(s16 *)&background->field_30.h.field_30, *(s16 *)&background->field_30.h.field_32);
+        box->glyph_delay = 1;
+        box->color_index = 0;
+        box->depth_offset = VIEWER_TEXT_STYLE;
+        gDuel_pCardViewerTextBox = box;
+        TextBox_BuildBlocking((struct DuelEffectChannel *)box);
+        TextBox_SetPos(box, *(s16 *)&background->xy.h.x, *(s16 *)&background->xy.h.y);
         break;
     }
-    D_8009B248 = (u8)((D_8009B248 | VIEWER_WAITING) & ~(VIEWER_SHOWN | VIEWER_CLOSING));
+    gDuel_bEffectHandlerFlags = (u8)((gDuel_bEffectHandlerFlags | VIEWER_WAITING) & ~(VIEWER_SHOWN | VIEWER_CLOSING));
 }
 
 /* 1 for Down, -1 for Up on pad `pad` (0 or 1), else 0. */
 static int step_on(int pad)
 {
-    if (gInput_wPad1Repeat[pad] & PAD_DIRECTION_DOWN) return 1;
-    if (gInput_wPad1Repeat[pad] & PAD_DIRECTION_UP) return -1;
+    if (gInput_awPadRepeat[pad] & PAD_DIRECTION_DOWN) return 1;
+    if (gInput_awPadRepeat[pad] & PAD_DIRECTION_UP) return -1;
     return 0;
 }
 
 int CardBrowse_Poll(void)
 {
-    int mode = D_8009B26C & 0x1F, pad, step, at_end = 0;
+    int mode = gMain_bActiveModeState & 0x1F, pad, step, at_end = 0;
     size_t i;
     for (i = 0; i < sizeof(screens) / sizeof(screens[0]); i++) {
         if (screens[i].mode != mode) continue;
-        if (gInput_wPad1Pressed & PAD_BUTTON_L3_R3_MASK) {
-            u16 id = screens[i].vary((gInput_wPad1Pressed & PAD_BUTTON_R3) ? 1 : -1);
+        if (gInput_awPadPressed[0] & PAD_BUTTON_L3_R3_MASK) {
+            u16 id = screens[i].vary((gInput_awPadPressed[0] & PAD_BUTTON_R3) ? 1 : -1);
             if (id != NOT_THIS_LIST) {
                 if (id) {
                     SD_SEPlayFull(SOUND_CURSOR);

@@ -43,7 +43,7 @@ def run(binary, disc, language, names, folder):
             if index:
                 game.press('left' if index == 4 else 'right')
                 game.step(200)
-            state = game.u32('D_8009B1E8')
+            state = game.u32('gDuel_pResultDisplayState')
             assert game.u8(state + 0x37) == page
             head, end = game.u32(CHANNEL + 0x24), game.u32(CHANNEL + 0x20)
             count = (end - head) // ENTRY_SIZE

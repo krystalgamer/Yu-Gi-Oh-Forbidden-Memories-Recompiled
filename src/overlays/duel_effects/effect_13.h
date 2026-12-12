@@ -4,7 +4,7 @@
 #include "../../types.h"
 #include "effect_6.h"
 #include "display_quads.h"
-#include "../../game/screen_projection.h"
+#include "../../game/model_slot_support.h"
 
 typedef struct {
     u8 color[3];
@@ -42,12 +42,5 @@ typedef struct {
     CVECTOR background_color;
     CVECTOR number_color;
 } DuelEffect13Work;
-
-extern VECTOR D_80146178;
-extern GsIMAGE D_8015AC48[21];
-extern DuelEffect13Config D_8015AE94[4];
-
-void func_8014FABC(u16 radius, u16 spread, u16 height, u16 count, SVECTOR *vertices);
-void func_801503F8(void *buffer, s32 phase, s16 number);
 
 #endif

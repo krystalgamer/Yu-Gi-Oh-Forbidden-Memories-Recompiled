@@ -17,6 +17,110 @@ if(APPLE)
 endif()
 
 set(MEMORIES_PSYZ_ROOT "" CACHE PATH "Optional pinned PSY-Z checkout (repository root)")
+# The Psy-Q headers declare their C under LANGUAGE_C, which the game build
+# defines for every unit, the port's included (build_game32.py's CFLAGS and
+# NATIVE_CFLAGS): the port's headers reach them through the game's.
+add_compile_definitions(_LANGUAGE_C LANGUAGE_C)
+# A strict test of port code that includes the game's headers (its K&R Psy-Q
+# prototypes, csin and ccos by their SDK types) keeps the rest of -Werror.
+if(CMAKE_C_COMPILER_ID MATCHES "Clang")
+    set(MEMORIES_GAME_HEADER_WARNINGS -Wno-strict-prototypes -Wno-incompatible-library-redeclaration
+        -Wno-gnu-folding-constant -Wno-dollar-in-identifier-extension)
+else()
+    set(MEMORIES_GAME_HEADER_WARNINGS -Wno-strict-prototypes -Wno-builtin-declaration-mismatch)
+endif()
+
+# Game functions cut out of the grouped unit that holds them (upstream folds
+# small units into large ones, which a 64-bit host cannot compile whole), into
+# <build>/game_functions/<name>.c after the given prologue: the unit's own text
+# from `first` (a literal line start; with IFDEF, from the `#ifdef MEMORIES_PC`
+# that opens it) through the body of the function whose definition starts with
+# the literal `last`, and the `#endif` right after it when there is one. Read
+# again whenever the unit changes.
+function(memories_game_text source name first last prologue out)
+    set(path "${CMAKE_CURRENT_SOURCE_DIR}/${source}")
+    file(READ "${path}" text)
+    string(REPLACE "\r\n" "\n" text "${text}")
+    string(FIND "${text}" "${first}" start)
+    if(start LESS 0)
+        message(FATAL_ERROR "${source} has no `${first}`")
+    endif()
+    if(ARGV6 STREQUAL "IFDEF")
+        string(SUBSTRING "${text}" 0 ${start} before)
+        string(FIND "${before}" "#ifdef MEMORIES_PC" start REVERSE)
+    endif()
+    string(SUBSTRING "${text}" ${start} -1 text)
+    string(FIND "${text}" "${last}" at)
+    if(at LESS 0)
+        message(FATAL_ERROR "${source} has no `${last}` after `${first}`")
+    endif()
+    string(SUBSTRING "${text}" ${at} -1 rest)
+    string(FIND "${rest}" "{" open)
+    string(LENGTH "${rest}" size)
+    set(depth 0)
+    set(i ${open})
+    while(i LESS size)
+        string(SUBSTRING "${rest}" ${i} 1 c)
+        if(c STREQUAL "{")
+            math(EXPR depth "${depth} + 1")
+        elseif(c STREQUAL "}")
+            math(EXPR depth "${depth} - 1")
+            if(depth EQUAL 0)
+                break()
+            endif()
+        endif()
+        math(EXPR i "${i} + 1")
+    endwhile()
+    math(EXPR stop "${at} + ${i} + 1")
+    string(SUBSTRING "${text}" 0 ${stop} body)
+    string(SUBSTRING "${text}" ${stop} -1 after)
+    if(after MATCHES "^[ \t\n]*#endif")
+        string(APPEND body "\n#endif")
+    endif()
+    set(file "${CMAKE_CURRENT_BINARY_DIR}/game_functions/${name}.c")
+    file(CONFIGURE OUTPUT "${file}" CONTENT "/* From ${source} (CMakeLists.txt, memories_game_text). */\n${prologue}${body}\n" @ONLY)
+    set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${path}")
+    set(${out} "${file}" PARENT_SCOPE)
+endfunction()
+# A 32-bit test of game functions in a grouped unit links the unit as it is,
+# with the game build's flags, one section per function: the linker keeps
+# only what the test reaches, a name only dropped code wanted stays
+# unresolved, and a test's own stand-in for a function of the unit is the
+# one kept (its objects come first). -O0: a call inside the unit is not
+# inlined, so it reaches the stand-in too.
+set(MEMORIES_GAME_UNIT_OPTIONS -std=gnu11 -O0 -w -fno-strict-aliasing -fwrapv -fcommon -Wno-incompatible-pointer-types
+    -D_LANGUAGE_C -DLANGUAGE_C -ffunction-sections -fdata-sections
+    -include ${CMAKE_CURRENT_SOURCE_DIR}/src/pc/compat/pgxp_game.h)
+if(WIN32)
+    set(MEMORIES_GAME_UNIT_LINK -Wl,--gc-sections -Wl,-Xlink=-force:unresolved -Wl,--allow-multiple-definition)
+else()
+    set(MEMORIES_GAME_UNIT_LINK -Wl,--gc-sections -Wl,--unresolved-symbols=ignore-all -Wl,--allow-multiple-definition)
+endif()
+# A test's stand-in and the unit's own variable of the same name are two on purpose: AddressSanitizer does not look at
+# the unit's globals (it stops at the pair).
+if(MEMORIES_SANITIZERS AND CMAKE_C_COMPILER_ID STREQUAL "GNU")
+    list(APPEND MEMORIES_GAME_UNIT_OPTIONS "--param=asan-globals=0")
+elseif(MEMORIES_SANITIZERS)
+    list(APPEND MEMORIES_GAME_UNIT_OPTIONS "SHELL:-mllvm -asan-globals=0")
+endif()
+function(memories_link_game_units target)
+    target_sources(${target} PRIVATE ${ARGN})
+    set_source_files_properties(${ARGN} PROPERTIES COMPILE_OPTIONS "${MEMORIES_GAME_UNIT_OPTIONS}")
+    target_link_options(${target} PRIVATE ${MEMORIES_GAME_UNIT_LINK})
+endfunction()
+memories_game_text(src/game/util.c rand_get_interval "s32 Rand_GetInterval(" "s32 Rand_GetInterval("
+    "#include \"types.h\"\n#include \"psyq/rand.h\"\n" MEMORIES_RAND_GET_INTERVAL)
+memories_game_text(src/game/duel_scene.c util_compare_s16 "int Util_CompareS16(" "int Util_CompareS16("
+    "#include \"types.h\"\n" MEMORIES_UTIL_COMPARE_S16)
+# The equip and fusion checks with the port's rules around them (duel_scene.c),
+# over the two tables' declarations as duel_scene.h gives them.
+memories_game_text(src/game/duel_scene.c duel_card_checks "/* The equip and fusion tables are the disc's"
+    "s32 Duel_CheckFusion(s32 a, s32 b)"
+    "#include \"types.h\"\n#include \"game/card_constants.h\"\n#include \"pc/mods/mods.h\"\n#include \"pc/cards/cards.h\"\n#include \"pc/cards/tables.h\"\n#include \"pc/cards/rules.h\"\n#include \"pc/tower/tower.h\"\nextern u16 gDuel_awEquipTable[];\ntypedef union {\n    u16 offsets[CARD_ID_END];\n    u8 bytes[32 * 0x800];\n} DuelFusionTable;\nextern DuelFusionTable gDuel_aFusionTable;\ns32 Duel_CheckEquip(s32 equipment, s32 monster);\ns32 Duel_CheckFusion(s32 card_a, s32 card_b);\n"
+    MEMORIES_DUEL_CARD_CHECKS IFDEF)
+memories_game_text(src/game/duel_card_stat_rules.c duel_calc_guardian_star_matchup
+    "#define DUEL_GUARDIAN_STAR_BONUS 500" "s32 Duel_CalcGuardianStarMatchup("
+    "#include \"types.h\"\n#include \"pc/cards/stars.h\"\n" MEMORIES_GUARDIAN_STAR_MATCHUP)
 
 add_library(memories_pc_core STATIC
     src/pc/compat/gte.c
@@ -28,11 +132,11 @@ add_library(memories_pc_core STATIC
     src/pc/render/soft_gpu.c
     src/pc/render/texture_dump.c
     src/pc/rng.c
-    src/game/rand_get_interval.c
-    src/game/util_compare_s16.c)
+    ${MEMORIES_RAND_GET_INTERVAL}
+    ${MEMORIES_UTIL_COMPARE_S16})
 target_include_directories(memories_pc_core PUBLIC src)
 # Only the game unit sees these aliases; host libc and the SDK keep their names.
-set_source_files_properties(src/game/rand_get_interval.c PROPERTIES
+set_source_files_properties(${MEMORIES_RAND_GET_INTERVAL} PROPERTIES
     COMPILE_DEFINITIONS "rand=Memories_Rand;srand=Memories_Srand")
 if(MSVC)
     target_compile_options(memories_pc_core PRIVATE /W4 /WX)
@@ -75,6 +179,7 @@ if(BUILD_TESTING)
         endif()
         add_test(NAME pc_yamyi_mods COMMAND memories_yamyi_mods_test)
         add_executable(memories_trap_effects_test tests/pc/trap_effects_test.c)
+        memories_link_game_units(memories_trap_effects_test src/game/duel_scene.c)
         target_include_directories(memories_trap_effects_test PRIVATE src)
         target_compile_definitions(memories_trap_effects_test PRIVATE MEMORIES_PC)
         target_compile_options(memories_trap_effects_test PRIVATE -m32 -ffunction-sections -fdata-sections)
@@ -84,6 +189,7 @@ if(BUILD_TESTING)
         endif()
         add_test(NAME pc_trap_effects COMMAND memories_trap_effects_test)
         add_executable(memories_monster_effects_ai_test tests/pc/monster_effects_ai_test.c)
+        memories_link_game_units(memories_monster_effects_ai_test src/game/duel_scene.c src/game/ai_script.c)
         target_include_directories(memories_monster_effects_ai_test PRIVATE src)
         target_compile_definitions(memories_monster_effects_ai_test PRIVATE MEMORIES_PC)
         # func_80027DF8.c's deck view is an asm label, which -std=c11 has no word for.
@@ -97,6 +203,7 @@ if(BUILD_TESTING)
         # Not "dispatch": Windows takes an unmanifested exe whose name has
         # "patch" in it for an installer and asks to elevate it.
         add_executable(memories_card_effects_start_test tests/pc/card_effects_start_test.c)
+        memories_link_game_units(memories_card_effects_start_test src/game/duel_scene.c)
         target_include_directories(memories_card_effects_start_test PRIVATE src)
         target_compile_definitions(memories_card_effects_start_test PRIVATE MEMORIES_PC)
         target_compile_options(memories_card_effects_start_test PRIVATE -m32 -ffunction-sections -fdata-sections)
@@ -108,6 +215,7 @@ if(BUILD_TESTING)
         # A turn that starts with a full hand draws nothing: the real
         # DuelScene_UpdateDrawResolution, its externals stubbed.
         add_executable(memories_draw_full_hand_test tests/pc/draw_full_hand_test.c)
+        memories_link_game_units(memories_draw_full_hand_test src/game/duel_scene.c)
         target_include_directories(memories_draw_full_hand_test PRIVATE src)
         target_compile_definitions(memories_draw_full_hand_test PRIVATE MEMORIES_PC)
         # The unit defines DUEL_CARD_STAGING_DECK_VIEW, and duel_card_staging.h
@@ -142,11 +250,10 @@ if(BUILD_TESTING)
         # View > Duel rank's sum against the game's own Duel_CalcRankScore:
         # the game unit is linked as it is, with the game build's flags.
         add_executable(memories_rank_test tests/pc/rank_test.c tests/pc/rank_test_stubs.c
-            src/pc/cards/rank.c src/game/duel_result_runtime.c)
+            src/pc/cards/rank.c)
+        memories_link_game_units(memories_rank_test src/game/duel_scene.c)
         target_include_directories(memories_rank_test PRIVATE src)
         target_compile_definitions(memories_rank_test PRIVATE MEMORIES_PC _LANGUAGE_C LANGUAGE_C)
-        set_source_files_properties(src/game/duel_result_runtime.c PROPERTIES COMPILE_OPTIONS
-            "-w;-fno-strict-aliasing;-fwrapv;-fcommon;-Wno-incompatible-pointer-types;-include;${CMAKE_CURRENT_SOURCE_DIR}/src/pc/compat/pgxp_game.h")
         if(NOT WIN32)
             target_compile_options(memories_rank_test PRIVATE -m32)
             target_link_options(memories_rank_test PRIVATE -m32)
@@ -208,6 +315,10 @@ if(BUILD_TESTING)
             # The game headers it takes in (psyq, game/model.h) are not warning-clean.
             target_compile_options(memories_battle_models_stamp_test PRIVATE -Wall -Wextra -Werror
                 -Wno-incompatible-library-redeclaration -Wno-gnu-folding-constant -Wno-strict-prototypes)
+        endif()
+        if(WIN32)
+            # The game's layouts are GCC's (build_game32.py): ModelTintRequest's bitfields among them.
+            target_compile_options(memories_battle_models_stamp_test PRIVATE -mno-ms-bitfields)
         endif()
         add_test(NAME pc_battle_models_stamp COMMAND memories_battle_models_stamp_test)
     endif()
@@ -279,11 +390,11 @@ if(BUILD_TESTING)
         target_link_options(memories_fusion_test PRIVATE -fsanitize=address,undefined)
     endif()
     add_test(NAME pc_fusion COMMAND memories_fusion_test)
-    add_executable(memories_fusion_rules_test tests/pc/fusion_rules_test.c src/game/duel_card_checks.c)
+    add_executable(memories_fusion_rules_test tests/pc/fusion_rules_test.c ${MEMORIES_DUEL_CARD_CHECKS})
     target_include_directories(memories_fusion_rules_test PRIVATE src)
     target_compile_definitions(memories_fusion_rules_test PRIVATE MEMORIES_PC)
     if(NOT MSVC)
-        target_compile_options(memories_fusion_rules_test PRIVATE -Wall -Wextra -Wpedantic -Werror)
+        target_compile_options(memories_fusion_rules_test PRIVATE -Wall -Wextra -Wpedantic -Werror ${MEMORIES_GAME_HEADER_WARNINGS})
     endif()
     if(MEMORIES_SANITIZERS)
         target_compile_options(memories_fusion_rules_test PRIVATE -fsanitize=address,undefined -fno-omit-frame-pointer)
@@ -561,13 +672,13 @@ if(BUILD_TESTING)
     # Guest addresses are 32-bit words: a 32-bit build only.
     if(NOT MSVC AND (CMAKE_SIZEOF_VOID_P EQUAL 4 OR NOT WIN32))
         add_executable(memories_mips_varargs_test tests/pc/mips_varargs_test.c src/pc/guest/mips.c
-            src/pc/guest/state_io.c src/game/func_80058838.c)
+            src/pc/guest/state_io.c)
+        memories_link_game_units(memories_mips_varargs_test src/game/model.c)
         target_include_directories(memories_mips_varargs_test PRIVATE src)
         target_compile_definitions(memories_mips_varargs_test PRIVATE MEMORIES_PC _LANGUAGE_C LANGUAGE_C)
         target_compile_options(memories_mips_varargs_test PRIVATE -Wall)
         # clock_gettime (mips.c's trace): winpthread's on MinGW
         target_link_libraries(memories_mips_varargs_test PRIVATE Threads::Threads)
-        set_source_files_properties(src/game/func_80058838.c PROPERTIES COMPILE_OPTIONS "-fno-strict-aliasing")
         if(NOT WIN32)
             target_compile_options(memories_mips_varargs_test PRIVATE -m32)
             target_link_options(memories_mips_varargs_test PRIVATE -m32)
@@ -709,7 +820,7 @@ if(BUILD_TESTING)
     target_include_directories(memories_tables_test PRIVATE src)
     target_compile_definitions(memories_tables_test PRIVATE MEMORIES_PC)
     if(NOT MSVC)
-        target_compile_options(memories_tables_test PRIVATE -Wall -Wextra -Wpedantic -Werror)
+        target_compile_options(memories_tables_test PRIVATE -Wall -Wextra -Wpedantic -Werror ${MEMORIES_GAME_HEADER_WARNINGS})
     endif()
     add_test(NAME pc_tables COMMAND memories_tables_test)
     add_executable(memories_fields_test tests/pc/fields_test.c src/pc/mods/json.c)
@@ -723,7 +834,7 @@ if(BUILD_TESTING)
     # pair against tests/pc/guardian_stars/*.expected, which the FM Editor's
     # test checks its own arithmetic against too.
     add_executable(memories_stars_test tests/pc/stars_test.c src/pc/mods/json.c
-                   src/game/duel_calc_guardian_star_matchup.c)
+                   ${MEMORIES_GUARDIAN_STAR_MATCHUP})
     target_include_directories(memories_stars_test PRIVATE src)
     target_compile_definitions(memories_stars_test PRIVATE MEMORIES_PC
         MEMORIES_SOURCE_DIR="${CMAKE_CURRENT_SOURCE_DIR}")
@@ -832,7 +943,7 @@ if(BUILD_TESTING)
     target_include_directories(memories_free_duel_progress_test PRIVATE src)
     target_compile_definitions(memories_free_duel_progress_test PRIVATE MEMORIES_PC)
     if(NOT MSVC)
-        target_compile_options(memories_free_duel_progress_test PRIVATE -Wall -Wextra -Wpedantic -Werror)
+        target_compile_options(memories_free_duel_progress_test PRIVATE -Wall -Wextra -Wpedantic -Werror ${MEMORIES_GAME_HEADER_WARNINGS})
     endif()
     add_test(NAME pc_free_duel_progress COMMAND memories_free_duel_progress_test)
     # View > Free Duel progress's font off the real WA_MRG.MRG (skipped without it).
@@ -1576,6 +1687,11 @@ if(Python3_Interpreter_FOUND)
         # translated game (Android, macOS), not only to the Windows ones.
         add_test(NAME pc_mod_libc_lent
             COMMAND "${Python3_EXECUTABLE}" tools/pc/test_mod_libc_lent.py
+            WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}")
+        # The released SDKs' header paths the SDK still has (tools/pc/sdk_headers.py,
+        # config/pc/sdk_header_aliases.txt): a compatibility header each, and none dropped.
+        add_test(NAME pc_sdk_headers
+            COMMAND "${Python3_EXECUTABLE}" tools/pc/test_sdk_headers.py
             WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}")
         # The SDK's one-click build (tools/pc/sdk): the pins the launchers carry,
         # the embeddable Python's sys.path, and both launchers run on a fake SDK with

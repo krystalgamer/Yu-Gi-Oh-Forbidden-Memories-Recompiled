@@ -15,7 +15,7 @@
  *   window     the 0x02xx types carry a texture-window command as the first
  *              word of each polygon; the packet is wrapped in it and a reset
  *   translucent the second bank (0x80063F90 on) forces semi-transparency and
- *              chooses the blend mode from D_8009AFE5 and the first polygon
+ *              chooses the blend mode from gModel_bBlendRateActive and the first polygon
  *
  * Polygon records are halfwords: uv0, clut, uv1, tpage, uv2, then
  *   flat triangle     pad, normal, v0, v1, v2
@@ -25,12 +25,12 @@
  * Vertices and normals are 8-byte SVECTORs in the sections the scratch area
  * points at.
  *
- * Lighting mode D_8009AFE4: 0 takes colors from the cache at D_8009AFE0
+ * Lighting mode gModel_bCurrentDrawMode: 0 takes colors from the cache at gModel_dwLitColorCacheBase
  * (one word per normal), 1 only fills that cache (nothing is drawn, nothing
  * is culled), anything else lights every polygon and, when a cache is set,
  * refreshes it.
  *
- * A translucent template (bit 25 of the color word) with D_8009AFDC set draws
+ * A translucent template (bit 25 of the color word) with gModel_dwSecondPassClutBits set draws
  * each polygon a second time, flat in the template color, with that CLUT and
  * blend mode 2.
  *
@@ -55,11 +55,11 @@
 #include <stddef.h>
 #include <stdint.h>
 
-extern u32 D_8009AFAC, D_8009AFB0, D_8009AFB4, D_8009AFB8; /* templates: FT3, FT4, GT3, GT4 */
-extern u32 D_8009AFBC, D_8009AFC0, D_8009AFC4, D_8009AFC8; /* second-pass templates of the translucent bank */
-extern u32 D_8009AFD8, D_8009AFDC, D_8009AFE0;             /* tpage bits, second-pass CLUT, color cache */
-extern s8 D_8009AFE4, D_8009AFE5;                          /* lighting mode, translucent blend override */
-extern u32 D_800FE240;                                     /* LIBGS packet cursor */
+extern u32 gModel_dwPolyFt3Template, gModel_dwPolyFt4Template, gModel_dwPolyGt3Template, gModel_dwPolyGt4Template; /* templates: FT3, FT4, GT3, GT4 */
+extern u32 gModel_dwPolyFt3SemiTemplate, gModel_dwPolyFt4SemiTemplate, gModel_dwPolyGt3SemiTemplate, gModel_dwPolyGt4SemiTemplate; /* second-pass templates of the translucent bank */
+extern u32 gModel_dwTpageBlendRateBits, gModel_dwSecondPassClutBits, gModel_dwLitColorCacheBase;             /* tpage bits, second-pass CLUT, color cache */
+extern s8 gModel_bCurrentDrawMode, gModel_bBlendRateActive;                          /* lighting mode, translucent blend override */
+extern u32 gGraphics_pPacketWorkCursor;                                     /* LIBGS packet cursor */
 
 enum { RTPS = 0x0180001, RTPT = 0x0280030, NCLIP = 0x1400006, AVSZ3 = 0x158002d, AVSZ4 = 0x168002e,
        NCCS = 0x108041b, NCCT = 0x118043f };
@@ -116,8 +116,8 @@ static void exact_from_gte(Exact *exact, unsigned slot)
 
 static u32 *draw(u32 *scratch, const Driver *kind)
 {
-    static u32 *const templates[2][2] = {{&D_8009AFAC, &D_8009AFB4}, {&D_8009AFB0, &D_8009AFB8}};
-    static u32 *const second_templates[2][2] = {{&D_8009AFBC, &D_8009AFC4}, {&D_8009AFC0, &D_8009AFC8}};
+    static u32 *const templates[2][2] = {{&gModel_dwPolyFt3Template, &gModel_dwPolyGt3Template}, {&gModel_dwPolyFt4Template, &gModel_dwPolyGt4Template}};
+    static u32 *const second_templates[2][2] = {{&gModel_dwPolyFt3SemiTemplate, &gModel_dwPolyGt3SemiTemplate}, {&gModel_dwPolyFt4SemiTemplate, &gModel_dwPolyGt4SemiTemplate}};
     const u32 *primitive = (const u32 *)(uintptr_t)scratch[0];
     const u32 *table = (const u32 *)(uintptr_t)scratch[1];
     const unsigned shift = scratch[2] & 31;
@@ -130,15 +130,15 @@ static u32 *draw(u32 *scratch, const Driver *kind)
     const unsigned stride = (kind->quad ? (kind->gouraud ? 0x1c : 0x18) : (kind->gouraud ? 0x18 : 0x14)) +
                             (kind->window ? 4u : 0u);
     u32 color = *templates[kind->quad][kind->gouraud], second_color = color;
-    u32 page_bits = D_8009AFD8, second_clut = D_8009AFDC, *cache = (u32 *)(uintptr_t)D_8009AFE0;
-    const int mode = D_8009AFE4;
+    u32 page_bits = gModel_dwTpageBlendRateBits, second_clut = gModel_dwSecondPassClutBits, *cache = (u32 *)(uintptr_t)gModel_dwLitColorCacheBase;
+    const int mode = gModel_bCurrentDrawMode;
     const u32 *shared_colors = NULL;
     if (count && kind->translucent) {
         const u32 *first = (const u32 *)(polygon + (kind->window ? 4 : 0));
         color |= 0x02000000u;
         second_color = color;
-        if (D_8009AFE5 != 0 || (first[1] & 0x00600000u) != 0) {
-            if (D_8009AFE5 == 0) {
+        if (gModel_bBlendRateActive != 0 || (first[1] & 0x00600000u) != 0) {
+            if (gModel_bBlendRateActive == 0) {
                 page_bits = first[1] & 0x00600000u;
             }
             second_clut = 0;
@@ -314,81 +314,81 @@ static u32 *draw(u32 *scratch, const Driver *kind)
             }
         }
     }
-    D_800FE240 = (u32)(uintptr_t)packet;
+    gGraphics_pPacketWorkCursor = (u32)(uintptr_t)packet;
     return (u32 *)(uintptr_t)(scratch[0] + 8);
 }
 
-#define DRIVER_KIND(address, quad, gouraud, cull, window, translucent, shared) \
-    u32 *func_##address(u32 *scratch) \
+#define DRIVER_KIND(name, quad, gouraud, cull, window, translucent, shared) \
+    u32 *name(u32 *scratch) \
     { \
         static const Driver kind = {quad, gouraud, cull, window, translucent, shared}; \
         return draw(scratch, &kind); \
     }
-#define DRIVER(address, quad, gouraud, cull, window, translucent) \
-    DRIVER_KIND(address, quad, gouraud, cull, window, translucent, 0)
-#define SHARED(address, quad, cull, window, translucent) DRIVER_KIND(address, quad, 1, cull, window, translucent, 1)
+#define DRIVER(name, quad, gouraud, cull, window, translucent) \
+    DRIVER_KIND(name, quad, gouraud, cull, window, translucent, 0)
+#define SHARED(name, quad, cull, window, translucent) DRIVER_KIND(name, quad, 1, cull, window, translucent, 1)
 
-/*      address   quad gouraud cull window translucent      HMD type */
-DRIVER(800612C0, 0, 0, 1, 0, 0) /* 0x00200009 */
-DRIVER(8006151C, 0, 1, 1, 0, 0) /* 0x0020000D */
-DRIVER(800617E0, 1, 0, 1, 0, 0) /* 0x00200011 */
-DRIVER(80061A84, 1, 1, 1, 0, 0) /* 0x00200015 */
-DRIVER(80061DDC, 0, 0, 1, 1, 0) /* 0x00200209 */
-DRIVER(80062058, 0, 1, 1, 1, 0) /* 0x0020020D */
-DRIVER(8006233C, 1, 0, 1, 1, 0) /* 0x00200211 */
-DRIVER(80062600, 1, 1, 1, 1, 0) /* 0x00200215 */
-DRIVER(80062978, 0, 0, 0, 0, 0) /* 0x00300009 */
-DRIVER(80062BC0, 0, 1, 0, 0, 0) /* 0x0030000D */
-DRIVER(80062E70, 1, 0, 0, 0, 0) /* 0x00300011 */
-DRIVER(80063100, 1, 1, 0, 0, 0) /* 0x00300015 */
-DRIVER(80063444, 0, 0, 0, 1, 0) /* 0x00300209 */
-DRIVER(800636AC, 0, 1, 0, 1, 0) /* 0x0030020D */
-DRIVER(8006397C, 1, 0, 0, 1, 0) /* 0x00300211 */
-DRIVER(80063C2C, 1, 1, 0, 1, 0) /* 0x00300215 */
-DRIVER(80063F90, 0, 0, 1, 0, 1)
-DRIVER(80064248, 0, 1, 1, 0, 1)
-DRIVER(80064568, 1, 0, 1, 0, 1)
-DRIVER(80064868, 1, 1, 1, 0, 1)
-DRIVER(80064C1C, 0, 0, 1, 1, 1)
-DRIVER(80064EF4, 0, 1, 1, 1, 1)
-DRIVER(80065234, 1, 0, 1, 1, 1)
-DRIVER(80065554, 1, 1, 1, 1, 1)
-DRIVER(80065928, 0, 0, 0, 0, 1)
-DRIVER(80065BCC, 0, 1, 0, 0, 1)
-DRIVER(80065ED8, 1, 0, 0, 0, 1)
-DRIVER(800661C4, 1, 1, 0, 0, 1)
-DRIVER(80066564, 0, 0, 0, 1, 1)
-DRIVER(80066828, 0, 1, 0, 1, 1)
-DRIVER(80066B54, 1, 0, 0, 1, 1)
-DRIVER(80066E60, 1, 1, 0, 1, 1)
+/*     name   quad gouraud cull window translucent   address, HMD type */
+DRIVER(Model_DrawFt3Primitives, 0, 0, 1, 0, 0) /* 0x800612C0, 0x00200009 */
+DRIVER(Model_DrawGt3Primitives, 0, 1, 1, 0, 0) /* 0x8006151C, 0x0020000D */
+DRIVER(Model_DrawFt4Primitives, 1, 0, 1, 0, 0) /* 0x800617E0, 0x00200011 */
+DRIVER(Model_DrawGt4Primitives, 1, 1, 1, 0, 0) /* 0x80061A84, 0x00200015 */
+DRIVER(Model_DrawFt3WindowRecordPrimitives, 0, 0, 1, 1, 0) /* 0x80061DDC, 0x00200209 */
+DRIVER(Model_DrawGt3WindowRecordPrimitives, 0, 1, 1, 1, 0) /* 0x80062058, 0x0020020D */
+DRIVER(Model_DrawFt4WindowRecordPrimitives, 1, 0, 1, 1, 0) /* 0x8006233C, 0x00200211 */
+DRIVER(Model_DrawGt4WindowRecordPrimitives, 1, 1, 1, 1, 0) /* 0x80062600, 0x00200215 */
+DRIVER(Model_DrawTwoSidedFt3Primitives, 0, 0, 0, 0, 0) /* 0x80062978, 0x00300009 */
+DRIVER(Model_DrawTwoSidedGt3Primitives, 0, 1, 0, 0, 0) /* 0x80062BC0, 0x0030000D */
+DRIVER(Model_DrawTwoSidedFt4Primitives, 1, 0, 0, 0, 0) /* 0x80062E70, 0x00300011 */
+DRIVER(Model_DrawTwoSidedGt4Primitives, 1, 1, 0, 0, 0) /* 0x80063100, 0x00300015 */
+DRIVER(Model_DrawTwoSidedFt3WindowRecordPrimitives, 0, 0, 0, 1, 0) /* 0x80063444, 0x00300209 */
+DRIVER(Model_DrawTwoSidedGt3WindowRecordPrimitives, 0, 1, 0, 1, 0) /* 0x800636AC, 0x0030020D */
+DRIVER(Model_DrawTwoSidedFt4WindowRecordPrimitives, 1, 0, 0, 1, 0) /* 0x8006397C, 0x00300211 */
+DRIVER(Model_DrawTwoSidedGt4WindowRecordPrimitives, 1, 1, 0, 1, 0) /* 0x80063C2C, 0x00300215 */
+DRIVER(Model_DrawSemiFt3Primitives, 0, 0, 1, 0, 1) /* 0x80063F90 */
+DRIVER(Model_DrawSemiGt3Primitives, 0, 1, 1, 0, 1) /* 0x80064248 */
+DRIVER(Model_DrawSemiFt4Primitives, 1, 0, 1, 0, 1) /* 0x80064568 */
+DRIVER(Model_DrawSemiGt4Primitives, 1, 1, 1, 0, 1) /* 0x80064868 */
+DRIVER(Model_DrawSemiFt3WindowRecordPrimitives, 0, 0, 1, 1, 1) /* 0x80064C1C */
+DRIVER(Model_DrawSemiGt3WindowRecordPrimitives, 0, 1, 1, 1, 1) /* 0x80064EF4 */
+DRIVER(Model_DrawSemiFt4WindowRecordPrimitives, 1, 0, 1, 1, 1) /* 0x80065234 */
+DRIVER(Model_DrawSemiGt4WindowRecordPrimitives, 1, 1, 1, 1, 1) /* 0x80065554 */
+DRIVER(Model_DrawTwoSidedSemiFt3Primitives, 0, 0, 0, 0, 1) /* 0x80065928 */
+DRIVER(Model_DrawTwoSidedSemiGt3Primitives, 0, 1, 0, 0, 1) /* 0x80065BCC */
+DRIVER(Model_DrawTwoSidedSemiFt4Primitives, 1, 0, 0, 0, 1) /* 0x80065ED8 */
+DRIVER(Model_DrawTwoSidedSemiGt4Primitives, 1, 1, 0, 0, 1) /* 0x800661C4 */
+DRIVER(Model_DrawTwoSidedSemiFt3WindowRecordPrimitives, 0, 0, 0, 1, 1) /* 0x80066564 */
+DRIVER(Model_DrawTwoSidedSemiGt3WindowRecordPrimitives, 0, 1, 0, 1, 1) /* 0x80066828 */
+DRIVER(Model_DrawTwoSidedSemiFt4WindowRecordPrimitives, 1, 0, 0, 1, 1) /* 0x80066B54 */
+DRIVER(Model_DrawTwoSidedSemiGt4WindowRecordPrimitives, 1, 1, 0, 1, 1) /* 0x80066E60 */
 
-/*      address   quad cull window translucent      HMD type */
-SHARED(80067354, 0, 1, 0, 0) /* 0x0120000D */
-SHARED(8006759C, 1, 1, 0, 0) /* 0x01200015 */
-SHARED(80067858, 0, 1, 1, 0) /* 0x0120020D */
-SHARED(80067ABC, 1, 1, 1, 0) /* 0x01200215 */
-SHARED(80067D94, 0, 0, 0, 0) /* 0x0130000D */
-SHARED(80067FD0, 1, 0, 0, 0) /* 0x01300015 */
-SHARED(8006825C, 0, 0, 1, 0) /* 0x0130020D */
-SHARED(800684B4, 1, 0, 1, 0) /* 0x01300215 */
-SHARED(8006875C, 0, 1, 0, 1)
-SHARED(80068A00, 1, 1, 0, 1)
-SHARED(80068D18, 0, 1, 1, 1)
-SHARED(80068FD8, 1, 1, 1, 1)
-SHARED(8006930C, 0, 0, 0, 1)
-SHARED(800695A4, 1, 0, 0, 1)
-SHARED(8006988C, 0, 0, 1, 1)
-SHARED(80069B40, 1, 0, 1, 1)
+/*     name   quad cull window translucent   address, HMD type */
+SHARED(Model_DrawSharedGt3Primitives, 0, 1, 0, 0) /* 0x80067354, 0x0120000D */
+SHARED(Model_DrawSharedGt4Primitives, 1, 1, 0, 0) /* 0x8006759C, 0x01200015 */
+SHARED(Model_DrawSharedGt3WindowRecordPrimitives, 0, 1, 1, 0) /* 0x80067858, 0x0120020D */
+SHARED(Model_DrawSharedGt4WindowRecordPrimitives, 1, 1, 1, 0) /* 0x80067ABC, 0x01200215 */
+SHARED(Model_DrawSharedTwoSidedGt3Primitives, 0, 0, 0, 0) /* 0x80067D94, 0x0130000D */
+SHARED(Model_DrawSharedTwoSidedGt4Primitives, 1, 0, 0, 0) /* 0x80067FD0, 0x01300015 */
+SHARED(Model_DrawSharedTwoSidedGt3WindowRecordPrimitives, 0, 0, 1, 0) /* 0x8006825C, 0x0130020D */
+SHARED(Model_DrawSharedTwoSidedGt4WindowRecordPrimitives, 1, 0, 1, 0) /* 0x800684B4, 0x01300215 */
+SHARED(Model_DrawSharedSemiGt3Primitives, 0, 1, 0, 1) /* 0x8006875C */
+SHARED(Model_DrawSharedSemiGt4Primitives, 1, 1, 0, 1) /* 0x80068A00 */
+SHARED(Model_DrawSharedSemiGt3WindowRecordPrimitives, 0, 1, 1, 1) /* 0x80068D18 */
+SHARED(Model_DrawSharedSemiGt4WindowRecordPrimitives, 1, 1, 1, 1) /* 0x80068FD8 */
+SHARED(Model_DrawSharedTwoSidedSemiGt3Primitives, 0, 0, 0, 1) /* 0x8006930C */
+SHARED(Model_DrawSharedTwoSidedSemiGt4Primitives, 1, 0, 0, 1) /* 0x800695A4 */
+SHARED(Model_DrawSharedTwoSidedSemiGt3WindowRecordPrimitives, 0, 0, 1, 1) /* 0x8006988C */
+SHARED(Model_DrawSharedTwoSidedSemiGt4WindowRecordPrimitives, 1, 0, 1, 1) /* 0x80069B40 */
 
 /* The shared-vertex pre-pass (see the top of the file). Its primitive is
  * seven words: header, vertex count, source and result offsets, normal count,
  * source and result offsets (offsets in eight-byte units). */
-u32 *func_80067220(u32 *scratch)
+u32 *Model_PrepareSharedPrimitiveCaches(u32 *scratch)
 {
     const u32 *primitive = (const u32 *)(uintptr_t)scratch[0];
-    const int mode = D_8009AFE4;
+    const int mode = gModel_bCurrentDrawMode;
     unsigned count;
-    Memories_GteWriteData(6, D_8009AFB4 & 0x00ffffffu);
+    Memories_GteWriteData(6, gModel_dwPolyGt3Template & 0x00ffffffu);
     if ((count = primitive[1]) != 0) {
         const u8 *source = (const u8 *)(uintptr_t)scratch[6] + primitive[2] * 8;
         u32 *result = (u32 *)((uintptr_t)scratch[7] + primitive[3] * 8);
@@ -413,7 +413,7 @@ u32 *func_80067220(u32 *scratch)
     }
     if (mode != 0 && (count = primitive[4]) != 0) {
         const u8 *source = (const u8 *)(uintptr_t)scratch[8] + primitive[5] * 8;
-        u32 *result = (u32 *)((uintptr_t)scratch[9] + primitive[6] * 8 + (D_8009AFE0 ? 4u : 0u));
+        u32 *result = (u32 *)((uintptr_t)scratch[9] + primitive[6] * 8 + (gModel_dwLitColorCacheBase ? 4u : 0u));
         for (; count; count--, source += 8, result += 2) {
             Memories_GteLoad(0, source);
             Memories_GteLoad(1, source + 4);
@@ -426,7 +426,7 @@ u32 *func_80067220(u32 *scratch)
 
 /* Outlines. `layout` is the polygon record being outlined (its vertex
  * indices sit where the polygon drivers find them). */
-extern u32 D_8009AFCC, D_8009AFD0, D_8009AFD4; /* quad and triangle polyline words, draw-mode word */
+extern u32 gModel_dwLineF3Template, gModel_dwLineF4Template, gModel_dwDrawModeTemplate; /* quad and triangle polyline words, draw-mode word */
 
 static u32 *outline(u32 *scratch, int quad, int gouraud, int window, int shared)
 {
@@ -439,8 +439,8 @@ static u32 *outline(u32 *scratch, int quad, int gouraud, int window, int shared)
     const u32 *projected = (const u32 *)(uintptr_t)scratch[7];
     const unsigned stride = (quad ? (gouraud ? 0x1c : 0x18) : (gouraud ? 0x18 : 0x14)) + (window ? 4u : 0u);
     const int corners = quad ? 4 : 3;
-    const u32 line = quad ? D_8009AFCC : D_8009AFD0;
-    unsigned count = (s32)D_8009AFE4 == 1 ? 0 : primitive[0] >> 16;
+    const u32 line = quad ? gModel_dwLineF3Template : gModel_dwLineF4Template;
+    unsigned count = (s32)gModel_bCurrentDrawMode == 1 ? 0 : primitive[0] >> 16;
     for (; count; count--, polygon += stride) {
         const u16 *half = (const u16 *)(polygon + (window ? 4 : 0));
         u32 screen[4], *entry, *out = packet + 1;
@@ -475,7 +475,7 @@ static u32 *outline(u32 *scratch, int quad, int gouraud, int window, int shared)
             continue;
         }
         Memories_GteCommand(quad ? AVSZ4 : AVSZ3);
-        *out++ = D_8009AFD4;
+        *out++ = gModel_dwDrawModeTemplate;
         *out++ = line;
         *out++ = screen[0];
         *out++ = screen[1];
@@ -497,22 +497,22 @@ static u32 *outline(u32 *scratch, int quad, int gouraud, int window, int shared)
         *entry = (u32)(uintptr_t)packet & 0x00ffffffu;
         packet = out;
     }
-    D_800FE240 = (u32)(uintptr_t)packet;
+    gGraphics_pPacketWorkCursor = (u32)(uintptr_t)packet;
     return (u32 *)(uintptr_t)(scratch[0] + 8);
 }
 
-#define OUTLINE(address, quad, gouraud, window, shared) \
-    u32 *func_##address(u32 *scratch) { return outline(scratch, quad, gouraud, window, shared); }
+#define OUTLINE(name, quad, gouraud, window, shared) \
+    u32 *name(u32 *scratch) { return outline(scratch, quad, gouraud, window, shared); }
 
-OUTLINE(80069E44, 0, 0, 0, 0)
-OUTLINE(80069F94, 0, 1, 0, 0)
-OUTLINE(8006A0E8, 1, 0, 0, 0)
-OUTLINE(8006A268, 1, 1, 0, 0)
-OUTLINE(8006A3F0, 0, 0, 1, 0)
-OUTLINE(8006A540, 0, 1, 1, 0)
-OUTLINE(8006A694, 1, 0, 1, 0)
-OUTLINE(8006A814, 1, 1, 1, 0)
-OUTLINE(8006A99C, 0, 1, 0, 1)
-OUTLINE(8006AAFC, 1, 1, 0, 1)
-OUTLINE(8006AC88, 0, 1, 1, 1)
-OUTLINE(8006ADE8, 1, 1, 1, 1)
+OUTLINE(Model_DrawFt3Wireframes, 0, 0, 0, 0) /* 0x80069E44 */
+OUTLINE(Model_DrawGt3Wireframes, 0, 1, 0, 0) /* 0x80069F94 */
+OUTLINE(Model_DrawFt4Wireframes, 1, 0, 0, 0) /* 0x8006A0E8 */
+OUTLINE(Model_DrawGt4Wireframes, 1, 1, 0, 0) /* 0x8006A268 */
+OUTLINE(Model_DrawFt3WindowRecordWireframes, 0, 0, 1, 0) /* 0x8006A3F0 */
+OUTLINE(Model_DrawGt3WindowRecordWireframes, 0, 1, 1, 0) /* 0x8006A540 */
+OUTLINE(Model_DrawFt4WindowRecordWireframes, 1, 0, 1, 0) /* 0x8006A694 */
+OUTLINE(Model_DrawGt4WindowRecordWireframes, 1, 1, 1, 0) /* 0x8006A814 */
+OUTLINE(Model_DrawSharedGt3Wireframes, 0, 1, 0, 1) /* 0x8006A99C */
+OUTLINE(Model_DrawSharedGt4Wireframes, 1, 1, 0, 1) /* 0x8006AAFC */
+OUTLINE(Model_DrawSharedGt3WindowRecordWireframes, 0, 1, 1, 1) /* 0x8006AC88 */
+OUTLINE(Model_DrawSharedGt4WindowRecordWireframes, 1, 1, 1, 1) /* 0x8006ADE8 */

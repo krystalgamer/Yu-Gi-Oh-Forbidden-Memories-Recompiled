@@ -6,13 +6,13 @@
 #include <stdint.h>
 #include <string.h>
 
-char D_800EB288[TEXT_ENTRY_US_COUNT * TEXT_ENTRY_SIZE];
+char gDuelEffect_aEntries[TEXT_ENTRY_US_COUNT * TEXT_ENTRY_SIZE];
 unsigned short gDuelEffect_awEntryRangeBoundaries[6] = {0, 255, 415, 575, 620, 0};
 static const unsigned short us[6] = {0, 255, 415, 575, 620, 0}, pal[6] = {0, 280, 500, 720, 800, 0};
 
 static void check_us(void)
 {
-    assert(TextEntries_Pool() == (void *)D_800EB288 && TextEntries_Total() == 620);
+    assert(TextEntries_Pool() == (void *)gDuelEffect_aEntries && TextEntries_Total() == 620);
 }
 
 static void check_pal(void)

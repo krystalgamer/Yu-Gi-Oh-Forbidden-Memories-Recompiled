@@ -1,5 +1,5 @@
 #include "../../types.h"
-#include "../../game/model_get_frame_step.h"
+#include "../../game/model_slot_getters.h"
 #define func_8013B004 func_8017B004
 #define MODEL_VARIANT431_CLUT_X 512
 #define D_8013DF48 D_8017DF58

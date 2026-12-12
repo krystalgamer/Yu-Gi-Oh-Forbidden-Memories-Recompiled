@@ -1,0 +1,83 @@
+name: european_main_menu
+sha1: e15c8b17ec11a88b237d295cf6892be5ca558086
+
+options:
+  basename: european_main_menu
+  base_path: ../../..
+  target_path: tmp/overlays/european_main_menu/module.bin
+  elf_path: tmp/overlays/european_main_menu/build/european_main_menu.elf
+  platform: psx
+  compiler: PSYQ
+  endianness: little
+
+  asm_path: tmp/overlays/european_main_menu/asm
+  src_path: src
+  build_path: tmp/overlays/european_main_menu/build
+  asset_path: tmp/overlays/european_main_menu/assets
+  cache_path: tmp/overlays/european_main_menu/cache
+  data_path: data
+  nonmatchings_path: nonmatchings
+  matchings_path: matchings
+
+  ld_script_path: tmp/overlays/european_main_menu/european_main_menu.ld
+  generated_asm_macros_directory: tmp/overlays/european_main_menu/include
+  lib_path: tmp/overlays/european_main_menu/lib
+  o_path: tmp/overlays/european_main_menu/build
+  undefined_funcs_auto_path: tmp/overlays/european_main_menu/undefined_funcs_auto.txt
+  undefined_syms_auto_path: tmp/overlays/european_main_menu/undefined_syms_auto.txt
+
+  symbol_addrs_path:
+    - config/sles_03947/overlays/main_menu_symbols.txt
+
+  find_file_boundaries: false
+  check_consecutive_segment_types: false
+  o_as_suffix: true
+  use_legacy_include_asm: false
+  create_asm_dependencies: true
+  ld_dependencies: true
+  extensions_path: tools/splat_extensions
+  subalign: 2
+
+  section_order:
+    - ".rodata"
+    - ".text"
+    - ".data"
+    - ".sdata"
+    - ".sbss"
+    - ".bss"
+
+segments:
+  - name: module_header
+    type: code
+    start: 0x0
+    vram: 0x80180000
+    align: 4
+    subsegments:
+      - [0x0, .data, overlays/main_menu/module_header]
+
+  - name: module
+    type: code
+    start: 0x4
+    vram: 0x80180004
+    # The Trade screen state ends on a halfword (+0x5EFE).
+    align: 2
+    subsegments:
+      - [0x4, .rodata, overlays/main_menu/module_rodata]
+      - [0x1C, c, overlays/main_menu/frontend]
+      - [0x1050, c, overlays/main_menu/value_setup]
+      - [0x20C0, c, overlays/main_menu/trade_screen]
+      - [0x4784, bss_commons, overlays/european_main_menu/frontend_commons]
+      # Linker fill between objects (nonzero here), not data.
+      - {start: 0x47CA, type: bin, name: overlays/european_main_menu/data_47ca, linker_section_order: .bss}
+      - [0x47CC, bss_commons, overlays/european_main_menu/value_setup_commons]
+      - [0x4808, bss_commons, overlays/european_main_menu/trade_screen_commons]
+
+  - name: leftover
+    type: code
+    start: 0x5EFE
+    vram: 0x80185EFE
+    align: 2
+    subsegments:
+      - [0x5EFE, bin, overlays/european_main_menu/data]
+
+  - [0x8000]

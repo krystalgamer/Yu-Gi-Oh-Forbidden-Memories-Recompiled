@@ -36,9 +36,9 @@ them. This proposal targets the PC port and leaves the player's image intact.
 
    MRGs have no generic member directory to rewrite: offsets, strides,
    transfer counts and callback phases live in game code and tables. For
-   example, [`Model_LoadMonsterMerge()`](../src/game/model_load_monster_merge.c)
+   example, [`Model_LoadMonsterMerge()`](../src/game/model.c)
    requests `model * 0x114` through the next `0x114` sectors, then
-   [`func_80056D7C()`](../src/game/model_texture_transfer.c) distributes the
+   [`Model_LoadMonsterMergeStage()`](../src/game/model.c) distributes the
    record through fixed phases. See [MRG structure](mrg-files.md) and
    [model destinations](high-memory-load-addresses.md).
 

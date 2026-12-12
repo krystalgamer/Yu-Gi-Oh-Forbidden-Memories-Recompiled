@@ -15,7 +15,9 @@ The initial evidence-backed naming pass applied:
 These counts are the preserved result of that dated pass, not current totals.
 Later semantic work continues to extend the machine-readable
 `notes/semantic-symbol-map.csv`, which is the authority for the current
-accepted set. Each row records the address, accepted name, confidence,
+accepted set together with the per-family `*.csv` files in
+[`notes/semantic-symbol-map.d/`](semantic-symbol-map.d/) (same
+header; readers take the union, files in name order). Each row records the address, accepted name, confidence,
 evidence, and caveat. `tools/project/apply_semantic_names.py` applies and
 checks the registry across:
 
@@ -40,21 +42,14 @@ confidence non-game function mappings remain rejected.
 These are semantic project names, not claims that the original Forbidden
 Memories symbols have been recovered.
 
-## Code-generation aliases are not additional semantic objects
+## One address, one name
 
-`gDuel_bTerrain` is the canonical name for the byte at `0x8009B364`.
-`Duel_GetTerrainBoost` also needs a separate compiler identity for that
-address to preserve its two address materializations. The descriptive
-`gDuel_bTerrainCodegenAlias` is therefore defined in `c_symbols.ld`, not as
-a second primary entry at the same address in `symbols.txt` or the semantic
-registry. Both identifiers resolve to the same byte; they do not describe
-different terrain values.
-
-Keeping the alias explicitly named also prevents the ordinary
-`D_<address>` replacement pass from silently merging the two compiler
-identities. Other terrain users keep the canonical name and their existing
-declaration shapes, including the eight-byte view used to preserve the
-assembler's small-data choice in `func_80024E58`.
+`gDuel_bTerrain` is the only name for the byte at `0x8009B364`.
+`Duel_GetTerrainBoost` once used a second linker name for the same byte to
+reproduce its two address materializations; the shared `.data` declaration in
+`duel_scene.h` (formerly `duel_terrain_boost.h`) gives the same assembler macro form, so no
+code-generation alias is needed. Do not add one name per compiler identity
+for a single object.
 
 ## Module-scoped function records
 
@@ -76,6 +71,29 @@ An address or name may be reused in different overlay namespaces, but a
 duplicate within one namespace remains an error. Unknown scopes, absent
 addresses and not-yet-applied names are rejected rather than silently
 ignored. A scoped-only no-op does not rewrite unrelated resident files.
+
+## Regional global records
+
+Regional-only data uses `regional/<image>/global`, where `<image>` is the
+configuration directory: `slpm_86398` or `sles_03947` through `sles_03951`.
+An unqualified `global` still means the North American resident namespace;
+an old C identifier resembling an NA address does not establish NA ownership.
+
+These records are validation-only. Apply the source view and the selected
+image's linker export first. The tool requires `confirmed` or `high`
+confidence and resolves the canonical name from that image's `symbols.txt`
+and `link_symbols.ld`. Both paths must remain inside the workspace. Literal
+addresses, symbol aliases and optional literal addition/subtraction are
+supported; selected unsupported expressions, missing targets, cycles,
+overlong chains, conflicting definitions and incorrect addresses fail
+explicitly. Unrelated linker expressions are not evaluated.
+
+Names and addresses may repeat across images, but not within one image's
+namespace. Regional records never become NA token replacements, source
+moves or symbol entries. A scoped-only `--check` or `--apply` preserves
+resident files byte-for-byte, even their final-newline formatting. Mixed
+maps retain the existing resident transformations. See
+[regional text data views](regional-text-data-views.md) for the first users.
 
 ## Evidence coverage
 
@@ -146,7 +164,7 @@ newly matched functions received mechanical, evidence-backed names:
 - `Duel_UpdateCardPickCursor`;
 - `Duel_ApplyCardObjectFlags`;
 - six `DuelEffect_` table/entry maintenance helpers;
-- `Model_CopySlotU16Values`;
+- `Model_CopySlotPosition`;
 - `Model_InitLightTriplet`;
 - `Model_RegisterHandlerKey`;
 - `Model_FindHandlerKey`;
@@ -173,11 +191,14 @@ established.
 
 The former `0x80071510`, `0x80073448`, and `0x80073458` entries are no longer
 deferred. All three access byte `0x08` of the shared `AiSelection` record:
-`ai_turn_action.c` writes `rand() & 1` there while choosing an action, the two
+`duel_scene.c` writes `rand() & 1` there while choosing an action, the two
 state opcodes set and clear it, and the load opcode copies it into the VM
 register selected by its stream operand. They are therefore named as the
 load/set/clear `SelectionRandom` family without assigning a narrower gameplay
-meaning to the consumer branches.
+meaning to the consumer branches. A later pass traced the consumer in
+`DuelScene_UpdateHandActions` and renamed them
+`AiScript_LoadHandFaceDownRequest`, `AiScript_SetHandFaceDownRequest` and
+`AiScript_ClearHandFaceDownRequest`; the semantic map keeps only those rows.
 
 ## Validation
 

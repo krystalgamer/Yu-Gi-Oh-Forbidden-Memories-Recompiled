@@ -6,9 +6,9 @@
 #include <stdlib.h>
 #include <stdio.h>
 extern void *resolve_function(uint32_t);
-extern void func_8016AA6C(void);
-extern void func_8016866C(int32_t);
-extern void func_80168FB4(void);
+extern void NameEntry_Main(void);
+extern void CampaignMap_SetLocation(int32_t);
+extern void FreeDuel_Entry(void);
 static int name_calls, alternate_calls, campaign_index, free_calls;
 static void campaign_entry(int32_t index) { campaign_index=index; }
 static void free_entry(void) { free_calls++; }
@@ -29,10 +29,10 @@ int main(void) {
  MemoriesMemory *memory=calloc(1,sizeof(*memory));assert(memory && !GuestRuntime_Bind(memory));
  uint32_t *bank=Memories_Resolve(memory,0x80168000,4,4);assert(bank);
  GuestRuntime_SetFunctionResolver(resolve_function);
- *bank=0x15;func_8016AA6C();assert(name_calls==1 && alternate_calls==0);
- *bank=0x14;func_8016AA6C();assert(name_calls==1 && alternate_calls==1);
- func_8016866C(-1234567);assert(campaign_index==-1234567);
- *bank=0x13;func_80168FB4();assert(free_calls==1);assert(resolve_function(0x8016866C)==NULL);
+ *bank=0x15;NameEntry_Main();assert(name_calls==1 && alternate_calls==0);
+ *bank=0x14;NameEntry_Main();assert(name_calls==1 && alternate_calls==1);
+ CampaignMap_SetLocation(-1234567);assert(campaign_index==-1234567);
+ *bank=0x13;FreeDuel_Entry();assert(free_calls==1);assert(resolve_function(0x8016866C)==NULL);
  *bank=0x14;assert(resolve_function(0x80168FB4)==NULL);
  *bank=0x99;assert(resolve_function(0x8016AA6C)==NULL);
  GuestRuntime_Reset();free(memory);puts("Real shared-bank resolver and direct entry bridge select active module and reject unknown bank");return 0;

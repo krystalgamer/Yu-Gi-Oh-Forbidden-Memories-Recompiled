@@ -1,7 +1,7 @@
 #include "../model_gate_names.h"
 #include "../../types.h"
 #include "variant157_entry.h"
-#include "../../game/screen_projection.h"
+#include "../../game/model_slot_support.h"
 
 /* A textured streak flies in an arc from a joint of the active model to the
  * other slot, growing as it goes and trailed by ten fading copies, then a
@@ -103,7 +103,7 @@ s32 func_8013B004(u8 *context, s32 command)
         return 0;
     }
     config = work->config;
-    ot = func_80058F10();
+    ot = Graphics_GetDefaultOrderingTable();
     base = *(MATRIX *)Model_GetLightSourceMatrix();
     PushMatrix();
     SetPolyFT4(&quad);
@@ -122,7 +122,7 @@ s32 func_8013B004(u8 *context, s32 command)
         origin.vx = matrix.t[0];
         origin.vy = matrix.t[1];
         origin.vz = matrix.t[2];
-        Model_CopySlotPosition(Model_GetActiveSlotIndex() ^ 1, (u16 *)&target);
+        Model_CopySlotPosition(Model_GetActiveSlotIndex() ^ 1, (SVECTOR *)&target);
         target.vy = -350;
         quad.tpage = work->texture[0] >> 16;
         quad.clut = work->texture[0];
@@ -184,7 +184,7 @@ s32 func_8013B004(u8 *context, s32 command)
     origin.vx = matrix.t[0];
     origin.vy = matrix.t[1];
     origin.vz = matrix.t[2];
-    Model_CopySlotPosition(Model_GetActiveSlotIndex() ^ 1, (u16 *)&target);
+    Model_CopySlotPosition(Model_GetActiveSlotIndex() ^ 1, (SVECTOR *)&target);
     target.vy = -350;
     quad.tpage = work->texture[0] >> 16;
     quad.clut = work->texture[0];
@@ -253,7 +253,7 @@ s32 func_8013B004(u8 *context, s32 command)
         value = x % 4 * 32;
         remain = x / 4 * 32 + 64;
         setUV4(&quad, value, remain, value + 31, remain, value, remain + 31, value + 31, remain + 31);
-        Model_CopySlotPosition(Model_GetActiveSlotIndex() ^ 1, (u16 *)&target);
+        Model_CopySlotPosition(Model_GetActiveSlotIndex() ^ 1, (SVECTOR *)&target);
         position.vy = target.vy = -350;
         setVector(&scale, 4096, 4096, 4096);
         setVector(&rotation, 0, 0, 0);

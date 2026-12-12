@@ -2,7 +2,7 @@
 #include "pc/overlays/model_stale_locals.h"
 #include "../../types.h"
 #include "variant163_entry.h"
-#include "../../game/screen_projection.h"
+#include "../../game/model_slot_support.h"
 #include "../../game/graphics_constants.h"
 
 /* Header 163's entry: after the start delay a disc grows on one of the
@@ -96,7 +96,7 @@ s32 func_8013B004(u8 *context, s32 command)
         return 0;
     }
     config = work->config;
-    ot = func_80058F10();
+    ot = Graphics_GetDefaultOrderingTable();
     if (work->elapsed < 0) {
         work->elapsed += Model_GetFrameStep();
         return 0;

@@ -1,5 +1,13 @@
 #include "../../types.h"
+#include "color_semantic_views.h"
 #include "effect_15.h"
+#include "geometry_semantic_views.h"
+#include "packet_semantic_views.h"
+#include "texture_state_semantic_views.h"
+#include "exodia_semantic_views.h"
+#include "selected_cards_semantic_views.h"
+#include "fallback_semantic_views.h"
+#include "../../game/duel_effect_object_pool.h"
 
 #ifdef MEMORIES_PC
 /* A monster's "destroy" marks only the monsters it takes, not the whole
@@ -7,7 +15,25 @@
 #include "pc/cards/monster_effects_duel.h"
 #endif
 
-void func_8014FF40(void *buffer, s32 phase)
+const VECTOR gDuelEffect_SelectedCardOverlayInitialScale = { ONE, ONE, ONE, 0 };
+
+#ifdef MEMORIES_PC
+/* The PC build reads it in the module's retail image (pinned by name): a gated module keeps no data of its own. */
+extern DuelEffect15Config gDuelEffect_SelectedCardOverlayConfigs[8];
+#else
+DuelEffect15Config gDuelEffect_SelectedCardOverlayConfigs[8] = {
+    { { 255, 64, 0, 0 }, 3 },
+    { { 255, 0, 255, 0 }, 2 },
+    { { 96, 96, 255, 0 }, 14 },
+    { { 255, 0, 0, 0 }, 1500 },
+    { { 32, 255, 32, 0 }, 9 },
+    { { 255, 255, 255, 0 }, 18 },
+    { { 255, 255, 96, 0 }, 12 },
+    { { 112, 112, 255, 0 }, 999 },
+};
+#endif
+
+void DuelEffect_RunSelectedCardOverlay(void *buffer, s32 phase)
 {
     MATRIX world;
     MATRIX saved;
@@ -22,7 +48,7 @@ void func_8014FF40(void *buffer, s32 phase)
 
     memset(&translation, 0, sizeof(translation));
     memset(&rotation, 0, sizeof(rotation));
-    scale = D_80146168;
+    scale = gDuelEffect_SelectedCardOverlayInitialScale;
     packet = &polygon;
     work = buffer;
     if (phase >= 0) {
@@ -30,74 +56,74 @@ void func_8014FF40(void *buffer, s32 phase)
             work->cross_frame = 1;
         } else {
             work->cross_frame = 0;
-            work->config = &D_8015AC08[phase];
+            work->config = &gDuelEffect_SelectedCardOverlayConfigs[phase];
             if (work->config->selector == 999) {
-                Duel_CollectFieldRowCardObjects(D_8015B7A0, 1);
+                Duel_CollectFieldRowCardObjects(gDuelEffect_CardObjectScratchWords, 1);
             } else {
-                Duel_CollectMatchingFieldCardObjects(D_8015B7A0,
+                Duel_CollectMatchingFieldCardObjects(gDuelEffect_CardObjectScratchWords,
                                                      work->config->selector);
             }
 #ifdef MEMORIES_PC
-            MonsterEffects_FilterTargets(D_8015B7A0);
+            MonsterEffects_FilterTargets(gDuelEffect_CardObjectScratchWords);
 #endif
             work->count = 0;
-            for (i = 0; D_8015B7A0[i] != 0; i++) {
+            for (i = 0; gDuelEffect_CardObjectScratchWords[i] != 0; i++) {
                 work->count++;
             }
             work->visible = 1;
             work->state = 0;
             work->timer = 0;
             work->scale = 4096;
-            func_8014F010((u8 *)&work->color, 1);
+            DuelEffect_SetGrayColor(&work->color, 1);
         }
     } else if (work->cross_frame != 0) {
         if (work->cross_frame == 1) {
-            func_8014E35C(1);
+            DuelEffect_DrawErrorCross(1);
         } else {
-            func_8014E35C(0);
+            DuelEffect_DrawErrorCross(0);
         }
         work->cross_frame++;
         if (work->cross_frame > 180) {
-            D_8009B261 = 1;
+            gDuelEffect_bRequestFinished = 1;
         }
     } else {
         Model_GetFrameStep();
         Model_SetFrameStepOverride(1);
         PushMatrix();
-        world = *(MATRIX *)Model_GetLightSourceMatrix();
+        world = *Model_GetLightSourceMatrix();
         scale.vx = work->scale;
         scale.vy = work->scale;
         scale.vz = work->scale;
-        if ((u16)func_8014D3AC((u8 *)&work->color) && work->visible != 0) {
+        if ((u16)DuelEffect_HasNonzeroColor(&work->color) && work->visible != 0) {
             setPolyFT4(packet);
-            packet->tpage = D_8015B748.pairs[13][0];
-            packet->clut = D_8015B748.pairs[13][1];
+            packet->tpage = gDuelEffect_TexturePageClutPairs.pairs[13][0];
+            packet->clut = gDuelEffect_TexturePageClutPairs.pairs[13][1];
             setRGB0(packet, work->color.r, work->color.g, work->color.b);
             if (work->scale > 1024) {
                 setUV4(packet, 32, 0, 95, 0, 32, 63, 95, 63);
             } else {
                 setUV4(packet, 32, 64, 95, 64, 32, 127, 95, 127);
             }
-            func_8014F358(quad, 128);
+            DuelEffect_InitSquareVertices(quad, 128);
             for (i = 0; i < work->count; i++) {
                 setVector(&translation,
-                    ((DisplayObject *)D_8015B7A0[i])->field_30.h.field_30,
-                    ((DisplayObject *)D_8015B7A0[i])->field_30.h.field_32,
-                    ((DisplayObject *)D_8015B7A0[i])->field_34.h.field_34);
-                func_801513F4(&world, &saved, &translation, &rotation, &scale, 0);
-                func_80151218(packet, quad, 32, 1);
-                func_80151218(packet, quad, 32, 1);
+                    gDuelEffect_CardObjectScratchWords[i]->xy.h.x,
+                    gDuelEffect_CardObjectScratchWords[i]->xy.h.y,
+                    gDuelEffect_CardObjectScratchWords[i]->field_34.h.z);
+                DuelEffect_SetTransformMatrix(&world, &saved, &translation, &rotation, &scale, 0);
+                DuelEffect_ProjectSubmitFt4(packet, quad, 32, 1);
+                DuelEffect_ProjectSubmitFt4(packet, quad, 32, 1);
             }
             if (work->scale > 1024) {
                 work->scale -= 512;
             }
             if (work->state == 0) {
-                work->state = func_80153F98((u8 *)&work->color,
+                work->state = DuelEffect_StepColorToTarget(&work->color,
                     work->config->color.r, work->config->color.g,
                     work->config->color.b, 15);
             }
             if (work->state == 2 && work->scale == 1024) {
-                func_80153F28((u8 *)&work->color, 31);
+                DuelEffect_DarkenColor(&work->color, 31);
             }
         }
         if (work->state == 1 && work->timer < 16) {
@@ -113,8 +139,8 @@ void func_8014FF40(void *buffer, s32 phase)
             work->state = 2;
         }
         PopMatrix();
-        if ((u16)func_8014D378((u8 *)&work->color)) {
-            D_8009B261 = 1;
+        if ((u16)DuelEffect_IsColorBlack(&work->color)) {
+            gDuelEffect_bRequestFinished = 1;
         }
     }
 }

@@ -16,13 +16,13 @@ by every duelist: it reads the duelist id (opcode 0x15) and branches on it.
 The tool
   * checks that the seven terrain records carry identical chunks,
   * decodes each chunk by recursive descent from offset 0 (operand lengths
-    and branch semantics come from the handlers in src/game/ai_script_*.c,
-    ai_fusion.c and ai_script_end.c; see notes/ai-hard-mode-research.md),
+    and branch semantics come from the opcode handlers in
+    src/game/ai_script.c; see notes/ai-scripts.md),
   * accounts for every byte of the 0x1800-byte chunk (code, unreachable gaps),
   * runs a constant-propagation pass per duelist id (1-39) to find the part
     of each program that duelist can reach, resolving branches whose
     operands are known (Store constants, the duelist id, the duelist's row
-    of gDuel_aOpponentData parsed from src/game/ai_opponent_data.c),
+    of gDuel_aOpponentData parsed from src/game/ai_script.c),
   * writes full listings, one listing per duelist, an index and a
     verification report to --out.
 
@@ -81,17 +81,17 @@ OPS = {
     0x0D: ('EndHand', '', 'end'),
     0x0E: ('EndField', '', 'end'),
     0x0F: ('CalcCardPower', 'card stat D', 'calc_card_power'),
-    0x10: ('TestHighStat', 'card D', 'query_commands'),
+    0x10: ('TestDefenseAtLeastAttack', 'card D', 'query_commands'),
     0x11: ('LoadCardType', 'card D', 'query_commands'),
     0x12: ('LoadCardID', 'slot D', 'query_commands'),
-    0x13: ('SetFaceDown', 'slot D', 'query_commands'),
+    0x13: ('LoadCardState', 'slot D', 'query_commands'),
     0x14: ('LoadLifePoint', 'side D', 'query_commands'),
     0x15: ('LoadOpponentID', 'D', 'load_duel_globals'),
     0x16: ('LoadTerrain', 'D', 'load_duel_globals'),
     0x17: ('LoadDeckSize', 'D', 'combo'),
     0x18: ('LoadSelectionRandom', 'D', 'combo'),
-    0x19: ('TestPinned', 'side D', 'combo'),
-    0x1A: ('StartCombo', 'D', 'combo'),
+    0x19: ('TestSwordsActive', 'side D', 'combo'),
+    0x1A: ('LoadFirstFieldComboSlot', 'D', 'combo'),
     0x1B: ('LoadBestDifference', 'D', 'combo'),
     0x1C: ('LoadBestAttacker', 'D', 'combo'),
     0x1D: ('LoadBestTarget', 'D', 'combo'),
@@ -186,7 +186,7 @@ def load_cards(path):
 
 def load_opponent_data():
     """Parse gDuel_aOpponentData (0x800917F0) from its C definition."""
-    src = os.path.join(ROOT, 'src', 'game', 'ai_opponent_data.c')
+    src = os.path.join(ROOT, 'src', 'game', 'ai_script.c')
     text = open(src, encoding='utf-8').read()
     rows = re.findall(r'\{\{([-\d,\s]+)\}\}', text)
     return [[int(v) for v in r.split(',')] for r in rows]
@@ -710,7 +710,7 @@ def main():
         fn = '%02d_%s.txt' % (o, re.sub(r'[^A-Za-z0-9]+', '_', duelist(o)).strip('_'))
         lines = ['; duelist %d: %s' % (o, duelist(o)),
                  '; gDuel_aOpponentData[%d] = %s' % (o, odata[o]),
-                 ';   [0] hand/fusion window (Ai_GetHandSize); script fields '
+                 ';   [0] hand/fusion window (Ai_GetHandSearchCount); script fields '
                  '0..7 read values[1]*100, values[2..8]', '']
         counts, own = [], []
         for name in ('hand', 'field'):

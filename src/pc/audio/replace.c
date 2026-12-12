@@ -538,7 +538,7 @@ void AudioReplace_MusicLevel(int left, int right, int full)
 static void play_sfx(const Sound *sound, int volume, int pan, int again)
 {
     int left, right, tries, channel = 0;
-    /* The driver's own pan law (func_8004803C): one side falls off
+    /* The driver's own pan law (SD_StartSoundEffectVoice): one side falls off
      * linearly as the sound moves to the other. */
     volume = volume < 0 ? 0 : volume > 255 ? 255 : volume;
     left = right = volume * GAIN_ONE / 255;

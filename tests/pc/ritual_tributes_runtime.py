@@ -204,7 +204,7 @@ class Run:
             self.play(card, monster=False)
         g.step(60)
         after = {"monsters": self.monsters(), "hand": self.hand(), "effects": self.effects(before["frame"]),
-                 "checked": g.u16("D_8009B1A0"), "busy": g.u16("gDuel_wCardEffectFlags")}
+                 "checked": g.u16("gDuel_RitualResultCardId"), "busy": g.u16("gDuel_wCardEffectFlags")}
         return {"before": before, "after": after}
 
 
@@ -356,7 +356,7 @@ def cpu(run: Run, hand_only: bool = False) -> None:
     for turn in range(30):
         # The CPU attacks the empty field every turn: the player's LP is
         # kept up, so the duel lasts as long as the CPU takes to choose.
-        g.poke(g.address("D_800E9FF0") + 0x12, struct.pack("<hH", 30000, 30000))
+        g.poke(g.address("gDuel_aSideStates") + 0x12, struct.pack("<hH", 30000, 30000))
         run.play(FOREST, monster=False)
         start = g.frame
         # The CPU's side every few frames of its turn. Its tributes leave

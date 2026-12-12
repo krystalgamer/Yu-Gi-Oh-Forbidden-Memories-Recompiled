@@ -67,9 +67,19 @@ The module imports these resident byte addresses through
 `screen_runtime.c` is the Free Duel overlay's complete text section: nine
 functions in executable order from `FreeDuel_UpdateScrollbar` at `0x80168004`
 through `FreeDuel_Entry` at `0x80168FB4`. One
-`gcc_2_8_1_g0_split` C subsegment at module offset `0x4` covers the full
+`gcc_2_8_1_g0_split_comm` C subsegment at module offset `0x4` covers the full
 `0x102C`-byte range through `0x80169030`; data begins immediately afterward at
 module `+0x1030`.
+
+## Shared module state
+
+The five zero-initialized globals (`gFreeDuel_abGridAvailable`,
+`gFreeDuel_pThumbWidget`, `gFreeDuel_apSparklePool`, `gFreeDuel_pCursorWidget`
+and `gFreeDuel_bScreenFlags`) are tentative definitions in `screen_runtime.c`.
+The `_comm` profile keeps them common, and each layout's
+`screen_runtime_commons` `bss` subsegment places them from its symbol file:
+North America and Japan `+0x1030-+0x10A8`, PAL `+0x10A0-+0x111C` with the
+screen flags first. The bytes after them are the `leftover` segment.
 
 The former cursor-layout, initialization, and per-frame source boundaries did
 not mark object or ownership boundaries:
@@ -97,7 +107,7 @@ preserve those calculations. Conversely, the tween countdown retains a
 `u8` before its final `s8` conversion. These are local numeric interpretations
 of shared fields, not competing declarations of the objects.
 
-The position trail copy uses `field_30.word`, keeping the original single
+The position trail copy uses `xy.word`, keeping the original single
 word transfer while cursor placement and scrolling use the halfword members.
 The initializer and constructor write only the high byte of `field_5E`
 through `((u8 *)&object->field_5E)[1]`; this preserves the byte at `+0x5F`
@@ -109,7 +119,7 @@ The sparkle path is fully on the shared display-object type.
 `FREE_DUEL_SPARKLE_POOL_CAPACITY`-entry `gFreeDuel_apSparklePool`; and
 `FreeDuel_UpdateCursorTween` publishes the new object through a
 `DisplayObject **`. The updater uses the shared record's attribute, flags,
-color word, `field_60` timer, and `field_6C` state directly. It initializes
+colour word, `field_60` timer, and `update_state` byte directly. It initializes
 an additive grey sparkle for 16 updates, subtracts four from all RGB channels
 per update, then releases the ambient object and clears the pool slot.
 
@@ -119,13 +129,14 @@ definition through both callers, rather than preserving the former
 
 The cursor's motion path is velocity integration: it clears the fractional
 state with `DisplayObject_ResetVelocity`, writes the 8.8 deltas to
-`field_34.h.field_36` / `field_38.h.field_38`, and calls
-`DisplayObject_StepPositionXY`. The existing `DisplayObjectVelocity` view
-is used at those two API boundaries. Its interpretation does not generalize
-to other object kinds that use the same offsets for saved positions.
+`field_34.motion.velocity_x` / `field_38.motion.velocity_y`, and calls
+`DisplayObject_StepPositionXY`. Both helpers take the canonical
+`DisplayObject *`; the record's `motion` union arms name the velocity
+reading, which does not generalize to object kinds that use the same
+offsets for saved positions.
 
 A measured alternative kept a second function-scope
-`DisplayObjectVelocity *motion` alias throughout the tween. That created an
+velocity-view `motion` alias throughout the tween. That created an
 extra `move s2,s1`, extending `FreeDuel_UpdateCursorTween` from 120 to 121
 instructions (`0x1E0` to `0x1E4`). It was rejected, not hidden behind a new
 profile or register pin. The accepted version keeps one live object pointer
@@ -133,7 +144,7 @@ and uses canonical members. The complete shared-type conversion reproduces
 all five overlay images with the existing profile.
 
 `FreeDuel_Init` ends by calling `SD_BGMPlay(0x72C0)`. The resident sound path
-routes that command through `func_80047314`, `func_8004733C`, and
+routes that command through `SD_BGMPlayDefaultStep`, `SD_BGMPlayWithStep`, and
 `SD_RequestBgmPlayback`, which queues command `0x48`. This pins the ramp observed in
 Unchiga F92 to BGM-driver state started by the overlay initializer. It is not
 the visual fade record in `gFade_State`; the narrower sound-driver field
@@ -147,21 +158,31 @@ unit's include set declares that symbol, so the local spelling is still the
 only one in scope - worth stating, because it is the kind of thing a merge
 can quietly break.
 
-## Duelist portrait record sizes
+The Japanese image and every PAL image keep these nine functions together at
+module offset `0x4`, in NA order and under the same profile, so each builds
+`screen_runtime.c` as the same single object as NA, Japan through its
+`../japanese/free_duel/screen_runtime.c` wrapper (#39) and all five PAL images
+directly with a `VERSION_EUROPE` entry define. These replaced nine Japanese
+and five European per-function wrappers and their `VERSION_*_FREE_DUEL_*`
+guards. Only the region macro remains, which still selects the PAL cursor text box, initializer layout
+and dialog, and the Japanese and PAL input buttons.
 
-`FreeDuel_Init` walks the transferred portrait arena with two named strides
-rather than raw literals:
+## Duelist portrait records
 
-| Constant | Value | Meaning |
+`FreeDuel_Init` takes the transferred portrait arena as an array of
+`DuelistPortrait` records (`src/game/duelist_portrait.h`), the same `0x980`-byte
+record `Campaign_LoadScenePackage` walks for the dialog portraits:
+
+| Member | Offset | Meaning |
 |---|---|---|
-| `FREE_DUEL_PORTRAIT_IMAGE_SIZE` | `2304` (`0x900`) | Offset from a record's start to its CLUT |
-| `FREE_DUEL_PORTRAIT_RECORD_SIZE` | `2432` (`0x980`) | Stride from one record to the next |
+| `image` | `0x000` | `48 x 48` 8-bit image, `0x900` bytes |
+| `clut` | `0x900` | Its `64 x 1` CLUT row, `0x80` bytes |
 
-Both values are backed by [`notes/mrg-files.md`](../../../notes/mrg-files.md),
+The layout is backed by [`notes/mrg-files.md`](../../../notes/mrg-files.md),
 which records that this package supplies 40 portrait records of `0x980` bytes
 each, and that each record holds a `48 x 48` 8-bit image of `0x900` bytes
 followed by its palette. The `LoadImage2` pair in the upload loop uses exactly
-that split: the image at the record base, the CLUT at `+0x900`.
+that split, `src->image` then `src->clut`, and `src++` steps one record.
 
 The neighbouring literals in that loop are deliberately **left as numbers**.
 The `5`-iteration outer loops and the `25`/`15` split are VRAM band
@@ -233,8 +254,8 @@ cursor's offset within the visible window between `0x28` and `0x90`, pushing
 positions the scrollbar thumb with
 
 ```c
-gFreeDuel_pThumbWidget->field_30.h.field_32 =
-    ((s16)cursor->field_30.h.field_32 - 0x28) * 72 / 364 + 7;
+gFreeDuel_pThumbWidget->xy.h.y =
+    ((s16)cursor->xy.h.y - 0x28) * 72 / 364 + 7;
 ```
 
 The `364` in that expression is exactly `7 * 52` — the row pitch times
@@ -260,8 +281,8 @@ for the same reason.
 
 ## Input publication and button meanings
 
-Normal browsing uses `gInput_wPad1Held` for directional movement and
-`gInput_wPad1Pressed` for Cancel and Confirm. The named masks come from
+Normal browsing uses `gInput_awPadHeld[0]` for directional movement and
+`gInput_awPadPressed[0]` for Cancel and Confirm. The named masks come from
 [`input.h`](../../game/input.h); the code-derived controls and their
 precedence are recorded in
 [`the-game.md`](../../../notes/research/the-game.md#8-free-duel).

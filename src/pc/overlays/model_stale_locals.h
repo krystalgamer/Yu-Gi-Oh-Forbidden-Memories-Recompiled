@@ -11,7 +11,7 @@
 #include "psyq/libgte.h"
 #include "psyq/libgpu.h"
 /* Model_GetActiveSlotIndex, which picks a slot's storage in every rule 6 file. */
-#include "game/model_graphics_state.h"
+#include "game/model_slot_getters.h"
 
 /* Shape 169 (model_variant/variant169_entry.c): `vertices`, by
  * Model_GetActiveSlotIndex(). The trail's ratan2 reads vertices[0].vy/.vz,

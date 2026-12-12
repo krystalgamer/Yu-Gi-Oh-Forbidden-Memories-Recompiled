@@ -8,7 +8,7 @@ from pathlib import Path
 import re
 import sys
 
-import candidate_builds
+import c_statements
 
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -20,14 +20,15 @@ DATA_EXCEPTIONS = Path(
     "config/slus_01411/unmatched_data_contract_exceptions.json"
 )
 LINKER_SYMBOLS = Path("config/slus_01411/c_symbols.ld")
+LINKER_ALIASES = Path("config/slus_01411/link_symbols.ld")
 CANDIDATES = Path("config/slus_01411/candidates.json")
 COMPILER_PROFILES = Path("config/slus_01411/compiler_profiles.json")
 # Headers a build-integrated candidate may not take its declaration from:
 # the candidate trees themselves, and the overlays resident code cannot see.
 HOME_HEADER_EXCLUDED = {"candidates", "candidates_target", "overlays"}
 SHARED_OWNER_HEADERS = {
-    "DisplayObject_SubmitPacket": "src/game/display_object_packet_submit.h",
-    "func_8004CB0C": "src/game/model_slot_setup.h",
+    "DisplayObject_SubmitPacket": "src/game/display_object_system.h",
+    "Model_InitSlot": "src/game/model_slot_control.h",
 }
 IDENTIFIER = re.compile(r"\b[A-Za-z_]\w*\b")
 FUNCTION_DECLARATION = re.compile(r"\b(?P<name>[A-Za-z_]\w*)\s*\(")
@@ -57,6 +58,53 @@ def inventory(root: Path) -> dict[str, str]:
     }
 
 
+def legacy_handwritten_declarations(root: Path) -> set[str]:
+    """Recognize exact-address, single-hop aliases for frozen legacy headers."""
+    path = root / LINKER_ALIASES
+    if not path.is_file():
+        return set()
+    source = c_statements.strip_c_comments(read_text(path))
+    symbol_uses: Counter[str] = Counter()
+    statements: list[str] = []
+    start = 0
+    for token in re.finditer(
+        r'"(?:\\.|[^"\\])*"|[A-Za-z_.$][A-Za-z0-9_.$-]*|.',
+        source,
+        re.DOTALL,
+    ):
+        text = token[0]
+        if text.startswith('"') and len(text) > 1:
+            if "\\" in text:
+                return set()
+            symbol_uses[text[1:-1]] += 1
+        elif text in ('"', "'"):
+            return set()
+        elif text == ";":
+            statements.append(source[start:token.start()])
+            start = token.end()
+        elif re.fullmatch(r"[A-Za-z_.$][A-Za-z0-9_.$-]*", text):
+            symbol_uses[text] += 1
+    with (root / FUNCTIONS).open(newline="", encoding="utf-8") as handle:
+        targets = {
+            row["name"]: int(row["address"], 16)
+            for row in csv.DictReader(handle)
+            if row["module"] == "game" and row["status"] == "handwritten_asm"
+        }
+    result: set[str] = set()
+    for statement in statements:
+        match = re.fullmatch(
+            r"\s*(func_[0-9A-Fa-f]{8})\s*=\s*([A-Za-z_]\w*)\s*",
+            statement,
+        )
+        if (
+            match is not None
+            and symbol_uses[match[1]] == 1
+            and targets.get(match[2]) == int(match[1][5:], 16)
+        ):
+            result.add(match[1])
+    return result
+
+
 def candidate_names(root: Path) -> set[str]:
     """Inventory names of the build-integrated resident candidates."""
     path = root / CANDIDATES
@@ -64,7 +112,9 @@ def candidate_names(root: Path) -> set[str]:
         return set()
     data = json.loads(read_text(path))
     addresses = {
-        int(item["address"], 16) for item in data.get("candidates", [])
+        int(item["address"], 16)
+        for item in data.get("candidates", [])
+        if item.get("module") is None
     }
     with (root / FUNCTIONS).open(newline="", encoding="utf-8") as handle:
         return {
@@ -518,7 +568,7 @@ def remove_parenthesized_annotation(text: str, name: str) -> str:
 def extern_object_symbols(statement: str) -> list[str]:
     if not statement.startswith("extern "):
         return []
-    alias = candidate_builds.ASM_ALIAS.search(statement)
+    alias = c_statements.ASM_ALIAS.search(statement)
     if alias is not None:
         return [alias.group("name")]
     declaration = remove_parenthesized_annotation(
@@ -553,7 +603,7 @@ def extern_object_declarations(
     known_symbols: set[str] | None = None,
 ) -> list[tuple[str, str]]:
     result: list[tuple[str, str]] = []
-    for statement in candidate_builds.top_level_statements(text):
+    for statement in c_statements.top_level_statements(text):
         symbols = extern_object_symbols(statement)
         if known_symbols is not None:
             symbols = [
@@ -577,7 +627,7 @@ def declaration_name(statement: str) -> str | None:
 
 def declarations(text: str) -> list[tuple[str, str]]:
     result = []
-    for statement in candidate_builds.top_level_statements(text):
+    for statement in c_statements.top_level_statements(text):
         name = declaration_name(statement)
         if name is not None:
             result.append((name, statement))
@@ -585,7 +635,7 @@ def declarations(text: str) -> list[tuple[str, str]]:
 
 
 def strip_literals_and_directives(text: str) -> str:
-    text = candidate_builds.strip_c_comments(text)
+    text = c_statements.strip_c_comments(text)
     output: list[str] = []
     quote: str | None = None
     escaped = False
@@ -679,7 +729,7 @@ def canonical_source_lines(source: str) -> list[str]:
     source = re.sub(
         r"\\\r?\n",
         "",
-        candidate_builds.strip_c_comments(source),
+        c_statements.strip_c_comments(source),
     )
     for line in source.splitlines():
         stripped = line.strip()
@@ -758,17 +808,26 @@ def validate_variant_block(
 
 def validate(root: Path = ROOT) -> tuple[list[str], dict[str, int]]:
     statuses = inventory(root)
+    legacy_handwritten = legacy_handwritten_declarations(root)
     unmatched = {
         name for name, status in statuses.items() if status == "unmatched_asm"
     }
     errors: list[str] = []
 
-    central_source = read_text(root / UNMATCHED_HEADER)
+    # The central header was retired once no game function remained
+    # unmatched; its data declarations moved to their owner headers.
+    central_source = (
+        read_text(root / UNMATCHED_HEADER)
+        if (root / UNMATCHED_HEADER).exists()
+        else ""
+    )
     central_pairs = declarations(central_source)
     central = defaultdict(list)
     for name, statement in central_pairs:
         central[name].append(statement)
         status = statuses.get(name)
+        if status is None and name in legacy_handwritten:
+            status = "handwritten_asm"
         if status not in CENTRALIZABLE_STATUSES:
             errors.append(
                 f"{UNMATCHED_HEADER}: stale declaration {name}: "
@@ -828,9 +887,7 @@ def validate(root: Path = ROOT) -> tuple[list[str], dict[str, int]]:
     linker = linker_symbols(root)
     profiles_by_source = source_profiles(root)
     defines_by_profile = profile_defines(root)
-    central_data_pairs = extern_object_declarations(
-        read_text(root / UNMATCHED_HEADER),
-    )
+    central_data_pairs = extern_object_declarations(central_source)
     central_data = defaultdict(list)
     for name, statement in central_data_pairs:
         central_data[name].append(statement)
@@ -900,7 +957,7 @@ def validate(root: Path = ROOT) -> tuple[list[str], dict[str, int]]:
                 )
 
     all_data_symbols = set(local_data) | set(central_data)
-    data_header_index = candidate_builds.canonical_declaration_index(
+    data_header_index = c_statements.canonical_declaration_index(
         all_data_symbols,
         root / "src",
     )

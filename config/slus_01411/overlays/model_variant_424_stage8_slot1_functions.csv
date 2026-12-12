@@ -1,0 +1,6 @@
+address,size,name,status,module,notes
+0x8017B004,0xBA0,FrenchModelVariant338_HandleRequest,matching_c,overlay/model_variant_424_stage8_slot1,Complete module byte identity and section-defined C ownership verified.
+0x8017BBA4,0xB04,ModelVariant321_DrawRibbon,matching_c,overlay/model_variant_424_stage8_slot1,Complete module byte identity and section-defined C ownership verified.
+0x8017C6A8,0x4BC,ModelVariant321_DrawRings,matching_c,overlay/model_variant_424_stage8_slot1,Complete module byte identity and section-defined C ownership verified.
+0x8017CB64,0x348,ModelVariant321_DrawStrand,matching_c,overlay/model_variant_424_stage8_slot1,Complete module byte identity and section-defined C ownership verified.
+0x8017CEAC,0x7E4,FrenchModelVariant338_DrawStreamers,matching_c,overlay/model_variant_424_stage8_slot1,Complete module byte identity and section-defined C ownership verified.

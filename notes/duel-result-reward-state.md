@@ -2,13 +2,13 @@
 
 ## Scope
 
-The pointer at `D_8009B1E8` refers to the transient result-state record built
+The pointer at `gDuel_pResultDisplayState` refers to the transient result-state record built
 by the end-of-duel state machine. Two matching consumers already established
 its display-object and score prefix. The unmatched `DuelScene_UpdateResultRewards` extends
 the same record through offset `+0x3D`, covering page selection, rank axis,
 starchip prize, and the selected card drop.
 
-`DuelResultDisplayState` in `duel_result_display.h` now models the complete
+`DuelResultDisplayState` in `duel_scene.h` (formerly `duel_result_display.h`) now models the complete
 `0x40`-byte extent used by the result flow.
 
 ## Layout
@@ -104,7 +104,7 @@ The campaign credit path:
 4. awards `dropped_card_id`.
 
 The password shop reads and deducts the same `gLibrary_dwStarchips` object.
-Its declaration now lives in `save_data.h`; the module-specific `shop.h`
+Its declaration now lives in `mem_card.h` (formerly `save_data.h`); the module-specific `shop.h`
 declaration was redundant.
 
 The alternate post-duel branch increments per-save win/loss halfwords at
@@ -123,7 +123,7 @@ Confirmed:
 - save offset `+0x5E0`, unsigned 32-bit balance, and `999999` clamp.
 
 The result-state pointer is assigned to the reused ritual-data buffer by the
-unmatched state machine. The side-indexed save pointers at `D_8009B1D8` and
-`D_8009B1DC` remain address-based: their two-entry relationship is clear, but
-changing the matching setup source to one array declaration has not been
-measured and is not required for this field contract.
+unmatched state machine. The side-indexed save pointers are one two-entry
+array, `gDuel_apSideSaveData`. Two separate clearing statements in
+`Duel_InitScene` fold both stores onto one base register, which retail does
+not; the chained `[0] = [1] = 0` clear keeps the retail per-offset stores.

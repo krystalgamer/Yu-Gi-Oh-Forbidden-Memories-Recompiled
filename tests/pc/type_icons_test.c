@@ -1,7 +1,7 @@
 /* Custom monster type icons (src/pc/cards/type_icons.c): a successful load's
  * slot math, a missing or corrupt PNG's diagnostic and cached failure, a
  * lost HD registration's diagnostic (the console-resolution icon still
- * works), and the mark/cell round trip func_80037DA4 and func_80035E20 use
+ * works), and the mark/cell round trip Text_ExpandSelectedCardInfo and TextBox_DrawEntries use
  * to find a type's icon from an entry's otherwise-unused code. */
 #include <assert.h>
 #include <stdarg.h>
@@ -223,7 +223,7 @@ static void hd_registration_failure_retries_after_clear(void)
     assert(sprite_calls == 2);
 }
 
-/* The mark a drawing entry carries (func_80037DA4's TypeIcons_MarkIcon,
+/* The mark a drawing entry carries (Text_ExpandSelectedCardInfo's TypeIcons_MarkIcon,
  * taken once by DuelEffect_AppendEntry) decodes back to the exact cell
  * TypeIcons_Cell gives that id directly, for the lowest and highest custom
  * ids; a type with no icon, or a retail type, never marks, and the mark

@@ -1,11 +1,18 @@
 #include "../types.h"
+
 #include "file_transfer.h"
-#include "main_frame.h"
+#include "main.h"
 #include "file_constants.h"
 #include "sound.h"
 #include "sound_output_state.h"
-#include "sound_output.h"
-#include "sound_state_control.h"
+#include "sound_driver.h"
+#include "sound_bgm_commands.h"
+
+/* Zero-initialized storage this unit owns. Each build's generated
+ * sound_frontend_commons subsegment places it at the retail addresses. */
+u32 gSD_dwCurrentBgmCommand;
+u32 gSD_dwSavedBgmCommand;
+s8 gSD_bOutputType;
 
 void Sound_InitFrontend(void)
 {
@@ -16,7 +23,7 @@ void Sound_InitFrontend(void)
         lbas[FILE_LBA_INDEX_SD_SE],
         lbas[FILE_LBA_INDEX_SD_BGM],
         lbas[FILE_LBA_INDEX_MASTER_XA]);
-    while (SD_GetStatusFlags() & 8) {
+    while (SD_GetStatusFlags() & SD_STATUS_BANK_LOAD) {
         Main_AdvanceFrame();
     }
 }
@@ -30,40 +37,40 @@ void SD_BGMPlay(u32 value)
 {
     u32 command = value | SD_BGM_COMMAND_BASE;
 
-    func_80047314(command & SD_COMMAND_VALUE_MASK);
+    SD_BGMPlayDefaultStep(command & SD_COMMAND_VALUE_MASK);
     gSD_dwCurrentBgmCommand = command;
 }
 
 void SD_BGMFadeOut(void)
 {
-    func_80047430(-8, 0);
+    SD_BGMFade(-8, 0);
 }
 
 void SD_BGMFadeOutWithStep(s32 value)
 {
     if (value > 0)
         value = -value;
-    func_80047430((s16)value, 0);
+    SD_BGMFade((s16)value, 0);
 }
 
-void func_8003FF88(u32 value)
+void SD_CdSoundPlay(u32 value)
 {
     SD_SEPlay((value & SD_COMMAND_VALUE_MASK) | 0x8000, SD_SE_VOLUME_MAX, 0);
 }
 
-void func_8003FFB4(u32 value)
+void SD_CdSoundSeek(u32 value)
 {
-    func_80045334((value & SD_COMMAND_VALUE_MASK) | 0x8000);
+    SD_EnqueueCdSeek((value & SD_COMMAND_VALUE_MASK) | 0x8000);
 }
 
-void func_8003FFD8(u32 value)
+void SD_CdBgmPlay(u32 value)
 {
-    func_80047314((value & SD_COMMAND_VALUE_MASK) | 0xA000);
+    SD_BGMPlayDefaultStep((value & SD_COMMAND_VALUE_MASK) | 0xA000);
 }
 
 void SD_StopAll(void)
 {
-    func_800473CC(0);
-    func_800473CC(0x8000);
+    SD_BGMStop(0);
+    SD_BGMStop(0x8000);
     SD_KeyOffVoiceSlots();
 }

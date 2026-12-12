@@ -31,9 +31,9 @@ WIN = ("6570:0010,6576:0000,6590:0020,6596:0000,6610:0010,6616:0000,6640:8000,66
        "6700:4000,6706:0000,7600:4000,7606:0000,7800:0008,7806:0000")
 RIGHT, LEFT, CROSS = "0020", "0080", "4000"   # the script's pad bits
 
-OPPONENT_LP = 0x800EA024        # D_800E9FF0[1].life_points
+OPPONENT_LP = 0x800EA024        # gDuel_aSideStates[1].life_points
 OPPONENT_SHOWN_LP = 0x800EA022  # and the value drawn
-RESULT_RECORD = 0x8009B1E8      # D_8009B1E8, DuelResultDisplayState *
+RESULT_RECORD = 0x8009B1E8      # gDuel_pResultDisplayState, DuelResultDisplayState *
 PAGE_INDEX, DROPPED_CARD = 0x37, 0x3C
 CHEST = 0x801D0250 - 1          # gLibrary_abCardChest, by card id
 RECENT = 0x801D07BC             # the 16 cards last awarded, newest first

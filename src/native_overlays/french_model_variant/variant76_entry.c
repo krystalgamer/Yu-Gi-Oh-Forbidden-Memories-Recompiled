@@ -1,6 +1,6 @@
 #include "../../types.h"
 #include "variant76_entry.h"
-#include "../../game/screen_projection.h"
+#include "../../game/model_slot_support.h"
 
 s32 func_8013B004(u8 *context, s32 command)
 {
@@ -26,7 +26,7 @@ s32 func_8013B004(u8 *context, s32 command)
     s32 clip;
 
     side = Model_GetActiveSlotIndex() * 2 - 1;
-    ot = func_80058F10();
+    ot = Graphics_GetDefaultOrderingTable();
     step = Model_GetFrameStep();
     if (command >= 0) {
         config = work->config = &D_8013BB98[command];
@@ -134,7 +134,7 @@ s32 func_8013B004(u8 *context, s32 command)
                     if (work->life[i] > config->fade) {
                         GsSortPoly(&triangle, ot, (u16)depth);
                     } else {
-                        func_8005B260((u32 *)&triangle, ot, (u16)depth, 1);
+                        Graphics_SubmitDrawModePacket((u32 *)&triangle, ot, (u16)depth, 1);
                     }
                 }
             }

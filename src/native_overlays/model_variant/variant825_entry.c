@@ -135,7 +135,7 @@ s32 func_8013B004(u8 *context, s32 command)
         return 0;
     }
 
-    ot = func_80058F10();
+    ot = Graphics_GetDefaultOrderingTable();
     step = Model_GetFrameStep();
     Model_SetFrameStepOverride(1);
     if (work->elapsed < work->config->start) {
@@ -171,7 +171,7 @@ s32 func_8013B004(u8 *context, s32 command)
         work->frames % work->config->period == 0 && work->bolts.s.head < work->config->count) {
         GsGetLwUnit(Model_GetSlotDataEntry(Model_GetActiveSlotIndex(), work->config->part), &m);
         setVector(&work->origin[work->bolts.s.head], m.t[0], m.t[1], m.t[2]);
-        Model_CopySlotPosition(slot ^ 1, (u16 *)&pos);
+        Model_CopySlotPosition(slot ^ 1, (SVECTOR *)&pos);
         Model_GetSlotDimensionsWithMinimums(slot ^ 1, (ModelEffectAdjustment *)&rot);
         pos.vx += RANDOM_SPREAD(rot.vx / 2);
         pos.vy += RANDOM_SPREAD(rot.vy / 2);

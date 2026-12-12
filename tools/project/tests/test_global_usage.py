@@ -16,6 +16,7 @@ from global_usage import (
     load_included_declarations,
     override_declarations,
     parse_c_functions,
+    us_source_view,
 )
 
 
@@ -91,21 +92,6 @@ class SharedDeclarationTests(unittest.TestCase):
         self.assertNotIn("first", {token.value for token in top_level})
         self.assertIn("gBefore", {token.value for token in top_level})
 
-    def test_isolates_complete_grouped_sound_voice_source(self) -> None:
-        functions, _ = parse_c_functions(
-            (REPOSITORY / "src/game/sound_voice_data.c").read_text()
-        )
-
-        self.assertEqual(
-            [function.name for function in functions],
-            [
-                "func_80048A28",
-                "func_80048C0C",
-                "func_80048C70",
-                "SD_LoadSequenceBankPair",
-                "SD_InitSecondaryRuntime",
-            ],
-        )
 
     def test_initializer_call_is_not_mistaken_for_old_style_function(self) -> None:
         functions, top_level = parse_c_functions(
@@ -367,23 +353,23 @@ class SharedDeclarationTests(unittest.TestCase):
 
     def test_scalar_override_preserves_bare_read_write_access(self) -> None:
         _widths, arrays = override_declarations(
-            {"D_8009B27C": "16"},
-            {"D_8009B27C"},
-            {"D_8009B27C": "16"},
+            {"gScript_wCommandWord": "16"},
+            {"gScript_wCommandWord"},
+            {"gScript_wCommandWord": "16"},
             set(),
-            {"D_8009B27C"},
+            {"gScript_wCommandWord"},
         )
         functions, _ = parse_c_functions(
             "void test(void) {\n"
-            "    u16 value = D_8009B27C;\n"
-            "    D_8009B27C = value;\n"
+            "    u16 value = gScript_wCommandWord;\n"
+            "    gScript_wCommandWord = value;\n"
             "}\n"
         )
         tokens = functions[0].tokens
         accesses = {
             classify_c_access(tokens, index, arrays)
             for index, token in enumerate(tokens)
-            if token.value == "D_8009B27C"
+            if token.value == "gScript_wCommandWord"
         }
 
         self.assertEqual(accesses, {"read", "write"})
@@ -391,17 +377,17 @@ class SharedDeclarationTests(unittest.TestCase):
 
     def test_member_access_does_not_decay_global_array(self) -> None:
         functions, _ = parse_c_functions(
-            "void test(void) { id = D_8015C424.cards[n].id; }\n"
+            "void test(void) { id = gDuel_abCardStagingBuffer.cards[n].id; }\n"
         )
         tokens = functions[0].tokens
         index = next(
             index
             for index, token in enumerate(tokens)
-            if token.value == "D_8015C424"
+            if token.value == "gDuel_abCardStagingBuffer"
         )
 
         self.assertEqual(
-            classify_c_access(tokens, index, {"D_8015C424"}),
+            classify_c_access(tokens, index, {"gDuel_abCardStagingBuffer"}),
             "read",
         )
 
@@ -448,6 +434,111 @@ class SharedDeclarationTests(unittest.TestCase):
         ]
 
         self.assertEqual(accesses, ["read", "read", "unknown"])
+
+
+class UsSourceViewTests(unittest.TestCase):
+    def assertView(self, source: str, kept: list[str], dropped: list[str]) -> None:
+        view = us_source_view(source)
+        self.assertEqual(len(view.split("\n")), len(source.split("\n")))
+        for text in kept:
+            self.assertIn(text, view)
+        for text in dropped:
+            self.assertNotIn(text, view)
+
+    def test_drops_japanese_body_and_keeps_us_else(self) -> None:
+        self.assertView(
+            "#ifdef VERSION_JAPAN\nvoid f(void) { jp(); }\n#else\n"
+            "void f(void) { us(); }\n#endif\n",
+            kept=["us();"],
+            dropped=["jp();"],
+        )
+
+    def test_drops_european_body_and_keeps_us_else(self) -> None:
+        self.assertView(
+            "#ifdef VERSION_EUROPE\nvoid f(void) { eu(); }\n#else\n"
+            "void f(void) { us(); }\n#endif\n",
+            kept=["us();"],
+            dropped=["eu();"],
+        )
+
+    def test_selects_us_body_with_combined_regional_guards(self) -> None:
+        self.assertView(
+            "#if (!defined(VERSION_JAPAN) || defined(VERSION_JAPAN_F)) && "
+            "(!defined(VERSION_EUROPE) || defined(VERSION_EUROPE_F))\n"
+            "#ifdef VERSION_EUROPE\nvoid f(void) { eu(); }\n#else\n"
+            "void f(void) { us(); }\n#endif\n#endif\n",
+            kept=["us();"],
+            dropped=["eu();"],
+        )
+
+    def test_honours_zero_valued_european_layout_macro(self) -> None:
+        self.assertView(
+            "#ifndef MODEL_RENDER_EUROPEAN_TEXTURE_LAYOUT\n"
+            "#define MODEL_RENDER_EUROPEAN_TEXTURE_LAYOUT 0\n#endif\n"
+            "#if MODEL_RENDER_EUROPEAN_TEXTURE_LAYOUT\nint eu;\n"
+            "#else\nint us;\n#endif\n",
+            kept=["int us;"],
+            dropped=["int eu;"],
+        )
+
+    def test_keeps_us_guard_with_regional_alternative(self) -> None:
+        self.assertView(
+            "#if !defined(VERSION_JAPAN) || defined(VERSION_JAPAN_F)\n"
+            "void f(void) { us(); }\n#endif\n"
+            "#ifndef VERSION_JAPAN\nvoid g(void) { g_us(); }\n#endif\n",
+            kept=["us();", "g_us();"],
+            dropped=[],
+        )
+
+    def test_honours_regional_macro_defined_by_the_us_build(self) -> None:
+        self.assertView(
+            "#ifndef VERSION_JAPAN\n#define VERSION_JAPAN_DECK\n#endif\n"
+            "#ifdef VERSION_JAPAN_DECK\nint deck(void) { return 1; }\n#endif\n",
+            kept=["return 1;"],
+            dropped=[],
+        )
+
+    def test_leaves_non_regional_conditionals_alone(self) -> None:
+        self.assertView(
+            "#ifndef WIDTH\n#define WIDTH 4\n#endif\n"
+            "#ifdef OTHER\nint a;\n#else\nint b;\n#endif\n",
+            kept=["#define WIDTH 4", "int a;", "int b;"],
+            dropped=[],
+        )
+
+    def test_keeps_non_regional_elif_after_regional_arm(self) -> None:
+        self.assertView(
+            "#ifdef VERSION_JAPAN_F\nint jp;\n"
+            "#elif defined(TEXT_STRING_ID_IN_DATA)\nint in_data;\n"
+            "#else\nint plain;\n#endif\n",
+            kept=["int in_data;", "int plain;"],
+            dropped=["int jp;"],
+        )
+
+    def test_leaves_mixed_conditionals_alone(self) -> None:
+        self.assertView(
+            "#if defined(VERSION_JAPAN_F) || defined(OTHER)\nint mixed;\n"
+            "#else\nint rest;\n#endif\n",
+            kept=["int mixed;", "int rest;"],
+            dropped=[],
+        )
+
+    def test_regional_elif_still_selects_one_arm(self) -> None:
+        self.assertView(
+            "#ifdef VERSION_JAPAN\nint jp;\n"
+            "#elif !defined(VERSION_JAPAN_F)\nint us;\n"
+            "#else\nint never;\n#endif\n",
+            kept=["int us;"],
+            dropped=["int jp;", "int never;"],
+        )
+
+    def test_joins_continued_regional_directive(self) -> None:
+        self.assertView(
+            "#if !defined(VERSION_JAPAN) || \\\n    defined(VERSION_JAPAN_F)\n"
+            "int us;\n#endif\n#if defined(VERSION_JAPAN) && \\\n    1\nint jp;\n#endif\n",
+            kept=["int us;"],
+            dropped=["int jp;"],
+        )
 
 
 if __name__ == "__main__":

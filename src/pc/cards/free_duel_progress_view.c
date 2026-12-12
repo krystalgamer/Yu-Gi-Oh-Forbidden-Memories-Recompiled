@@ -16,7 +16,7 @@
 #include "overlays/free_duel/module_state.h"
 #include <stdio.h>
 
-extern unsigned char D_8009B26C; /* main_mode_state.h: the running mode */
+extern unsigned char gMain_bActiveModeState; /* main_mode_state.h: the running mode */
 
 /* Main_RunFreeDuelMenu sets 0x40 once it has opened the screen. The screen's
  * own flags: 0x20 while a text box is up (SELECT OPPONENT!, the deck
@@ -30,11 +30,11 @@ static void update(void)
     int column, row, cell, duelist;
     view.visible = 0;
     if (!Settings_Get(SET_FREE_DUEL_PROGRESS)) return;
-    if ((D_8009B26C & MODE_MASK) != MAIN_MODE_FREE_DUEL || !(D_8009B26C & MODE_ENTERED)) return;
+    if ((gMain_bActiveModeState & MODE_MASK) != MAIN_MODE_FREE_DUEL || !(gMain_bActiveModeState & MODE_ENTERED)) return;
     /* Main_InitFreeDuelMenu waits for the module to load before FreeDuel_Init
      * builds the grid, and frames are shown meanwhile: until then the
      * module's state is the last screen's. Then the fade in. */
-    if ((D_8009B0F4 & FILE_TRANSFER_REQUEST_BLOCKED_MASK) | D_8009B134) return;
+    if ((gFile_dwTransferState & FILE_TRANSFER_REQUEST_BLOCKED_MASK) | gFile_dwCancelRequestState) return;
     if (gFade_State.flags & FADE_FLAG_ACTIVE) return;
     if (gFreeDuel_bScreenFlags & (SCREEN_DIALOG | SCREEN_LEAVING)) return;
     /* The pending cell the pad moves at once; the cursor glides after it. The

@@ -8,16 +8,16 @@
 #include <stdio.h>
 #include <string.h>
 
-/* The result screen's package, WA sectors 0x1DAB-0x1DCC, as func_80020BE4
+/* The result screen's package, WA sectors 0x1DAB-0x1DCC, as DuelResult_LoadOutroPackageStage
  * takes it: 32 sectors of image from VRAM 0, 256; one of palette, a
- * 256 x 4 LoadImage at 0, 248; one of display resource (D_801AF000). */
+ * 256 x 4 LoadImage at 0, 248; one of display resource (gDisplay_abResourceBank0). */
 enum {
     RESULTS_IMAGE_SECTORS = 32, RESULTS_IMAGE_X = 0, RESULTS_IMAGE_Y = 0x100,
     RESULTS_PALETTE_SECTOR = FILE_WA_DUEL_RESULTS_START_SECTOR + RESULTS_IMAGE_SECTORS,
     RESULTS_PALETTE_X = 0, RESULTS_PALETTE_Y = 0xF8, RESULTS_PALETTE_W = 0x100, RESULTS_PALETTE_H = 4,
     RESULTS_RESOURCE_SECTOR = RESULTS_PALETTE_SECTOR + 1, RESOURCE_BYTES = FILE_SECTOR_SIZE
 };
-/* func_800218F0's two result objects: resource indices 0, 5, is_tec_rank
+/* DuelScene_UpdateResultRewards's two result objects: resource indices 0, 5, is_tec_rank
  * (the badge and plate) and 0, 6, rank_tier (the letter), color word 16
  * (page 16, u and v 0) and texture 8 (palette 0, 248), with flag 0x20, which
  * adds the sheet's own palette step. */

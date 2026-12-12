@@ -1,7 +1,7 @@
 #include "../model_gate_names.h"
 #include "../../types.h"
 #include "variant168_entry.h"
-#include "../../game/screen_projection.h"
+#include "../../game/model_slot_support.h"
 
 /* The entry is the French header-178 particles with a cone added: particles
  * rise from one of the slot's parts, fly to endpoints around the other slot
@@ -48,7 +48,7 @@ s32 func_8013B004(u8 *context, s32 command)
         }
         point = work->endpoints;
         for (i = 0; i < 64; point++, i++) {
-            Model_CopySlotPosition(Model_GetActiveSlotIndex() ^ 1, (u16 *)point);
+            Model_CopySlotPosition(Model_GetActiveSlotIndex() ^ 1, (SVECTOR *)point);
             point->vx += rand() % config->spread * 2 - config->spread;
             point->vy += rand() % config->spread;
             point->vz += direction * (rand() % config->spread);
@@ -112,7 +112,7 @@ s32 func_8013B004(u8 *context, s32 command)
     }
     config = work->config;
     point = work->positions;
-    ot = func_80058F10();
+    ot = Graphics_GetDefaultOrderingTable();
     base = *(MATRIX *)Model_GetLightSourceMatrix();
     PushMatrix();
     endpoint = work->endpoints;

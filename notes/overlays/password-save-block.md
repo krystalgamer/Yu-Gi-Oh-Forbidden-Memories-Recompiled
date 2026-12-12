@@ -9,9 +9,9 @@ exactly; the interpretation is flagged where it goes beyond that.
 
 The function does five things in order:
 
-1. `Util_FillMemory(D_801D0000, 0, 0x3000)` (`0x80035748`) — clears
+1. `Util_FillMemory(gSaveData_Workspace.prefix, 0, 0x3000)` (`0x80035748`) — clears
    `0x801D0000`–`0x801D3000`.
-2. `printf("SaveLoadBuf add = 0x%x size = 0x%x\n", D_801D0000, 0x3000)` —
+2. `printf("SaveLoadBuf add = 0x%x size = 0x%x\n", &gSaveData_Workspace, 0x3000)` —
    logs the cleared buffer's address and size. The 36-byte format string is
    emitted at overlay address `0x80168090`; it is not source data for the
    buffer.
@@ -33,7 +33,7 @@ and duplicate-state staging layout is documented in
 
 ## Shared live-workspace contract
 
-[`save_data.h`](../../src/game/save_data.h) owns `D_801D0000` and the
+[`mem_card.h`](../../src/game/mem_card.h) owns `gSaveData_Workspace` and the
 independently labeled chest, player-name and Free Duel record interiors.
 The live `SaveDataWorkspace.state` starts at `+0x200`, while `SaveDataState`
 remains a prefix of the persisted block, not a replacement allocation:
@@ -41,7 +41,7 @@ remains a prefix of the persisted block, not a replacement allocation:
 | State offset | Workspace offset | Observed view and evidence |
 |---|---|---|
 | `0x000` | `0x200` | Forty `u16` deck IDs; starter-deck generation writes them and `Duel_FindPlayerDeckCard` scans them. |
-| `0x050` | `0x250` | 722 `u8` card quantities; `library_runtime.c` walks `gLibrary_abCardChest`, and `Library_CheckCardOwned` reads the same bytes as `card_quantities[id - 1]`. Its Library caller supplies IDs 1 through 722. |
+| `0x050` | `0x250` | 722 `u8` card quantities; `library.c` walks `gLibrary_abCardChest`, and `Library_CheckCardOwned` reads the same bytes as `card_quantities[id - 1]`. Its Library caller supplies IDs 1 through 722. |
 | `0x334` | `0x534` | Signed 32-bit duelist code; the name-entry writer now uses the same field as save validation. |
 | `0x40C` | `0x60C` | Twelve SJIS name bytes; the name-entry checksum now uses the field, while `name_entry_runtime.c` retains the `gSaveData_aPlayerNameSjis` label. |
 | `0x418` | `0x618` | 256 packed flag bytes; `Campaign_TestStoryFlag` indexes `campaign_flags` using the established encoded-ID masks. |
@@ -73,18 +73,15 @@ fingerprints and their canonical dependency contracts remain unchanged.
 
 ### Measured addressing boundaries
 
-The default workspace declaration is an incomplete byte array. The save
-prompt in `func_8002EE94` selects `SAVE_DATA_WORKSPACE_AS_HALFWORDS` to keep
-its incomplete `s16` array. Its two stores use the shared header/state
-offsets but intentionally still write both bytes at `+0x7DC`. Replacing
-them with a casted scalar field store made GCC fold away the base-address
-`addiu`, changed register allocation and shortened the resident image by
-four bytes; the guarded array retains the original instructions.
+The workspace is declared once, as an incomplete byte array. The save
+prompt in `Script_OpSavePrompt` writes both bytes at `+0x7DC` through the
+`campaign_scene.word` member of the `SaveDataState` union (the scene byte
+plus the opaque `field_5DD`), reached through a `SaveDataWorkspace` cast.
 
-`func_8002C570` retains its byte-offset API and two-stage base calculation.
+`Library_CheckCardInChest` (formerly `func_8002C570`) retains its byte-offset API and two-stage base calculation.
 Its displacement is now derived from the card-quantity layout, but no caller
 establishes that its argument is a bounded one-based card ID. Moving the
-one-based bias into the base pointer changed the `D_801D0000` relocation
+one-based bias into the base pointer changed the `gSaveData_Workspace` relocation
 addend from zero to minus one and the byte-load displacement from `0x24F` to
 `0x250`; that spelling was rejected. `Library_UpdateCardUsedFlag` likewise
 retains its existing byte cursor, encoded requests and register assignments.
@@ -98,7 +95,7 @@ new register pin, compiler-profile change or C data mapping is implied.
 
 | address | how it is formed |
 |---|---|
-| `0x801D0534` | `(D_8009B09C << 8) | checksum`, rewritten until non-zero |
+| `0x801D0534` | `(gMain_dwFrameCounter << 8) | checksum`, rewritten until non-zero |
 | `gSaveData_aPlayerNameSjis` (`0x801D060C`–`0x801D0617`) | the twelve bytes XORed together to make `checksum` |
 
 Two things line up with the documented map and are worth recording:
@@ -131,10 +128,12 @@ The resident flag accessors mask an encoded ID with `CAMPAIGN_FLAG_ID_MASK`
 (`0x7FF`), select its byte using `CAMPAIGN_FLAG_BYTE_SHIFT` (`3`), and select
 the bit with `CAMPAIGN_FLAG_BYTE_HIGH_BIT` (`0x80`) shifted right by the low
 three ID bits. The bank therefore contains 2048 MSB-first flags in 256 bytes.
-Its `CAMPAIGN_FLAG_BANK_OFFSET` (`0x618`) is relative to `D_801D0000`, placing
-it at `0x801D0618`; relative to the persisted state at `0x801D0200`, the same
-bank starts at `+0x418`. The existing two-stage address calculation and
-set/clear polarity are preserved.
+The bank is `SaveDataState.campaign_flags`, `0x618` into `gSaveData_Workspace`
+(a `SaveDataWorkspace`), placing it at `0x801D0618`; relative to the persisted
+state at `0x801D0200` it starts at `+0x418`. The update accessor indexes it
+through a `SaveDataWorkspace *` local, which keeps retail's two-stage address
+calculation (base + index, then a `0x618` displacement); set/clear polarity is
+preserved.
 
 The update request is an encoded integer, not a pointer to flag storage.
 `campaign_flags.h` declares `Library_UpdateCardUsedFlag(s32)` once and is
@@ -150,9 +149,9 @@ use the same bank and request encoding.
 ## Request modifiers and return values
 
 The matching
-[`Campaign_TestStoryFlag`](../../src/game/campaign_test_story_flag.c) and the
+[`Campaign_TestStoryFlag`](../../src/game/campaign_story_flags.c) and the
 candidate
-[`Library_UpdateCardUsedFlag`](../../src/game/library_update_card_used_flag.c)
+[`Library_UpdateCardUsedFlag`](../../src/game/campaign_story_flags.c)
 access that same bank. Let `m` be the selected MSB-first mask:
 
 | Request | Test result | Update action |
@@ -166,8 +165,8 @@ with low ID bits zero returns `0x80`, whereas one with low bits seven returns
 the tester and a clear operation for the updater; it is not a stored flag bit.
 
 The event-script handler
-[`Script_OpStoryFlag`](../../src/game/script_flag_commands.c) and text handler
-[`Text_HandleCampaignFlagCommand`](../../src/game/text_control_commands.c)
+[`Script_OpStoryFlag`](../../src/game/script_scene.c) and text handler
+[`Text_HandleCampaignFlagCommand`](../../src/game/duel_effect_text.c)
 interprets
 `CAMPAIGN_FLAG_COMMAND_WRITE` (`0x4000`) before calling either helper.
 Write commands pass `command & 0xBFFF`, retaining the clear modifier:
@@ -175,7 +174,7 @@ Write commands pass `command & 0xBFFF`, retaining the clear modifier:
 the requested predicate and may use a following jump target. The command
 selector does not make a direct call to the tester mutate the bank.
 
-Matching [`Campaign_EnsureStoryFlag`](../../src/game/campaign_ensure_story_flag.c) saves the test
+Matching [`Campaign_EnsureStoryFlag`](../../src/game/campaign_story_flags.c) saves the test
 result, invokes the updater only when that result is zero, and returns the
 saved result. Nonzero therefore means the requested state was already
 satisfied; zero is returned after applying a needed change, not as an update
@@ -202,5 +201,5 @@ that the external map was reading a larger structure rooted at that field,
 rather than two unrelated pieces of address arithmetic.
 
 Those relative expressions describe the external map's notation. The
-resident flag helpers themselves use `D_801D0000 + 0x618`, not the
+resident flag helpers themselves use `gSaveData_Workspace + 0x618`, not the
 duelist-code field as their access base.

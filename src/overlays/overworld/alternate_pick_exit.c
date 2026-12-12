@@ -1,6 +1,14 @@
 #include "../../types.h"
 #include "alternate_location.h"
 
+#if defined(VERSION_JAPAN)
+#define ALTERNATE_EXIT_CANCEL_BUTTON 0x40
+#define ALTERNATE_EXIT_CONFIRM_BUTTONS 0xA0
+#else
+#define ALTERNATE_EXIT_CANCEL_BUTTON 0x20
+#define ALTERNATE_EXIT_CONFIRM_BUTTONS 0xC0
+#endif
+
 s32 CampaignMap_PickAlternateExit(void)
 {
     s32 i;
@@ -8,48 +16,50 @@ s32 CampaignMap_PickAlternateExit(void)
     AlternateLocation *p;
     AlternateExit *q;
 
-    p = &D_80169E54[D_8016A2BC];
+    p = &gCampaignMapAlt_aLocationTable[gCampaignMapAlt_Location];
     q = p->exits;
-    if (D_8016A2BC >= 10) {
+    if (gCampaignMapAlt_Location >= 10) {
         if (func_8004EB9C(71) != 0) {
-            if ((D_800C4E68 & 0x20) != 0) {
+            if ((D_800C4E68 & ALTERNATE_EXIT_CANCEL_BUTTON) != 0) {
                 func_80065B24(48);
-                D_8016A2B8 = 24;
+                gCampaignMapAlt_MoveState = 24;
                 return 0;
             }
         }
     }
-    if ((D_800C4E68 & 0xC0) != 0) {
-        if ((r = p->f0) != 0) {
-            if (func_8004EB9C(q->f0) != 0) {
+    if ((D_800C4E68 & ALTERNATE_EXIT_CONFIRM_BUTTONS) != 0) {
+        if ((r = p->confirm_gate) != 0) {
+            if (func_8004EB9C(q->story_flag) != 0) {
                 r = 0;
             }
         }
         if (r == 0) {
-            if (p->f16 != 0) {
-                D_8016A2B8 = 24;
+            if (p->confirm_destination != 0) {
+                gCampaignMapAlt_MoveState = 24;
                 func_80065B24(48);
-                return p->f16;
+                return p->confirm_destination;
             }
             func_80065B24(48);
-            return D_8016A2BC | 0x8000;
+            return gCampaignMapAlt_Location | 0x8000;
         }
     }
     i = 0;
-    while (i < 4) {
-        if (q->f9 != 16) {
-            if (q->f0 != 0 && func_8004EB9C(q->f0) == 0) {
-                goto next;
+    for (; i < 4; q++, i++) {
+        if (q->destination != 16) {
+            if (q->story_flag != 0 && func_8004EB9C(q->story_flag) == 0) {
+                continue;
             }
-            if ((D_800C4E74 & q->f6) != 0) {
-                D_8016A2B8 = q->f10;
+            if ((D_800C4E74 & q->input_mask) != 0) {
+                gCampaignMapAlt_MoveState = q->move_steps;
                 func_80065B24(6);
-                return q->f9;
+                return q->destination;
             }
         }
+        /* No goto targets this label. At -O0 a statement label is what
+           emits the nop retail has between the if's end and the for's
+           continue point (the q++/i++ that `continue` reaches). */
     next:
-        q++;
-        i++;
+        ;
     }
     return -1;
 }

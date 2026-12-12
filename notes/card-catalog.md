@@ -74,7 +74,7 @@ in-game name `Kuwagata α` rather than the database's ASCII `Kuwagata a`.
 ## Library visibility and display groups
 
 The catalogue metadata above is independent of whether the in-game Library
-currently reveals a card. Matching `func_8002BFCC`, the Library initializer,
+currently reveals a card. Matching `Library_InitializeScreen`, the Library initializer,
 first calls `Library_MarkOwnedCards`. That helper sets the persistent
 `CAMPAIGN_FLAG_LIBRARY_CARD_BASE + card_id` seen flag (`0x120 + card_id`) for
 every nonzero trunk quantity and every nonzero card ID in the 40-card deck.
@@ -87,7 +87,7 @@ Library flag through `Campaign_TestStoryFlag`. A set flag increments
 the visible-card count and sets byte `0x80` in that card's display record.
 When `Library_CheckCardOwned(card_id)` returns a negative value, meaning the
 card is in neither the trunk nor the deck, the initializer also sets that
-record's low bit. `func_8002A2F4` later forces `D_8009B320` to `4` for such a
+record's low bit. `Library_RefreshSelectedCardText` later forces `gText_SelectedCardColorIndex` to `4` for such a
 card when it opens its text box.
 
 Each display record also receives a selector derived from the packed card

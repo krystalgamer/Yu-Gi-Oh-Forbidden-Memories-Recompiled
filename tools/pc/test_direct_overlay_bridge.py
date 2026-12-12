@@ -27,7 +27,7 @@ def shared_bank(sanitize):
         unit.write_text(text)
         units.append(str(unit))
     for name in ENTRIES:
-        if name == 'func_801462B0':
+        if name == 'DuelEffect_DispatchRequest':
             continue
         arguments = 'i32 noundef' if ENTRIES[name][1] else ''
         validate_declaration(name, f'declare void @{name}({arguments})')
@@ -39,7 +39,7 @@ def shared_bank(sanitize):
             raise AssertionError('wrong ABI accepted')
     bridge = out / 'bridge.c'
     bridge.write_text('#include "pc/guest/translated_runtime.h"\n#include <stdint.h>\n' +
-        ''.join(emit_bridge(name) for name in ENTRIES if name != 'func_801462B0'))
+        ''.join(emit_bridge(name) for name in ENTRIES if name != 'DuelEffect_DispatchRequest'))
     if sanitize:
         flags += ['-fsanitize=address,undefined', '-fno-omit-frame-pointer']
     run_fixture(out, units,
@@ -49,13 +49,15 @@ def shared_bank(sanitize):
 
 
 def duel_effect(sanitize):
-    validate_declaration('func_801462B0',
-        'declare void @func_801462B0(i16 noundef signext, i16 noundef signext, i32 noundef, ptr noundef)')
+    validate_declaration('DuelEffect_DispatchRequest',
+        'declare void @DuelEffect_DispatchRequest(i32 noundef, i32 noundef, ptr noundef, ptr noundef)')
     out = ROOT / 'tmp/duel-effect-bridge'
     out.mkdir(parents=True, exist_ok=True)
     bridge = out/'bridge.c'
-    bridge.write_text(emit_bridge('func_801462B0'))
-    flags = ['-O2', '-w', '-DMEMORIES_PC', '-fms-extensions', '-Isrc',
+    bridge.write_text(emit_bridge('DuelEffect_DispatchRequest'))
+    # The Psy-Q headers declare their C under LANGUAGE_C, as the game build
+    # defines it (duel_effect_object_pool.h reaches kernel.h's DIRENTRY).
+    flags = ['-O2', '-w', '-DMEMORIES_PC', '-D_LANGUAGE_C', '-DLANGUAGE_C', '-fms-extensions', '-Isrc',
              '-isysroot', str(sdk_path())]
     if sanitize:
         flags += ['-fsanitize=address,undefined', '-fno-omit-frame-pointer']

@@ -1,0 +1,54 @@
+#ifndef MEMORIES_MODEL_VARIANT438_ENTRY_H
+#define MEMORIES_MODEL_VARIANT438_ENTRY_H
+#include "../../types.h"
+#include "model_variant.h"
+#include "../model_variant/e503_h320_entry_pal.h"
+
+/* Up to sixty-four swarm quads at the start of the work area; the swarm
+ * helper animates them from the part matrices captured at launch. */
+typedef struct {
+    SVECTOR a[64], b[64], c[64], d[64], positions[64];
+    CVECTOR color;
+    u8 unknown_A04[0x10];
+    s32 size[64];
+    s32 done[64];
+    s32 field_C14[64];
+    s32 initialized[64];
+    MATRIX origins[64];
+} Variant438EntrySwarm;
+
+typedef struct {
+    Variant438EntrySwarm swarm;
+    ModelVariantTrail records[16];
+    ModelVariantWebNarrow webs[3];
+    ModelVariantBandPair bands[1];
+    ModelVariantSheet sheets[2];
+    ModelVariantColorRing rings[6];
+    ModelVariantColorRing spokes[4];
+    ModelVariantFan quads[1];
+    ModelVariantPackets packets;
+    POLY_GT4 extra;
+    POLY_FT4 flat_textured[2], sprite;
+    u8 unknown_2EC8[0x24];
+    MATRIX matrix;
+    SVECTOR target;
+    VECTOR direction;
+    DVECTOR screen_delta;
+    VECTOR positions[64];
+    VECTOR offsets[64];
+    VECTOR view_delta;
+    ModelVariantClock clock;
+    ModelVariantSwarmWebConfig *G32 config;
+    u32 field_3758;
+    GsCOORDUNIT *G32 parts[3];
+    s16 field_3768, field_376A;
+    s32 sweep;
+    s16 field_3770, field_3772;
+    s32 field_3774, field_3778;
+    ModelVariantEntryTail tail;
+} Variant438EntryState;
+
+extern GsIMAGE gModelVariant438_aImages[9];
+extern ModelVariantSwarmWebConfig gModelVariant438_aConfigs[];
+void FrenchModelVariant455_DrawSwarm(Variant438EntryState *context);
+#endif

@@ -6,7 +6,7 @@ input: frame for frame, the pictures must be the same. Each case runs 2000
 frames past the save. Before states kept the clock's phase, the campaign map
 parted after 181 or 357 frames (a file finished loading a frame apart), and
 before the Windows build kept the game's small data in them, the opening
-movie at once (its decode slot, D_8009B066).
+movie at once (its decode slot, gMovie_bInputSlot).
 
     test_state_resume.py [--executable EXE] [--out DIR] [case...]
 """

@@ -31,7 +31,7 @@ in `tools/gen_symbols.py`, resolve per address as
 record of the 2026-08-31 import (173 entries); `tools/gen_vars_peer.py`
 replays it whenever the peer header is regenerated. Unit **file** names are a
 separate namespace. In Memories-decomp, the local file-rename pass has landed:
-[`src/game/duel_result_runtime.c`](../../../src/game/duel_result_runtime.c)
+[`src/game/duel_scene.c`](../../../src/game/duel_scene.c)
 defines `Duel_CalcRankScore`; the upstream address-named path and pending
 "stage B" note are historical.
 
@@ -74,7 +74,7 @@ was correct mechanics, `tradeLoop` is what it's *for*).
 *Trust:* reliable about WHAT the code does, silent about WHY.
 
 ### Tier 4 — placeholders
-*Style:* `func_80012B50`, `D_8009B338`.
+*Style:* `Main_Init`, `D_8009B338`.
 *Evidence:* none; the address is the name. Any `func_`/`D_` symbol is an open
 invitation — check `reference/idb_raymond_2018/idb_crossref.txt` first before
 inventing a Tier 3 name for one.

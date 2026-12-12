@@ -1,7 +1,7 @@
 #include "../model_gate_names.h"
 #include "../../types.h"
 #include "variant132_entry.h"
-#include "../../game/screen_projection.h"
+#include "../../game/model_slot_support.h"
 
 static const VECTOR D_8013BEB8 = {4096, 4096, 4096, 0};
 
@@ -57,16 +57,16 @@ s32 func_8013B004(u8 *context, s32 command)
             point[17].vy += config->ring_height;
         }
         for (i = 0; i < 1; i++) {
-            work->texture[i] = func_80059A50(Model_GetActiveSlotIndex(), 1, &D_8013BEC8[i]);
+            work->texture[i] = ModelTexture_PackPageClutCopy(Model_GetActiveSlotIndex(), 1, &D_8013BEC8[i]);
         }
-        Model_CopySlotU16Values(Model_GetActiveSlotIndex() ^ 1, work->position);
+        Model_CopySlotPosition(Model_GetActiveSlotIndex() ^ 1, (SVECTOR *)work->position);
         work->position[1] = 0;
         work->elapsed = 0;
         work->started = 0;
         return 0;
     }
     config = work->config;
-    ot = func_80058F10();
+    ot = Graphics_GetDefaultOrderingTable();
     base = *(MATRIX *)Model_GetLightSourceMatrix();
     if (work->elapsed < config->delay) {
         work->elapsed += Model_GetFrameStep();
@@ -137,7 +137,7 @@ s32 func_8013B004(u8 *context, s32 command)
         GetDispEnv(&display);
         setXY4(&flat, 0, 0, display.disp.w - 1, 0,
             0, display.disp.h - 1, display.disp.w - 1, display.disp.h - 1);
-        func_8005B260((u32 *)&flat, ot, 1, 1);
+        Graphics_SubmitDrawModePacket((u32 *)&flat, ot, 1, 1);
     }
     setVector(&rotation, 0, 0, 0);
     for (i = 0; i < config->ring_count; i++) {
@@ -170,7 +170,7 @@ s32 func_8013B004(u8 *context, s32 command)
                 depth = AverageZ4(depths[j], depths[j + 1], depths[value], depths[value + 1]);
                 flag = (flags[j] | flags[j + 1] | flags[value] | flags[value + 1]) & 0x20;
                 if (depth >= 0 && flag == 0) {
-                    func_8005B260((u32 *)&flat, ot, 1, 1);
+                    Graphics_SubmitDrawModePacket((u32 *)&flat, ot, 1, 1);
                 }
             }
         }

@@ -1,7 +1,7 @@
 #include "../model_gate_names.h"
 #include "../../types.h"
 #include "variant113_entry.h"
-#include "../../game/screen_projection.h"
+#include "../../game/model_slot_support.h"
 
 /* Four pulsing horizontal 3x3 grids scroll vertically through the other
  * slot's position, a pulsing burst quad flashes there on even frames, and
@@ -61,7 +61,7 @@ s32 func_8013B004(u8 *context, s32 command)
                 config->radius * ccos(elevation) / 4096,
                 config->radius * csin(value) / 4096 * csin(elevation) / 4096);
         }
-        Model_CopySlotPosition(Model_GetActiveSlotIndex() ^ 1, (u16 *)&work->center);
+        Model_CopySlotPosition(Model_GetActiveSlotIndex() ^ 1, (SVECTOR *)&work->center);
         for (i = 0; i < 2; i++) {
             work->texture[i] = ModelTexture_PackPageClutCopy(Model_GetActiveSlotIndex(), 1, &D_8013C384[i]);
         }
@@ -71,7 +71,7 @@ s32 func_8013B004(u8 *context, s32 command)
         return 0;
     }
     config = work->config;
-    ot = func_80058F10();
+    ot = Graphics_GetDefaultOrderingTable();
     base = *(MATRIX *)Model_GetLightSourceMatrix();
     if (work->elapsed < config->delay) {
         work->elapsed += Model_GetFrameStep();

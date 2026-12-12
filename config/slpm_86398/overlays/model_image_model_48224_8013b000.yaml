@@ -1,0 +1,109 @@
+# Generated function inventory: closed-CFG functions are generated assembly;
+# every other byte remains raw and unclassified.
+name: japanese_model_image_model_48224_8013b000
+sha1: 499fec4791b16f1f476149182195a0f3d8ab5c5f
+
+options:
+  basename: japanese_model_image_model_48224_8013b000
+  base_path: ../../..
+  target_path: tmp/overlays/japanese_model_image_model_48224_8013b000/module.bin
+  elf_path: tmp/overlays/japanese_model_image_model_48224_8013b000/build/japanese_model_image_model_48224_8013b000.elf
+  platform: psx
+  compiler: PSYQ
+  endianness: little
+  asm_path: tmp/overlays/japanese_model_image_model_48224_8013b000/asm
+  src_path: src
+  build_path: tmp/overlays/japanese_model_image_model_48224_8013b000/build
+  asset_path: tmp/overlays/japanese_model_image_model_48224_8013b000/assets
+  cache_path: tmp/overlays/japanese_model_image_model_48224_8013b000/cache
+  data_path: data
+  nonmatchings_path: nonmatchings
+  matchings_path: matchings
+  ld_script_path: tmp/overlays/japanese_model_image_model_48224_8013b000/japanese_model_image_model_48224_8013b000.ld
+  generated_asm_macros_directory: tmp/overlays/japanese_model_image_model_48224_8013b000/include
+  lib_path: tmp/overlays/japanese_model_image_model_48224_8013b000/lib
+  o_path: tmp/overlays/japanese_model_image_model_48224_8013b000/build
+  undefined_funcs_auto_path: tmp/overlays/japanese_model_image_model_48224_8013b000/undefined_funcs_auto.txt
+  undefined_syms_auto_path: tmp/overlays/japanese_model_image_model_48224_8013b000/undefined_syms_auto.txt
+  symbol_addrs_path:
+    - config/slpm_86398/overlays/model_image_model_48224_8013b000_symbols.txt
+  find_file_boundaries: false
+  check_consecutive_segment_types: false
+  o_as_suffix: true
+  use_legacy_include_asm: false
+  create_asm_dependencies: true
+  ld_dependencies: true
+  subalign: 2
+  section_order:
+    - ".text"
+    - ".rodata"
+    - ".data"
+    - ".sdata"
+    - ".sbss"
+    - ".bss"
+
+segments:
+- name: module_header
+  type: code
+  start: 0
+  vram: 2148773888
+  align: 4
+  subsegments:
+  - [0, .data, overlays/model_variant/module_header]
+- name: entry
+  type: code
+  start: 4
+  vram: 2148773892
+  align: 4
+  subsegments:
+  - [4, c, overlays/model_variant/h433_entry]
+- name: ribbons
+  type: code
+  start: 3548
+  vram: 2148777436
+  align: 4
+  subsegments:
+  - [3548, c, overlays/model_variant/h433_ribbons]
+- name: bands
+  type: code
+  start: 6000
+  vram: 2148779888
+  align: 4
+  subsegments:
+  - [6000, c, overlays/model_variant/h433_bands]
+- name: rings
+  type: code
+  start: 7804
+  vram: 2148781692
+  align: 4
+  subsegments:
+  - [7804, c, overlays/model_variant/h433_rings]
+- name: quads
+  type: code
+  start: 10068
+  vram: 2148783956
+  align: 4
+  subsegments:
+  - [10068, c, overlays/model_variant/h433_quads]
+- name: lines
+  type: code
+  start: 11552
+  vram: 2148785440
+  align: 4
+  subsegments:
+  - [11552, c, overlays/model_variant/h433_lines]
+- name: coils
+  type: code
+  start: 12456
+  vram: 2148786344
+  align: 4
+  subsegments:
+  - [12456, c, overlays/model_variant/h433_coils]
+- name: unclassified_tail
+  type: code
+  start: 14556
+  vram: 2148788444
+  align: 4
+  subsegments:
+  - [14556, data, overlays/japanese_model_image_model_48224_8013b000/unclassified_tail]
+- [20480]

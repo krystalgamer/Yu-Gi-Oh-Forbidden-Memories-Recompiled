@@ -168,7 +168,7 @@ int main(void)
     Fields_Observe();
     assert(Fields_Active() == -1 && selected_group == 0);
 
-    /* A new duel (func_80024DC8's reset) must clear a field left active at
+    /* A new duel (Main_StartDuel's reset) must clear a field left active at
      * the end of the previous one, even mid-dispatch (active_pending set),
      * and its texture group with it. */
     Fields_Activate(7);

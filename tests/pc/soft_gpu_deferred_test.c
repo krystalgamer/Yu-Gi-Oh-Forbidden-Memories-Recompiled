@@ -925,7 +925,7 @@ static int run(uint32_t start, int frames, int deferred, int poison, Outcome *ou
             }
         }
         SoftGpu_Gp0(batch, at);
-        /* A battle background's animation (func_8004E9A0): after the frame,
+        /* A battle background's animation (Model_StepBackgroundVramAnimation): after the frame,
          * one of three strips moved over the same 16x64 texels (page 11's
          * lower half, which both areas' work samples at times), often the
          * same words as before, and now and then once more at once (two

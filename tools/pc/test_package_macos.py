@@ -20,7 +20,7 @@ from package_macos import APP, EXECUTABLE, MINIMUM, ROOT, inspect_binary, inspec
 
 LANGUAGES = {f'{name}.txt' for name in ('en-eu', 'fr', 'de', 'it', 'es')}
 LICENSES = {'SDL3.txt', 'libpng.txt', 'zlib.txt', 'FreeType.txt'}
-REQUIRED_EXPORTS = {'Duel_DrawFieldCards', 'D_800E9DB0', 'SoftGpu_Bank'}
+REQUIRED_EXPORTS = {'Duel_DrawFieldCards', 'gMain_apFrameServiceCallbacks', 'SoftGpu_Bank'}
 
 
 def mach_uuid(image):

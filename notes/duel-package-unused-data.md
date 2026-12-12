@@ -19,7 +19,7 @@ No emulator trace is involved.
 ## Terrain-package phase 11
 
 `Duel_LoadPackageStage` phase 11 copies five sectors from package-relative
-`+0x63000` to the arena pointer at `D_80010000`, whose first value is
+`+0x63000` to the arena pointer at `gRuntime_pSharedWorkBase`, whose first value is
 `0x80100000`:
 
 ```text
@@ -38,15 +38,15 @@ SHA-256:
 **Correction (2026-10-08): phase 11 is the duel board's 3D model.** It is an
 HMD (its first word holds the size rather than the usual `0x50`) of 78 lit,
 fogged triangles and 64 quads, drawn as model slot 2 every frame by
-`Duel_DrawFieldCards` (`src/game/func_800164FC.c`). The consumer is this call:
+`Duel_DrawFieldCards` (`src/game/duel_scene.c`). The consumer is this call:
 
 ```c
-func_80056250(2, D_80010000[0].payload_bases[0], 0x63000, 4);
+Model_LoadSlot(2, gRuntime_pSharedWorkBase, 0x63000, 4);
 ```
 
-`func_80056250` (`src/game/model_slot_setup.c`) starts with
-`func_8004CB0C()`, written there without arguments, but on MIPS `a0`-`a3`
-still hold the caller's four, so `func_8004CB0C` receives the slot, the
+`Model_LoadSlot` (`src/game/model_slot_setup.c`) starts with
+`Model_InitSlot()`, written there without arguments, but on MIPS `a0`-`a3`
+still hold the caller's four, so `Model_InitSlot` receives the slot, the
 loaded pointer, `0x63000` and `4` and sets slot 2 up from the bytes (the PC
 build passes them explicitly, `#ifdef MEMORIES_PC`). The earlier reading
 below missed that pass-through. The FM Editor's `board_model.py` parses the
@@ -57,11 +57,11 @@ packages carry the same model; only the textures differ.
 
 The earlier analysis, kept for its scans:
 
-> That call does not consume the phase. Matching `func_80056250` checks whether
+> That call does not consume the phase. Matching `Model_LoadSlot` checks whether
 > its second argument is null, then operates entirely on model slot 2. A MIPS
 > scan of the complete `0x80146000` duel overlay found no instruction forming
 > or accessing an address in `0x80100000-0x801027FF` (true: the reader is in
-> the resident `func_8004CB0C`, not the overlay).
+> the resident `Model_InitSlot`, not the overlay).
 
 ## Per-duelist `0xFF` tail
 

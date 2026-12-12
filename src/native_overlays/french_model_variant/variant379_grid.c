@@ -22,7 +22,7 @@ void func_8013BFD0(u8 *context)
     s32 size, count;
     s32 depth;
 
-    ot = func_80058F10();
+    ot = Graphics_GetDefaultOrderingTable();
     count = 0;
     for (i = 0; i < 5; i++, sheet++, pulse++) {
         if (!(state->flags & 1)) {
@@ -69,7 +69,7 @@ void func_8013BFD0(u8 *context)
                                       (PSXLONG *)&quad->x2, (PSXLONG *)&quad->x3,
                                       &interpolation, &flag);
                 if (pulse->progress >= 1024 && depth >= 0 && flag >= 0) {
-                    func_8005B260((u32 *)quad, ot, (u16)depth, 1);
+                    Graphics_SubmitDrawModePacket((u32 *)quad, ot, (u16)depth, 1);
                 }
             }
         }

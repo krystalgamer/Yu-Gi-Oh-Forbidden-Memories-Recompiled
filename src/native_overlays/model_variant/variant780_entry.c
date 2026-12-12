@@ -54,7 +54,7 @@ s32 func_8013B004(u8 *context, s32 command)
         work->config = &D_8013CE44[command];
         Model_GetSlotDimensionsWithMinimums(slot ^ 1, (ModelEffectAdjustment *)&pos);
         Model_SetSlotPlaybackDirection(slot ^ 1, 0);
-        Model_CopySlotPosition(slot ^ 1, (u16 *)&work->centre);
+        Model_CopySlotPosition(slot ^ 1, (SVECTOR *)&work->centre);
         if (pos.vz < pos.vx) {
             size = pos.vx;
         } else {
@@ -110,7 +110,7 @@ s32 func_8013B004(u8 *context, s32 command)
         return 0;
     }
 
-    ot = func_80058F10();
+    ot = Graphics_GetDefaultOrderingTable();
     step = Model_GetFrameStep();
     Model_SetFrameStepOverride(1);
     if (work->phase == 0) {

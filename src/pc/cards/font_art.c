@@ -8,7 +8,7 @@
  * 0x280, 0 (the font is on the first column's page, its first 16 sectors),
  * and at 0x280, 0xE8 the 16 x 8 text color ramps, the first 0x100 bytes of
  * the package's 51st sector. The small font is 4-bit on that page, 8 x 12 a
- * cell (glyphs.c, retail_cell, has where func_80035E20 finds each). */
+ * cell (glyphs.c, retail_cell, has where TextBox_DrawEntries finds each). */
 enum {
     BOOT_SECTOR = 0x1690, FONT_PAGE_SECTORS = 16, FONT_X = 0x280, FONT_Y = 0,
     RAMP_SECTOR = BOOT_SECTOR + 50, RAMP_X = 0x280, RAMP_Y = 0xE8, RAMP_W = 16, RAMP_H = 8

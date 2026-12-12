@@ -3,7 +3,12 @@
 
 #include "../types.h"
 
+struct DisplayObject;
+
 void GameOver_Init(void);
-s32 func_8003CA5C(void);
+s32 GameOver_Update(void);
+
+/* The Game Over title display object, defined by game_over.c. */
+extern struct DisplayObject *G32 gGameOver_pTitleObject;
 
 #endif

@@ -1,6 +1,6 @@
 #include "../../types.h"
 #include "variant199_entry.h"
-#include "../../game/screen_projection.h"
+#include "../../game/model_slot_support.h"
 
 /* PAL height; the North American wrappers define 240. */
 #ifndef GRAPHICS_DEFAULT_HEIGHT
@@ -36,7 +36,7 @@ s32 func_8013B004(u8 *context, s32 command)
     step = Model_GetFrameStep();
     if (command >= 0) {
         config = work->config = &D_8013C630[command];
-        func_80057E20(Model_GetActiveSlotIndex() ^ 1, &adjustment);
+        Model_GetSlotDimensionsWithMinimums(Model_GetActiveSlotIndex() ^ 1, &adjustment);
         point = work->rays;
         for (i = 128; i > 0; point++, i--) {
             value = rand() % 4096;
@@ -81,15 +81,15 @@ s32 func_8013B004(u8 *context, s32 command)
             point->vz = radius * csin(value) / 4096 * csin(value2) / 4096;
         }
         for (i = 0; i < 5; i++) {
-            work->texture[i] = func_80059A50(Model_GetActiveSlotIndex(), 1, &D_8013C5A4[i]);
+            work->texture[i] = ModelTexture_PackPageClutCopy(Model_GetActiveSlotIndex(), 1, &D_8013C5A4[i]);
         }
-        work->texture[4] = func_80059A50(Model_GetActiveSlotIndex(), 2, &D_8013C5A4[4]);
+        work->texture[4] = ModelTexture_PackPageClutCopy(Model_GetActiveSlotIndex(), 2, &D_8013C5A4[4]);
         work->elapsed = 0;
         work->completed = 0;
         return 0;
     }
     config = work->config;
-    ot = func_80058F10();
+    ot = Graphics_GetDefaultOrderingTable();
     base = *(MATRIX *)Model_GetLightSourceMatrix();
     PushMatrix();
     SetPolyFT4(&quad);
@@ -103,7 +103,7 @@ s32 func_8013B004(u8 *context, s32 command)
     setVector(&vertices[3], config->ray_size / 4, 0, 0);
     time = work->elapsed - config->burst_delay;
     if (time < 0) {
-        Model_CopySlotU16Values(Model_GetActiveSlotIndex() ^ 1, (u16 *)&adjustment);
+        Model_CopySlotPosition(Model_GetActiveSlotIndex() ^ 1, (SVECTOR *)&adjustment);
         setVector(&vertices[2], -config->ray_size / 4, 0, 0);
         setVector(&vertices[3], config->ray_size / 4, 0, 0);
         point = work->rays;
@@ -189,11 +189,11 @@ s32 func_8013B004(u8 *context, s32 command)
         blue = 255 * (config->flash_duration - time);
         blue /= config->flash_duration;
         setRGB0(&flash, blue, blue, blue);
-        func_8005B260((u32 *)&flash, ot, 1, 1);
+        Graphics_SubmitDrawModePacket((u32 *)&flash, ot, 1, 1);
     }
     time = work->elapsed - config->burst_delay;
     if (time < 0) {
-        Model_CopySlotU16Values(Model_GetActiveSlotIndex() ^ 1, (u16 *)&work->anchor);
+        Model_CopySlotPosition(Model_GetActiveSlotIndex() ^ 1, (SVECTOR *)&work->anchor);
     } else if (time < config->grid_duration) {
         s32 red, green, blue, remaining;
         quad.tpage = work->texture[3] >> 16;

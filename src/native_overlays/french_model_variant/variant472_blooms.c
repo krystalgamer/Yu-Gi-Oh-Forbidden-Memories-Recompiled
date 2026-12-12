@@ -25,7 +25,7 @@ void func_8013C110(u8 *context)
     s32 base;
     s32 depth;
 
-    ot = func_80058F10();
+    ot = Graphics_GetDefaultOrderingTable();
     complete = 1;
     ratan2(state->direction.vy, state->direction.vz);
     ratan2(state->projected.vy, state->projected.vx);

@@ -43,7 +43,7 @@ s32 func_8013B004(u8 *context, s32 command)
     direction = slot * 2 - 1;
     if (command >= 0) {
         work->config = &D_8013D2C0[command];
-        Model_CopySlotPosition(slot ^ 1, (u16 *)&pos);
+        Model_CopySlotPosition(slot ^ 1, (SVECTOR *)&pos);
         setVector(&work->origin, 0, -0xAF0, pos.vz);
         Model_GetSlotDimensionsWithMinimums(slot ^ 1, (ModelEffectAdjustment *)&rot);
         /* Retail widens the queried dimensions but never reads them. */
@@ -104,7 +104,7 @@ s32 func_8013B004(u8 *context, s32 command)
         return 0;
     }
 
-    ot = func_80058F10();
+    ot = Graphics_GetDefaultOrderingTable();
     step = Model_GetFrameStep();
     Model_SetFrameStepOverride(1);
     if (direction > 0) {

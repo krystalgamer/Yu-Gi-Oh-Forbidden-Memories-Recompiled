@@ -79,7 +79,7 @@ s32 func_8013B004(u8 *context, s32 command)
         setVector(&work->position, 0, 0, 0);
         return 0;
     }
-    ot = func_80058F10();
+    ot = Graphics_GetDefaultOrderingTable();
     step = Model_GetFrameStep();
     Model_SetFrameStepOverride(1);
     if (work->elapsed < work->config->near_time) {
@@ -111,7 +111,7 @@ s32 func_8013B004(u8 *context, s32 command)
     PushMatrix();
     base = *(MATRIX *)Model_GetLightSourceMatrix();
     if (work->phase == 0) {
-        Model_CopySlotPosition(slot ^ 1, (u16 *)&work->position);
+        Model_CopySlotPosition(slot ^ 1, (SVECTOR *)&work->position);
         work->position.vy = 0;
         work->phase = 1;
     }

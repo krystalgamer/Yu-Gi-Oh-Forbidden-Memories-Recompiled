@@ -1,0 +1,97 @@
+name: Italian matching build
+
+on:
+  workflow_call:
+    inputs:
+      retail-cache-key:
+        description: Exact encrypted cache prepared by the coordinating build workflow
+        required: true
+        type: string
+      coordinated:
+        description: Reusable calls restore only; standalone manual runs prepare their own cache
+        default: true
+        type: boolean
+    secrets:
+      YGOFM_CI_FILES:
+        required: true
+      YGOFM_CI_FILES_USERNAME:
+        required: true
+      YGOFM_CI_FILES_PASSWORD:
+        required: true
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: italian-overlay-build-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  verify-overlays:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 15
+    env:
+      MAKEFLAGS: -j4
+      USE_SYSTEM_MIPS_BINUTILS: "1"
+      # Splat draws progress bars for every one of thousands of modules.
+      TQDM_DISABLE: "1"
+
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Install host build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install --yes --no-install-recommends \
+            binutils-mips-linux-gnu=2.38-1ubuntu1cross2 \
+            ca-certificates curl python3-pip python3-venv
+
+      - name: Restore and verify Italian retail inputs
+        uses: ./.github/actions/retail-inputs
+        with:
+          cache-key: ${{ inputs.retail-cache-key }}
+          prepare: ${{ !inputs.coordinated }}
+          region: italy
+          url: ${{ secrets.YGOFM_CI_FILES }}
+          username: ${{ secrets.YGOFM_CI_FILES_USERNAME }}
+          password: ${{ secrets.YGOFM_CI_FILES_PASSWORD }}
+
+      - name: Restore pinned project tools
+        uses: actions/cache@v4
+        with:
+          path: |
+            tools/downloads
+            tools/environments
+            tools/toolchains
+            tools/vendor
+          key: ${{ runner.os }}-project-tools-${{ hashFiles('tools/bootstrap/*.json', 'tools/bootstrap/*.py') }}
+
+      - name: Install or verify pinned tools
+        run: |
+          python3 tools/bootstrap/bootstrap.py
+          python3 tools/bootstrap/binutils_system.py
+          python3 tools/bootstrap/old_gcc_prebuilt.py
+          python3 tools/bootstrap/old_gcc_prebuilt.py --config tools/bootstrap/old_gcc_272_prebuilt.json
+          python3 tools/bootstrap/old_gcc_cygnus.py
+          make check-build-tools
+
+      - name: Restore overlay build caches
+        uses: ./.github/actions/overlay-cache-restore
+        with:
+          region: italy
+
+      - name: Verify Italian inputs and exact resident and overlay builds
+        run: |
+          make verify-italian-inputs
+          make italian-match
+          make italian-match-overlays
+          make italian-verify-overlays
+
+      - name: Save overlay build caches
+        uses: ./.github/actions/overlay-cache-save
+        with:
+          region: italy

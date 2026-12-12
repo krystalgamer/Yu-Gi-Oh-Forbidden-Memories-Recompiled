@@ -4,8 +4,8 @@
 #include "../../types.h"
 #include "effect_6.h"
 #include "../../game/display_object.h"
-#include "../../game/duel_check_ritual.h"
-#include "../../game/screen_projection.h"
+#include "../../game/duel_effect_object_pool.h"
+#include "../../game/model_slot_support.h"
 #include "../../game/sound.h"
 
 typedef struct {
@@ -53,11 +53,5 @@ typedef struct {
     CVECTOR fan_color;
     CVECTOR colors[64];
 } DuelEffect22Work;
-
-extern VECTOR D_80146044;
-extern DuelEffect22Config D_8015A658[24];
-extern u32 D_8015B7A0[21];
-
-void func_8014A8E4(void *buffer, s32 phase);
 
 #endif

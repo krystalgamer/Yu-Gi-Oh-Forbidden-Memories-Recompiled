@@ -1,7 +1,7 @@
 #include "../model_gate_names.h"
 #include "../../types.h"
 #include "variant778_entry.h"
-#include "../../game/screen_projection.h"
+#include "../../game/model_slot_support.h"
 
 /* Header 778's entry: smoke puffs rise from random model parts while the
  * ambient light dims; then glows swirl around the opposing slot and rings of
@@ -72,7 +72,7 @@ s32 func_8013B004(u8 *context, s32 command)
         work->ring_count = 0;
         return 0;
     }
-    ot = func_80058F10();
+    ot = Graphics_GetDefaultOrderingTable();
     step = Model_GetFrameStep();
     Model_SetFrameStepOverride(1);
     if (work->elapsed < work->config->glow_time) {
@@ -163,7 +163,7 @@ s32 func_8013B004(u8 *context, s32 command)
                 setVector(&vertices[2], -work->config->glow_size, work->config->glow_size, 0);
                 setVector(&vertices[3], work->config->glow_size, work->config->glow_size, 0);
                 GsSetLsMatrix(&base);
-                Model_CopySlotPosition(-slot + 1, (u16 *)&position);
+                Model_CopySlotPosition(-slot + 1, (SVECTOR *)&position);
                 addVector(&position, &work->glows[i]);
                 RotTrans(&position, (VECTOR *)matrix.t, &flag);
                 RotMatrix(&rotation, &matrix);
@@ -203,7 +203,7 @@ s32 func_8013B004(u8 *context, s32 command)
                 scale.vx = work->scales[i];
                 scale.vy = work->scales[i];
                 scale.vz = work->scales[i];
-                Model_CopySlotPosition(-slot + 1, (u16 *)&position);
+                Model_CopySlotPosition(-slot + 1, (SVECTOR *)&position);
                 addVector(&position, &work->rings[i]);
                 RotTrans(&position, (VECTOR *)matrix.t, &flag);
                 RotMatrix(&rotation, &matrix);

@@ -17,11 +17,15 @@ def main():
     out = ROOT / "tmp/ai-vm-guest-callbacks"
     out.mkdir(parents=True, exist_ok=True)
     units = []
+    # Upstream folds the VM and its end-of-hand/field/play-field terminators
+    # into one grouped unit (ai_script.c, #520); keep testing the same six.
     for source, names in [
-        ("ai_script_vm", {"AiScript_Init", "AiScript_Run", "AiScript_ReadByte"}),
         (
-            "ai_script_end",
-            {"AiScript_EndHand", "AiScript_EndField", "AiScript_PlayFieldCard"},
+            "ai_script",
+            {
+                "AiScript_Init", "AiScript_Run", "AiScript_ReadByte",
+                "AiScript_EndHand", "AiScript_EndField", "AiScript_PlayFieldCard",
+            },
         ),
     ]:
         raw = read_guest_source(ROOT / f"src/game/{source}.c", out)

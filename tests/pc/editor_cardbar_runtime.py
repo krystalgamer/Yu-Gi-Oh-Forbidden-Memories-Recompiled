@@ -187,9 +187,9 @@ def game(executable, out, mods, name, mod=None, headless=True, settings=None, en
 
 def bar_boxes(g) -> list:
     """The card bar's text boxes on the screen: (x, y, string) of each drawn
-    text of strings 0x50-0x55 (func_80023144), from its display object; an
+    text of strings 0x50-0x55 (DuelField_CreateCardInfoTextBox), from its display object; an
     even string is a monster's, an odd one another card's."""
-    base = g.address("D_800EB0F8")
+    base = g.address("gText_aChannels")
     out = []
     for i in range(CHANNELS):
         data = g.peek(base + i * CHANNEL_SIZE, CHANNEL_SIZE)

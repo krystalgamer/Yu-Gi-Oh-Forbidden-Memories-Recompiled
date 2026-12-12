@@ -16,8 +16,9 @@ def main():
     a = p.parse_args()
     out = ROOT / "tmp/duel-card-guest-storage"
     out.mkdir(parents=True, exist_ok=True)
-    raw = read_guest_source(ROOT / "src/game/duel_card_record_lifecycle.c", out)
-    selected = select_functions(raw, {"func_80024D34"})
+    # Upstream folds the card record lifecycle into duel_scene.c (#520).
+    raw = read_guest_source(ROOT / "src/game/duel_scene.c", out)
+    selected = select_functions(raw, {"Duel_SetupFieldCardFromDeck"})
     ir = out / "card.ll"
     ir.write_text(
         translate(selected, address_map(ROOT / "config/pc/guest_addresses.txt"))

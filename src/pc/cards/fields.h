@@ -34,7 +34,7 @@ int Fields_Active(void);
 /* A duel begun on `field`, as a tower floor names it: active with no field
  * spell's effect pending. */
 void Fields_Start(int field);
-/* The duel's own setup (func_80024DC8, every entry point) calls this the
+/* The duel's own setup (Main_StartDuel, every entry point) calls this the
  * moment it resets gDuel_bTerrain for a new duel, so Fields_Active cannot
  * still report a previous duel's field. */
 void Fields_ResetActive(void);

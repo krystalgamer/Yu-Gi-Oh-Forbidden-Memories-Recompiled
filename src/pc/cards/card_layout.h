@@ -215,7 +215,7 @@ int CardLayout_StyleOf(int card_id, CardLayoutStyle *style);
  * flat hand/field-card frame; "" leaves the retail sprite in place. */
 const char *CardLayout_HandFramePath(int card_id);
 /* A style's optional "field_image", for the 3D duel-field card quad
- * (func_80015EF4's POLY_GT4, upright on the battlefield -- distinct from
+ * (Duel_RenderFieldCard3D's POLY_GT4, upright on the battlefield -- distinct from
  * the flat hand sprite above). There is deliberately no fallback to
  * "hand_image": a hand-only style leaves the 3D field card entirely retail.
  * "" leaves retail's Cards_FrameColor palette-row recolor in place. */

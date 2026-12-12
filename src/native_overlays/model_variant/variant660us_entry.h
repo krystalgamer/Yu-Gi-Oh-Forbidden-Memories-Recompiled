@@ -2,12 +2,10 @@
 #define MEMORIES_DECOMP_MODEL_VARIANT660US_ENTRY_H
 
 #include "../../types.h"
-#include "../../game/model_graphics_state.h"
-#include "../../game/model_slot_data.h"
-#include "../../game/model_slot_queries.h"
+#include "../../game/model_slot_getters.h"
+#include "../../game/model_slot_support.h"
 #include "../../game/model_texture_upload.h"
 #include "../../game/model_update_view_metrics.h"
-#include "../../game/model_get_frame_step.h"
 #include "../../game/camera_view.h"
 #include "../../psyq/libhmd.h"
 #include "../../psyq/sdk_internal.h"
@@ -78,7 +76,7 @@ typedef struct {
     s16 unknown_00, yaw, pitch, unknown_06;
 } Model660UsViewSnapshot;
 
-extern MATRIX D_800FE168;
+extern MATRIX GsIDMATRIX;
 /* Spark, shard/band and glow/orb texture images; the entry uploads them last
  * to first, so tpage[0] belongs to the glows and orbs. */
 extern GsIMAGE D_8013E674[3];

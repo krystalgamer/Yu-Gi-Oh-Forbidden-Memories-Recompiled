@@ -25,13 +25,13 @@ def buy(game, password, card, price):
     before = game.u32("gLibrary_dwStarchips")
     game.poke("gPassword_abDigits", bytes(map(int, password)))
     game.press("cross", after=160)
-    assert game.u16("D_8016D4DC") == card
-    assert game.u32("D_801D5608") == price
+    assert game.u16("gPassword_wCardId") == card
+    assert game.u32("gText_StagedValues") == price
     game.shot(f"price-{card}.png")
     game.press("cross", after=450)
     assert game.u32("gLibrary_dwStarchips") == before - price
     assert game.u16(0x801D07BC) == card  # newest awarded card, SaveDataState
-    assert game.u16("D_8016D424") & 31 == 0
+    assert game.u16("gPassword_wShopState") & 31 == 0
 
 
 def viewer(game, card):
@@ -39,7 +39,7 @@ def viewer(game, card):
     game.duel_ready()
     game.press("triangle", after=180)
     assert game.u16("gDuel_wViewerCardID") == card
-    box = game.u32("D_8009B250")
+    box = game.u32("gDuel_pCardViewerTextBox")
     assert box and game.u16(box + 0x36) == 0xFFFE  # composed password layout
     game.shot(f"viewer-{card}.png")
 
@@ -97,7 +97,7 @@ def main():
                 game.duel_ready()
                 game.press("triangle", after=180)
                 assert game.u16("gDuel_wViewerCardID") == 726
-                box = game.u32("D_8009B250")
+                box = game.u32("gDuel_pCardViewerTextBox")
                 assert box and game.u16(box + 0x36) != 0xFFFE
                 game.shot("viewer-shadowed-726.png")  # 00000726 buys 59; never print it on 726
         print(f"card passwords: {name} purchases and viewer passed ({out / name})", flush=True)

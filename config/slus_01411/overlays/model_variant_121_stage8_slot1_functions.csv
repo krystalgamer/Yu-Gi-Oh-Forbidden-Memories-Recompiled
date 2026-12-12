@@ -1,0 +1,8 @@
+address,size,name,status,module,notes
+0x8017B004,0xE34,FrenchModelVariant474_HandleRequest,matching_c,overlay/model_variant_121_stage8_slot1,Complete module byte identity and section-defined C ownership verified.
+0x8017BE38,0x8E0,FrenchModelVariant474_DrawRibbon,matching_c,overlay/model_variant_121_stage8_slot1,Complete module byte identity and section-defined C ownership verified.
+0x8017C718,0x698,FrenchModelVariant474_DrawPairedFunnels,matching_c,overlay/model_variant_121_stage8_slot1,Complete module byte identity and section-defined C ownership verified.
+0x8017CDB0,0x458,SpanishModelVariant474_DrawGouraudMesh,matching_c,overlay/model_variant_121_stage8_slot1,Complete module byte identity and section-defined C ownership verified.
+0x8017D208,0x964,SpanishModelVariant474_DrawSpiral,matching_c,overlay/model_variant_121_stage8_slot1,Complete module byte identity and section-defined C ownership verified.
+0x8017DB6C,0x4FC,SpanishModelVariant474_DrawOffsetSheets,matching_c,overlay/model_variant_121_stage8_slot1,Complete module byte identity and section-defined C ownership verified.
+0x8017E068,0x7EC,SpanishModelVariant474_DrawCoiledStreamers,matching_c,overlay/model_variant_121_stage8_slot1,Complete module byte identity and section-defined C ownership verified.

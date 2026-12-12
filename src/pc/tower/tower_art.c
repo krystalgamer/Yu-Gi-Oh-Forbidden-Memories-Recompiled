@@ -7,7 +7,7 @@
  *   (zz_tower_storage.c puts it in VRAM in that record's layout).
  *
  *   A character: what one of the display-effect records at WA sector 15182
- *   + id * 50 holds, as func_8003A560 keeps it in its cache slot
+ *   + id * 50 holds, as DisplayEffect_UpdateResourceAcquisition keeps it in its cache slot
  *   (func_8003A560.h): a 384 x 256-texel sheet at 8 bits, two rows of 256
  *   colors (the second the first with the semi-transparency bit, as every
  *   disc record has them), and the parts bank DisplayEffect_BuildResourceObjects
@@ -34,7 +34,7 @@
 #define TOWER_CHARACTER_SIDE 256      /* within one 8-bit page: u stays under 256 */
 #define BANK_SIZE 0x800
 #define PART 128
-/* The side's anchor (func_80039F44: y 0xB2, just under the box's top): a
+/* The side's anchor (DisplayEffect_ResetRecordState: y 0xB2, just under the box's top): a
  * picture stands on it, and one taller than the room above it has its top
  * at the screen's and runs on under the box. */
 #define ANCHOR_Y 0xB2

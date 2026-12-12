@@ -3,372 +3,355 @@
 #include "../psyq/libgpu.h"
 #include "../psyq/libgs.h"
 #include "../psyq/libhmd.h"
-#include "func_80033DB0.h"
-#include "func_80034830.h"
-#include "func_8006151C.h"
-#include "func_80061A84.h"
+#include "../psyq/stdio.h"
+#include "sorted_entry_render.h"
 #include "model_primitive_handler.h"
+#include "direct_polygon_renderers.h"
+#include "shared_primitive_renderers.h"
 #include "model_handler_registry.h"
-#include "../unmatched.h"
+#ifdef MEMORIES_PC
+#include "pc/cards/battle_models.h"
+#endif
 
-void *func_800603DC(unsigned int v){if(v==0x2000000)goto a;if(v==0x2000001)goto b;goto d;a:return (void*)GsU_02000000;b:return (void*)GsU_02000001;d:return (void*)GsU_00000000;}
+/* Rewrites a type-2 image unit's VRAM and CLUT records for the model slot,
+ * then hands the unit to the image driver Model_GetImagePrimitiveHandler
+ * selects and retires it with the GsU_00000000 sentinel. */
+void Model_ProcessType2Unit(
+    s32 model_index, GsTYPEUNIT *unit, GsARGUNIT *scratch)
+{
+    ModelType2Record *image_record_cursor;
+    ModelType2Record *next_record_cursor;
+    unsigned PSXLONG *clut_data;
+    u16 *palette_entry;
+    GsARGUNIT_IMAGE *image_context;
+    ModelType2Record *clut_record;
+    s32 record_count;
+    s32 record_index;
+    s32 palette_row;
+    s32 palette_column;
+    s32 below_two_slot;
+    s32 slot_texture_x;
+    s32 coordinate_value;
+    s32 source_image_x;
+    s32 image_with_clut_kind;
 
-void *Model_GetPrimitiveHandler(u32 arg0) {
-    s32 temp_a0_2;
-    u32 temp_a0;
-    u32 temp_a0_3;
-    u32 temp_a0_4;
-    u32 temp_a0_5;
-    u32 temp_v1;
+    image_with_clut_kind = 0x2000001;
+    record_index = 0;
+    image_context = (GsARGUNIT_IMAGE *)scratch;
+    /* One cursor steps from the stream header to its records; a separate
+       stream local takes the header load in another register. */
+    next_record_cursor = (ModelType2Record *)image_context->primp;
+    record_count = ((ModelType2RecordStream *)next_record_cursor)->header.record_count;
+    next_record_cursor = ((ModelType2RecordStream *)next_record_cursor)->records;
 
-    temp_v1 = arg0 & 0xFFFF0000;
-    if (temp_v1 == 0x100000) {
-        goto block_38;
+    if (record_count != 0) {
+        below_two_slot = model_index < 2;
+#ifndef VERSION_EUROPE
+        slot_texture_x = model_index << 8;
+#endif
+        image_record_cursor = next_record_cursor;
+
+        do {
+            next_record_cursor = image_record_cursor + 1;
+            if (unit->type == image_with_clut_kind) {
+                clut_data = image_context->cluttop;
+                if (clut_data != 0) {
+                    palette_row = 0;
+                    clut_record = next_record_cursor;
+                    palette_entry = (u16 *)&clut_data[clut_record->index_offset];
+                    if (clut_record->row_count > 0) {
+                        do {
+                            if (below_two_slot) {
+                                *palette_entry = 0;
+                            }
+                            palette_entry++;
+                            for (
+                                palette_column = 1;
+                                palette_column < clut_record->column_count;
+                                palette_column++
+                            ) {
+                                *palette_entry |= 0x8000;
+                                palette_entry++;
+                            }
+                            palette_row++;
+                        } while (palette_row < clut_record->row_count);
+                    }
+                    if (below_two_slot) {
+#ifdef VERSION_EUROPE
+                        clut_record->vram_x = 0x280;
+                        coordinate_value = clut_record->vram_y;
+                        if (coordinate_value >= 8) {
+                            clut_record->vram_y = coordinate_value % 8;
+                        }
+                        clut_record->vram_y += 0xD0 + (model_index << 4);
+#else
+                        coordinate_value = clut_record->vram_x;
+                        if ((s16)clut_record->vram_x >= 0x280) {
+                            clut_record->vram_x = (coordinate_value - 0x280) + slot_texture_x;
+                        } else {
+                            clut_record->vram_x = slot_texture_x;
+                        }
+                        coordinate_value = clut_record->vram_y;
+                        if (coordinate_value >= 8) {
+                            clut_record->vram_y = coordinate_value % 8;
+                        }
+                        clut_record->vram_y = clut_record->vram_y + 0xF8;
+#endif
+#ifdef VERSION_EUROPE
+                    } else {
+                        if (clut_record->vram_y < 0x100) {
+                            clut_record->vram_x = clut_record->vram_x + 0x280;
+                            clut_record->vram_y =
+                                (clut_record->vram_y & 0xF) + 0xD0;
+                        }
+                        coordinate_value = image_record_cursor->vram_y +
+                            image_record_cursor->row_count - 0x200;
+                        if (coordinate_value > 0) {
+                            image_record_cursor->row_count =
+                                image_record_cursor->row_count - coordinate_value;
+                        }
+#endif
+                    }
+#ifdef MEMORIES_PC
+                    /* A mod's model's palette outside its slot's rows is
+                       not uploaded (src/pc/cards/battle_models.h). */
+                    if (below_two_slot && !BattleModels_Image(1, model_index, clut_record->vram_x, clut_record->vram_y,
+                                                              clut_record->column_count, clut_record->row_count)) {
+                        clut_record->column_count = clut_record->row_count = 0;
+                    }
+#endif
+                    next_record_cursor++;
+                }
+            }
+            if (below_two_slot) {
+                source_image_x = image_record_cursor->vram_x;
+#ifdef VERSION_EUROPE
+                image_record_cursor->vram_x =
+                    (source_image_x - 0x280) + (model_index << 8);
+#else
+                image_record_cursor->vram_x = (source_image_x - 0x280) + slot_texture_x;
+#endif
+            }
+#ifdef MEMORIES_PC
+            /* and a picture outside its slot's VRAM block neither */
+            if (below_two_slot && !BattleModels_Image(0, model_index, image_record_cursor->vram_x,
+                                                      image_record_cursor->vram_y, image_record_cursor->column_count,
+                                                      image_record_cursor->row_count)) {
+                image_record_cursor->column_count = image_record_cursor->row_count = 0;
+            }
+#endif
+            record_index++;
+            image_record_cursor = next_record_cursor;
+
+        } while (record_index < record_count);
     }
-    if (temp_v1 > 0x100000U) {
-        goto block_5;
-    }
-    if (temp_v1 == 0) {
-        goto block_8;
-    }
-    if (temp_v1 == 0x20000) {
-        goto block_33;
-    }
-    goto block_107;
-block_5:
-    if (temp_v1 == 0x200000) {
-        goto block_61;
-    }
-    if (temp_v1 == 0x300000) {
-        goto block_84;
-    }
-    goto block_107;
-block_8:
-    temp_a0 = arg0 & 0xFFFF;
-    if (temp_a0 == 0x15) {
-        goto block_28;
-    }
-    if (temp_a0 >= 0x16U) {
-        goto block_17;
-    }
-    if (temp_a0 == 9) {
-        goto block_25;
-    }
-    if (temp_a0 >= 0xAU) {
-        goto block_14;
-    }
-    if (temp_a0 == 0) {
-        goto block_24;
-    }
-    goto block_107;
-block_14:
-    if (temp_a0 == 0xD) {
-        goto block_26;
-    }
-    if (temp_a0 == 0x11) {
-        goto block_27;
-    }
-    goto block_107;
-block_17:
-    if (temp_a0 == 0x20D) {
-        goto block_30;
-    }
-    if (temp_a0 >= 0x20EU) {
-        goto block_21;
-    }
-    if (temp_a0 == 0x209) {
-        goto block_29;
-    }
-    goto block_107;
-block_21:
-    if (temp_a0 == 0x211) {
-        goto block_31;
-    }
-    if (temp_a0 == 0x215) {
-        goto block_32;
-    }
-    goto block_107;
-block_24:
-    return (void *)GsU_00000000;
-block_25:
-    return func_800612C0;
-block_26:
-    return func_8006151C;
-block_27:
-    return func_800617E0;
-block_28:
-    return func_80061A84;
-block_29:
-    return func_80061DDC;
-block_30:
-    return func_80062058;
-block_31:
-    return func_8006233C;
-block_32:
-    return func_80062600;
-block_33:
-    temp_a0_2 = arg0 & 0xFFFF;
-    if (temp_a0_2 == 0xD) {
-        goto block_36;
-    }
-    if (temp_a0_2 == 0x15) {
-        goto block_37;
-    }
-    goto block_107;
-block_36:
-    return func_80033DB0;
-block_37:
-    return func_80034830;
-block_38:
-    temp_a0_3 = arg0 & 0xFFFF;
-    if (temp_a0_3 == 0x15) {
-        goto block_56;
-    }
-    if (temp_a0_3 >= 0x16U) {
-        goto block_46;
-    }
-    if (temp_a0_3 == 0xD) {
-        goto block_54;
-    }
-    if (temp_a0_3 >= 0xEU) {
-        goto block_44;
-    }
-    if (temp_a0_3 == 9) {
-        goto block_53;
-    }
-    goto block_107;
-block_44:
-    if (temp_a0_3 == 0x11) {
-        goto block_55;
-    }
-    goto block_107;
-block_46:
-    if (temp_a0_3 == 0x20D) {
-        goto block_58;
-    }
-    if (temp_a0_3 >= 0x20EU) {
-        goto block_50;
-    }
-    if (temp_a0_3 == 0x209) {
-        goto block_57;
-    }
-    goto block_107;
-block_50:
-    if (temp_a0_3 == 0x211) {
-        goto block_59;
-    }
-    if (temp_a0_3 == 0x215) {
-        goto block_60;
-    }
-    goto block_107;
-block_53:
-    return func_80062978;
-block_54:
-    return func_80062BC0;
-block_55:
-    return func_80062E70;
-block_56:
-    return func_80063100;
-block_57:
-    return func_80063444;
-block_58:
-    return func_800636AC;
-block_59:
-    return func_8006397C;
-block_60:
-    return func_80063C2C;
-block_61:
-    temp_a0_4 = arg0 & 0xFFFF;
-    if (temp_a0_4 == 0x15) {
-        goto block_79;
-    }
-    if (temp_a0_4 >= 0x16U) {
-        goto block_69;
-    }
-    if (temp_a0_4 == 0xD) {
-        goto block_77;
-    }
-    if (temp_a0_4 >= 0xEU) {
-        goto block_67;
-    }
-    if (temp_a0_4 == 9) {
-        goto block_76;
-    }
-    goto block_107;
-block_67:
-    if (temp_a0_4 == 0x11) {
-        goto block_78;
-    }
-    goto block_107;
-block_69:
-    if (temp_a0_4 == 0x20D) {
-        goto block_81;
-    }
-    if (temp_a0_4 >= 0x20EU) {
-        goto block_73;
-    }
-    if (temp_a0_4 == 0x209) {
-        goto block_80;
-    }
-    goto block_107;
-block_73:
-    if (temp_a0_4 == 0x211) {
-        goto block_82;
-    }
-    if (temp_a0_4 == 0x215) {
-        goto block_83;
-    }
-    goto block_107;
-block_76:
-    return func_80063F90;
-block_77:
-    return func_80064248;
-block_78:
-    return func_80064568;
-block_79:
-    return func_80064868;
-block_80:
-    return func_80064C1C;
-block_81:
-    return func_80064EF4;
-block_82:
-    return func_80065234;
-block_83:
-    return func_80065554;
-block_84:
-    temp_a0_5 = arg0 & 0xFFFF;
-    if (temp_a0_5 == 0x15) {
-        goto block_102;
-    }
-    if (temp_a0_5 >= 0x16U) {
-        goto block_92;
-    }
-    if (temp_a0_5 == 0xD) {
-        goto block_100;
-    }
-    if (temp_a0_5 >= 0xEU) {
-        goto block_90;
-    }
-    if (temp_a0_5 == 9) {
-        goto block_99;
-    }
-    goto block_107;
-block_90:
-    if (temp_a0_5 == 0x11) {
-        goto block_101;
-    }
-    goto block_107;
-block_92:
-    if (temp_a0_5 == 0x20D) {
-        goto block_104;
-    }
-    if (temp_a0_5 >= 0x20EU) {
-        goto block_96;
-    }
-    if (temp_a0_5 == 0x209) {
-        goto block_103;
-    }
-    goto block_107;
-block_96:
-    if (temp_a0_5 == 0x211) {
-        goto block_105;
-    }
-    if (temp_a0_5 == 0x215) {
-        goto block_106;
-    }
-    goto block_107;
-block_99:
-    return func_80065928;
-block_100:
-    return func_80065BCC;
-block_101:
-    return func_80065ED8;
-block_102:
-    return func_800661C4;
-block_103:
-    return func_80066564;
-block_104:
-    return func_80066828;
-block_105:
-    return func_80066B54;
-block_106:
-    return func_80066E60;
-block_107:
-    return (void *)GsU_00000000;
+
+    Model_GetImagePrimitiveHandler(unit->type)(scratch);
+    DrawSync(0);
+    *unit->ptr = (unsigned PSXLONG)GsU_00000000;
 }
 
-void func_8006086C(ModelHandlerObject *object)
+u32 *(*Model_GetImagePrimitiveHandler(u32 v))(GsARGUNIT *)
+{
+    switch (v) {
+    case 0x2000000:
+        return GsU_02000000;
+    case 0x2000001:
+        return GsU_02000001;
+    }
+#ifdef VERSION_EUROPE
+    printf("unsupported IMAGE primitive 0x%08lx.\n", v);
+#endif
+    return GsU_00000000;
+}
+
+void *Model_GetPrimitiveHandler(u32 primitive_code) {
+    s32 fog_type;
+    u32 plain_type;
+    u32 two_sided_type;
+    u32 semi_type;
+    u32 two_sided_semi_type;
+    u32 family_word;
+
+    family_word = primitive_code & 0xFFFF0000;
+    switch (family_word) {
+    case 0:
+        plain_type = primitive_code & 0xFFFF;
+        switch (plain_type) {
+        case 0:
+            return GsU_00000000;
+        case GsUFT3:
+            return Model_DrawFt3Primitives;
+        case GsUGT3:
+            return Model_DrawGt3Primitives;
+        case GsUFT4:
+            return Model_DrawFt4Primitives;
+        case GsUGT4:
+            return Model_DrawGt4Primitives;
+        case GsUTFT3:
+            return Model_DrawFt3WindowRecordPrimitives;
+        case GsUTGT3:
+            return Model_DrawGt3WindowRecordPrimitives;
+        case GsUTFT4:
+            return Model_DrawFt4WindowRecordPrimitives;
+        case GsUTGT4:
+            return Model_DrawGt4WindowRecordPrimitives;
+        }
+        break;
+    case 0x20000:
+        fog_type = primitive_code & 0xFFFF;
+        switch (fog_type) {
+        case GsUGT3:
+            return Model_DrawFogTexturedTriangles;
+        case GsUGT4:
+            return Model_DrawFogTexturedQuads;
+        }
+        break;
+    case 0x100000:
+        two_sided_type = primitive_code & 0xFFFF;
+        switch (two_sided_type) {
+        case GsUFT3:
+            return Model_DrawTwoSidedFt3Primitives;
+        case GsUGT3:
+            return Model_DrawTwoSidedGt3Primitives;
+        case GsUFT4:
+            return Model_DrawTwoSidedFt4Primitives;
+        case GsUGT4:
+            return Model_DrawTwoSidedGt4Primitives;
+        case GsUTFT3:
+            return Model_DrawTwoSidedFt3WindowRecordPrimitives;
+        case GsUTGT3:
+            return Model_DrawTwoSidedGt3WindowRecordPrimitives;
+        case GsUTFT4:
+            return Model_DrawTwoSidedFt4WindowRecordPrimitives;
+        case GsUTGT4:
+            return Model_DrawTwoSidedGt4WindowRecordPrimitives;
+        }
+        break;
+    case 0x200000:
+        semi_type = primitive_code & 0xFFFF;
+        switch (semi_type) {
+        case GsUFT3:
+            return Model_DrawSemiFt3Primitives;
+        case GsUGT3:
+            return Model_DrawSemiGt3Primitives;
+        case GsUFT4:
+            return Model_DrawSemiFt4Primitives;
+        case GsUGT4:
+            return Model_DrawSemiGt4Primitives;
+        case GsUTFT3:
+            return Model_DrawSemiFt3WindowRecordPrimitives;
+        case GsUTGT3:
+            return Model_DrawSemiGt3WindowRecordPrimitives;
+        case GsUTFT4:
+            return Model_DrawSemiFt4WindowRecordPrimitives;
+        case GsUTGT4:
+            return Model_DrawSemiGt4WindowRecordPrimitives;
+        }
+        break;
+    case 0x300000:
+        two_sided_semi_type = primitive_code & 0xFFFF;
+        switch (two_sided_semi_type) {
+        case GsUFT3:
+            return Model_DrawTwoSidedSemiFt3Primitives;
+        case GsUGT3:
+            return Model_DrawTwoSidedSemiGt3Primitives;
+        case GsUFT4:
+            return Model_DrawTwoSidedSemiFt4Primitives;
+        case GsUGT4:
+            return Model_DrawTwoSidedSemiGt4Primitives;
+        case GsUTFT3:
+            return Model_DrawTwoSidedSemiFt3WindowRecordPrimitives;
+        case GsUTGT3:
+            return Model_DrawTwoSidedSemiGt3WindowRecordPrimitives;
+        case GsUTFT4:
+            return Model_DrawTwoSidedSemiFt4WindowRecordPrimitives;
+        case GsUTGT4:
+            return Model_DrawTwoSidedSemiGt4WindowRecordPrimitives;
+        }
+        break;
+    }
+#ifdef VERSION_EUROPE
+    printf("unsupported POLYGON primitive 0x%08lx.\n", primitive_code);
+#endif
+    return GsU_00000000;
+}
+
+void Model_BindPrimitiveHandler(ModelHandlerObject *object)
 {
     *object->handler = Model_GetPrimitiveHandler(object->key);
     Model_RegisterHandlerKey(object->key, (int)*object->handler);
 }
 
-s32 func_800608B8(s32 arg0) {
-    u32 t;
-    u32 u;
+s32 Model_GetSharedPrimitiveHandler(s32 primitive_code) {
+    u32 family_word;
+    u32 primitive_type;
 
-    t = arg0 & 0xFFFF0000;
-    switch (t) {
+    family_word = primitive_code & 0xFFFF0000;
+    switch (family_word) {
     case 0x1000000:
-        u = arg0 & 0xFFFF;
-        switch (u) {
+        primitive_type = primitive_code & 0xFFFF;
+        switch (primitive_type) {
         case 0x0:
-            return (s32)func_80067220;
-        case 0xD:
-            return (s32)func_80067354;
-        case 0x15:
-            return (s32)func_8006759C;
-        case 0x20D:
-            return (s32)func_80067858;
-        case 0x215:
-            return (s32)func_80067ABC;
+            return (s32)Model_PrepareSharedPrimitiveCaches;
+        case GsUGT3:
+            return (s32)Model_DrawSharedGt3Primitives;
+        case GsUGT4:
+            return (s32)Model_DrawSharedGt4Primitives;
+        case GsUTGT3:
+            return (s32)Model_DrawSharedGt3WindowRecordPrimitives;
+        case GsUTGT4:
+            return (s32)Model_DrawSharedGt4WindowRecordPrimitives;
         }
         break;
     case 0x1100000:
-        u = arg0 & 0xFFFF;
-        switch (u) {
-        case 0xD:
-            return (s32)func_80067D94;
-        case 0x15:
-            return (s32)func_80067FD0;
-        case 0x20D:
-            return (s32)func_8006825C;
-        case 0x215:
-            return (s32)func_800684B4;
+        primitive_type = primitive_code & 0xFFFF;
+        switch (primitive_type) {
+        case GsUGT3:
+            return (s32)Model_DrawSharedTwoSidedGt3Primitives;
+        case GsUGT4:
+            return (s32)Model_DrawSharedTwoSidedGt4Primitives;
+        case GsUTGT3:
+            return (s32)Model_DrawSharedTwoSidedGt3WindowRecordPrimitives;
+        case GsUTGT4:
+            return (s32)Model_DrawSharedTwoSidedGt4WindowRecordPrimitives;
         }
         break;
     case 0x1200000:
-        u = arg0 & 0xFFFF;
-        switch (u) {
-        case 0xD:
-            return (s32)func_8006875C;
-        case 0x15:
-            return (s32)func_80068A00;
-        case 0x20D:
-            return (s32)func_80068D18;
-        case 0x215:
-            return (s32)func_80068FD8;
+        primitive_type = primitive_code & 0xFFFF;
+        switch (primitive_type) {
+        case GsUGT3:
+            return (s32)Model_DrawSharedSemiGt3Primitives;
+        case GsUGT4:
+            return (s32)Model_DrawSharedSemiGt4Primitives;
+        case GsUTGT3:
+            return (s32)Model_DrawSharedSemiGt3WindowRecordPrimitives;
+        case GsUTGT4:
+            return (s32)Model_DrawSharedSemiGt4WindowRecordPrimitives;
         }
         break;
     case 0x1300000:
-        u = arg0 & 0xFFFF;
-        switch (u) {
-        case 0xD:
-            return (s32)func_8006930C;
-        case 0x15:
-            return (s32)func_800695A4;
-        case 0x20D:
-            return (s32)func_8006988C;
-        case 0x215:
-            return (s32)func_80069B40;
+        primitive_type = primitive_code & 0xFFFF;
+        switch (primitive_type) {
+        case GsUGT3:
+            return (s32)Model_DrawSharedTwoSidedSemiGt3Primitives;
+        case GsUGT4:
+            return (s32)Model_DrawSharedTwoSidedSemiGt4Primitives;
+        case GsUTGT3:
+            return (s32)Model_DrawSharedTwoSidedSemiGt3WindowRecordPrimitives;
+        case GsUTGT4:
+            return (s32)Model_DrawSharedTwoSidedSemiGt4WindowRecordPrimitives;
         }
         break;
     }
+#ifdef VERSION_EUROPE
+    printf("unsupported SHARED primitive 0x%08lx.\n", primitive_code);
+#endif
     return (s32)GsU_00000000;
 }
 
-void func_80060AEC(ModelHandlerObject *object)
+void Model_BindSharedPrimitiveHandler(ModelHandlerObject *object)
 {
-    *object->handler = (void *G32)func_800608B8(object->key);
+    *object->handler = (void *G32)Model_GetSharedPrimitiveHandler(object->key);
     Model_RegisterHandlerKey(object->key, (int)*object->handler);
 }

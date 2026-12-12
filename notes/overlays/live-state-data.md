@@ -1,50 +1,61 @@
 # Live overworld state ownership
 
-`live_state.c` defines the aligned live-state prefix at
-`0x801695C8-0x80169618` in both overworld images. The existing consumers keep
-their scalar widths and pointer views, and `live_state.h` is the sole
-declaration point for all 18 C-owned symbols.
+The live map state is zero-initialized common storage. `set_location.c`,
+its reader, declares all 20 objects as tentative definitions and builds
+with `gcc_2_8_1_g0_split_comm`; each overworld layout places them with a
+`set_location_commons` subsegment (the `bss_commons` type, see
+[`build.md`](../build.md#common-declarations-for-small-globals-a-unit-reads))
+from its symbol file. North America and Japan hold them at
+`0x801695C8-0x8016961A` (identical addresses and bytes); the PAL images hold
+the same names in another order at `0x801695C8-0x8016961C`, as PAL does for
+every resident `.sbss`/`.bss` block. The existing consumers keep their
+scalar widths and pointer views; `live_state.h` declares the first 18 and
+`campaign_map.h` the last two.
 
 ## Proven fields and boundary
 
 | Address | Symbol | Type / observed role |
 |---|---|---|
-| `0x801695C8` | `D_801695C8` | `MapObject *`, location marker |
-| `0x801695CC` | `D_801695CC` | `s32`, tween accumulator for `view.vrx` |
-| `0x801695D0` | `D_801695D0` | `s32`, tween accumulator for `view.vrz` |
-| `0x801695D4` | `D_801695D4` | `s32`, remaining transition steps |
-| `0x801695D8` | `D_801695D8` | `MapObject *`, persistent map object |
-| `0x801695DC` | `D_801695DC` | `s32`, per-step `view.vrx` delta |
-| `0x801695E0` | `D_801695E0` | `s32`, per-step `view.vrz` delta |
-| `0x801695E4` | `D_801695E4` | `s32`, heading accumulator |
-| `0x801695E8` | `D_801695E8` | `s32`, `field_04` accumulator |
-| `0x801695EC` | `D_801695EC` | `u8`, transition flags |
-| `0x801695F0` | `D_801695F0` | `s32`, heading delta |
-| `0x801695F4` | `D_801695F4` | `s32`, `field_04` delta |
-| `0x801695F8` | `D_801695F8` | Four object pointers, 16 bytes |
+| `0x801695C8` | `gCampaignMap_pLocationMarker` | `DisplayObject *`, location marker |
+| `0x801695CC` | `gCampaignMap_dwTweenRefX` | `s32`, tween accumulator for `view.vrx` |
+| `0x801695D0` | `gCampaignMap_dwTweenRefZ` | `s32`, tween accumulator for `view.vrz` |
+| `0x801695D4` | `gCampaignMap_nTweenFramesLeft` | `s32`, remaining transition steps |
+| `0x801695D8` | `gCampaignMap_pSpotlight` | `DisplayObject *`, spotlight mask |
+| `0x801695DC` | `gCampaignMap_dwTweenRefXStep` | `s32`, per-step `view.vrx` delta |
+| `0x801695E0` | `gCampaignMap_dwTweenRefZStep` | `s32`, per-step `view.vrz` delta |
+| `0x801695E4` | `gCampaignMap_dwTweenYaw` | `s32`, heading accumulator |
+| `0x801695E8` | `gCampaignMap_dwTweenPitch` | `s32`, `field_04` accumulator |
+| `0x801695EC` | `gCampaignMap_bTransitionFlags` | `u8`, transition flags |
+| `0x801695F0` | `gCampaignMap_dwTweenYawStep` | `s32`, heading delta |
+| `0x801695F4` | `gCampaignMap_dwTweenPitchStep` | `s32`, `field_04` delta |
+| `0x801695F8` | `gCampaignMap_apExitObjects` | Four object pointers, 16 bytes |
 | `0x80169608` | `gCampaignMap_MoveState` | `s32`, chosen transition step count |
 | `0x8016960C` | `gCampaignMap_Location` | `u8`, current location |
-| `0x8016960D` | `D_8016960D` | `u8`, departure/fade flags |
-| `0x80169610` | `D_80169610` | `s32`, `field_00` accumulator |
-| `0x80169614` | `D_80169614` | `s32`, `field_00` delta |
+| `0x8016960D` | `gCampaignMap_bEnterSceneState` | `u8`, scene-entry request: 1 after confirming the current location, 0x80 latches the fade-out setup |
+| `0x80169610` | `gCampaignMap_dwTweenDistance` | `s32`, `field_00` accumulator |
+| `0x80169614` | `gCampaignMap_dwTweenDistanceStep` | `s32`, `field_00` delta |
 
 `CampaignMap_StartCameraTween` writes the accumulators and deltas;
 `CampaignMap_UpdateLocationTransition` consumes them. Initialization,
 location updates and the spawn/release helpers establish the pointer and
 flag roles. No new semantic symbol names are asserted.
 
-The prefix is 80 bytes: 75 bytes of named objects and five alignment bytes
-at `0x801695ED-0x801695EF` and `0x8016960E-0x8016960F`. The original bytes
-are all zero. Ordinary compiler alignment reproduces the gaps; no invented
-padding objects or packed state struct is needed. Each definition explicitly
-selects `.data`, since these zeros are present in the module image and must
-not migrate into zero-fill-only `.bss`.
+In North America and Japan the first 80 bytes hold the table's 18 objects
+(75 bytes and five alignment bytes at `0x801695ED-0x801695EF` and
+`0x8016960E-0x8016960F`), then `gCampaignMap_LocationPrev` and `D_80169619`
+at `0x80169618` and `0x80169619`. All are zero. The block ends there, on a
+halfword: the word at `0x80169618` reads `00 00 43 00`, and the `0x43` is the
+first stale byte. The `bss_commons` type lists blocks that end mid-word, so
+the live-state segment aligns to 2.
 
-The two bytes at `0x80169618` and `0x80169619` are **not** included.
-They share the raw word `00 00 43 00`; the remaining halfword `0x0043` cannot
-be absorbed as zero-fill padding. `gCampaignMap_LocationPrev` and
-`D_80169619` stay declared in `campaign_map.h`, and the whole word and
-following opaque tail stay in the generated assembly beginning at `0x1618`.
+The rest of the window, from `0x8016961A` (North America and Japan) or
+`0x8016961C` (PAL) to `0x801697D0`, is its own `live_state_tail` segment
+(a `bin` that starts on a halfword, or `data`), not code. Past the boundary
+it holds stale `-O0` instructions: the frame-pointer-relative body of some
+earlier function from its middle (no prologue) through its epilogue.
+Nothing branches to, calls or loads from it; its only jump targets itself.
+The US and Japanese images carry the same bytes; the PAL images carry a
+variant.
 
 ## One pointer-slot declaration
 
@@ -72,8 +83,8 @@ The overworld layouts now consume one project-owned `overworld_symbols.txt`.
 Every existing reference-map name and address is retained, as are the
 project's alternate-function names; the reference file itself is unchanged.
 All 18 state symbols are marked `defined:True` in that one build map.
-Their linked symbols now belong to the C data section rather than absolute
-assignments.
+Their linked symbols now belong to the commons subsegment's section rather
+than absolute assignments.
 
 The build also checks this distinction automatically for all data-only
 manifest units. After linking and before extracting the binary, it inspects
@@ -81,7 +92,9 @@ global data exports from each C object and requires a section-defined symbol
 in the ELF. Missing, absolute, undefined and unallocated-common results are
 errors, as are duplicate data definitions across data-only units. Interior
 aliases that the C object does not define remain allowed, including the
-documented alternate call into the live table.
+documented alternate call into the live table. Units built with a `_comm`
+profile, `set_location.c` among them, get the same check for every common
+they declare.
 
 A real negative control demonstrates the need for this check: adding an
 absolute `gCampaignMap_MoveState = 0x80169608` assignment still produces a

@@ -2,6 +2,7 @@
 #define MEMORIES_DECOMP_CAMPAIGN_MAP_ALTERNATE_LOCATION_H
 
 #include "../../types.h"
+#include "../../game/display_object.h"
 
 #define ALTERNATE_LOCATION_COUNT 16
 
@@ -10,40 +11,39 @@
    The types below are deliberately named for this family and are not shared
    with the live map helpers. The inventory rows for both functions warn
    against aliasing this family to those helpers, and the tables are distinct
-   symbols in any case: this family reads D_80169E54 and D_8016A278, the live
-   path reads gCampaignMap_aLocationTable and D_801695D8. The layouts happen
+   symbols in any case: this family reads gCampaignMapAlt_aLocationTable and gCampaignMapAlt_pLocationMarker, the live
+   path reads gCampaignMap_aLocationTable and gCampaignMap_pSpotlight. The layouts happen
    to agree because this is a mechanical copy, which is corroboration for the
    offsets below and not a reason to merge the declarations. */
 
 /* One exit of an alternate location record, 12 bytes. Four of them sit at
-   +0x12 of the record. CampaignMap_PickAlternateExit gates an exit on `f0`
-   being non-zero, skips it when `f9` is 16, matches the pressed-input word
-   against `f6`, and returns `f9` as the destination. */
+   +0x12 of the record. The members mirror CampaignMapExit (ygo_types.h):
+   CampaignMap_PickAlternateExit gates an exit on the story flag, skips it
+   when its destination is 16, matches the pressed-input word against
+   input_mask, and returns the destination with move_steps as the move
+   length. */
 typedef struct {
-    u16 f0;
+    u16 story_flag;
     u8 pad2[4];
-    u16 f6;
+    u16 input_mask;
     u8 pad8;
-    u8 f9;
-    u8 f10;
+    u8 destination;
+    u8 move_steps;
     u8 pad11;
 } AlternateExit;
 
-/* An alternate location record, 66 bytes, indexed by the u8 at D_8016A2BC.
-   The 66-byte stride and the exit array at +0x12 are visible in the index
-   arithmetic of CampaignMap_PickAlternateExit.
-
-   This merges the two private views the two sources used to carry. The
-   selector saw `f0`, `f16` and the exits and padded over the middle; the tick
-   saw only the pair at +0x0C, which it copies into the marker object at +0x30
-   and +0x32, and padded over everything else. Neither field falls inside the
-   other's padding, so the union of the two is the record. */
+/* An alternate location record, 66 bytes, indexed by the u8 at
+   gCampaignMapAlt_Location. The 66-byte stride and the exit array at +0x12
+   are visible in the index arithmetic of CampaignMap_PickAlternateExit.
+   The members mirror MapLocation (ygo_types.h): the confirm gate and
+   destination the selector reads, and the marker position the tick copies
+   into the location marker's xy. */
 typedef struct {
-    u16 f0;
+    u16 confirm_gate;
     u8 pad2[10];
-    u16 a;
-    u16 b;
-    u8 f16;
+    u16 marker_x;
+    u16 marker_y;
+    u8 confirm_destination;
     u8 pad17;
     AlternateExit exits[4];
 } AlternateLocation;
@@ -57,55 +57,32 @@ typedef char AlternateExit_size_must_be_12[
     sizeof(AlternateExit) == 12 ? 1 : -1
 ];
 
-/* The alternate marker/map object held in D_8016A278 and D_8016A288.
-   CampaignMap_UpdateAlternateLocation toggles bit 0x40 of `f8` and writes the
-   location record's pair into `f48`/`f50`. */
-typedef struct {
-    u8 pad0[8];
-    u16 f8;
-    u8 pad10[38];
-    u16 f48;
-    u16 f50;
-} AlternateObject;
-
-typedef struct {
-    u32 unknown0;
-    AlternateObject *G32 marker;
-    u8 unknown08[0x0C];
-    AlternateObject *G32 blinkObject;
-    u8 unknown18[0x10];
-    u8 rebuildPending;
-    u8 unknown29[0x1B];
-    s32 transitionTicks;
-    u8 location;
-    u8 transitionFlags;
-    u8 unknown4A[0x0A];
-} __attribute__((packed)) AlternateLocationState;
-
-typedef char AlternateLocationState_size_must_be_0x54[
-    sizeof(AlternateLocationState) == 0x54 ? 1 : -1
-];
 
 /* The three symbols both sources share. The comments above already name two
  * of them while describing the layouts, so the declarations belong here too.
  *
- *   D_80169E54   The sixteen-record table defined by alternate_location.c,
- *                indexed by D_8016A2BC at the 66-byte stride above.
- *   D_8016A2BC   The current alternate location, compared against 10 by both
+ *   gCampaignMapAlt_aLocationTable
+ *                The sixteen-record table defined by alternate_location.c,
+ *                indexed by gCampaignMapAlt_Location at the 66-byte stride above.
+ *   gCampaignMapAlt_Location
+ *                The current alternate location, compared against 10 by both
  *                sources before they treat the entry as a real one.
- *   D_800C4E68   A pad or status word, tested for 0x4, 0x20 and 0xC0.
+ *   D_800C4E68   A pad or status word; the alternate exit selector tests
+ *                0x20/0xC0 in US and 0x40/0xA0 in Japan. It is not the live
+ *                pad state on the ordinary campaign map: the
+ *                campaign_pad_word_watch trace held it at 0 for 2 minutes of
+ *                map, shop and dialog input while gInput_awPad* changed on
+ *                every press, so it stays unnamed.
  *
- * The adjacent controller state declarations are centralized here with their
- * C-owned enclosing record. */
-extern AlternateLocation D_80169E54[ALTERNATE_LOCATION_COUNT];
-extern AlternateLocationState gCampaignMap_AlternateState;
-extern AlternateObject *G32 D_8016A278;
-extern AlternateObject *G32 D_8016A288;
-extern u8 D_8016A29C;
-extern s32 D_8016A2B8;
-extern u8 D_8016A2BC;
-extern u8 D_8016A2BD;
-extern u8 D_8016A2C8;
+ * The adjacent controller state is defined in alternate_location_tick.c. */
+extern AlternateLocation gCampaignMapAlt_aLocationTable[ALTERNATE_LOCATION_COUNT];
+extern DisplayObject *G32 gCampaignMapAlt_pLocationMarker;
+extern DisplayObject *G32 gCampaignMapAlt_pSpotlight;
+extern u8 gCampaignMapAlt_bTransitionFlags;
+extern s32 gCampaignMapAlt_MoveState;
+extern u8 gCampaignMapAlt_Location;
+extern u8 gCampaignMapAlt_bEnterSceneState;
+extern u8 gCampaignMapAlt_LocationPrev;
 extern u8 D_8016A2C9;
 extern u16 D_800C4E68;
 
@@ -124,8 +101,8 @@ void CampaignMap_UpdateAlternateLocation(void);
 s32 func_80169230(void);
 void func_801680E4(s32);
 void func_801682D0(s32);
-AlternateObject *func_80168A48(s32);
-void func_80066574(AlternateObject *);
+DisplayObject *func_80168A48(s32);
+void func_80066574(DisplayObject *);
 void func_80168624(void);
 void func_80021EA4(void);
 void func_80168040(void);

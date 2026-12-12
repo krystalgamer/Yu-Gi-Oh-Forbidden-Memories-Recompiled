@@ -1,7 +1,7 @@
 #include "../model_gate_names.h"
 #include "../../types.h"
 #include "variant178_entry.h"
-#include "../../game/screen_projection.h"
+#include "../../game/model_slot_support.h"
 
 /* A square of grid lines fades in around the slot, a strip wall rises from
  * two of its edges, rows of boxes grow upwards at random grid crossings and
@@ -92,7 +92,7 @@ s32 func_8013B004(u8 *context, s32 command)
                 speed++;
             }
             work->offset = 0;
-            Model_CopySlotPosition(Model_GetActiveSlotIndex() ^ 1, (u16 *)&work->target);
+            Model_CopySlotPosition(Model_GetActiveSlotIndex() ^ 1, (SVECTOR *)&work->target);
             for (i = 0; i < 3; i++) {
                 work->texture[i] = ModelTexture_PackPageClutCopy(Model_GetActiveSlotIndex(), 1, &D_8013CB0C[i]);
             }
@@ -105,7 +105,7 @@ s32 func_8013B004(u8 *context, s32 command)
             return 0;
         }
         config = work->config;
-        ot = func_80058F10();
+        ot = Graphics_GetDefaultOrderingTable();
         base = *(MATRIX *)Model_GetLightSourceMatrix();
         PushMatrix();
         SetPolyFT4(&quad);

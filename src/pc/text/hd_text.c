@@ -36,7 +36,7 @@
 #include "pc/cards/duel_ui.h"
 #include "pc/saves/save_slots.h"
 #include "pc/guest/try_alloc.h"
-#include "game/save_data.h"
+#include "game/mem_card.h"
 #include <ft2build.h>
 #include FT_FREETYPE_H
 #include FT_OUTLINE_H
@@ -83,7 +83,7 @@ static int entry_count, slots_used, factor, side, first_dirty, last_dirty = -1;
 static uint8_t *atlas;
 static unsigned generation;
 
-/* Where the game put card titles in VRAM (func_800289BC), and the words it
+/* Where the game put card titles in VRAM (CardPreview_HandleResourceTransfer), and the words it
  * put there; and the titles drawn in the atlas. */
 typedef struct {
     int card, x, y;
@@ -1499,7 +1499,7 @@ static void make_labels(void)
     add_label(0, 704, 0, 720, 252, 252, "DARK", 0, BOX, 0, 96, 96, 16, 16, 120, 112, 8, 16, 25, 2);
     labels[label_count - 1].terrain = 1;
     /* The card view's ATK and DFD, and its digits, in the plates' inks
-     * (func_80028B08): row 248 for ATK, 249 for DFD. */
+     * (CardPreview_DrawDetailPanel): row 248 for ATK, 249 for DFD. */
     add_label(0, 960, 256, 496, 248, 249, "ATK", 1, CLEAR, 0, 0, 206, 24, 12, 0, 0, 0, 0, 14, 1);
     labels[label_count - 1].lettering = CARD_WORDS;
     add_label(0, 960, 256, 496, 248, 249, "DFD", 1, CLEAR, 0, 0, 218, 24, 12, 0, 0, 0, 0, 16, 1);
@@ -1683,7 +1683,7 @@ static char name_player[16], name_opponent[64];
 const char *HdText_PlayerName(void)
 {
     static char name[sizeof(name_player)];
-    SaveSlots_StateName((const unsigned char *)&((SaveDataWorkspace *)D_801D0000)->state, name, sizeof(name));
+    SaveSlots_StateName((const unsigned char *)&gSaveData_Workspace.state, name, sizeof(name));
     return name[0] ? name : "You";
 }
 

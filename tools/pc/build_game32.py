@@ -54,6 +54,7 @@ import ptr32_stores
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 ELF = "tmp/project-build/SLUS_014.11.elf"
 ADDRESSES = "config/pc/guest_addresses.txt"
+RELEASED_EXPORTS = "config/pc/released_exports.txt"   # names released SDKs lent that upstream renamed
 # --target windows on Linux cross-compiles with the llvm-mingw that
 # build_win32_deps.py fetches; the rest of this file only asks WINDOWS. Read
 # before argparse because the flags and tools below depend on it.
@@ -686,6 +687,12 @@ def guest_addresses():
             parts = line.replace("[", " ").replace("]", " ").split()
             if len(parts) > 5 and parts[1] == ".text":
                 text = (int(parts[3], 16), int(parts[3], 16) + int(parts[5], 16))
+        # The matching build's .text section also holds the executable's data
+        # (upstream links one section from 0x800129D8 to 0x800FE728); the code
+        # ends at its text_TEXT_END marker, and a name past it is data to pin,
+        # never a function to stub.
+        if "text_TEXT_END" in tables["SLUS_014.11"]:
+            text = (text[0], tables["SLUS_014.11"]["text_TEXT_END"])
         lines = ["# Retail addresses of the game's globals, for tools/pc/build_game32.py. Written by it\n",
                  "# from the matching build's ELFs when they are present; commit it when it changes.\n",
                  f"text {text[0]:08X} {text[1]:08X}\n"]
@@ -958,6 +965,11 @@ def write_sdk(build, target="i386"):
     for listed in own:
         with open(f"{sdk}/{listed}", "w") as handle:
             handle.write(names)
+    # Header paths released SDKs shipped that this tree no longer has
+    # (config/pc/sdk_header_aliases.txt, tools/pc/sdk_headers.py): a mod
+    # written against one keeps compiling whichever target it is built for.
+    import sdk_headers
+    sdk_headers.stage(pathlib.Path(sdk, "include"))
     # The translated game's tables, which build_mod.py puts a mod through
     # the guest pass with (aarch64-translated: build_arm64.py writes them),
     # and the desktop SDKs carry too (tools/pc/package.py).
@@ -1313,7 +1325,7 @@ def main():
                       for places in [resident_elf] + [module_elf[o] for o in others])}
         if name in GATED_MODULES:
             # Everything it defines: a resident call by the retail name (the
-            # credits' func_801807B0) must still reach the gate at that address.
+            # credits' Credits_InitPresentation) must still reach the gate at that address.
             clash |= defined | common
         # clang's weak copies of the AArch64 branch thunks are in every object and must stay the one name the
         # port's strong thunks replace (check_arm_branches).
@@ -1353,7 +1365,7 @@ def main():
     # retail .sdata the matching build keeps them in) are game variables as
     # much as .data's: in a host section of their own they were in no save
     # state, so a state loaded in the opening movie decoded into the wrong
-    # one of its two buffers (D_8009B066) from then on. ELF renames them
+    # one of its two buffers (gMovie_bInputSlot) from then on. ELF renames them
     # with .data (below); here they go after it ($n), where no variable
     # that was there before moves, and states from before keep loading
     # (state.c takes a shorter variables chunk as the start of these).
@@ -1384,7 +1396,7 @@ def main():
     game_defined, tentative, undefined = symbols([obj(s) for s in game])
     for source in game:
         # Names an earlier build renamed away in this object (below): still
-        # wanted, or the rebuilt table loses them (func_8001352C, for one).
+        # wanted, or the rebuilt table loses them (ViewState_ApplyOrbit, for one).
         if os.path.exists(obj(source) + ".aliased"):
             with open(obj(source) + ".aliased") as handle:
                 undefined.update(handle.read().split())
@@ -1466,8 +1478,11 @@ def main():
         else:
             unknown.append(name)
     # SDK globals that native library ports share with game code.
+    # Upstream names them now (PSDOFSX, POSITION, gDuelEffect_aEntries): any
+    # resident variable the table places, not only a D_8 one; never a function.
     for name in native_undefined - game_defined - native_defined:
-        if name.startswith("D_8") and name in addresses:
+        if name in addresses and (name.startswith("D_8") or name in resident_elf and name not in functions and
+                                  not text[0] <= addresses[name] < text[1]):
             pinned[name] = host_address(addresses[name])
     # A ported model module has no ELF: a name its C uses that no table
     # places would be a stub, so it stops the build instead.
@@ -1479,8 +1494,16 @@ def main():
                  "config/pc/model_gate_names.txt): " + ", ".join(unplaced[:20]))
     # Overlay entry points and data live outside the resident image.
     stubs += [name for name in unknown if name in undefined]
+    # Names released SDKs lent code mods that upstream has since renamed or
+    # folded (#520): kept lent for good (config/pc/released_exports.txt), as
+    # an alias of the symbol now at that retail address or pinned there.
+    import released_exports
+    released_aliases, released_pins = released_exports.read(RELEASED_EXPORTS)
+    for name, address in released_pins.items():
+        if name not in game_defined | native_defined | set(pinned):
+            pinned[name] = host_address(address)
     # Some pinned names are functions of a loadable module that the C calls
-    # by name (func_8016AA6C: name entry, in the shared 0x80168000 bank). A
+    # by name (NameEntry_Main: name entry, in the shared 0x80168000 bank). A
     # direct call to a guest address never reaches the indirect-branch
     # thunks, so each of those becomes a host entry that sends its address
     # through their resolver instead, which picks the resident module's
@@ -1584,8 +1607,14 @@ def main():
     run([*COMPILE, *NATIVE_CFLAGS, "-c", f"{options.build}/stubs.c", "-o", f"{options.build}/stubs.o"])
     if A64:
         check_arm_branches([obj(s) for s in game + NATIVE] + [guest_branches])
-    write_mod_exports(options.build, game_defined | native_defined | tentative | set(pinned) | set(branches) | set(stubs),
-                      aliases)
+    lent = game_defined | native_defined | tentative | set(pinned) | set(branches) | set(stubs)
+    # A released name must stay lent: an alias whose symbol this build no
+    # longer has would drop out of the table and fail old mods at load.
+    lost = sorted(f"{name} = {target}" for name, target in released_aliases.items() if target not in lent)
+    if lost:
+        raise SystemExit(f"{RELEASED_EXPORTS}: these symbols are gone, so the released names are not lent:\n  "
+                         + "\n  ".join(lost))
+    write_mod_exports(options.build, lent, {**released_aliases, **aliases})
     version = write_version(options.build, force=not ours)
     output = f"{options.build}/memories-pc"
     if WINDOWS:

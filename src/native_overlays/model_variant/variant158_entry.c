@@ -1,7 +1,7 @@
 #include "../model_gate_names.h"
 #include "../../types.h"
 #include "variant158_entry.h"
-#include "../../game/screen_projection.h"
+#include "../../game/model_slot_support.h"
 
 /* Particles leave one of this slot's parts on a rising arc, fly to random
  * targets on a sphere around the other slot and stretch upwards as they fade
@@ -40,7 +40,7 @@ s32 func_8013B004(u8 *context, s32 command)
         point = work->targets;
         work->config = &D_8013C174[command % 100];
         config = work->config;
-        Model_CopySlotPosition(Model_GetActiveSlotIndex() ^ 1, (u16 *)&vertices[0]);
+        Model_CopySlotPosition(Model_GetActiveSlotIndex() ^ 1, (SVECTOR *)&vertices[0]);
         vertices[0].vy = -350;
         for (i = 0; i < config->count; i++, point++) {
             amount = rand() % 4096;
@@ -64,7 +64,7 @@ s32 func_8013B004(u8 *context, s32 command)
     }
     config = work->config;
     point = work->positions;
-    ot = func_80058F10();
+    ot = Graphics_GetDefaultOrderingTable();
     base = *(MATRIX *)Model_GetLightSourceMatrix();
     target = work->targets;
     PushMatrix();

@@ -46,7 +46,7 @@ def mapping():
     except ValueError:
         check("a record past the last refused", True)
     data = oracle.Battle(300, 1, "defender").properties()
-    check("D_800EF658's two records", data == bytes.fromhex("5f01 0000 0000 00 01 5f01 0100 0000 00 01"), data.hex())
+    check("gMain_aAnimatedBattleModels's two records", data == bytes.fromhex("5f01 0000 0000 00 01 5f01 0100 0000 00 01"), data.hex())
 
 
 def write_game(folder, hashes, log):

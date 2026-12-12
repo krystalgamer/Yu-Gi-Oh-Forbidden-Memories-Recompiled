@@ -14,9 +14,9 @@
  * whenever the delivered bytes are the retail module
  * (src/pc/guest/retail_image.c); anything else is interpreted as before.
  * MEMORIES_CREDITS=interpreter interprets it even when it is retail. */
-extern void credits__func_801807B0(void);
-extern int credits__func_80180A24(void);
-extern void credits__func_80181C4C(int group);
+extern void credits__Credits_InitPresentation(void);
+extern int credits__Credits_UpdateLines(void);
+extern void credits__Credits_StartLineGroup(int group);
 
 static int native(void)
 {
@@ -31,7 +31,7 @@ static int native(void)
 void Memories_CreditsInit(void)
 {
     if (native()) {
-        credits__func_801807B0();
+        credits__Credits_InitPresentation();
     } else {
         Memories_MipsCall(0x801807B0u, 0, 0, 0, 0);
     }
@@ -40,7 +40,7 @@ void Memories_CreditsInit(void)
 int Memories_CreditsUpdate(void)
 {
     if (native()) {
-        return credits__func_80180A24();
+        return credits__Credits_UpdateLines();
     }
     return (int)Memories_MipsCall(0x80180A24u, 0, 0, 0, 0);
 }
@@ -48,7 +48,7 @@ int Memories_CreditsUpdate(void)
 void Memories_CreditsLines(int group)
 {
     if (native()) {
-        credits__func_80181C4C(group);
+        credits__Credits_StartLineGroup(group);
     } else {
         Memories_MipsCall(0x80181C4Cu, (uint32_t)group, 0, 0, 0);
     }

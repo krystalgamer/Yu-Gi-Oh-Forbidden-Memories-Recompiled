@@ -8,7 +8,7 @@ letters and sounds. Nothing about the memory card's save changes.
 The data is `src/pc/cards/packs.c` (`packs.h`); the screen is
 `src/pc/cards/pack_shop.c` (`pack_shop.h`), reached from a few lines in the
 Password screen's own code (`src/overlays/password/shop.c`,
-`src/game/main_run_password_menu.c`). With no pack declared none of it acts:
+`src/game/main_mode_runners.c`). With no pack declared none of it acts:
 the Password screen is the console's, byte for byte and pixel for pixel.
 
 ## The smallest pack

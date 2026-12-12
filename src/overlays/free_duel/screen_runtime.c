@@ -1,27 +1,23 @@
-#define GINPUT_PAD1_PRESSED_IS_VOLATILE
-#define GINPUT_PAD1_HELD_IS_VOLATILE
-#define MAIN_MODE_STATE_NEXT_AS_SCALAR
-#define MAIN_MODE_STATE_ACTIVE_AS_SCALAR
 #include "../../types.h"
 #include "../../ygo_types.h"
-#include "../../unmatched.h"
 #include "../../game/card_constants.h"
-#include "../../game/duel_effect_mode_7.h"
+#include "../../game/build_deck.h"
 #include "../../game/campaign_flags.h"
 #include "../../game/display_object.h"
 #include "../../game/input.h"
 #include "../../game/color_constants.h"
-#include "../../game/text_box_lifecycle.h"
-#include "../../game/text_box_runtime.h"
+#include "../../game/duel_effect_text.h"
 #include "../../game/text_staging.h"
-#include "../../game/duel_effect.h"
-#include "../../game/duel_side_state.h"
-#include "../../game/graphics_frame.h"
+#include "../../game/duel_effect_states.h"
+#include "../../game/card_preview.h"
+#include "../../game/duel_scene.h"
+#include "../../game/duel_session_controls.h"
+#include "../../game/main.h"
 #include "../../game/text_constants.h"
 #include "../../psyq/rand.h"
 #include "../../game/sound.h"
-#include "../../game/save_data.h"
-#include "../../game/display_object_helpers.h"
+#include "../../game/mem_card.h"
+#include "../../game/display_object_system.h"
 #ifdef MEMORIES_PC
 #include "pc/free_duel/duelists.h"
 #include "pc/free_duel/page_box.h"
@@ -48,57 +44,59 @@ static int page_count(void)
     return (Duelists_Count() + FREE_DUEL_GRID_ENTRY_COUNT - 1) / FREE_DUEL_GRID_ENTRY_COUNT;
 }
 
+/* A duelist portrait record (DuelistPortrait, duelist_portrait.h): a 48x48
+ * 8-bit image followed by its CLUT. */
+#define FREE_DUEL_PORTRAIT_IMAGE_SIZE 2304
+#define FREE_DUEL_PORTRAIT_RECORD_SIZE 2432
+
 extern void *gFreeDuel_apCells[FREE_DUEL_GRID_ENTRY_COUNT];
 extern void *gFreeDuel_pPageBox;
 extern void *gFreeDuel_apPageArrows[2];
 extern void *gFreeDuel_pPortraits;
 
 #endif
-#define DISPLAY_OBJECT_RELEASE_IF_PRESENT_AMBIENT_OBJECT
-#include "../../game/display_object_core.h"
-#include "../../game/func_80039794.h"
-#define DISPLAY_OBJECT_UPDATE_COMMAND_STREAM_AMBIENT_ARGS
-#include "../../game/display_object_update_command_stream.h"
-#include "../../game/func_80024DC8.h"
-#include "../../game/display_object_config.h"
 #include "../../psyq/libgte.h"
 #include "../../psyq/libgpu.h"
 #include "../../psyq/libgs.h"
 #include "free_duel.h"
 #include "../../game/main_mode_state.h"
 
+/* The screen's zero-initialized state. The definitions stay common (the
+   unit builds with gcc_2_8_1_g0_split_comm); each layout's
+   screen_runtime_commons subsegment places them at the image's addresses. */
+u8 gFreeDuel_abGridAvailable[FREE_DUEL_GRID_STATE_CAPACITY];
+DisplayObject *G32 gFreeDuel_pThumbWidget;
+DisplayObject *G32 gFreeDuel_apSparklePool[FREE_DUEL_SPARKLE_POOL_CAPACITY];
+DisplayObject *G32 gFreeDuel_pCursorWidget;
+u8 gFreeDuel_bScreenFlags;
+
 /* The Free Duel opponent-select screen in executable order: cursor layout,
    display-object and portrait initialization, sparkle upkeep, input and
    cursor movement, and the overlay entry tick.
 
    The nine functions are the module's complete text section. They share one
-   gcc_2_8_1_g0_split profile and the cursor widgets, target/committed grid
+   gcc_2_8_1_g0_split_comm profile and the cursor widgets, target/committed grid
    positions, screen flags and sparkle pool; there is no data or rodata
    boundary between them.
 
    One unit settles the sparkle path's types from allocation through release:
    FreeDuel_SpawnSparkle returns DisplayObject *, the pool stores those
    pointers, and FreeDuel_GetSparkleSlot returns DisplayObject **. The cursor
-   and thumb use the same record; signed coordinate reads are explicit.
-
-   DisplayObject_ReleaseIfPresent uses display_object_core.h's guarded `void (void)` arm. The
-   sparkle updater's call passes no argument, so taking the normal
-   `void DisplayObject_ReleaseIfPresent(void *)` declaration would make the compiler set up an
-   argument retail does not. */
+   and thumb use the same record; signed coordinate reads are explicit. */
 
 void FreeDuel_UpdateScrollbar(void)
 {
     DisplayObject *cursor = gFreeDuel_pCursorWidget;
-    s32 relative = (s16)cursor->field_30.h.field_32 - gGraphics_sViewportY;
+    s32 relative = cursor->xy.s.y - gGraphics_sViewportY;
 
     if (relative < 0x28) {
-        gGraphics_sViewportY = (s16)cursor->field_30.h.field_32 - 0x28;
+        gGraphics_sViewportY = cursor->xy.s.y - 0x28;
     }
     if (relative >= 0x91) {
-        gGraphics_sViewportY = (s16)cursor->field_30.h.field_32 - 0x90;
+        gGraphics_sViewportY = cursor->xy.s.y - 0x90;
     }
-    gFreeDuel_pThumbWidget->field_30.h.field_32 =
-        ((s16)cursor->field_30.h.field_32 - 0x28) * 72 / 364 + 7;
+    gFreeDuel_pThumbWidget->xy.h.y =
+        (cursor->xy.s.y - 0x28) * 72 / 364 + 7;
 }
 
 void FreeDuel_PlaceCursor(DisplayObject *w, s32 arm)
@@ -112,9 +110,9 @@ void FreeDuel_PlaceCursor(DisplayObject *w, s32 arm)
     u16 *slot;
 
     col = gFreeDuel_bCursorColumn;
-    panel = D_800EB0F8;
-    w->field_30.h.field_30 = col * 56 + 20;
-    w->field_30.h.field_32 = gFreeDuel_bCursorRow * 52 + 40;
+    panel = gText_aChannels;
+    w->xy.h.x = col * 56 + 20;
+    w->xy.h.y = gFreeDuel_bCursorRow * 52 + 40;
     TextBox_Destroy(panel);
     if (arm == 0) {
         return;
@@ -130,7 +128,7 @@ void FreeDuel_PlaceCursor(DisplayObject *w, s32 arm)
         return;
     }
 #endif
-    slot = &D_8009B32E;
+    slot = &gText_StagedStringId;
 #ifdef MEMORIES_PC
     /* The string that names the duelist, which is the duelist's and not the
      * cell's: on a later page they are not the same. An added duelist is named
@@ -151,22 +149,25 @@ void FreeDuel_PlaceCursor(DisplayObject *w, s32 arm)
     if (index != 0) {
 #endif
         param = 12;
-        base = (SaveDataWorkspace *)D_801D0000;
+        base = &gSaveData_Workspace;
 #ifdef MEMORIES_PC
         /* A duelist a mod added keeps its record beside the save rather than
          * in the block; the slot is the same either way (duelists.h). */
         {
             const u16 *record = Duelists_RecordSlot(&base->state, cell_duelist(index));
-            D_801D5608[0].pair.lo = (s16)record[0];
-            D_801D5608[0].pair.hi = (s16)record[1];
+            gText_StagedValues[0].pair.lo = (s16)record[0];
+            gText_StagedValues[0].pair.hi = (s16)record[1];
         }
 #else
-        D_801D5608[0].pair.lo =
+        gText_StagedValues[0].pair.lo =
             (s16)base->state.duelist_records[index].result.wins;
-        D_801D5608[0].pair.hi =
+        gText_StagedValues[0].pair.hi =
             (s16)base->state.duelist_records[index].result.losses;
 #endif
     }
+#ifdef VERSION_EUROPE
+    TextBox_CreateFlagged(0, param, 16, 204, 320, 32, 2);
+#else
 #ifdef MEMORIES_PC
     /* Game > Language's European text has the record on a line of its own
      * under the name (string 12, notes/translation.md "Frames"): no language
@@ -177,7 +178,8 @@ void FreeDuel_PlaceCursor(DisplayObject *w, s32 arm)
 #else
     TextBox_Create(0, param, 16, 204, 288, 16);
 #endif
-    func_80039A60((struct DuelEffectChannel *)panel);
+#endif
+    TextBox_BuildBlockingWithGlyphScratch(panel);
 }
 
 DisplayObject *FreeDuel_SpawnSparkle(void)
@@ -185,11 +187,11 @@ DisplayObject *FreeDuel_SpawnSparkle(void)
     DisplayObject *x;
 
     x = DisplayObject_AcquireSlot(DisplayObject_FindFreeGeneralSlot(), 2);
-    DisplayObject_ConfigureSpriteAtPositionWithResource(x, 0, 0, 0, 0, 3, 0x11, 3, D_801AF000);
-    ((u8 *)&x->field_5E)[1] = 0x80;
+    DisplayObject_ConfigureSpriteAtPositionWithResource(x, 0, 0, 0, 0, 3, 0x11, 3, gDisplay_abResourceBank0);
+    x->resource_uv.b.v = 0x80;
     x->field_48.word = 0x180018;
     DisplayObject_SetDepthOffset(x, 5);
-    x->flags |= 0x20;
+    x->flags |= DISPLAY_OBJECT_FLAG_TEXTURE_CELL_OFFSET;
     return x;
 }
 
@@ -241,7 +243,7 @@ static void FreeDuel_ShowPage(int page)
         gFreeDuel_pPageBox = TextBox_Create(2, FREE_DUEL_PAGE_TEXT_ID, FREE_DUEL_PAGE_BOX_X, 0x01,
                                             FREE_DUEL_PAGE_BOX_WIDTH, 0x10);
         if (gFreeDuel_pPageBox) {
-            func_80039A60((struct DuelEffectChannel *)gFreeDuel_pPageBox);
+            TextBox_BuildBlockingWithGlyphScratch((struct DuelEffectChannel *)gFreeDuel_pPageBox);
         }
         /* The red arrow either side, which is the game's own: the card viewer
          * puts the same one at the foot of its page, and the hand's card
@@ -305,18 +307,37 @@ static void FreeDuel_ShowPage(int page)
 }
 #endif
 
-void FreeDuel_Init(u8 *src)
+#ifdef VERSION_EUROPE
+#define FREE_DUEL_INIT_DIALOG_X 32
+#define FREE_DUEL_INIT_DIALOG_WIDTH 248
+#define FREE_DUEL_INIT_DIALOG_TEXT_ID 4178
+#define FREE_DUEL_INIT_PORTRAIT_X 192
+#define FREE_DUEL_INIT_SECOND_PORTRAIT_X 320
+#define FREE_DUEL_INIT_FIRST_ICON_PALETTE_Y 19
+#define FREE_DUEL_INIT_SECOND_ICON_PALETTE_Y 21
+#else
+#define FREE_DUEL_INIT_DIALOG_X 48
+#define FREE_DUEL_INIT_DIALOG_WIDTH 224
+#define FREE_DUEL_INIT_DIALOG_TEXT_ID 4136
+#define FREE_DUEL_INIT_PORTRAIT_X 128
+#define FREE_DUEL_INIT_SECOND_PORTRAIT_X 256
+#define FREE_DUEL_INIT_FIRST_ICON_PALETTE_Y 18
+#define FREE_DUEL_INIT_SECOND_ICON_PALETTE_Y 20
+#endif
+
+/* Settles the returning duel's record, resets the grid and uploads the
+   portrait blocks; the upload stops as soon as the grid's last entry is
+   loaded. */
+static inline void FreeDuel_InitRecordsAndPortraits(DuelistPortrait *src)
 {
     s32 i;
     s32 one;
-    s32 k;
     s32 row;
     s32 col;
     s32 count;
     u16 *rec;
-    DisplayObject *TRANSLATED_G32 *slot;
+    DisplayObject *G32 *slot;
     u8 *cell;
-    DisplayObject *obj;
     RECT *clut;
 
 #ifdef MEMORIES_PC
@@ -332,10 +353,10 @@ void FreeDuel_Init(u8 *src)
      * backdrop is the one that shows. They are forgotten here instead, before
      * anything of this visit is acquired. */
     {
-        DuelEffectChannel *box = &D_800EB0F8[2];
-        box->field_28 = 0;
-        box->field_2C = 0;
-        box->field_30 = 0;
+        DuelEffectChannel *box = &gText_aChannels[2];
+        box->render_object = 0;
+        box->aux_object = 0;
+        box->prompt_object = 0;
         gFreeDuel_pPageBox = 0;
         gFreeDuel_apPageArrows[0] = 0;
         gFreeDuel_apPageArrows[1] = 0;
@@ -351,14 +372,14 @@ void FreeDuel_Init(u8 *src)
                                              gFreeDuel_bCursorColumn);
             rec = duelist < FREE_DUEL_GRID_ENTRY_COUNT
                       ? gFreeDuel_aDuelistRecords[duelist].counts
-                      : Duelists_RecordSlot(&((SaveDataWorkspace *)D_801D0000)->state, duelist);
+                      : Duelists_RecordSlot(&gSaveData_Workspace.state, duelist);
         }
 #else
         rec = gFreeDuel_aDuelistRecords[
             gFreeDuel_bCursorRow * FREE_DUEL_GRID_COLUMN_COUNT +
             gFreeDuel_bCursorColumn].counts;
 #endif
-        if (D_8009B362 == 1) {
+        if (gDuel_bPlayerLost == 1) {
             rec++;
         }
 #ifdef MEMORIES_PC
@@ -384,8 +405,10 @@ void FreeDuel_Init(u8 *src)
         gFreeDuel_bTargetColumn = 0;
         gFreeDuel_bCursorRow = 0;
         gFreeDuel_bCursorColumn = 0;
-        TextBox_CreateFlagged(1, 13, 48, 108, 224, 16, 4136);
-        func_80039794();
+        TextBox_CreateFlagged(1, 13, FREE_DUEL_INIT_DIALOG_X, 108,
+                              FREE_DUEL_INIT_DIALOG_WIDTH, 16,
+                              FREE_DUEL_INIT_DIALOG_TEXT_ID);
+        TextBox_UpdateChannels();
         gFreeDuel_bScreenFlags |= 0x20;
     }
     i = FREE_DUEL_SPARKLE_POOL_CAPACITY - 1;
@@ -418,59 +441,65 @@ void FreeDuel_Init(u8 *src)
      * so a win in the duel just left opens up what it was the condition for. */
     for (i = 1; i < Duelists_Count(); i++) {
         if (i < FREE_DUEL_GRID_ENTRY_COUNT && !Duelists_HasUnlock(i)) continue;
-        Duelists_SetAvailable(i, Duelists_Unlocked(&((SaveDataWorkspace *)D_801D0000)->state, i));
+        Duelists_SetAvailable(i, Duelists_Unlocked(&gSaveData_Workspace.state, i));
     }
 #endif
     do {
     } while (IsIdleGPU(10) != 0);
     count = 0;
-    clut = &D_800E9D70[1];
-    clut->x = 128;
+    clut = &gGraphics_aImageTransferRects[1];
+    clut->x = FREE_DUEL_INIT_PORTRAIT_X;
     clut->y = 496;
     clut->w = 64;
     clut->h = 1;
     for (row = 0; row < 5; row++) {
-        D_800E9D70[0].x = 128;
-        D_800E9D70[0].y = row * 48 + 256;
-        D_800E9D70[0].w = 24;
-        D_800E9D70[0].h = 48;
+        gGraphics_aImageTransferRects[0].x = FREE_DUEL_INIT_PORTRAIT_X;
+        gGraphics_aImageTransferRects[0].y = row * 48 + 256;
+        gGraphics_aImageTransferRects[0].w = 24;
+        gGraphics_aImageTransferRects[0].h = 48;
         for (col = 0; col < FREE_DUEL_GRID_COLUMN_COUNT; col++) {
-            LoadImage2(&D_800E9D70[0], (u32 *)src);
-            LoadImage2(&D_800E9D70[1],
-                       (u32 *)(src + FREE_DUEL_PORTRAIT_IMAGE_SIZE));
-            D_800E9D70[0].x += 24;
-            D_800E9D70[1].y++;
-            if ((s16)D_800E9D70[1].y >= 512) {
-                D_800E9D70[1].y = 496;
-                D_800E9D70[1].x += 64;
+            LoadImage2(&gGraphics_aImageTransferRects[0], src->image);
+            LoadImage2(&gGraphics_aImageTransferRects[1], src->clut);
+            gGraphics_aImageTransferRects[0].x += 24;
+            gGraphics_aImageTransferRects[1].y++;
+            if ((s16)gGraphics_aImageTransferRects[1].y >= 512) {
+                gGraphics_aImageTransferRects[1].y = 496;
+                gGraphics_aImageTransferRects[1].x += 64;
             }
             count++;
-            src += FREE_DUEL_PORTRAIT_RECORD_SIZE;
+            src++;
         }
     }
     for (row = 0; row < 5; row++) {
-        D_800E9D70[0].x = 256;
-        D_800E9D70[0].y = row * 48 + 256;
-        D_800E9D70[0].w = 24;
-        D_800E9D70[0].h = 48;
+        gGraphics_aImageTransferRects[0].x = FREE_DUEL_INIT_SECOND_PORTRAIT_X;
+        gGraphics_aImageTransferRects[0].y = row * 48 + 256;
+        gGraphics_aImageTransferRects[0].w = 24;
+        gGraphics_aImageTransferRects[0].h = 48;
         for (col = 0; col < FREE_DUEL_GRID_COLUMN_COUNT; col++) {
-            LoadImage2(&D_800E9D70[0], (u32 *)src);
-            LoadImage2(&D_800E9D70[1],
-                       (u32 *)(src + FREE_DUEL_PORTRAIT_IMAGE_SIZE));
+            LoadImage2(&gGraphics_aImageTransferRects[0], src->image);
+            LoadImage2(&gGraphics_aImageTransferRects[1], src->clut);
             count++;
             if (count >= FREE_DUEL_GRID_ENTRY_COUNT) {
-                goto done;
+                return;
             }
-            D_800E9D70[0].x += 24;
-            D_800E9D70[1].y++;
-            src += FREE_DUEL_PORTRAIT_RECORD_SIZE;
-            if ((s16)D_800E9D70[1].y >= 512) {
-                D_800E9D70[1].y = 496;
-                D_800E9D70[1].x += 64;
+            gGraphics_aImageTransferRects[0].x += 24;
+            gGraphics_aImageTransferRects[1].y++;
+            src++;
+            if ((s16)gGraphics_aImageTransferRects[1].y >= 512) {
+                gGraphics_aImageTransferRects[1].y = 496;
+                gGraphics_aImageTransferRects[1].x += 64;
             }
         }
     }
-done:
+}
+
+void FreeDuel_Init(DuelistPortrait *src)
+{
+    s32 i;
+    s32 k;
+    DisplayObject *obj;
+
+    FreeDuel_InitRecordsAndPortraits(src);
     for (i = 0; i < 25; i++) {
 #ifdef MEMORIES_PC
         /* Every cell gets its sprite, shown or not: turning the page changes
@@ -485,8 +514,10 @@ done:
                           (i % FREE_DUEL_GRID_COLUMN_COUNT) * 56 + 20,
                           (i / FREE_DUEL_GRID_COLUMN_COUNT) * 52 + 40, 48, 48,
                           (i % FREE_DUEL_GRID_COLUMN_COUNT) * 48,
-                          (i / FREE_DUEL_GRID_COLUMN_COUNT) * 48, 18,
-                          (i / 16) * 64 + 128, (i & 15) + 496);
+                          (i / FREE_DUEL_GRID_COLUMN_COUNT) * 48,
+                          FREE_DUEL_INIT_FIRST_ICON_PALETTE_Y,
+                          (i / 16) * 64 + FREE_DUEL_INIT_PORTRAIT_X,
+                          (i & 15) + 496);
             obj->attribute |= 0x1000000;
             obj->flags &= ~DISPLAY_OBJECT_FLAG_SCREEN_SPACE;
 #ifdef MEMORIES_PC
@@ -505,8 +536,10 @@ done:
                           (i % FREE_DUEL_GRID_COLUMN_COUNT) * 56 + 20,
                           (k / FREE_DUEL_GRID_COLUMN_COUNT) * 52 + 40, 48, 48,
                           (i % FREE_DUEL_GRID_COLUMN_COUNT) * 48,
-                          (i / FREE_DUEL_GRID_COLUMN_COUNT) * 48, 20,
-                          (k / 16) * 64 + 128, (k & 15) + 496);
+                          (i / FREE_DUEL_GRID_COLUMN_COUNT) * 48,
+                          FREE_DUEL_INIT_SECOND_ICON_PALETTE_Y,
+                          (k / 16) * 64 + FREE_DUEL_INIT_PORTRAIT_X,
+                          (k & 15) + 496);
             obj->attribute |= 0x1000000;
             obj->flags &= ~DISPLAY_OBJECT_FLAG_SCREEN_SPACE;
 #ifdef MEMORIES_PC
@@ -518,20 +551,28 @@ done:
     /* The portraits the page wants, and which cells it shows. */
     FreeDuel_ShowPage(gFreeDuel_nPage);
 #endif
+#ifdef VERSION_EUROPE
     obj = DisplayObject_AcquireSlot(DisplayObject_FindFreeGeneralSlot(), 2);
-    DisplayObject_ConfigureSpriteAtPositionWithResource(obj, 0, 0, 0, 0, 0, 16, 0, D_801AF000);
+    DisplayObject_ConfigureSpriteAtPositionWithResource(
+        obj, 0, 0, 0, 1, gText_bLanguageIndex, 16, 0, gDisplay_abResourceBank0);
+    DisplayObject_SetDepthOffset(obj, 11);
+    obj->attribute |= 0x1000000;
+    obj->flags |= DISPLAY_OBJECT_FLAG_SCREEN_SPACE;
+#endif
+    obj = DisplayObject_AcquireSlot(DisplayObject_FindFreeGeneralSlot(), 2);
+    DisplayObject_ConfigureSpriteAtPositionWithResource(obj, 0, 0, 0, 0, 0, 16, 0, gDisplay_abResourceBank0);
     DisplayObject_SetDepthOffset(obj, 10);
     obj->attribute |= 0x1000000;
     obj->flags |= DISPLAY_OBJECT_FLAG_SCREEN_SPACE;
     obj = DisplayObject_AcquireSlot(DisplayObject_FindFreeGeneralSlot(), 2);
-    DisplayObject_ConfigureSpriteAtPositionWithResource(obj, 0, 0, 0, 0, 1, 16, 0, D_801AF000);
+    DisplayObject_ConfigureSpriteAtPositionWithResource(obj, 0, 0, 0, 0, 1, 16, 0, gDisplay_abResourceBank0);
     DisplayObject_SetDepthOffset(obj, -10);
     obj->attribute |= 0x1000000;
     obj->flags |= DISPLAY_OBJECT_FLAG_TEXTURE_CELL_OFFSET |
                   DISPLAY_OBJECT_FLAG_SCREEN_SPACE;
     obj = DisplayObject_AcquireSlot(DisplayObject_FindFreeGeneralSlot(), 2);
-    DisplayObject_ConfigureSpriteAtPositionWithResource(obj, 0, 0, 0, 0, 2, 17, 3, D_801AF000);
-    ((u8 *)&obj->field_5E)[1] = 128;
+    DisplayObject_ConfigureSpriteAtPositionWithResource(obj, 0, 0, 0, 0, 2, 17, 3, gDisplay_abResourceBank0);
+    obj->resource_uv.b.v = 128;
     DisplayObject_SetDepthOffset(obj, 15);
     obj->flags |= DISPLAY_OBJECT_FLAG_TEXTURE_CELL_OFFSET |
                   DISPLAY_OBJECT_FLAG_SCREEN_SPACE;
@@ -549,7 +590,15 @@ done:
     SD_BGMPlay(29376);
 }
 
-DisplayObject *TRANSLATED_G32 *FreeDuel_GetSparkleSlot(void)
+#undef FREE_DUEL_INIT_DIALOG_X
+#undef FREE_DUEL_INIT_DIALOG_WIDTH
+#undef FREE_DUEL_INIT_DIALOG_TEXT_ID
+#undef FREE_DUEL_INIT_PORTRAIT_X
+#undef FREE_DUEL_INIT_SECOND_PORTRAIT_X
+#undef FREE_DUEL_INIT_FIRST_ICON_PALETTE_Y
+#undef FREE_DUEL_INIT_SECOND_ICON_PALETTE_Y
+
+DisplayObject *G32 *FreeDuel_GetSparkleSlot(void)
 {
     s32 i;
 
@@ -570,24 +619,24 @@ void FreeDuel_UpdateSparkle(void)
 
     for (i = FREE_DUEL_SPARKLE_POOL_CAPACITY - 1; i >= 0; i--) {
         obj = gFreeDuel_apSparklePool[i];
-        if (obj != 0 && (obj->field_6C & 0xF) == 1) {
-            if (!(obj->field_6C & 0x80)) {
-                obj->field_6C |= 0x80;
-                obj->field_60 = 16;
-                obj->field_0C = COLOR_RGB24_DIM_GREY;
+        if (obj != 0 && (obj->update_state & 0xF) == 1) {
+            if (!(obj->update_state & 0x80)) {
+                obj->update_state |= 0x80;
+                obj->field_60.frames = 16;
+                obj->rgb.word = COLOR_RGB24_DIM_GREY;
                 obj->attribute |= (GsALON | GsAONE);
             }
-            level = ((u8 *)&obj->field_0C)[0] - 4;
-            ((u8 *)&obj->field_0C)[2] = level;
-            ((u8 *)&obj->field_0C)[1] = level;
-            ((u8 *)&obj->field_0C)[0] = level;
-            timer = obj->field_60 - 1;
-            obj->field_60 = timer;
+            level = obj->rgb.c.r - 4;
+            obj->rgb.c.b = level;
+            obj->rgb.c.g = level;
+            obj->rgb.c.r = level;
+            timer = obj->field_60.frames - 1;
+            obj->field_60.frames = timer;
             if (timer == 0) {
 #ifdef MEMORIES_PC
                 DisplayObject_ReleaseIfPresent(obj); /* retail leaves it in $a0 */
 #else
-                DisplayObject_ReleaseIfPresent();
+                DisplayObject_ReleaseIfPresent(obj);
 #endif
                 gFreeDuel_apSparklePool[i] = 0;
             }
@@ -598,7 +647,7 @@ void FreeDuel_UpdateSparkle(void)
 void FreeDuel_UpdateCursorTween(void)
 {
     DisplayObject *widget = gFreeDuel_pCursorWidget;
-    DisplayObject *TRANSLATED_G32 *slot;
+    DisplayObject *G32 *slot;
     DisplayObject *sparkle;
     s32 tx;
     s32 ty;
@@ -611,46 +660,62 @@ void FreeDuel_UpdateCursorTween(void)
             return;
         }
         gFreeDuel_bScreenFlags |= 0x40;
-        widget->field_60 = 8;
-        DisplayObject_ResetVelocity((DisplayObjectVelocity *)widget);
+        widget->field_60.frames = 8;
+        DisplayObject_ResetVelocity(widget);
 
         d = gFreeDuel_bTargetColumn;
         tx = d * 56 + 20;
-        d = (s16)widget->field_30.h.field_30;
+        d = widget->xy.s.x;
         d = tx - d;
         sx = (d << 8) / 8;
         d = gFreeDuel_bTargetRow;
         ty = d * 52 + 40;
-        widget->field_34.h.field_36 = sx;
-        d = (s16)widget->field_30.h.field_32;
+        widget->field_34.motion.velocity_x = sx;
+        d = widget->xy.s.y;
         d = ty - d;
-        widget->field_38.h.field_38 = (d << 8) / 8;
+        widget->field_38.motion.velocity_y = (d << 8) / 8;
     }
 
-    DisplayObject_StepPositionXY((DisplayObjectVelocity *)widget);
-    left = (u16)widget->field_60 - 1;
-    widget->field_60 = left;
+    DisplayObject_StepPositionXY(widget);
+    left = (u16)widget->field_60.frames - 1;
+    widget->field_60.frames = left;
     if (left == 0) {
         gFreeDuel_bCursorColumn = gFreeDuel_bTargetColumn;
         gFreeDuel_bCursorRow = gFreeDuel_bTargetRow;
         FreeDuel_PlaceCursor(widget, 1);
         gFreeDuel_bScreenFlags &= ~0x40;
-        SD_SEPlayFull(47);
+        SD_SEPlayFull(SD_SE_CHANGE);
     } else {
         slot = FreeDuel_GetSparkleSlot();
         sparkle = FreeDuel_SpawnSparkle();
         if (sparkle != 0 && slot != 0) {
-            sparkle->field_30.word = widget->field_30.word;
-            DisplayObject_SetDepthOffset(sparkle, (s8)((u8)widget->field_16 - 1));
+            sparkle->xy.word = widget->xy.word;
+            DisplayObject_SetDepthOffset(sparkle, (s8)((u8)widget->depth_offset - 1));
             DisplayObject_UpdateCommandStream(sparkle);
-            sparkle->field_4C = widget->field_4C;
-            sparkle->field_6C = 1;
+            sparkle->field_4C.word = widget->field_4C.word;
+            sparkle->update_state = 1;
             sparkle->flags |= 1;
             *slot = sparkle;
         }
     }
 }
 
+#ifdef VERSION_JAPAN
+#define FREE_DUEL_CANCEL_BUTTON PAD_BUTTON_CROSS
+#define FREE_DUEL_CONFIRM_BUTTONS (PAD_BUTTON_CIRCLE | PAD_BUTTON_SQUARE)
+#define FREE_DUEL_PANEL_COMPLETE_FLAG 8
+#define FREE_DUEL_EMPTY_DECK_DIALOG_ID 0x1028
+#elif defined(VERSION_EUROPE)
+#define FREE_DUEL_CANCEL_BUTTON PAD_BUTTON_CANCEL
+#define FREE_DUEL_CONFIRM_BUTTONS PAD_BUTTON_CONFIRM_MASK
+#define FREE_DUEL_PANEL_COMPLETE_FLAG 0x10
+#define FREE_DUEL_EMPTY_DECK_DIALOG_ID 0x1050
+#else
+#define FREE_DUEL_CANCEL_BUTTON PAD_BUTTON_CANCEL
+#define FREE_DUEL_CONFIRM_BUTTONS PAD_BUTTON_CONFIRM_MASK
+#define FREE_DUEL_PANEL_COMPLETE_FLAG 8
+#define FREE_DUEL_EMPTY_DECK_DIALOG_ID 0x1028
+#endif
 void FreeDuel_UpdateScreen(void)
 {
     DuelEffectChannel *panel;
@@ -658,9 +723,9 @@ void FreeDuel_UpdateScreen(void)
     s32 index;
 
     if ((gFreeDuel_bScreenFlags & 0x20) != 0) {
-        func_80039794();
-        panel = &D_800EB15C;
-        if ((panel->flags_34 & 8) == 0) {
+        TextBox_UpdateChannels();
+        panel = TEXT_CHANNEL(1);
+        if ((panel->status.f.flags & FREE_DUEL_PANEL_COMPLETE_FLAG) == 0) {
             gFreeDuel_bScreenFlags &= 0xDF;
             TextBox_Destroy(panel);
             gFreeDuel_pCursorWidget->flags |=
@@ -682,8 +747,8 @@ void FreeDuel_UpdateScreen(void)
     /* L1 and R1 turn the page. The screen reads only the pad's directions,
      * Cancel and Confirm, so the shoulder buttons are free here, and they
      * already mean "by a page" on the Library's grid. */
-    if (page_count() > 1 && (gInput_wPad1Pressed & PAD_BUTTON_L1_R1_MASK) != 0) {
-        const int want = gFreeDuel_nPage + ((gInput_wPad1Pressed & PAD_BUTTON_R1) ? 1 : -1);
+    if (page_count() > 1 && (gInput_awPadPressed[0] & PAD_BUTTON_L1_R1_MASK) != 0) {
+        const int want = gFreeDuel_nPage + ((gInput_awPadPressed[0] & PAD_BUTTON_R1) ? 1 : -1);
         if (want >= 0 && want < page_count()) {
             FreeDuel_ShowPage(want);
             /* The name and the win/loss box are only rebuilt when the cursor
@@ -699,34 +764,34 @@ void FreeDuel_UpdateScreen(void)
     }
 #endif
 
-    if ((gInput_wPad1Held & PAD_DIRECTION_MASK) != 0) {
-        if ((gInput_wPad1Held & PAD_DIRECTION_RIGHT) != 0) {
+    if ((gInput_awPadHeld[0] & PAD_DIRECTION_MASK) != 0) {
+        if ((gInput_awPadHeld[0] & PAD_DIRECTION_RIGHT) != 0) {
             if (++gFreeDuel_bTargetColumn >= FREE_DUEL_GRID_COLUMN_COUNT) {
                 gFreeDuel_bTargetColumn = FREE_DUEL_GRID_COLUMN_COUNT - 1;
             }
         }
-        if ((gInput_wPad1Held & PAD_DIRECTION_LEFT) != 0) {
+        if ((gInput_awPadHeld[0] & PAD_DIRECTION_LEFT) != 0) {
             if (--gFreeDuel_bTargetColumn < 0) {
                 gFreeDuel_bTargetColumn = 0;
             }
         }
-        if ((gInput_wPad1Held & PAD_DIRECTION_DOWN) != 0) {
+        if ((gInput_awPadHeld[0] & PAD_DIRECTION_DOWN) != 0) {
             if (++gFreeDuel_bTargetRow >= FREE_DUEL_GRID_ROW_COUNT) {
                 gFreeDuel_bTargetRow = FREE_DUEL_GRID_ROW_COUNT - 1;
             }
         }
-        if ((gInput_wPad1Held & PAD_DIRECTION_UP) != 0) {
+        if ((gInput_awPadHeld[0] & PAD_DIRECTION_UP) != 0) {
             if (--gFreeDuel_bTargetRow <= 0) {
                 gFreeDuel_bTargetRow = 0;
             }
         }
     } else {
-        if ((gInput_wPad1Pressed & PAD_BUTTON_CANCEL) != 0) {
-            SD_SEPlayFull(8);
-            D_8009B26C = 8;
+        if ((gInput_awPadPressed[0] & FREE_DUEL_CANCEL_BUTTON) != 0) {
+            SD_SEPlayFull(SD_SE_CANCEL);
+            gMain_bActiveModeState = MAIN_MODE_MENU;
             return;
         }
-        if ((gInput_wPad1Pressed & PAD_BUTTON_CONFIRM_MASK) == 0) {
+        if ((gInput_awPadPressed[0] & FREE_DUEL_CONFIRM_BUTTONS) == 0) {
             return;
         }
 #ifdef MEMORIES_PC
@@ -747,24 +812,27 @@ void FreeDuel_UpdateScreen(void)
         if ((gFreeDuel_bCursorColumn | gFreeDuel_bCursorRow) == 0) {
 #endif
             BuildDeck_EnterNarrowConfirmMode();
-            D_8009B269 = 6;
+            gMain_bReturnMode = MAIN_MODE_FREE_DUEL;
             gFreeDuel_bReturnFlags = 0x40;
-            SD_SEPlayFull(0x30);
+            SD_SEPlayFull(SD_SE_COMMIT);
             return;
         }
         entry = gDuel_awPlayerDeck;
         for (index = 0; index < DECK_SIZE; index++) {
             if (*entry == 0) {
-                SD_SEPlayFull(9);
-                TextBox_CreateFlagged(1, 8, 0x30, 0x6C, 0xE0, 0x10, 0x1028);
+                SD_SEPlayFull(SD_SE_BUZZER);
+                TextBox_CreateFlagged(
+                    1, 8, 0x30, 0x6C, 0xE0, 0x10,
+                    FREE_DUEL_EMPTY_DECK_DIALOG_ID
+                );
                 gFreeDuel_bScreenFlags |= 0x20;
                 return;
             }
             entry++;
         }
-        SD_SEPlayFull(0x30);
+        SD_SEPlayFull(SD_SE_COMMIT);
         gFreeDuel_bReturnFlags = 0x80;
-        func_80024DC8(
+        Main_StartDuel(
             -1,
 #ifdef MEMORIES_PC
             /* The opponent, which is the cell only on the first page. */
@@ -775,8 +843,8 @@ void FreeDuel_UpdateScreen(void)
                 gFreeDuel_bCursorColumn,
 #endif
             0x6000, 0x6000);
-        D_8009B368 = 6;
-        D_8009B26C = 3;
+        gDuel_bPostDuelMainMode = MAIN_MODE_FREE_DUEL;
+        gMain_bActiveModeState = MAIN_MODE_DUEL;
     }
 }
 
@@ -786,14 +854,14 @@ void FreeDuel_Entry(void)
 
     rand();
     FreeDuel_UpdateScreen();
-    phase = D_8009B0CC & 0x7F;
+    phase = gGraphics_dwSyncedFrameCount & 0x7F;
     if (phase < 0x10) {
         if (phase >= 8) {
             phase = 0xF - phase;
         }
-        gFreeDuel_pCursorWidget->field_44.h.field_46 =
+        gFreeDuel_pCursorWidget->field_44.scale.y =
             phase * 48 + 0x1000;
-        gFreeDuel_pCursorWidget->field_44.h.field_44 =
+        gFreeDuel_pCursorWidget->field_44.scale.x =
             phase * 48 + 0x1000;
     }
     FreeDuel_UpdateSparkle();

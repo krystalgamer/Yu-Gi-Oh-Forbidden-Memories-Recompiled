@@ -77,7 +77,7 @@ independently of the companion:
 | Role | Slot 1 | Slot 2 | Exact use |
 |---|---:|---:|---|
 | Working save/deck slot | `0x801D1200` | `0x801D2200` | `SaveData_UpdateDuelLoad` verifies 40 nonzero `u16` card IDs in each slot. |
-| Player-name glyph buffer | `0x801D160C` | `0x801D260C` | The same function converts each source name with `SAVE_DATA_PLAYER_NAME_CHAR_COUNT` (`6`). |
+| Player-name SJIS source | `0x801D160C` | `0x801D260C` | The same function converts each source name with `SAVE_DATA_PLAYER_NAME_CHAR_COUNT` (`6`). |
 | Integrity staging block | `0x801D1880` | `0x801D2880` | `SaveData_RequestTradeWrite` writes the primary and secondary integrity records for both blocks. |
 
 Every second address is the first plus `TWO_PLAYER_SAVE_SLOT_STRIDE`
@@ -106,9 +106,9 @@ The project also alternates the starting side between matches by changing one
 byte at `0x80017AF2`, inside `Duel_InitScene`. The replacement is `0x80` or
 `0x90`; this changes an instruction operand rather than directly writing a
 turn variable. The retail four-byte instruction at `0x80017AF0` is
-`CD 02 80 A3`, or `sb zero, D_8009B1D5(gp)` in little-endian storage. Replacing
+`CD 02 80 A3`, or `sb zero, gDuel_bActiveSide(gp)` in little-endian storage. Replacing
 its byte at `+2` with `0x90` changes only the source register, producing
-`sb s0, D_8009B1D5(gp)`. `Duel_InitScene` initializes `s0` to one before this
+`sb s0, gDuel_bActiveSide(gp)`. `Duel_InitScene` initializes `s0` to one before this
 store, so FM-Online alternates the initial turn byte between zero and one
 without changing the store opcode or destination.
 
@@ -126,7 +126,7 @@ functions:
 | Hide triangle text | `0x800284D8` | `DuelEffect_UpdateCardViewerState` |
 | Hide triangle image | `0x8002946C` | `func_800291E0` |
 | Guardian-star sound/cursor | `0x800370E4`, `0x800370EC`, `0x800371D0`, `0x8003725C` | `Dialog_ReadChoiceInput` (`0x8003700C`), `Dialog_UpdateChoice` (`0x800371A8`) |
-| Guardian-star symbols | `0x80037FF4` | `func_80037DA4` |
+| Guardian-star symbols | `0x80037FF4` | `Text_ExpandSelectedCardInfo` |
 | Guardian-star text | `0x80039730` | `TextBox_BuildStep` |
 | Allow equal duelist codes | `0x8003FAE8`, `0x8003FAF0` | `SaveData_UpdateLoadPair` |
 
@@ -170,7 +170,7 @@ The three automatic-rotation patches suppress one complete retail action in
 `DuelScene_UpdateHandActions`. The branch is eligible when the packed card type is below
 `0x14` (a monster) or exactly `0x15` (Trap), and runs only when byte `0x21` of
 the current object is zero. Retail then writes `0x10` to the object's halfword
-at offset `0x60`, writes a value with bit `0x20` asserted to `D_8009B174`, and
+at offset `0x60`, writes a value with bit `0x20` asserted to `gDuel_bSceneSubStep`, and
 calls `SD_SEPlayFull(0x0B)`. FM-Online nops those three instructions at
 `0x8001CA24`, `0x8001CA2C`, and `0x8001CA30`, while leaving the type and object
 state tests intact. This verifies the coordinated field, flag, and sound
@@ -197,7 +197,7 @@ player's pair as one field.
 The writes at `0x80016F98` for the player and `0x80016F14` for the opponent
 each target the first byte of an identical retail instruction:
 `04 00 07 24`, or `addiu a3, zero, 4`. Writing `0x05` changes the argument
-passed to `func_80016D2C` from four digits to five; restoring `0x04` returns
+passed to `Duel_DrawDecimalDigits` from four digits to five; restoring `0x04` returns
 the retail width. The patch changes only the low byte of the immediate and
 does not replace the formatter call or either branch's coordinate setup.
 

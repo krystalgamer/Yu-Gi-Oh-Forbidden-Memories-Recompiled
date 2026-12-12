@@ -55,9 +55,9 @@ MOD = "editor-duelists"
 FLAGS = 0x801D0618              # SaveDataState.campaign_flags (campaign_flags.h CAMPAIGN_FLAG_BANK_OFFSET)
 FREE_DUEL_FLAGS = 0x6E0         # FREE_DUEL_UNLOCK_FLAG_BASE: duelist n is in Free Duel at 0x6E0 + n
 LOCK_FLAG = 0x710               # a story flag a new game has not set: the hand-written unlock's
-OPPONENT_LP = 0x800EA024        # D_800E9FF0[1].life_points
+OPPONENT_LP = 0x800EA024        # gDuel_aSideStates[1].life_points
 OPPONENT_SHOWN_LP = 0x800EA022  # and the value drawn
-RESULT_RECORD = 0x8009B1E8      # D_8009B1E8, DuelResultDisplayState *
+RESULT_RECORD = 0x8009B1E8      # gDuel_pResultDisplayState, DuelResultDisplayState *
 DROPPED_CARD = 0x3C
 # The grid's cells on screen at 1x (FreeDuel_Init): five across from x 20 a
 # 56-pixel step, eight down from y 40 a 52-pixel step, each 48x48.
@@ -446,7 +446,7 @@ def main():
             g.press("left", hold=2, after=20)
         g.poke("gDuel_awPlayerDeck", struct.pack("<40H", *player_deck))
         g.press("cross", after=30)
-        g.wait_until(lambda game: game.u8("D_8009B26E") == 0x80, 6000, what="the deck screen")
+        g.wait_until(lambda game: game.u8("gMain_bModeRunnerStep") == 0x80, 6000, what="the deck screen")
         g.step(120)
         shot(g, out, "1x-duel-deck-screen")
         g.duel_ready()
@@ -499,7 +499,7 @@ def main():
         g.press("down", hold=2, after=30)          # slot 45: row 2, column 1
         g.poke("gDuel_awPlayerDeck", struct.pack("<40H", *player_deck))
         g.press("cross", after=30)
-        g.wait_until(lambda game: game.u8("D_8009B26E") == 0x80, 6000, what="the deck screen")
+        g.wait_until(lambda game: game.u8("gMain_bModeRunnerStep") == 0x80, 6000, what="the deck screen")
         g.step(120)
         g.duel_ready()
         shot(g, out, "1x-duel-pegasus-prime")

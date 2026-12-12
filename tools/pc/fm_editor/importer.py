@@ -316,7 +316,7 @@ CARD_BANKS = {"names": (0x8000, "name"), "descriptions": (0xD100, "description")
 # a mod that turns them into its own menus (a starter deck
 # chooser after YES) needs its code, and a menu taller than the box stops
 # the retail text engine for good (TextBox_BuildStep waits on a page in a
-# loop, func_80039794). They stay retail's.
+# loop, TextBox_UpdateChannels). They stay retail's.
 NAME_ENTRY_IDS = range(0xF0, 0x100)
 
 
@@ -699,8 +699,8 @@ def fixed_decks(project: Project, retail, modded, retail_files, modded_files) ->
 
 AI_COMMANDS = 0x800916E0, 0x800916E0 + 4 * 72    # gAiScript_apfnCommand
 STAT_CAP_SITES = (0x800170E0, 0x80017200)       # Duel_CalcCardStats
-OPPONENT_FIELD = 0x80024E08                     # func_80024DC8: the opponent's home field
-CARD_FRAME = 0x8002C290                         # func_8002BFCC: the card's frame
+OPPONENT_FIELD = 0x80024E08                     # Main_StartDuel: the opponent's home field
+CARD_FRAME = 0x8002C290                         # Library_InitializeScreen: the card's frame
 
 
 def kit_rules(project: Project, modded, retail_files, modded_files) -> tuple:

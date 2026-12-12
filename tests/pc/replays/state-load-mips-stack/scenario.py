@@ -9,8 +9,8 @@ The battle is run from a state, then record 320's battle (modules 443 and
 state: every frame must be the same. Before the fix the stack was not in
 the state, so the second run drew other sparks from 679 frames in. The
 battles start the way the duel starts one (duel_scene_battle.c, phase 5):
-the two model records into D_800EF658, the mode to return to into
-D_8009B269, the animated battle (1) into D_8009B26C."""
+the two model records into gMain_aAnimatedBattleModels, the mode to return to into
+gMain_bReturnMode, the animated battle (1) into gMain_bActiveModeState."""
 import struct
 import sys
 from pathlib import Path
@@ -25,7 +25,7 @@ FIRST, LAST = 640, 720
 
 
 def properties(card, alternative):
-    """D_800EF658's two records (main_modes.h): the card on both sides, a tie."""
+    """gMain_aAnimatedBattleModels's two records (main_modes.h): the card on both sides, a tie."""
     record = struct.pack("<HhhBB", card, 0, 0, 0, alternative)
     return record + record
 
@@ -34,12 +34,12 @@ def battle(game, card, alternative, frames=None):
     """One battle from the state: the picture's hash at each frame asked for,
     or (frames None) run to its end."""
     game.load("base.state")
-    game.poke("D_800EF658", properties(card, alternative))
-    game.poke("D_8009B269", bytes([0]))   # back to the debug menu after
-    game.poke("D_8009B26C", bytes([ANIMATED_BATTLE]))
+    game.poke("gMain_aAnimatedBattleModels", properties(card, alternative))
+    game.poke("gMain_bReturnMode", bytes([0]))   # back to the debug menu after
+    game.poke("gMain_bActiveModeState", bytes([ANIMATED_BATTLE]))
     start = game.frame
     if frames is None:
-        while game.u8("D_8009B26C") & 0x1F == ANIMATED_BATTLE:
+        while game.u8("gMain_bActiveModeState") & 0x1F == ANIMATED_BATTLE:
             assert game.frame - start < 12000, f"card {card}'s battle did not end"
             game.step(16)
         return None

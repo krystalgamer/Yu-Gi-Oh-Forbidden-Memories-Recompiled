@@ -8,7 +8,7 @@
 #include "pc/guest/image.h"
 #include "pc/guest/mips.h"
 #include "pc/debug/log.h"
-#include "game/func_80058938.h"
+#include "game/model_queue_tint_request.h"
 #include <assert.h>
 #include <stdint.h>
 #include <stdio.h>

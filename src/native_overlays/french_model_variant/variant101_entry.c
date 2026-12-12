@@ -1,7 +1,7 @@
 #include "../../types.h"
 #include "pc/overlays/model_stale_locals.h"
 #include "variant101_entry.h"
-#include "../../game/screen_projection.h"
+#include "../../game/model_slot_support.h"
 
 const VECTOR D_8013BAE4 = {4096, 4096, 4096, 0};
 
@@ -38,7 +38,7 @@ s32 func_8013B004(u8 *context, s32 command)
     direction = Model_GetActiveSlotIndex() * 2 - 1;
     if (command >= 0) {
         config = work->config = &((Model101Config *)D_8013BB10)[command];
-        work->texture = func_80059A50(Model_GetActiveSlotIndex(), 1, (GsIMAGE *)D_8013BAF4);
+        work->texture = ModelTexture_PackPageClutCopy(Model_GetActiveSlotIndex(), 1, (GsIMAGE *)D_8013BAF4);
         point = work->positions;
         velocity = work->velocities;
         screen = work->projected;
@@ -67,7 +67,7 @@ s32 func_8013B004(u8 *context, s32 command)
         return 0;
     }
     config = work->config;
-    ot = func_80058F10();
+    ot = Graphics_GetDefaultOrderingTable();
     if (work->elapsed < 0) {
         work->elapsed += Model_GetFrameStep();
         return 0;
