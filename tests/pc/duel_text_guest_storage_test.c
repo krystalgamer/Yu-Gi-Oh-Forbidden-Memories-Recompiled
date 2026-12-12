@@ -30,7 +30,7 @@ int main(void) {
     DuelEffectChannel *channel = Memories_Resolve(memory, 0x801b1000, sizeof(*channel), 4);
     u8 *stream = Memories_Resolve(memory, 0x801b2000, 16, 4);
     u8 *words = (u8 *)channel;
-    channel->stream_58 = 0;
+    channel->stream_index = 0;
     Memories_WriteLE32(words, 0x801b2000); Memories_WriteLE32(words + 4, 0x801b125c);
     stream[0] = 0x10;
     Text_ExpandSelectedCardInfo((DuelEffectChannel *)(uintptr_t)0x801b1000);
@@ -38,6 +38,6 @@ int main(void) {
     stream[1] = 1;
     Text_SetFastPrintMode((DuelEffectChannel *)(uintptr_t)0x801b1000);
     assert(Memories_ReadLE32(words) == 0x801b2002 && Memories_ReadLE32(words + 4) == 0x801b125c);
-    assert(channel->flags_34 & 0x1000);
+    assert(channel->status.f.flags & 0x1000);
     GuestRuntime_Reset(); free(memory); puts("Real duel text commands advance four-byte streams and preserve adjacent pointers");
 }

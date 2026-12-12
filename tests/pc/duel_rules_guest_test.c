@@ -43,23 +43,23 @@ int main(void) {
         *side = d;
         for (int i = 0; i < 3; i++) {
             DuelCardRecord *c = &cards[5+15*d+i];
-            c->card_id = values[1+i]; c->flags = 0x8000;
+            c->card_id = values[1+i]; c->status.f.flags = 0x8000;
             c->object = (void *)(uintptr_t)(0x801b1000+0x80*i);
         }
         out[4] = 0xfeedcafe;
         assert(Duel_CheckRitual((DuelRitualResult *)(uintptr_t)0x801b0000, 670) == 364);
         assert(out[0] == 0x801b1000 && out[1] == 0x801b1080 && out[2] == 0x801b1100);
         assert(out[3] == 0 && out[4] == 0xfeedcafe);
-        cards[7+15*d].flags = 0;
+        cards[7+15*d].status.f.flags = 0;
         assert(!Duel_CheckRitual(NULL, 670));
-        cards[7+15*d].flags = 0x8000; cards[7+15*d].card_id = 27;
+        cards[7+15*d].status.f.flags = 0x8000; cards[7+15*d].card_id = 27;
         assert(!Duel_CheckRitual(NULL, 670));
     }
     memset(cards, 0, 30*sizeof(*cards)); *side = 0;
     u8 *grid = at(0x800907d8, 40); for (int i = 0; i < 40; i++) grid[i] = i%30;
     u8 *trap = at(0x801b2000, 0x80), *attacker = at(0x801b2100, 0x80);
     trap[0x6a] = 0; attacker[0x6a] = 20;
-    cards[0].flags = 0x8000; cards[0].card_id = 681;
+    cards[0].status.f.flags = 0x8000; cards[0].card_id = 681;
     cards[0].object = (void *)(uintptr_t)0x801b2000;
     u8 thresholds[] = {5,10,15,20,30,255}; memcpy(at(0x8009af24, 8), thresholds, 6);
     cards[20].attack = 500;

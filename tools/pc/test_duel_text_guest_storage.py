@@ -16,7 +16,8 @@ def main():
     a = p.parse_args()
     out = ROOT / "tmp/duel-text-guest-storage"
     out.mkdir(parents=True, exist_ok=True)
-    raw = read_guest_source(ROOT / "src/game/duel_effect_command.c", out)
+    # Upstream folds the text commands into duel_effect_text.c (#520).
+    raw = read_guest_source(ROOT / "src/game/duel_effect_text.c", out)
     ir = out / "text.ll"
     ir.write_text(
         translate(
