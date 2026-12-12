@@ -144,10 +144,11 @@ def strip_comments(text: str) -> str:
 
 def host_only_lines(text: str) -> set:
     """The lines inside `#ifndef MEMORIES_PC` (and `#if !defined(MEMORIES_PC)`)
-    blocks: the console's code, which the PC build does not compile, so its
-    globals need no G32 for the port."""
+    blocks, and the `#else` branches of `#ifdef MEMORIES_PC` /
+    `#if defined(MEMORIES_PC)`: the console's code, which the PC build does not
+    compile, so its globals need no G32 for the port."""
     found: set = set()
-    stack: list = []   # (this branch is host only, the block is host only)
+    stack: list = []   # (this branch is host only, a MEMORIES_PC branch was seen)
     skipping = 0        # #if depth inside a branch that is not read
     number = 0
     lines = strip_comments(text).split("\n")
@@ -167,11 +168,19 @@ def host_only_lines(text: str) -> set:
                     continue
                 host = (kind == "ifndef" and argument.split()[:1] == ["MEMORIES_PC"]) or \
                     (kind == "if" and re.fullmatch(r"!\s*defined\s*\(?\s*MEMORIES_PC\s*\)?", argument) is not None)
-                stack.append([host, host])
+                positive = (kind == "ifdef" and argument.split()[:1] == ["MEMORIES_PC"]) or \
+                    (kind == "if" and re.fullmatch(r"defined\s*\(?\s*MEMORIES_PC\s*\)?", argument) is not None)
+                stack.append([host, positive])
             elif kind == "else" and stack and not skipping:
-                stack[-1][0] = False
+                # The #else of a MEMORIES_PC test is the console's code; the
+                # #else of a console test is the port's.
+                stack[-1][0] = stack[-1][1]
             elif kind == "elif" and stack and not skipping:
-                stack[-1][0] = False
+                host = re.fullmatch(r"!\s*defined\s*\(?\s*MEMORIES_PC\s*\)?", argument) is not None \
+                    and not stack[-1][1]
+                stack[-1][0] = host
+                stack[-1][1] = stack[-1][1] or \
+                    re.fullmatch(r"defined\s*\(?\s*MEMORIES_PC\s*\)?", argument) is not None
             elif kind == "endif":
                 if skipping:
                     skipping -= 1
@@ -910,12 +919,27 @@ def check(units: list, macros=frozenset(), pinned=frozenset()):
         if not item.initialized or not item.init:
             return False
         init = item.init
+        entries = init[1:]
         if init[0].startswith("\0init"):
             entries = [token for token in init[1:] if token not in ("{", "}", ",")]
-            init = entries[:1]
-        return bool(init) and (
-            (init[0] == "(" and len(init) > 1 and init[1] == "&") or
-            (IDENT.match(init[0]) is not None and init[0] not in KEYWORDS))
+        # An entry of the port's own data: its address (`&x`), maybe cast
+        # (`(T *)&x`), or another initializer name (`gTable[...]`).
+        def port_entry(tokens):
+            while tokens and tokens[0] in ("(", ")"):
+                tokens = tokens[1:]
+            if tokens[:1] == ["&"]:
+                return True
+            return bool(tokens) and IDENT.match(tokens[0]) is not None and tokens[0] not in KEYWORDS
+
+        if not entries or not port_entry(entries):
+            return False
+        # An aggregate of function names (`{ f, g }`) is a table of guest
+        # code addresses: only an address of one is port data.
+        if init[0].startswith("\0init") and "&" not in entries:
+            named = [token for token in entries if IDENT.match(token)]
+            if named and all(token in item.functions for token in named):
+                return False
+        return True
 
     def annotated(item) -> bool:
         return item.missing == 0 if item.stars else item.g32
@@ -1282,6 +1306,26 @@ CASES = (
      "extern void (*gStep)(void);\n"
      "void (*G32 gSteps[])() = { 0 };\n"
      "extern s32 (*gEffect[4])(s32);\n", {1, 2, 4, 6}, {"gKey", "gKey2", "gStep", "gEffect"}),
+    # A global initialized with the port's own data (`= &x`, `= (T *)&x`,
+    # `= { &x, &y }`) is native .data, not guest storage, even when it is
+    # pinned; an aggregate of function names is a table of guest code.
+    # (An extern's line is a finding of its own, pinned and uninitialized.)
+    ("extern Key *gKey;\n"
+     "Key *G32 gAlias = &gKey;\n"
+     "Key *G32 gCast = (Key *)&gKey;\n"
+     "Key *G32 gBoth[] = { &gKey, &gKey };\n"
+     "void f(void);\n"
+     "void h(void);\n"
+     "void (*gCode[])(void) = { f, h };\n", {1, 7},
+     {"gKey", "gCode"}),
+    # The #else of a MEMORIES_PC block is the console's code, whatever the
+    # test's spelling, and a host-only #elif stays host only. (A host-only
+    # branch has no #else of the PC's: the #else after one is read.)
+    ("#ifdef MEMORIES_PC\nKey *gPc;\n#else\nKey *G32 gConsole;\n#endif\n"
+     "#if defined(MEMORIES_PC)\nKey *gPc2;\n#else\nKey *G32 gConsole2;\n#endif\n"
+     "#ifndef MEMORIES_PC\nKey *G32 gCon3;\n#else\nKey *gPc3;\n#endif\n"
+     "#if !defined(MEMORIES_PC)\nKey *G32 gCon4;\n#elif !defined(MEMORIES_PC)\nKey *G32 gCon5;\n#else\nKey *gPc4;\n#endif\n",
+     {2, 7, 14, 21}),
 )
 # The macros the cases see, as run() reads them from src/port_ptr.h.
 CASE_MACROS = "#define G32\n#define TRANSLATED_G32 G32\n#define NATIVE_G32\n" \
