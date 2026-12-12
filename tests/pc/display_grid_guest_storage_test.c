@@ -22,7 +22,7 @@ void DisplayObject_ConfigureSpriteAtPositionWithResource(DisplayObject *p, s32 x
 void DisplayObject_SelectOrderingTable1(DisplayObject *p) { (void)p; }
 s32 DisplayObject_SetDepthOffset(DisplayObject *p, s8 depth) {
     DisplayObject *host = GuestRuntime_ResolveData(p, sizeof(*host));
-    host->field_16 = depth; return depth;
+    host->depth_offset = depth; return depth;
 }
 void DisplayObject_ReleaseIfPresent(void *p) {
     assert((uintptr_t)p == object_address(2 - released)); released++;
@@ -34,7 +34,7 @@ int main(void) {
     u8 *row = Memories_Resolve(memory, guest - 4, 20, 4);
     Memories_WriteLE32(row, 0xdeadbeef); Memories_WriteLE32(row + 16, 0xcafebabe);
     MenuRecord *record = Memories_Resolve(memory, 0x801b0100, sizeof(*record), 4);
-    record->field_34 = 104; record->field_36 = 178;
+    record->x = 104; record->y = 178;
     u8 *resource = Memories_Resolve(memory, 0x801af000, 32, 2);
     /* Three valid part entries: resource[0] -> +2, each part -> +8. */
     for (unsigned i = 0; i < 4; i++) { resource[2*i] = i ? 8 : 2; resource[2*i+1] = 0; }
@@ -47,7 +47,7 @@ int main(void) {
     DisplayEffect_SetObjectRowBlend((u8 *G32 *)(uintptr_t)guest, 0, 7);
     for (unsigned i = 0; i < 3; i++) {
         DisplayObject *obj = Memories_Resolve(memory, object_address(i), sizeof(*obj), 4);
-        assert(obj->field_16 == 7 && obj->field_0C == 0x808080);
+        assert(obj->depth_offset == 7 && obj->rgb.word == 0x808080);
     }
     DisplayEffect_ReleaseObjectRow((void *G32 *)(uintptr_t)guest);
     assert(released == 3);

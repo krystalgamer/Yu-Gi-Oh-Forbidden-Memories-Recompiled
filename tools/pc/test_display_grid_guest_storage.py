@@ -17,16 +17,17 @@ def main():
     out = ROOT / "tmp/display-grid-guest-storage"
     out.mkdir(parents=True, exist_ok=True)
     units = []
+    # Upstream folds the resource setup and the lifecycle into display_effect.c.
     for source, names in [
         (
-            "display_effect_resource_setup",
+            "display_effect",
             {
                 "DisplayEffect_HasResourceEntry",
                 "DisplayEffect_BuildResourceObjects",
                 "DisplayEffect_SetObjectRowBlend",
+                "DisplayEffect_ReleaseObjectRow",
             },
         ),
-        ("display_effect_lifecycle", {"DisplayEffect_ReleaseObjectRow"}),
     ]:
         raw = read_guest_source(ROOT / f"src/game/{source}.c", out)
         target = out / (source + ".ll")
