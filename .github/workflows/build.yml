@@ -23,7 +23,9 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  # Upstream's builds, with the retail files its repository keeps: not in the port's (the rest needs this job).
   prepare-inputs:
+    if: github.repository == 'krystalgamer/memories-decomp'
     runs-on: ubuntu-22.04
     timeout-minutes: 20
     outputs:
