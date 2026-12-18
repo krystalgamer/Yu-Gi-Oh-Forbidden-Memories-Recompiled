@@ -13,6 +13,7 @@
 #include <string.h>
 #include "pc/cards/pack_shop.h"
 #include "pc/cards/card_layout_art.h"
+#include "card_precise.h"
 #include "duel_card_viewer.h"
 #include "duel_scene.h"
 #include "pc/debug/log.h"
@@ -1064,7 +1065,11 @@ s32 DisplayObjectStream_ConfigureRotation(
  * register for them, as in the retail code. The empty do-while (0) levels
  * carry no code: one is a scheduling barrier and the others only add the
  * loop-depth weight that keeps the retail register assignment. */
+#ifdef MEMORIES_PC
+static void render_sprite_sheet(DisplayObject *object, GsOT *ordering_table, s32 depth)
+#else
 void DisplayObject_RenderSpriteSheet(DisplayObject *object, GsOT *ordering_table, s32 depth)
+#endif
 {
     SpritePrim *sprite;
     SpriteSheetWork *work;
@@ -1180,6 +1185,9 @@ void DisplayObject_RenderSpriteSheet(DisplayObject *object, GsOT *ordering_table
                 continue;
             }
             work->mode = 0xF0000;
+#ifdef MEMORIES_PC
+            if (CardPrecise_IsFrame(object)) CardPrecise_Begin(object, &work->proj);
+#endif
         }
 #ifdef MEMORIES_PC
         /* The front of a card whose place a card pack's whole picture takes
@@ -1399,6 +1407,16 @@ void DisplayObject_RenderSpriteSheet(DisplayObject *object, GsOT *ordering_table
         }
     }
 }
+
+#ifdef MEMORIES_PC
+/* The card frame's exact-place scope (card_precise.h) ends here, whichever
+ * return the drawing took. */
+void DisplayObject_RenderSpriteSheet(DisplayObject *object, GsOT *ordering_table, s32 depth)
+{
+    render_sprite_sheet(object, ordering_table, depth);
+    Pgxp_CardEnd();
+}
+#endif
 
 #include "model_record_tables.h"
 

@@ -1137,24 +1137,66 @@ int CardArt_FontOpens(const char *font)
     return own_face(font) != NULL;
 }
 
+int CardArt_SerifText(const char *text, int px, unsigned char *cover, int w, int h, int x, int baseline)
+{
+    FT_Face serif = CardArt_SerifFace();
+    int pen = x;
+    if (!serif || FT_Set_Pixel_Sizes(serif, 0, px)) return -1;
+    for (; *text; text++) {
+        int row, col;
+        if (FT_Load_Char(serif, (unsigned char)*text, cover ? FT_LOAD_RENDER : FT_LOAD_DEFAULT)) continue;
+        if (cover) {
+            const FT_Bitmap *bitmap = &serif->glyph->bitmap;
+            for (row = 0; row < (int)bitmap->rows; row++)
+                for (col = 0; col < (int)bitmap->width; col++) {
+                    const int px_x = pen + serif->glyph->bitmap_left + col, px_y = baseline - serif->glyph->bitmap_top + row;
+                    if (px_x >= 0 && px_y >= 0 && px_x < w && px_y < h) {
+                        const unsigned char a = bitmap->buffer[row * bitmap->pitch + col];
+                        if (a > cover[px_y * w + px_x]) cover[px_y * w + px_x] = a;
+                    }
+                }
+        }
+        pen += (int)(serif->glyph->advance.x >> 6);
+    }
+    return pen - x;
+}
+
 /* The name as the retail plates set theirs: Times at 13 pixels, the
  * baseline under row 11, from column 3, each glyph on a whole pixel so stems
  * fill whole columns; a name wider than 90 pixels is squeezed into columns
- * 3 to 93, as the long retail names are. At `factor` pixels per texel all of
- * that is `factor` times as big. `cover` gets each pixel's coverage, 0-255,
- * CARD_TITLE_WIDTH * factor across and CARD_TITLE_HEIGHT * factor down.
- * `own`, when not NULL, is the face instead, `size` pixels high; a letter it
- * lacks is the serif's. 0 when there is no font. */
-static int set_name(FT_Face own, int size, const char *name, int factor, unsigned char *cover)
+ * 3 to 93, as the long retail names are. `cover` gets each pixel's coverage,
+ * 0-255, `width` across and `height` down: the plate (CARD_TITLE_WIDTH x
+ * CARD_TITLE_HEIGHT texels) at that many pixels. Whole factors of it are the
+ * plate `factor` times as big; any other size is the plate as it shows when
+ * a card is drawn smaller (the font follows the height, the columns the
+ * width).
+ * `own`, when not NULL, is the face instead, `size` pixels high (at the plate's
+ * own height); a letter it lacks is the serif's. 0 when there is no font. */
+static int request_size(FT_Face face, int px, int height)
 {
-    const int wide = 512 * factor, baseline = 11 * factor, left = 3 * factor, room = 90 * factor;
-    const int width = CARD_TITLE_WIDTH * factor, height = CARD_TITLE_HEIGHT * factor, above = 8 * factor;
+    FT_Size_RequestRec request;
+    memset(&request, 0, sizeof(request));
+    request.type = FT_SIZE_REQUEST_TYPE_NOMINAL;
+    /* 26.6 pixels: whole at whole factors, so those come out as they did. */
+    request.height = ((FT_Long)px * height * 64 + CARD_TITLE_HEIGHT / 2) / CARD_TITLE_HEIGHT;
+    request.width = request.height;
+    return !FT_Request_Size(face, &request);
+}
+
+static int set_name(FT_Face own, int size, const char *name, int width, int height, unsigned char *cover)
+{
+    const int wide = 512 * ((height + CARD_TITLE_HEIGHT - 1) / CARD_TITLE_HEIGHT);
+    const int baseline = (11 * height + CARD_TITLE_HEIGHT / 2) / CARD_TITLE_HEIGHT;
+    const int left = (3 * width + CARD_TITLE_WIDTH / 2) / CARD_TITLE_WIDTH;
+    const int room = (90 * width + CARD_TITLE_WIDTH / 2) / CARD_TITLE_WIDTH;
+    const int above = (8 * height + CARD_TITLE_HEIGHT - 1) / CARD_TITLE_HEIGHT;
     unsigned char *line, *drawn;
     int pen = left, x, y, ink_low = wide, ink_high = -1, previous = 0, first = above;
     const char *c = name;
     FT_Face serif = CardArt_SerifFace(), used = NULL, last = NULL;
-    if (serif && FT_Set_Pixel_Sizes(serif, 0, 13 * factor)) serif = NULL;
-    if (own && FT_Set_Pixel_Sizes(own, 0, size * factor)) own = NULL;
+    if (width < 1 || height < 1) return 0;
+    if (serif && !request_size(serif, 13, height)) serif = NULL;
+    if (own && !request_size(own, size, height)) own = NULL;
     if (!own && !serif) return 0;
     /* Drawn with `above` rows over the plate, for marks that reach past
      * its top (a Vietnamese capital's two). */
@@ -1257,7 +1299,7 @@ static int plate_from_name(FT_Face own, int size, const char *name, unsigned cha
 {
     unsigned char cover[CARD_TITLE_WIDTH * CARD_TITLE_HEIGHT];
     int x, y;
-    if (!set_name(own, size, name, 1, cover)) return 0;
+    if (!set_name(own, size, name, CARD_TITLE_WIDTH, CARD_TITLE_HEIGHT, cover)) return 0;
     memset(plate, 0, CARD_TITLE_BYTES);
     for (y = 0; y < CARD_TITLE_HEIGHT; y++) {
         for (x = 0; x < CARD_TITLE_WIDTH; x++) put_ink(plate, x, y, ink_of(cover[y * CARD_TITLE_WIDTH + x]));
@@ -1276,13 +1318,12 @@ int CardArt_TitleFromNameIn(const char *font, int size, const char *name, unsign
     return own ? plate_from_name(own, size, name, plate) : 0;
 }
 
-static int picture_from_name(FT_Face own, int size, const char *name, int factor, unsigned char *indices, int pitch)
+static int picture_from_name(FT_Face own, int size, const char *name, int width, int height, unsigned char *indices, int pitch)
 {
-    const int width = CARD_TITLE_WIDTH * factor, height = CARD_TITLE_HEIGHT * factor;
     unsigned char *cover = malloc((size_t)width * height);
     int x, y;
     if (!cover) return 0;
-    if (!set_name(own, size, name, factor, cover)) {
+    if (!set_name(own, size, name, width, height, cover)) {
         free(cover);
         return 0;
     }
@@ -1301,11 +1342,22 @@ static int picture_from_name(FT_Face own, int size, const char *name, int factor
 
 int CardArt_TitlePicture(const char *name, int factor, unsigned char *indices, int pitch)
 {
-    return picture_from_name(NULL, 0, name, factor, indices, pitch);
+    return picture_from_name(NULL, 0, name, CARD_TITLE_WIDTH * factor, CARD_TITLE_HEIGHT * factor, indices, pitch);
+}
+
+int CardArt_TitleSized(const char *name, int width, int height, unsigned char *indices, int pitch)
+{
+    return picture_from_name(NULL, 0, name, width, height, indices, pitch);
+}
+
+int CardArt_TitleSizedIn(const char *font, int size, const char *name, int width, int height, unsigned char *indices, int pitch)
+{
+    FT_Face own = own_face(font);
+    return own ? picture_from_name(own, size, name, width, height, indices, pitch) : 0;
 }
 
 int CardArt_TitlePictureIn(const char *font, int size, const char *name, int factor, unsigned char *indices, int pitch)
 {
     FT_Face own = own_face(font);
-    return own ? picture_from_name(own, size, name, factor, indices, pitch) : 0;
+    return own ? picture_from_name(own, size, name, CARD_TITLE_WIDTH * factor, CARD_TITLE_HEIGHT * factor, indices, pitch) : 0;
 }

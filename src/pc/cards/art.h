@@ -96,9 +96,19 @@ int CardArt_TitleFromNameIn(const char *font, int size, const char *name, unsign
 int CardArt_TitlePictureIn(const char *font, int size, const char *name, int factor, unsigned char *indices,
                            int pitch);
 int CardArt_FontOpens(const char *font);
+/* The same at any size: the plate as `width` x `height` pixels of the `indices`
+ * rows `pitch` apart (the font follows the height, the columns the width),
+ * for a card drawn smaller than its picture (hd_text.h). 0 when there is no
+ * serif font. The In one is in the font of the file `font`, `size` pixels high at the plate's own height. */
+int CardArt_TitleSized(const char *name, int width, int height, unsigned char *indices, int pitch);
+int CardArt_TitleSizedIn(const char *font, int size, const char *name, int width, int height, unsigned char *indices, int pitch);
 /* The serif face the plates are set in (an FT_Face), opened the first time;
  * NULL when there is none. The duel's Magic, Equip, Trap and Ritual are set
  * in it too (hd_text.h). */
 void *CardArt_SerifFace(void);
+/* A short ASCII string in that face at `px` pixels, for code that cannot call FreeType itself (a mod): its coverage,
+ * 0-255, kept where it is larger than what `cover` (w x h) holds, the pen starting at x on the baseline row. With
+ * `cover` NULL nothing is drawn. The pixels the pen advanced, or -1 when there is no serif face. */
+int CardArt_SerifText(const char *text, int px, unsigned char *cover, int w, int h, int x, int baseline);
 
 #endif

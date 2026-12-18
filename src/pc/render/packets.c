@@ -1,6 +1,7 @@
 #include "packets.h"
 #include "pc/compat/pgxp.h" /* Memories_GpuCollectAt */
 
+#include "gl_mesh.h"
 MemoriesGpuResult Memories_GpuCollect(MemoriesMemory *memory, uint32_t head,
     uint32_t *words, size_t capacity, size_t hop_limit, size_t *count)
 {
@@ -66,7 +67,11 @@ size_t Memories_GpuCommandWords(uint32_t command)
     if (op >= 0x60 && op <= 0x7f)
         return 2 + ((op & 4) ? 1 : 0) + ((op & 0x18) ? 0 : 1);
     if (op >= 0xe1 && op <= 0xe6) return 1;
-    if (op == 0x00) return 1; /* Retail ClearOTagR's terminal packet has NOPs. */
+    if (op == 0x00) {
+        /* Retail ClearOTagR's terminal packet has NOPs; the port's own meshes (gl_mesh.h) are a marker and data. */
+        size_t data = GlMesh_DataWords(command);
+        return 1 + data;
+    }
     if (op == 0x02) return 3;
     if (op == 0x80) return 4;
     return 0;

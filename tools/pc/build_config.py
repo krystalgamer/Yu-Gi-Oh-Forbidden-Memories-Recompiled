@@ -232,6 +232,8 @@ COMMON_FILES = [
     "compat/pgxp.c",
     "compat/libgs_ot.c",
     "render/packets.c",
+    "render/gl_mesh.c",
+    "render/png_cache.c",
     "mod_packets.c",
     "render/soft_gpu.c",
     "render/texture_dump.c",

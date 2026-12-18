@@ -3009,6 +3009,31 @@ int TexturePack_EntryHead(int entry)
     return head_of(entry - 1) + 1;
 }
 
+int TexturePack_ImageByFile(const char *name, const unsigned char **rgba, int *width, int *height)
+{
+    int i, found = -1;
+    const size_t length = strlen(name);
+    for (i = 0; i < entry_count; i++) {
+        const char *file = entries[i].file;
+        size_t n;
+        if (!file || entries[i].failed) continue;
+        n = strlen(file);
+        if (n >= length && !strcmp(file + n - length, name) && (n == length || file[n - length - 1] == '/' || file[n - length - 1] == '\\')) found = i; /* the last one: a later pack's wins */
+    }
+    if (found < 0) return -1;
+    if (!entries[found].image) {
+        if (!entries[found].wanted) {
+            entries[found].wanted = 1;
+            wanted_images = 1;
+        }
+        return 0;
+    }
+    *rgba = entries[found].image;
+    *width = entries[found].image_width;
+    *height = entries[found].image_height;
+    return 1;
+}
+
 int TexturePack_EntryImage(int entry, const unsigned char **rgba, int *width, int *height, int *crop_left,
                            int *crop_width, int *rows, int *texels_per_word)
 {

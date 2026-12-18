@@ -31,6 +31,7 @@
 #include "soft_gpu.h"
 #include "texture_pack.h"
 #include "pc/cards/card_layout.h"
+#include "pc/cards/art.h"
 #include "pc/text/hd_text.h"
 #include "pc/platform/settings.h"
 #include "pc/compat/signal.h"
@@ -65,6 +66,8 @@
     X(PFNGLUNIFORM3IPROC, Uniform3i) \
     X(PFNGLUNIFORM4IPROC, Uniform4i) \
     X(PFNGLUNIFORM2FPROC, Uniform2f) \
+    X(PFNGLUNIFORM2FVPROC, Uniform2fv) \
+    X(PFNGLUNIFORM4FVPROC, Uniform4fv) \
     X(PFNGLGENBUFFERSPROC, GenBuffers) \
     X(PFNGLDELETEBUFFERSPROC, DeleteBuffers) \
     X(PFNGLBINDBUFFERPROC, BindBuffer) \
@@ -88,7 +91,8 @@
     X(PFNGLACTIVETEXTUREPROC, ActiveTexture) \
     X(PFNGLCLEARBUFFERUIVPROC, ClearBufferuiv) \
     X(PFNGLTEXIMAGE3DPROC, TexImage3D) \
-    X(PFNGLTEXSUBIMAGE3DPROC, TexSubImage3D)
+    X(PFNGLTEXSUBIMAGE3DPROC, TexSubImage3D) \
+    X(PFNGLGENERATEMIPMAPPROC, GenerateMipmap)
 
 #define DECLARE(type, name) static type gl_##name;
 GL_FUNCTIONS(DECLARE)
@@ -138,10 +142,11 @@ static uint32_t *reserve(size_t words)
 }
 
 /* PGXP: the precise vertices of the batch that follows, as they are
- * (index, x, y, w: four words each). */
+ * (index, x, y, w, kept: PGXP_WORDS words each). */
+#define PGXP_WORDS (sizeof(PgxpVertex) / 4)
 static void record_precise(const PgxpVertex *vertices, size_t count)
 {
-    uint32_t *at = reserve(2 + count * 4);
+    uint32_t *at = reserve(2 + count * PGXP_WORDS);
     if (!at) return;
     at[0] = OP_PRECISE;
     at[1] = (uint32_t)count;
@@ -275,7 +280,7 @@ static int bank_used[SOFT_GPU_BANKS];
 static GLuint entry_map_texture, place_map_texture, *entry_textures;
 static int entry_texture_count;
 static unsigned pack_generation = ~0u, map_generation = ~0u;
-static GLint u_entry_map, u_place_map, u_pack, u_pack_entry, u_pack_size, u_bank_sprite, u_bank_source, u_bank_level;
+static GLint u_entry_map, u_place_map, u_pack, u_pack_entry, u_pack_size, u_bank_sprite, u_bank_source, u_bank_level, u_burn_box, u_burn_par;
 /* Bank sprites' PNGs (TexturePack_AddBankSprite): one texture to a PNG,
  * with its levels, by its key; apart from the pack's, so that a sprite
  * placed or a PNG let go leaves those be. */
@@ -318,6 +323,7 @@ static const char *vertex_source =
     "in ivec4 texture_mode;\n"
     "in float persp;\n"
     "noperspective out float q;\n"
+    "noperspective out vec2 ppos;\n"
     "in ivec4 texture_bounds;\n"
     "noperspective out vec2 uv;\n"
     "noperspective out vec3 rgb;\n"
@@ -331,6 +337,7 @@ static const char *vertex_source =
      * 1 / w across the screen, and divides back, which is perspective. */
     "    uv = (int(color.a) & 32) != 0 ? texcoord * persp : texcoord;\n"
     "    q = persp;\n"
+    "    ppos = position;\n"
     "    rgb = color.rgb;\n"
     "    flags = int(color.a);\n"
     "    page = texture_page;\n"
@@ -459,6 +466,9 @@ static const char *fragment_source =
     "uniform ivec4 pack_entry;\n" /* entry index + 1, crop left, crop width, rows */
     "uniform ivec3 pack_size;\n"  /* image width, height, texels per word */
     "uniform ivec4 bank_sprite;\n" /* u, v, width, height; width 0 is a normal pack */
+    "uniform vec4 burn_box[16];\n" /* a card burning away (soft_gpu.h): its rectangle in the pixels of the picture, per entry (mode.w bits 10-13) */
+    "uniform vec2 burn_par[16];\n" /* how far it has burnt (0 to 1) and the number of the card */
+    "noperspective in vec2 ppos;\n"
     "uniform ivec4 bank_source;\n" /* source x, y, width, height in the PNG */
     "uniform int bank_level;\n"    /* the PNG's level sampled */
     "uniform sampler2D captured;\n" /* a capture's scaled picture (SoftGpu_Capture) */
@@ -542,6 +552,7 @@ static const char *fragment_source =
     "    st += back * (1.0 - 1.0 / float(scale));\n"
     "    vec2 half_step = 0.5 * (dFdx(st) + dFdy(st));\n"
     "    float spread = max(fwidth(st.x), fwidth(st.y));\n"
+    "    vec2 st_span = fwidth(st);\n"
     "    float cover = 1.0;\n"
     "    if ((flags & 4) != 0) {\n"
     "        float ub = st.x + 1.0 / 256.0, vb = st.y + 1.0 / 256.0;\n"
@@ -567,9 +578,37 @@ static const char *fragment_source =
     "                int row = int(place >> 16), word_in = int(place & 0xffffu);\n"
     "                int texel_x = word_in * per + (u - (u / per) * per) - pack_entry.y;\n"
     "                if (texel_x >= 0 && texel_x < pack_entry.z) {\n"
-    "                    int px = int(floor((float(texel_x) + fract(ub)) * float(pack_size.x) / float(pack_entry.z)));\n"
-    "                    int py = int(floor((float(row) + fract(vb)) * float(pack_size.y) / float(pack_entry.w)));\n"
-    "                    vec4 p = texelFetch(pack, ivec2(clamp(px, 0, pack_size.x - 1), clamp(py, 0, pack_size.y - 1)), 0);\n"
+    /* A sprite drawn smaller than its own size (a card shrunk by a mod): a
+     * pixel spans several of the pack image's pixels and the one read skips
+     * the rest, so a numeral's strokes clump and drop out. The image's pixels
+     * the pixel covers are averaged (as many as it spans each way, up to 6,
+     * inside the sprite's own texels so the next digit of a sheet does not
+     * bleed in), colors weighted by their alpha. At its own size or larger
+     * the single read below is all there is. */
+    "                        vec2 per_px = vec2(pack_size.xy) / vec2(float(pack_entry.z), float(pack_entry.w));\n"
+    "                        ivec2 ptaps = ivec2(1);\n"
+    "                        if ((mode.w & 256) != 0 && max(st_span.x, st_span.y) * float(scale) > 1.05) ptaps = ivec2(clamp(ceil(st_span * per_px - 0.05), 1.0, 6.0));\n"
+    "                        vec4 p;\n"
+    "                        if (ptaps.x > 1 || ptaps.y > 1) {\n"
+    "                            vec2 centre = vec2(float(texel_x) + fract(ub), float(row) + fract(vb)) * per_px;\n"
+    "                            vec2 lo = vec2(float(texel_x + bounds.x - u), float(row + bounds.y - v)) * per_px;\n"
+    "                            vec2 hi = vec2(float(texel_x + bounds.z + 1 - u), float(row + bounds.w + 1 - v)) * per_px;\n"
+    "                            vec2 foot_p = st_span * per_px;\n"
+    "                            vec4 acc = vec4(0.0);\n"
+    "                            for (int j = 0; j < ptaps.y; j++) {\n"
+    "                                for (int i = 0; i < ptaps.x; i++) {\n"
+    "                                    vec2 o = ((vec2(float(i), float(j)) + 0.5) / vec2(ptaps) - 0.5) * foot_p;\n"
+    "                                    vec2 at_p = clamp(centre + o, lo, hi - 0.001);\n"
+    "                                    vec4 q = texelFetch(pack, clamp(ivec2(floor(at_p)), ivec2(0), pack_size.xy - 1), 0);\n"
+    "                                    acc += vec4(q.rgb * q.a, q.a);\n"
+    "                                }\n"
+    "                            }\n"
+    "                            p = acc.a > 0.0 ? vec4(acc.rgb / acc.a, acc.a / float(ptaps.x * ptaps.y)) : vec4(0.0);\n"
+    "                        } else {\n"
+    "                            int px = int(floor((float(texel_x) + fract(ub)) * float(pack_size.x) / float(pack_entry.z)));\n"
+    "                            int py = int(floor((float(row) + fract(vb)) * float(pack_size.y) / float(pack_entry.w)));\n"
+    "                            p = texelFetch(pack, ivec2(clamp(px, 0, pack_size.x - 1), clamp(py, 0, pack_size.y - 1)), 0);\n"
+    "                        }\n"
     /* A partly clear pixel (a letter's smoothed edge) is mixed over what
      * lies beneath as much as it covers (texture_pack.c, sample). */
     "                    if (p.a < 8.0 / 255.0) discard;\n"
@@ -590,6 +629,44 @@ static const char *fragment_source =
     "            if ((flags & 128) != 0) {\n"
     "                uint level = ink == 0u ? 0u : (8u - min(ink, 7u)) * 31u / 7u;\n"
     "                word = level | (level << 5u) | (level << 10u);\n"
+    "            }\n"
+    /* Drawn smaller than the glyph's picture is (a card shrunk, a panel scaled
+     * down), a pixel spans several of the picture's texels and the one read
+     * above is a sample that skips the rest: a thin stroke of a card's title
+     * vanishes and the letters look torn. Then the texels the pixel covers
+     * are averaged, as many as it spans each way (up to 6), through the
+     * palette, and the pixel is mixed over what is under it as much as they
+     * cover it. At its own size, or larger, a pixel spans one and nothing
+     * above changes. */
+    "            vec2 foot = st_span * float(scale);\n"
+    "            ivec2 taps = ivec2(clamp(ceil(foot - 0.05), 1.0, 6.0));\n"
+    "            if (taps.x > 1 || taps.y > 1) {\n"
+    "                vec2 pos = vec2(ub, vb) * float(scale);\n"
+    "                vec3 sum = vec3(0.0);\n"
+    "                float hit = 0.0;\n"
+    "                uint first = 0u;\n"
+    "                for (int j = 0; j < taps.y; j++) {\n"
+    "                    for (int i = 0; i < taps.x; i++) {\n"
+    "                        vec2 o = ((vec2(float(i), float(j)) + 0.5) / vec2(taps) - 0.5) * foot;\n"
+    "                        ivec2 tap = clamp(ivec2(floor(pos + o)), ivec2(0), textureSize(glyphs, 0) - 1);\n"
+    "                        uint k = texelFetch(glyphs, tap, 0).r;\n"
+    "                        uint w = word_at(page.z + int(k), page.w);\n"
+    "                        if ((flags & 128) != 0) {\n"
+    "                            uint lv = k == 0u ? 0u : (8u - min(k, 7u)) * 31u / 7u;\n"
+    "                            w = lv | (lv << 5u) | (lv << 10u);\n"
+    "                        }\n"
+    "                        if (w != 0u) {\n"
+    "                            sum += expand(w);\n"
+    "                            hit += 1.0;\n"
+    "                            if (first == 0u) first = w;\n"
+    "                        }\n"
+    "                    }\n"
+    "                }\n"
+    "                if (hit == 0.0) discard;\n"
+    "                word = first;\n"
+    "                t = sum / hit;\n"
+    "                cover = hit / float(taps.x * taps.y);\n"
+    "                replaced = true;\n"
     "            }\n"
     /* A capture (SoftGpu_Capture): a 16-bit texel there keeps its word,
      * which says whether it is transparent and semi-transparent, and takes
@@ -633,6 +710,12 @@ static const char *fragment_source =
     "    if (pass == 1 && semi) discard;\n"
     "    if (pass == 2 && !semi) discard;\n"
     "    c = clamp(c, 0.0, 255.0);\n"
+    /* The card's numbers and labels are drawn by taking their texel from what is
+     * under them (blend mode 2). Over a lighter plate than the retail one, as a
+     * texture pack's frame, the same amount leaves them a light brown: where
+     * HD text takes them over from the pack's near-black images they take
+     * half as much again. */
+    "    if (semi && mode.y == 2 && (mode.w & 512) != 0) c = min(c * 1.5, 255.0);\n"
     "    float alpha = 0.0;\n"
     "    if (semi) {\n"
     "        if (mode.y == 0) { c *= 0.5; alpha = 0.5; }\n"
@@ -645,10 +728,25 @@ static const char *fragment_source =
     "    if (!semi) alpha = 1.0 - cover;\n"
     "    else if (mode.y == 0) alpha = 1.0 - 0.5 * cover;\n"
     /* A fading polygon (soft_gpu.h): the result mixed with what is under it. */
-    "    if (mode.w != 0) {\n"
-    "        float f = float(mode.w) / 255.0;\n"
+    "    if ((mode.w & 255) != 0) {\n"
+    "        float f = float(mode.w & 255) / 255.0;\n"
     "        c *= 1.0 - f;\n"
     "        alpha = 1.0 - (1.0 - alpha) * (1.0 - f);\n"
+    "    }\n"
+    /* The art or model a mod stands on a card that burns away goes with it, grain by grain from the bottom up as the card does (gl_mesh.inc); the card's rectangle is the grid. */
+    "    int burn = (mode.w >> 10) & 15;\n"
+    "    if (burn != 0) {\n"
+    "        vec4 bb = burn_box[burn];\n"
+    "        vec2 cuv = (ppos - bb.xy) / max(bb.zw - bb.xy, vec2(1.0));\n"
+    "        vec2 g = floor((ppos - bb.xy) / max((bb.z - bb.x) / 72.0, 1.0));\n"
+    "        float n = fract(sin(dot(g + burn_par[burn].y * 31.0, vec2(12.9898, 78.233))) * 43758.5453);\n"
+    "        float th = 0.5 * (1.0 - cuv.y) + 0.42 * n;\n"
+    "        float d = burn_par[burn].x * 1.12 - 0.04 - th;\n"
+    "        float hot = smoothstep(-0.16, 0.0, d) * (1.0 - smoothstep(0.0, 0.07, d));\n"
+    "        float keep = d < 0.0 ? 1.0 : 1.0 - smoothstep(0.0, 0.07, d);\n"
+    "        c = mix(c, vec3(255.0, 128.0, 26.0) * cover, clamp(hot * 0.85, 0.0, 1.0)) + vec3(255.0, 166.0, 51.0) * cover * hot * 0.5;\n"
+    "        c *= keep;\n"
+    "        alpha = 1.0 - (1.0 - alpha) * keep;\n"
     "    }\n"
     /* Framebuffer fetch (fetch_program): a semi-transparent texel of mode 2
      * subtracted here from the pixel under it, as the subtracting pass's
@@ -832,6 +930,8 @@ static int make_program(int xbr)
     u_bank_sprite = gl_GetUniformLocation(program, "bank_sprite");
     u_bank_source = gl_GetUniformLocation(program, "bank_source");
     u_bank_level = gl_GetUniformLocation(program, "bank_level");
+    u_burn_box = gl_GetUniformLocation(program, "burn_box");
+    u_burn_par = gl_GetUniformLocation(program, "burn_par");
     u_captured = gl_GetUniformLocation(program, "captured");
     u_capture = gl_GetUniformLocation(program, "capture");
     make_fetch_program(xbr);
@@ -1271,12 +1371,22 @@ static struct {
     int pack; /* the pack entry the primitive being read samples, 0 none */
     int glyph; /* the page word has HD text's mark (hd_text.h) */
     int fade;  /* the polygon being read fades (soft_gpu.h), 0 to 255 */
+    int card;  /* it is a big card's own quad drawn at its exact place (Pgxp_CardBegin) */
+    int boost; /* HD text drawn in place of a texture pack's image of it: darkened more (below) */
+    int burn;  /* the polygon goes with a card burning away: its entry in burn_box (1 to 15), 0 none */
 } state;
+
+/* The cards burning away (soft_gpu.h) whose art is in the batch being gathered: the rectangle in the picture's pixels and how far, the shader's per-pixel burn. Cleared as the batch is drawn. */
+static float burn_box[16][4], burn_par[16][2];
+static int burn_count;
 
 typedef struct Vertex {
     int x, y, r, g, b, u, v;
     int precise;     /* PGXP: fx, fy and q hold where the vertex really is */
+    int kept;        /* ...and it is the big card's, drawn at its exact place (Pgxp_CardBegin) */
     float fx, fy, q;
+    int sized;       /* HD text drawn at the size shown: su, sv are the texel, not u, v */
+    float su, sv;
 } Vertex;
 
 /* PGXP (pc/compat/pgxp.h): the batch being read, and the precise vertices
@@ -1292,7 +1402,7 @@ static void find_precise(Vertex *vertex, const uint32_t *word)
 {
     size_t low = 0, high = batch_precise_count;
     uint32_t index;
-    vertex->precise = 0;
+    vertex->precise = vertex->kept = 0;
     if (!batch_precise_count || !batch_words || word < batch_words) return;
     index = (uint32_t)(word - batch_words);
     /* The words are read in order, so the vertex sought is mostly the one
@@ -1311,6 +1421,7 @@ static void find_precise(Vertex *vertex, const uint32_t *word)
     batch_precise_next = low < batch_precise_count && batch_precise[low].index == index ? low + 1 : low;
     if (low < batch_precise_count && batch_precise[low].index == index && batch_precise[low].w > 0) {
         vertex->precise = 1;
+        vertex->kept = (int)batch_precise[low].kept;
         vertex->fx = batch_precise[low].x + (float)state.offset_x;
         vertex->fy = batch_precise[low].y + (float)state.offset_y;
         vertex->q = 1.0f / batch_precise[low].w;
@@ -1403,7 +1514,9 @@ static void set_vertex(GlVertex *out, float x, float y, float u, float v, const 
     out->depth = (uint16_t)state.depth;
     out->blend = (uint16_t)state.blend;
     out->bank = (uint16_t)state.bank;
-    out->unused = (uint16_t)state.fade;
+    /* The fade in the low byte; bit 8 marks a big card's quad (the shader
+     * averages a shrunk pack image only for those). */
+    out->unused = (uint16_t)(state.fade | (state.card ? 256 : 0) | (state.boost ? 512 : 0) | (state.burn << 10));
     out->q = (flags & 32) ? from->q : 1.0f;
     out->bounds[0] = (uint16_t)bounds_now[0];
     out->bounds[1] = (uint16_t)bounds_now[1];
@@ -1449,7 +1562,8 @@ static void triangle(const Vertex *a, const Vertex *b, const Vertex *c, int flag
     for (i = 0; i < 3; i++) {
         float x = v[i]->precise ? v[i]->fx * (float)scale + shift : (float)(v[i]->x * scale) + shift;
         float y = v[i]->precise ? v[i]->fy * (float)scale + shift : (float)(v[i]->y * scale) + shift;
-        set_vertex(&out[i], x, y, (float)v[i]->u, (float)v[i]->v, v[i], flags);
+        set_vertex(&out[i], x, y, v[i]->sized ? v[i]->su : (float)v[i]->u, v[i]->sized ? v[i]->sv : (float)v[i]->v,
+                   v[i], flags);
     }
 }
 
@@ -1526,6 +1640,29 @@ static void set_page(uint32_t value, int polygon)
 static void name_over_panel(int x, int y, int width, int height, int u0, int v0, int w, int h, const Vertex *color,
                             int flags);
 
+/* The size in device pixels of the plate a quad draws, when it is the whole
+ * plate of a card (texels 96 x 14), upright and exact: its top and left
+ * edges. 0 for any other. */
+static int plate_pixels(const Vertex *v, int *width, int *height)
+{
+    float x[3], y[3], dx1, dy1, dx2, dy2;
+    int i;
+    if (!v[0].kept || !v[1].kept || !v[2].kept || !v[3].kept) return 0;
+    if (v[1].u - v[0].u != CARD_TITLE_WIDTH - 1 || v[2].v - v[0].v != CARD_TITLE_HEIGHT - 1) return 0;
+    for (i = 0; i < 3; i++) {
+        x[i] = v[i].fx * (float)scale;
+        y[i] = v[i].fy * (float)scale;
+    }
+    dx1 = x[1] - x[0];
+    dy1 = y[1] - y[0];
+    dx2 = x[2] - x[0];
+    dy2 = y[2] - y[0];
+    if (dx1 < 4.0f || dy2 < 3.0f || dy1 > 1.0f || dy1 < -1.0f || dx2 > 1.0f || dx2 < -1.0f) return 0;
+    *width = (int)(dx1 + 0.5f);
+    *height = (int)(dy2 + 0.5f);
+    return 1;
+}
+
 static size_t polygon(const uint32_t *words, size_t count)
 {
     uint32_t command = words[0] >> 24;
@@ -1536,6 +1673,7 @@ static size_t polygon(const uint32_t *words, size_t count)
     size_t at = 0;
     int flags = (command & 3) | (textured ? 4 : 0);
     Vertex v[4];
+    int exact;
     if (count < need) return 0;
     memset(v, 0, sizeof(v));
     for (i = 0; i < vertices_n; i++) {
@@ -1579,26 +1717,63 @@ static size_t polygon(const uint32_t *words, size_t count)
         if (v[i].u > piece[6]) piece[6] = v[i].u;
         if (v[i].v > piece[7]) piece[7] = v[i].v;
     }
+    if (textured && state.bank) {   /* a card burning away takes the art on it with it (soft_gpu.h) */
+        const int mx = ((int)piece[0] + (int)piece[2]) / 2 - state.offset_x, my = ((int)piece[1] + (int)piece[3]) / 2 - state.offset_y;
+        const int extra = SoftGpu_RegionFadeFlat(mx, my);
+        const SoftGpuFadeRegion *dissolve = SoftGpu_RegionDissolve(mx, my);
+        if (extra > state.fade) state.fade = extra;
+        if (dissolve) {   /* a burning card's art: burnt away grain by grain in the shader, over the card's rectangle */
+            const float box[4] = {(float)(dissolve->cx0 + state.offset_x) * (float)scale, (float)(dissolve->cy0 + state.offset_y) * (float)scale,
+                                  (float)(dissolve->cx1 + state.offset_x) * (float)scale, (float)(dissolve->cy1 + state.offset_y) * (float)scale};
+            const float progress = (float)dissolve->amount / 255.0f;
+            int k;
+            for (k = 1; k <= burn_count; k++)
+                if (burn_box[k][0] == box[0] && burn_box[k][1] == box[1] && burn_box[k][2] == box[2] && burn_box[k][3] == box[3] && burn_par[k][0] == progress && burn_par[k][1] == dissolve->seed) break;
+            if (k > burn_count && burn_count < 15) {
+                burn_count = k;
+                memcpy(burn_box[k], box, sizeof(box));
+                burn_par[k][0] = progress;
+                burn_par[k][1] = dissolve->seed;
+            }
+            if (k <= burn_count) state.burn = k;
+            else if (dissolve->amount > state.fade) state.fade = dissolve->amount;   /* (no room: it fades whole) */
+        }
+    }
     state.pack = textured ? (state.bank
         ? (scale > 1 ? TexturePack_BankEntryForRegion(state.bank, state.page_x, state.page_y, state.depth, state.clut_x,
                                                       state.clut_y, piece[4], piece[5], piece[6], piece[7]) : 0)
         : TexturePack_EntryFor(state.page_x, state.page_y, state.depth, state.clut_x, state.clut_y, v[0].u, v[0].v)) : 0;
-    if (quad && textured && hd_hud && !state.pack && !state.bank) {
+    if (quad && textured && hd_hud && !state.bank &&
+        (!state.pack || HdText_CardStat(state.depth, state.page_x, state.page_y, state.clut_x, state.clut_y))) {
         /* A digit or the panel drawn as a quad (a clip-tested field card):
-         * a texture pack's image, where one paints it, comes first. */
+         * a texture pack's image, where one paints it, comes first (but for
+         * the big card's own numbers: HdText_CardStat). A card
+         * drawn at its exact place (all four corners precise, Pgxp_CardBegin)
+         * is a sprite whose texels run u0..u0+w-1 over a quad w wide: the
+         * texels it shows are the whole w x h, the last column and row
+         * included (a rectangle says so, block()), which the HD picture is
+         * asked for first. */
         int u0 = v[0].u, v0 = v[0].v, u1 = v[0].u, v1 = v[0].v, atlas_u, atlas_v;
+        int whole = v[0].kept && v[1].kept && v[2].kept && v[3].kept;
+        const int over_pack = state.pack != 0;
         for (i = 1; i < 4; i++) {
             if (v[i].u < u0) u0 = v[i].u;
             if (v[i].v < v0) v0 = v[i].v;
             if (v[i].u > u1) u1 = v[i].u;
             if (v[i].v > v1) v1 = v[i].v;
         }
-        if (HdText_Hud(state.depth, state.page_x, state.page_y, state.clut_x, state.clut_y, u0, v0, u1 - u0, v1 - v0,
-                       scale, &atlas_u, &atlas_v)) {
+        if (whole && !HdText_Hud(state.depth, state.page_x, state.page_y, state.clut_x, state.clut_y, u0, v0,
+                                 u1 - u0 + 1, v1 - v0 + 1, scale, &atlas_u, &atlas_v)) {
+            whole = 0;
+        }
+        if (whole || HdText_Hud(state.depth, state.page_x, state.page_y, state.clut_x, state.clut_y, u0, v0, u1 - u0,
+                                v1 - v0, scale, &atlas_u, &atlas_v)) {
             for (i = 0; i < 4; i++) {
-                v[i].u = atlas_u + v[i].u - u0;
-                v[i].v = atlas_v + v[i].v - v0;
+                v[i].u = atlas_u + v[i].u - u0 + (whole && v[i].u == u1);
+                v[i].v = atlas_v + v[i].v - v0 + (whole && v[i].v == v1);
             }
+            state.pack = 0; /* HD text over a pack's image, for the big card's numbers */
+            state.boost = over_pack;
             flags |= 16;
         }
     }
@@ -1615,13 +1790,38 @@ static size_t polygon(const uint32_t *words, size_t count)
         }
     } else if (!(flags & 16) && textured && hd_text && state.depth == 0 && !state.bank) {
         /* A card's title plate, whole or a piece of the turning card. */
-        int atlas_u, atlas_v, title_u, title_v, title_card;
-        if (HdText_TitleCard(state.page_x, state.page_y, v[0].u, v[0].v, scale, &atlas_u, &atlas_v, &title_u, &title_v,
-                         &title_card)) {
+        int atlas_u, atlas_v, title_u, title_v, title_card, plate_w, plate_h;
+        float sized_u, sized_v, step_u, step_v;
+        if (quad && plate_pixels(v, &plate_w, &plate_h) &&
+            (plate_w < CARD_TITLE_WIDTH * scale * 0.95f || plate_h < CARD_TITLE_HEIGHT * scale * 0.95f) &&
+            HdText_TitleSized(state.page_x, state.page_y, v[0].u, v[0].v, scale, plate_w, plate_h, &sized_u, &sized_v,
+                              &step_u, &step_v, &title_u, &title_v, &title_card)) {
+            /* A plate drawn smaller than its picture: the name set at the
+             * size it shows, one atlas pixel to a pixel of the picture,
+             * where the nearest texel of the large one skipped strokes. The
+             * plate's last column and row end at the picture's edge. */
             if (CardLayout_TitleStyled(title_card)) flags |= 128;
-            for (i = 0; i < vertices_n; i++) {
-                v[i].u = atlas_u + v[i].u - title_u;
-                v[i].v = atlas_v + v[i].v - title_v;
+            for (i = 0; i < 4; i++) {
+                int du = v[i].u - title_u + (v[i].u - title_u == CARD_TITLE_WIDTH - 1);
+                int dv = v[i].v - title_v + (v[i].v - title_v == CARD_TITLE_HEIGHT - 1);
+                v[i].sized = 1;
+                v[i].su = sized_u + (float)du * step_u;
+                v[i].sv = sized_v + (float)dv * step_v;
+            }
+            state.pack = 0;
+            flags |= 16;
+        } else if (HdText_TitleCard(state.page_x, state.page_y, v[0].u, v[0].v, scale, &atlas_u, &atlas_v, &title_u,
+                                    &title_v, &title_card)) {
+            if (CardLayout_TitleStyled(title_card)) flags |= 128;
+            /* Drawn at its exact place (Pgxp_CardBegin): the plate's last
+             * column and row are shown too, as in the HUD's labels above. */
+            {
+                int whole = v[0].kept && v[1].kept && v[2].kept && (!quad || v[3].kept);
+                for (i = 0; i < vertices_n; i++) {
+                    int du = v[i].u - title_u, dv = v[i].v - title_v;
+                    v[i].u = atlas_u + du + (whole && du == CARD_TITLE_WIDTH - 1);
+                    v[i].v = atlas_v + dv + (whole && dv == CARD_TITLE_HEIGHT - 1);
+                }
             }
             state.pack = 0;
             flags |= 16;
@@ -1656,18 +1856,40 @@ static size_t polygon(const uint32_t *words, size_t count)
         if (v[i].u > bounds_now[2]) bounds_now[2] = v[i].u;
         if (v[i].v > bounds_now[3]) bounds_now[3] = v[i].v;
     }
+    /* A big card's own quad (Pgxp_CardBegin) is drawn at its exact place and
+     * shows its whole texel footprint, the last column and row too, which
+     * its inclusive corners stop one short of: the far edges go one texel
+     * on, and the console's rule of the texels it leaves out below does
+     * not apply (a quad shrunk to a pixel a texel would lose its first). */
+    exact = textured && !(flags & 16) && v[0].kept && v[1].kept && v[2].kept && (!quad || v[3].kept);
+    if (exact) {
+        int hi_u = v[0].u, hi_v = v[0].v;
+        for (i = 1; i < vertices_n; i++) {
+            if (v[i].u > hi_u) hi_u = v[i].u;
+            if (v[i].v > hi_v) hi_v = v[i].v;
+        }
+        for (i = 0; i < vertices_n; i++) {
+            v[i].sized = 1;
+            v[i].su = (float)v[i].u + (v[i].u == hi_u && hi_u > bounds_now[0]);
+            v[i].sv = (float)v[i].v + (v[i].v == hi_v && hi_v > bounds_now[1]);
+        }
+    }
     /* The texels the console draws (as block() does for rectangles): past
      * them, an atlas holds the next picture. */
     for (i = 0; i < 2; i++) {
-        int rule = bounds_now[i + 2] > bounds_now[i] ? texel_left_out(v, i) : 0;
+        int rule = !exact && bounds_now[i + 2] > bounds_now[i] ? texel_left_out(v, i) : 0;
         if (rule == 1) bounds_now[i + 2]--;
         if (rule == 2) bounds_now[i]++;
     }
     /* Both halves of a quad or neither, or its diagonal would show. */
     if (textured && v[0].precise && v[1].precise && v[2].precise && (!quad || v[3].precise)) flags |= 32;
+    state.card = exact;
     triangle(&v[0], &v[1], &v[2], flags);
     if (quad) triangle(&v[1], &v[2], &v[3], flags);
+    state.card = 0;
+    state.boost = 0;
     state.fade = 0;
+    state.burn = 0;
     /* A piece of the life-point panel drawn at another size (a mod's "ui"). */
     if (quad && textured && !state.bank && HdText_PanelCut())
         name_over_panel(piece[0], piece[1], piece[2] - piece[0], piece[3] - piece[1], piece[4], piece[5],
@@ -1736,13 +1958,19 @@ static size_t rectangle(const uint32_t *words, size_t count)
         ? (scale > 1 ? TexturePack_BankEntryFor(state.bank, state.page_x, state.page_y, state.depth, state.clut_x,
                                                 state.clut_y, base.u, base.v) : 0)
         : TexturePack_EntryFor(state.page_x, state.page_y, state.depth, state.clut_x, state.clut_y, base.u, base.v)) : 0;
-    if (w && h && textured && hd_hud && !state.pack && !state.bank) {
-        /* HD numbers and labels (a texture pack's image comes first). */
+    if (w && h && textured && hd_hud && !state.bank &&
+        (!state.pack || HdText_CardStat(state.depth, state.page_x, state.page_y, state.clut_x, state.clut_y))) {
+        /* HD numbers and labels (a texture pack's image comes first, but for
+         * the big card's own: HdText_CardStat). */
         int atlas_u, atlas_v;
+        const int over_pack = state.pack != 0;
         if (HdText_Hud(state.depth, state.page_x, state.page_y, state.clut_x, state.clut_y, base.u, base.v, w, h, scale,
                        &atlas_u, &atlas_v)) {
+            state.pack = 0;
+            state.boost = over_pack;
             block(base.x * scale, base.y * scale, w * scale, h * scale, atlas_u, atlas_v, atlas_u + w, atlas_v + h,
                   &base, flags | 16);
+            state.boost = 0;
             name_over_panel(base.x, base.y, w, h, base.u, base.v, w, h, &base, flags);
             return need;
         }
@@ -2020,13 +2248,33 @@ static int wide_target(void)
 }
 
 /* The batch, as SoftGpu_Gp0 reads it: the same commands, the same cuts. */
+#include "gl_mesh.inc"
+
 static void gp0(const uint32_t *words, size_t count)
 {
     size_t at = 0;
     while (at < count) {
         uint32_t word = words[at], command = word >> 24;
         size_t used = 1;
-        if (command >= 0x20 && command < 0x80) {
+        if (command == 0x00 && GlMesh_DataWords(word)) {
+            /* A mesh of the port's own (gl_mesh.h): drawn where the table puts it, in the picture and
+             * again, shifted, in the widescreen target as a polygon is. */
+            size_t data = GlMesh_DataWords(word);
+            int t;
+            used = count - at >= 1 + data ? 1 + data : 0;
+            if (used && scale >= 2) {
+                mesh_draw(words + at + 1, data, -1);
+                if ((t = wide_target()) >= 0) {
+                    int clip_x2 = state.clip_x2, offset_x = state.offset_x, margin = wide[t].margin;
+                    state.clip_x2 += 2 * margin;
+                    state.offset_x += margin;
+                    mesh_draw(words + at + 1, data, t);
+                    state.clip_x2 = clip_x2;
+                    state.offset_x = offset_x;
+                    wide[t].drawn++;
+                }
+            }
+        } else if (command >= 0x20 && command < 0x80) {
             size_t (*draw)(const uint32_t *, size_t) = command < 0x40 ? polygon : command < 0x60 ? lines : rectangle;
             int t;
             used = draw(words + at, count - at);
@@ -2541,7 +2789,7 @@ static const char *lean_vertex_source =
     "    uv = texcoord;\n"
     "    rgb = color.rgb;\n"
     "    flags = int(color.a);\n"
-    "    fade = texture_mode.w;\n"
+    "    fade = texture_mode.w & 255;\n"
     "    bounds = texture_bounds;\n"
     "    start = ivec2((texture_page.x - pack_origin.x) * pack_size.z - pack_entry.y, texture_page.y - pack_origin.y);\n"
     "}\n";
@@ -2708,6 +2956,7 @@ static int lean_triangle(GlVertex *t, const LeanEntry *e)
     double det = dx1 * dy2 - dx2 * dy1, grad[2][2], move[2];
     int i, k;
     if ((f & (4 | 8)) != (4 | 8) || (f & (2 | 16 | 32))) return 0;
+    if (t[0].unused & (15 << 10)) return 0;   /* a card's art burning away: the main program does the grains */
     if ((f & 64) && (t[1].r != t[0].r || t[1].g != t[0].g || t[1].b != t[0].b || t[2].r != t[0].r ||
                      t[2].g != t[0].g || t[2].b != t[0].b)) return 0; /* a color moved by part of a step */
     if (u1 > 255 || v1 > 255 || u0 > u1 || v0 > v1 || x1 >= SOFT_GPU_WIDTH || y1 >= SOFT_GPU_HEIGHT) return 0;
@@ -2943,6 +3192,7 @@ static void flush_runs(void)
     if (!vertex_count || scale < 2) {
         vertex_count = 0;
         run_count = 0;
+        burn_count = 0;
         return;
     }
     group_runs();
@@ -2955,6 +3205,10 @@ static void flush_runs(void)
     glBindTexture(GL_TEXTURE_2D, vram_texture);
     gl_UseProgram(program);
     gl_Uniform1i(u_op, 0);
+    if (burn_count && u_burn_box >= 0) {
+        gl_Uniform4fv(u_burn_box, 16, &burn_box[0][0]);
+        gl_Uniform2fv(u_burn_par, 16, &burn_par[0][0]);
+    }
     fetch_flushes += flush_fetching;
     glEnable(GL_SCISSOR_TEST);
     glEnable(GL_BLEND);
@@ -3014,6 +3268,7 @@ static void flush_runs(void)
     glDisable(GL_SCISSOR_TEST);
     vertex_count = 0;
     run_count = 0;
+    burn_count = 0;
 }
 
 /* A quad over picture pixels x,y,w,h drawn with the program's op 1 or 2
@@ -3492,7 +3747,7 @@ int GlPicture_Replay(void)
         size_t used = 1;
         switch (op[0]) {
         case OP_PRECISE:
-            used = 2 + (size_t)op[1] * 4;
+            used = 2 + (size_t)op[1] * PGXP_WORDS;
             if (at + used > count) { at = count; break; }
             batch_precise = (const PgxpVertex *)(op + 2);
             batch_precise_count = op[1];
@@ -3827,6 +4082,7 @@ static void delete_names(void)
         gl_DeleteProgram(program);
     }
     if (lean_program) gl_DeleteProgram(lean_program);
+    mesh_delete();
     if (fetch_program) gl_DeleteProgram(fetch_program);
     if (buffer) gl_DeleteBuffers(1, &buffer);
     if (vertex_array && glDeleteVertexArrays_) glDeleteVertexArrays_(1, &vertex_array);
@@ -3862,6 +4118,7 @@ static void forget_names(void)
     int bank;
     on = 0;
     program = buffer = vertex_array = 0;
+    mesh_forget();
     lean_program = 0;
     fetch_program = 0; /* made again with `program` (make_program) */
     flush_fetching = fetch_in_use = 0;

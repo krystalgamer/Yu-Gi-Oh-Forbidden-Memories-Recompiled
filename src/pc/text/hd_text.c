@@ -94,6 +94,7 @@ typedef struct {
     int card;       /* 0 for a free place */
     uint32_t name;  /* a hash of the name it was drawn from */
     unsigned used;  /* when it was last asked for */
+    int w, h;       /* its size in pixels when drawn smaller than the plate's, else 0 */
 } Title;
 static TitleUpload title_uploads[TITLE_UPLOADS];
 static unsigned title_upload_next, title_clock;
@@ -881,8 +882,11 @@ int HdText_Title(int page_x, int page_y, int u, int v, int wanted, int *atlas_u,
     return HdText_TitleCard(page_x, page_y, u, v, wanted, atlas_u, atlas_v, title_u, title_v, NULL);
 }
 
-int HdText_TitleCard(int page_x, int page_y, int u, int v, int wanted, int *atlas_u, int *atlas_v, int *title_u,
-                     int *title_v, int *card)
+/* The place of the title of the plate the primitive at page_x, page_y, u, v
+ * samples, drawn at `pw` x `ph` pixels (0: the plate's own size at the
+ * factor): its pixel in the atlas. */
+static int title_place(int page_x, int page_y, int u, int v, int wanted, int pw, int ph, int *atlas_x, int *atlas_y,
+                       int *title_u, int *title_v, int *card)
 {
     const uint16_t *words = SoftGpu_VramRaw();
     int vx = page_x + (u & 255) / 4, vy = page_y + (v & 255), i, place = -1, oldest = 0;
@@ -910,7 +914,7 @@ int HdText_TitleCard(int page_x, int page_y, int u, int v, int wanted, int *atla
     if (wanted != factor && !make_atlas(wanted)) return 0;
     title_clock++;
     for (i = 0; i < TITLE_PLACES; i++) {
-        if (titles[i].card == upload->card && titles[i].name == hash) place = i;
+        if (titles[i].card == upload->card && titles[i].name == hash && titles[i].w == pw && titles[i].h == ph) place = i;
         if (titles[i].used < titles[oldest].used) oldest = i;
     }
     if (place < 0) {
@@ -919,20 +923,63 @@ int HdText_TitleCard(int page_x, int page_y, int u, int v, int wanted, int *atla
         int y0 = (TITLE_TOP + oldest / TITLES_ACROSS) * CELL * factor, y;
         for (y = 0; y < CELL * factor; y++) memset(atlas + (size_t)(y0 + y) * side + x0, 0, (size_t)CARD_TITLE_WIDTH * factor);
         titles[oldest].card = 0;
-        if (!(*font ? CardArt_TitlePictureIn(font, size, name, factor, atlas + (size_t)y0 * side + x0, side)
-                    : CardArt_TitlePicture(name, factor, atlas + (size_t)y0 * side + x0, side))) return 0;
+        if (!(pw ? (*font ? CardArt_TitleSizedIn(font, size, name, pw, ph, atlas + (size_t)y0 * side + x0, side)
+                          : CardArt_TitleSized(name, pw, ph, atlas + (size_t)y0 * side + x0, side))
+                 : *font ? CardArt_TitlePictureIn(font, size, name, factor, atlas + (size_t)y0 * side + x0, side)
+                         : CardArt_TitlePicture(name, factor, atlas + (size_t)y0 * side + x0, side))) {
+            return 0;
+        }
         if (y0 < first_dirty || last_dirty < first_dirty) first_dirty = y0;
         if (y0 + CELL * factor - 1 > last_dirty) last_dirty = y0 + CELL * factor - 1;
         titles[oldest].card = upload->card;
         titles[oldest].name = hash;
+        titles[oldest].w = pw;
+        titles[oldest].h = ph;
         place = oldest;
     }
     titles[place].used = title_clock;
-    *atlas_u = (place % TITLES_ACROSS) * CARD_TITLE_WIDTH;
-    *atlas_v = (TITLE_TOP + place / TITLES_ACROSS) * CELL;
+    *atlas_x = (place % TITLES_ACROSS) * CARD_TITLE_WIDTH * factor;
+    *atlas_y = (TITLE_TOP + place / TITLES_ACROSS) * CELL * factor;
     *title_u = (upload->x - page_x) * 4;
     *title_v = upload->y - page_y;
     if (card) *card = upload->card;
+    return 1;
+}
+
+int HdText_TitleCard(int page_x, int page_y, int u, int v, int wanted, int *atlas_u, int *atlas_v, int *title_u,
+                     int *title_v, int *card)
+{
+    int x, y;
+    if (!title_place(page_x, page_y, u, v, wanted, 0, 0, &x, &y, title_u, title_v, card)) return 0;
+    *atlas_u = x / factor;
+    *atlas_v = y / factor;
+    return 1;
+}
+
+int HdText_TitleSized(int page_x, int page_y, int u, int v, int wanted, int width, int height, float *atlas_u,
+                      float *atlas_v, float *step_u, float *step_v, int *title_u, int *title_v, int *card)
+{
+    int x, y, rung = 6, rung_width;
+    /* A place holds the plate at the factor: nothing larger is drawn there. */
+    if (wanted < 2 || wanted > MAX_FACTOR || width < 4 || height < 3 || width > CARD_TITLE_WIDTH * wanted ||
+        height > CARD_TITLE_HEIGHT * wanted) {
+        return 0;
+    }
+    /* The name is set at a rung of a ladder (a quarter taller each), the first
+     * at or above the plate's height, and drawn a little smaller than set:
+     * a card that eases its size (a hovered one) would otherwise have the
+     * name set anew every frame, and each size spaces its letters a pixel
+     * differently, so the name wobbles. The fraction the picture is shrunk by
+     * (1 to 1.25) is the shader's to average. */
+    while (rung < height) rung = rung * 5 / 4 + 1;
+    if (rung > CARD_TITLE_HEIGHT * wanted) rung = CARD_TITLE_HEIGHT * wanted;
+    rung_width = (rung * CARD_TITLE_WIDTH + CARD_TITLE_HEIGHT / 2) / CARD_TITLE_HEIGHT;
+    if (rung_width > CARD_TITLE_WIDTH * wanted) rung_width = CARD_TITLE_WIDTH * wanted;
+    if (!title_place(page_x, page_y, u, v, wanted, rung_width, rung, &x, &y, title_u, title_v, card)) return 0;
+    *atlas_u = (float)x / (float)factor;
+    *atlas_v = (float)y / (float)factor;
+    *step_u = (float)rung_width / (float)CARD_TITLE_WIDTH / (float)factor;
+    *step_v = (float)rung / (float)CARD_TITLE_HEIGHT / (float)factor;
     return 1;
 }
 
@@ -1510,6 +1557,16 @@ static void make_labels(void)
     labels[label_count - 1].lettering = CARD_WORDS;
     add_label(0, 960, 256, 496, 248, 249, "DFD", 1, CLEAR, 0, 0, 218, 24, 12, 0, 0, 0, 0, 16, 1);
     labels[label_count - 1].lettering = CARD_WORDS;
+    /* The caption of a Magic, Trap or Equip card, 56 x 16 sprites one over the
+     * other below the DFD word (func_80028B08, kind_label): a Ritual card shows
+     * the Normal Magic one, as the retail game has it. Each is four cells wide
+     * and put on cells nothing else uses: the first columns hold the life-point
+     * panel and the opponent's name, columns 4 to 13 the digit sheets, 14 to 25
+     * the card view's labels, the FIELD box and the terrains, then (rows 0, 1, 2
+     * of the last columns) free cells. */
+    add_label(0, 960, 256, 496, 248, 249, "[Normal Magic Card]", 1, CLEAR, 0, 0, 158, 56, 16, 0, 0, 0, 0, 28, 0);
+    add_label(0, 960, 256, 496, 248, 249, "[Trap Card]", 1, CLEAR, 0, 0, 174, 56, 16, 0, 0, 0, 0, 27, 2);
+    add_label(0, 960, 256, 496, 248, 249, "[Equip Magic Card]", 1, CLEAR, 0, 0, 190, 56, 16, 0, 0, 0, 0, 26, 1);
     for (i = 0; i < 10; i++) {
         add_label(0, 960, 256, 496, 248, 249, digits + i * 2, 1, CLEAR, 0, 16 + i * 6, 0x90, 6, 13, 0, 0, 0, 0, 14 + i, 0);
         labels[label_count - 1].lettering = CARD_DIGITS;
@@ -1848,6 +1905,12 @@ int HdText_FieldWordEnabled(void)
 {
     int active = Fields_Active();
     return active >= 0 && Fields_HasCustomName(active);
+}
+
+int HdText_CardStat(int depth, int page_x, int page_y, int clut_x, int clut_y)
+{
+    /* The big card's ATK and DFD and its digits: the labels set up in make_labels. */
+    return !depth && page_x == 960 && page_y == 256 && clut_x == 496 && clut_y >= 248 && clut_y <= 249;
 }
 
 /* The word a label shows: a terrain label's own word unless the active
