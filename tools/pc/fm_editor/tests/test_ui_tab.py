@@ -216,15 +216,17 @@ class RulesTest(unittest.TestCase):
 
 
 class CardLayoutSwitchTest(unittest.TestCase):
-    """validate.py: a card_layout with no "full_bleed" setting never applies."""
+    """validate.py: a card_layout with no "full_bleed" setting never applies, unless it holds only frame styles."""
 
     def issues(self, project):
         return [i for i in validate.validate(project) if i.where == "settings" and "never applies" in i.message]
 
     def test_warns_without_the_switch(self):
-        p = project({"card_layout": {"frame_styles": {"gold": {"image": "frames/g.png"}}}})
+        p = project({"card_layout": {"stars": {"x": 1}, "frame_styles": {"gold": {"image": "frames/g.png"}}}})
         self.assertEqual(len(self.issues(p)), 1)
         self.assertEqual(self.issues(p)[0].level, "warning")
+        # Frame styles alone are always on, for the cards that name them (card_layout.c).
+        self.assertEqual(self.issues(project({"card_layout": {"frame_styles": {"gold": {}}}})), [])
 
     def test_quiet_with_it_or_without_a_layout(self):
         p = project({"card_layout": {"frame_styles": {"gold": {}}}})

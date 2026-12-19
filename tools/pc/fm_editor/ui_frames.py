@@ -15,11 +15,13 @@ import shutil
 import struct
 import subprocess
 
-from . import art, card_icons, card_text, compat, file_dialogs, manifest, packs, pngio, ttf, ui_assets
+from . import art, card_icons, card_text, compat, file_dialogs, images, manifest, packs, pngio, ttf, ui_assets
 from .ui_tab import (FRAME_IMAGE_DIR, GAME_H, GAME_W, ColorButton, ElementList, StageView, as_int, ensure, image_bytes, import_image,
                      mod_image, section, set_member, sized)
 from .widgets import CardField, px
 from .gamedata import TYPE_NAMES
+from .model import replaced
+from . import text_presets
 
 CARD_W, CARD_H = 140, 196
 HAND_COORD_LIMIT = 128
@@ -74,7 +76,8 @@ HAND_PARTS = (
 )
 SPECS.update({item[0]: item for item in HAND_PARTS})
 DIRECT_ASSETS = {"frame", "back", "hand", "field", "field_back", "library"}
-IMAGE_PARTS = {"digits", "atk_label", "dfd_label", "magic_label", "trap_label", "ritual_label", "equip_label"}
+IMAGE_PARTS = {"digits", "atk_label", "dfd_label", "magic_label", "trap_label", "ritual_label", "equip_label",
+               "stars"}                 # (a picture of the level star: a variant's own design only, see fill_form)
 MOVABLE = {"title", "art", "stars", "attribute", "spell_icon", "atk", "def", "atk_label", "dfd_label",
            "magic_label", "trap_label", "ritual_label", "equip_label", "hand_art", "hand_atk", "hand_def",
            "hand_atk_label", "hand_dfd_label"}
@@ -105,6 +108,35 @@ def rgb_tint(value: int):
     if value is None or value == WHITE:
         return None
     return {channel: round((value >> shift & 255) * TINT_FULL / 255) for channel, shift in zip("rgb", (16, 8, 0))}
+# What a tint needs to show: the game draws its own numbers by subtraction (they only darken, whatever the tint), so a
+# colored number or word is drawn from a white picture, the editor's own (text_presets.py), put in when one is colored.
+SHAPE_GAME, SHAPE_OWN = "The game's", "My own picture"
+# Where the game puts these on its own frame (a card with game_frame keeps it, and draws the name, the words and the
+# numbers itself, there, unless they are given): x, y, width, height. The numbers are a stat box's centre.
+GAME_FRAME_DEFAULTS = {"title": (12, 14, 96, 14), "atk": (109, 163, 6, 13), "def": (109, 177, 6, 13),
+                       "atk_label": (72, 157, 24, 12), "dfd_label": (72, 171, 24, 12)}
+TEXT_ASSETS = {"atk": "digits", "def": "digits", "atk_label": "atk_label", "dfd_label": "dfd_label"}
+NEUTRAL_TINT = 0x808080
+
+
+def tint_value(color) -> int:
+    """A part's "color" ({"r", "g", "b"}) as 0xRRGGBB; neutral where it has none."""
+    if not isinstance(color, dict):
+        return NEUTRAL_TINT
+    channels = [as_int(color.get(name), 0x80) for name in ("r", "g", "b")]
+    return (max(0, min(255, channels[0])) << 16) | (max(0, min(255, channels[1])) << 8) | max(0, min(255, channels[2]))
+
+
+def tinted(image, value):
+    """`image` as the game draws it with a tint (card_layout.c's "color"): each channel times value/128, to 255."""
+    if image is None or value == NEUTRAL_TINT:
+        return image
+    factors = ((value >> 16) & 255, (value >> 8) & 255, value & 255)
+    out = bytearray(image.rgba)
+    for at in range(0, len(out), 4):
+        for c in range(3):
+            out[at + c] = min(255, out[at + c] * factors[c] // 128)
+    return pngio.Image(image.width, image.height, bytes(out))
 
 
 CAPTION_KEYS = ("magic_label", "trap_label", "ritual_label", "equip_label")
@@ -298,6 +330,25 @@ def digit_cell(strip, digit, dim=False):
 _hand_sheets = {}
 
 
+def stat_sprite(wa, part):
+    """The game's own ATK or DFD word ("atk_label", "dfd_label": 24 x 12) or digit (0 to 9: 6 x 13) of its card, from the
+    duel page (960, 256) at 4 bits through palette row 249, which is dark on the gold plaque (the game draws them
+    with the plaque's colour taken away from them, so they cannot be colored); None without the disc."""
+    cell = {"atk_label": (0, 206, 24, 12), "dfd_label": (0, 218, 24, 12)}.get(part)
+    if cell is None and isinstance(part, int) and 0 <= part <= 9:
+        cell = (16 + part * 6, 144, 6, 13)
+    if not wa or cell is None:
+        return None
+    key = id(wa)
+    sheet = _hand_sheets.get(key)
+    if sheet is None:
+        sheet = _hand_sheets[key] = ui_assets.DuelArt(wa)
+    if not sheet.ok:
+        return None
+    u, v, width, height = cell
+    return sheet._cached(("stat", part), lambda: sheet.vram.sprite(960, 256, 4, 496, 249, u, v, width, height))
+
+
 def hand_sprite(wa, u, v, width=8, height=8):
     if not wa:
         return None
@@ -318,9 +369,41 @@ def hand_sprite(wa, u, v, width=8, height=8):
                          lambda: sheet.vram.sprite(896, 256, 8, 256, 241, u, v, width, height))
 
 
+def duel_cell(wa, u, v, frame: int = 0):
+    """One 52 x 60 cell of the duel page (896, 256) at (`u`, `v`), in the colour of FRAME_NAMES index `frame`: palette
+    row 241 + the frame's colour."""
+    if not wa or not 0 <= frame < 6:
+        return None
+    key = id(wa)
+    sheet = _hand_sheets.get(key)
+    if sheet is None:
+        sheet = _hand_sheets[key] = ui_assets.DuelArt(wa)
+    if not sheet.ok:
+        return None
+    return sheet._cached(("duel-cell", u, v, frame),
+                         lambda: sheet.vram.sprite(896, 256, 8, 256, 241 + frame, u, v, 52, 60))
+
+
+def hand_frame(wa, frame: int = 0):
+    """The game's own 52 x 60 card of the duel hand, in the colour of FRAME_NAMES index `frame`: the duel page's sprite at
+    (0, 128) (duel_card_frame_draw.c: the face-up card, palette row 241 + the frame's colour)."""
+    return duel_cell(wa, 0, 128, frame)
+
+
+def field_frame(wa, frame: int = 0, monster: bool = True, face_down: bool = False):
+    """The game's own 52 x 60 card on the field: face down at (56, 128) (the same for every kind), face up at (0, 192)
+    for a monster and (56, 192) for any other card (a monster's keeps room for its ATK and DEF)."""
+    return duel_cell(wa, 56, 128, frame) if face_down else duel_cell(wa, 0 if monster else 56, 192, frame)
+
+
 class FramesPage(ttk.Frame):
-    def __init__(self, master, tab):
+    """`locked` ({"style": name, "card": id}) pins the page to one style and one card, for a window of
+    its own that designs a single card (the Variants tab): the list of styles and the ways of applying
+    one to many cards are not shown, and no style becomes the layout's default."""
+
+    def __init__(self, master, tab, locked=None):
         super().__init__(master)
+        self.locked = locked
         self.tab, self.chosen, self.loading = tab, "frame", False
         self.list_chosen, self.preview_template = "frame", "main"
         self.style_name = tk.StringVar(value="custom")
@@ -331,7 +414,7 @@ class FramesPage(ttk.Frame):
         # use page_layout(), whose one right column is too cramped here.
         self.columnconfigure(1, weight=1)
         self.rowconfigure(0, weight=1)
-        left = ttk.LabelFrame(self, text="Frame styles", padding=6)
+        left = self.left = ttk.LabelFrame(self, text="Frame styles", padding=6)
         left.grid(row=0, column=0, sticky="nsw")
         # Unlike the other UI previews, a frame is itself a portrait card,
         # not the full 320x240 viewer screen.  Giving StageView this exact
@@ -457,8 +540,44 @@ class FramesPage(ttk.Frame):
         self.hide.grid(row=8, column=1, sticky="w", pady=(6, 0))
         self.restore = ttk.Button(form, text="Back to the game's", command=self.reset)
         self.restore.grid(row=9, column=1, sticky="w", pady=(10, 0))
+        # The look of the level star, in a variant's own design: the game's, or a shape (a picture the tint colors).
+        ttk.Label(form, text="Star shape").grid(row=10, column=0, sticky="w", padx=(0, 8), pady=(6, 2))
+        self.shape_label = form.grid_slaves(row=10, column=0)[0]
+        self.shape = tk.StringVar()
+        self.shapes = ttk.Combobox(form, textvariable=self.shape, state="readonly", width=16,
+                                   values=[SHAPE_GAME] + [label for _, label in text_presets.SHAPES] + [SHAPE_OWN])
+        self.shapes.grid(row=10, column=1, sticky="w", pady=(6, 2))
+        self.shapes.bind("<<ComboboxSelected>>", lambda e: self.shape_chosen())
         self.note = ttk.Label(self.side, style="Hint.TLabel", wraplength=px(self, 440), justify="left")
         self.note.grid(row=5, column=0, sticky="w", pady=(8, 0))
+        if locked is not None:
+            self.lock(locked["style"], locked["card"], fill=False)
+
+    def lock(self, style_name, card, fill=True):
+        """Pin the page to one style and one card (again, for another card, while the page is kept): the
+        list of styles and the ways of applying one to many cards are not shown, and no style becomes
+        the layout's default."""
+        self.locked = {"style": style_name, "card": card}
+        self.left.grid_remove()
+        self.revert_page.pack_forget()
+        self.style_name.set(style_name)
+        self.card.set(card)
+        self.card.entry.configure(state="disabled")
+        if not getattr(self, "tools_wrapped", False):
+            # The preview's switches (front and back, the kind of card) are one row, which a card column this
+            # narrow cuts off: two rows, the kinds under the face.
+            self.tools_wrapped = True
+            items = self.view.tools.pack_slaves()
+            for widget in items: widget.pack_forget()
+            row = column = 0
+            for widget in items:
+                if isinstance(widget, ttk.Separator):
+                    row, column = 1, 0
+                    continue
+                widget.grid(row=row, column=column, padx=(0, 4), sticky="w")
+                column += 1
+        self.reset_choice()
+        if fill: self.fill()
 
     @property
     def project(self): return self.tab.project
@@ -496,7 +615,7 @@ class FramesPage(ttk.Frame):
             value = styles.setdefault(self.style_name.get(), {"hand_color": "gold"})
             # A first style should be usable immediately.  More styles can
             # still be assigned per card/type in the Cards tab or mod.json.
-            if made and len(styles) == 1:
+            if made and len(styles) == 1 and self.locked is None:
                 ensure(self.project, "card_layout").setdefault("default_style", self.style_name.get())
                 self.declare_switch()       # a layout's first style, made now
             return value
@@ -527,6 +646,8 @@ class FramesPage(ttk.Frame):
 
     def set_asset(self, key, image):
         path = SPECS[key][2]
+        old = self.asset(key)
+        if old and old != image and self.project is not None: replaced(self.project, old)
         if key in DIRECT_ASSETS: set_member(self.style(True), path[0], image)
         elif key in IMAGE_PARTS:
             part = self.part(key, True)
@@ -546,10 +667,15 @@ class FramesPage(ttk.Frame):
                 part.setdefault("x", x); part.setdefault("y", y)
                 part.setdefault("width", w); part.setdefault("height", h)
 
+    def variant_designs(self):
+        """The styles that are one variant's own design: made and edited in the Variants tab, not listed here."""
+        from . import variants
+        return {variants.design_name(added.key) for added in self.project.added.values()}
+
     def fill(self):
         if self.project is None: return
         styles = self.styles_dict()
-        names = list(styles) or ["custom"]
+        names = [name for name in styles if self.locked is not None or name not in self.variant_designs()] or ["custom"]
         if self.style_name.get() not in names: self.style_name.set(names[0])
         self.style_list.delete(0, "end")
         for name in names:
@@ -575,8 +701,27 @@ class FramesPage(ttk.Frame):
             rows.append((iid, group, label, (), changed, ()))
         self.list.fill(rows, self.list_chosen)
 
+    def defaults(self, key):
+        """(x, y, width, height) of `key` when the style leaves it out: the game's on a card that keeps its frame."""
+        if self.locked is not None and key in GAME_FRAME_DEFAULTS:
+            from . import variants
+            if variants.has_game_frame(self.project, self.style_name.get()): return GAME_FRAME_DEFAULTS[key]
+        return SPECS[key][3]
+
+
+    def keeps_game_frame(self):
+        """Whether the style leaves the game's frame (and so the game's own name, words and numbers, in its places)
+        as it is. A variant's design says so with game_frame; a style of the UI tab, by having no frame picture and
+        not being a full-bleed one that does not ask for the game's frame."""
+        style = self.style()
+        if self.locked is not None:
+            from . import variants
+            return variants.has_game_frame(self.project, self.style_name.get())
+        return not style.get("image") and (style.get("full_bleed") is not True or style.get("game_frame") is True)
+
     def rect(self, key):
-        _, _, _, defaults, _, resize = SPECS[key]
+        _, _, _, _, _, resize = SPECS[key]
+        defaults = self.defaults(key)
         part = self.part(key)
         if key in ("frame", "back"):
             part = self.style()
@@ -621,8 +766,42 @@ class FramesPage(ttk.Frame):
             return self.part("digits", create)
         return self.style(create) if key in ("frame", "back") else self.part(key, create)
 
+    def kind_frame(self):
+        """The FRAME_NAMES index of the card kind the large preview shows."""
+        return {"monster": 0, "magic": 1, "equip": 1, "ritual": 3, "trap": 2}.get(self.preview_kind.get(), 0)
+
+    def game_frame(self):
+        """The game's own frame, behind a style that has no frame picture of its own (the game draws it for a style
+        with no image and no full_bleed); None otherwise."""
+        wa = getattr(getattr(self.tab.app, "files", None), "wa", None)
+        style = self.style()
+        if wa is None or style.get("image"): return None
+        if style.get("full_bleed") is True and style.get("game_frame") is not True: return None
+        return card_icons.card_frame(wa, self.kind_frame(), self.preview_kind.get() == "monster")
+
+    def game_back(self):
+        """The game's own card back, for a style with no back picture of its own."""
+        wa = getattr(getattr(self.tab.app, "files", None), "wa", None)
+        if wa is None or self.asset("back"): return None
+        return card_icons.card_back(wa, self.kind_frame())
+
+    def game_small(self, key):
+        """The game's own picture of a small target (the hand's card, the field's two, the Library's icon) for a
+        style with no picture of its own; None with one. The hand and the field are in the colour of the card
+        chosen for the preview, and the Library's icon in its kind's."""
+        wa = getattr(getattr(self.tab.app, "files", None), "wa", None)
+        if wa is None or self.asset(key): return None
+        card = self.project.cards.get(self.preview_card_id()) if self.project is not None else None
+        frame = card.shown_frame() if card else 0
+        if key == "hand": return hand_frame(wa, frame)
+        if key == "library": return card_icons.library_icon(wa, frame)
+        if key in ("field", "field_back"):
+            return field_frame(wa, frame, card is None or card.is_monster(), key == "field_back")
+        return None
+
     def paint_picture(self, stage, key, x, y, w, h):
         image = mod_image(self.project, self.asset(key))
+        if image and key in TINTED: image = tinted(image, tint_value(self.part(key).get("color")))
         if image: stage.picture(key, image, x, y, drag=key in MOVABLE, box=(x, y, w, h), high_quality=True)
         else: stage.rectangle(key, x, y, w, h, fill="#35415b", outline="#9da9bf", drag=key in MOVABLE)
 
@@ -644,23 +823,27 @@ class FramesPage(ttk.Frame):
         """
         stage = self.stage
         stage.clear(); stage.rectangle(None, 0, 0, CARD_W, CARD_H, fill="#06080d")
-        if kind == "library":
-            key, w, h = "library", 24, 32
-            self.paint_picture(stage, key, (CARD_W - w) // 2, (CARD_H - h) // 2, w, h)
-            stage.outline(self.list_chosen)
-            return
-        if kind == "field":
-            key, w, h = ("field_back", 52, 60) if self.list_chosen == "field_back" else ("field", 52, 60)
-            self.paint_picture(stage, key, (CARD_W - w) // 2, (CARD_H - h) // 2, w, h)
+        if kind in ("library", "field"):
+            key, w, h = ("library", 24, 32) if kind == "library" else (
+                ("field_back", 52, 60) if self.list_chosen == "field_back" else ("field", 52, 60))
+            default = self.game_small(key)
+            if default: stage.picture(key, default, (CARD_W - w) // 2, (CARD_H - h) // 2, box=((CARD_W - w) // 2,
+                                      (CARD_H - h) // 2, w, h), high_quality=True)
+            else: self.paint_picture(stage, key, (CARD_W - w) // 2, (CARD_H - h) // 2, w, h)
             stage.outline(self.list_chosen)
             return
 
         # Duel hand: its style image is one 52x60 flat sprite.  Its artwork
         # and markers then use the style's independent hand placements.
         x, y, w, h = (CARD_W - 52) // 2, (CARD_H - 60) // 2, 52, 60
-        self.paint_picture(stage, "hand", x, y, w, h)
         wa = getattr(getattr(self.tab.app, "files", None), "wa", None)
+        # A card with no hand picture of its own is drawn on the game's: shown, to place the rest on it.
+        game_hand = self.game_small("hand")
+        if game_hand: stage.picture("hand", game_hand, x, y, box=(x, y, w, h), high_quality=True)
+        else: self.paint_picture(stage, "hand", x, y, w, h)
         retail_art = art.in_game(self.project, wa, self.preview_card_id(), "art") if wa else None
+        if wa and self.locked is not None:          # a card's own: the small picture the game draws there
+            retail_art = art.in_game(self.project, wa, self.preview_card_id(), "thumbnail") or retail_art
         try:
             font = card_text.RetailFont(wa) if wa else None
         except ValueError:
@@ -717,7 +900,9 @@ class FramesPage(ttk.Frame):
         stage = self.stage; stage.clear(); stage.rectangle(None, 0, 0, CARD_W, CARD_H, fill="#06080d")
         frame = "frame" if self.face.get() else "back"
         fx, fy, fw, fh = self.rect(frame)
-        self.paint_picture(stage, frame, fx, fy, fw, fh)
+        game_frame = (self.game_frame() if not self.asset("frame") else None) if frame == "frame" else self.game_back()
+        if game_frame: stage.picture(frame, game_frame, fx, fy, box=(fx, fy, fw, fh), high_quality=True)
+        else: self.paint_picture(stage, frame, fx, fy, fw, fh)
         if not self.face.get(): stage.outline(self.chosen); return
         preview_kind = self.preview_kind.get()
         monster = preview_kind == "monster"
@@ -753,6 +938,7 @@ class FramesPage(ttk.Frame):
         for key, color, text in parts:
             part = self.part(key)
             if key in ("title", "atk", "def") and tint_rgb(part) != WHITE: color = f"#{tint_rgb(part):06x}"
+            tint = tint_value(part.get("color")) if key in TINTED else NEUTRAL_TINT
             x, y, w, h = self.rect(key)
             digit_w, digit_h = w, h
             if key in ("atk", "def"):
@@ -788,13 +974,21 @@ class FramesPage(ttk.Frame):
                 self.paint_picture(stage, key, x, y, w, h)
             elif key == "art" and retail_art: stage.picture(key, retail_art, x, y, box=(x, y, w, h), high_quality=True)
             elif key == "art": stage.rectangle(key, x, y, w, h, fill=color, outline="#b9c7da", drag=True)
+            elif key == "stars" and self.asset("stars") and mod_image(self.project, self.asset("stars")):
+                shape = tinted(mod_image(self.project, self.asset("stars")), tint)
+                star_w, star_h = as_int(part.get("width"), 9), as_int(part.get("height"), 9)
+                star_step = as_int(part.get("step"), star_w)
+                for n in range(12):
+                    stage.picture((key, n), shape, x - n * star_step, y, drag=False,
+                                  box=(x - n * star_step, y, star_w, star_h), high_quality=True)
+                stage.boxes[key] = (x - 11 * star_step, y, 11 * star_step + star_w, star_h); stage.draggable.add(key)
             elif key == "stars" and star_icon:
                 for n in range(12):
-                    stage.picture((key, n), star_icon, x - n * 9, y, drag=False,
+                    stage.picture((key, n), tinted(star_icon, tint), x - n * 9, y, drag=False,
                                   box=(x - n * 9, y, 9, 9), high_quality=True)
                 stage.boxes[key] = (x - 99, y, 108, 9); stage.draggable.add(key)
             elif key in ("attribute", "spell_icon") and attr_icon:
-                stage.picture(key, attr_icon, x, y, box=(x, y, w, h), high_quality=True)
+                stage.picture(key, tinted(attr_icon, tint), x, y, box=(x, y, w, h), high_quality=True)
             elif key in CAPTION_KEYS and retail_caption:
                 # No style image means the game keeps its own compact
                 # caption sprite.  Showing that exact asset matters here:
@@ -804,13 +998,23 @@ class FramesPage(ttk.Frame):
             elif key in ("atk", "def") and digits_image:
                 step = as_int(self.part("digits").get("step"), digit_w)
                 for n, char in enumerate(text):
-                    image = digit_cell(digits_image, int(char))
+                    image = tinted(digit_cell(digits_image, int(char)), tint)
                     if image:
                         dx = x + n * step
                         stage.picture((key, n), image, dx, y, drag=False,
                                       box=(dx, y, digit_w, digit_h), high_quality=True)
                 stage.boxes[key] = (x, y, w, h)
                 stage.draggable.add(key)
+            elif key in ("atk", "def") and stat_sprite(wa, int(text[0])):
+                # The game's own digits (6 wide, 13 high), where the style has no strip of its own.
+                step = as_int(self.part("digits").get("step"), digit_w)
+                for n, char in enumerate(text):
+                    stage.picture((key, n), stat_sprite(wa, int(char)), x + n * step, y, drag=False,
+                                  box=(x + n * step, y, digit_w, digit_h), high_quality=True)
+                stage.boxes[key] = (x, y, w, h)
+                stage.draggable.add(key)
+            elif key in ("atk_label", "dfd_label") and stat_sprite(wa, key):
+                stage.picture(key, stat_sprite(wa, key), x, y, box=(x, y, w, h), high_quality=True)
             elif key == "title":
                 picture = title_plate_picture(text, w, h, color, self.own_face(), self.font_size())
                 if picture:
@@ -861,11 +1065,12 @@ class FramesPage(ttk.Frame):
             y = max(-HAND_COORD_LIMIT, min(HAND_COORD_LIMIT, y + dy))
         else:
             x, y = x + dx, y + dy
-        # A label's omitted places are the game's (0, 0), not the editor's
-        # start places: write it always, or a move back there would be lost.
+        # A label's omitted places are the game's (0, 0), not the editor's start places: write it always,
+        # or a move back there would be lost.
+        default = self.defaults(key)
         keep = key in LABEL_KEYS
-        set_member(part, "x", x, None if keep else SPECS[key][3][0])
-        set_member(part, "y", y, None if keep else SPECS[key][3][1])
+        set_member(part, "x", x, None if keep else default[0])
+        set_member(part, "y", y, None if keep else default[1])
         self.done()
 
     def dragging(self, key, dx, dy):
@@ -875,9 +1080,10 @@ class FramesPage(ttk.Frame):
     def wheel(self, key, step):
         if key not in SPECS or not SPECS[key][5] or self.fixed_caption(key): return
         part = self.size_part(key, True)
-        _, _, w, h = self.rect(key); default = SPECS[key][3]
+        _, _, w, h = self.rect(key); default = self.defaults(key)
         width_max = HAND_SIZE_LIMIT if key.startswith("hand_") else 140
         height_max = HAND_SIZE_LIMIT if key.startswith("hand_") else 196
+        if key == "art" and self.locked is not None: width_max, height_max = 420, 590
         set_member(part, "width", max(1, min(width_max, w + step * 4)), default[2])
         set_member(part, "height", max(1, min(height_max, h + step * 4)), default[3]); self.done()
 
@@ -921,11 +1127,26 @@ class FramesPage(ttk.Frame):
         self.hidden.set(self.part(key).get("hide") is True)
         self.hide.state(["!disabled"] if spec[4] else ["disabled"])
         image = self.asset(key); self.image_name.configure(text=image or "the game's artwork")
-        editable_image = key in DIRECT_ASSETS or key in IMAGE_PARTS
+        editable_image = key in DIRECT_ASSETS or (key in IMAGE_PARTS and (key != "stars" or self.locked is not None))
+        hand_art = key == "hand_art" and self.hand_picture_of_card() is not None
+        if hand_art:
+            # The card's small picture: its own, or made from the card's picture when it has none of its own.
+            own = (self.hand_picture_of_card(), "thumbnail") in art.state(self.project).images
+            image = "the card's small picture" if own else None
+            self.image_name.configure(text=image or "made from the card's picture")
+            editable_image = True
+        for widget in (self.shape_label, self.shapes):
+            (widget.grid if key == "stars" and self.locked is not None else widget.grid_remove)()
+        if key == "stars": self.shape.set(self.shape_of(image))
         self.choose.state(["!disabled"] if editable_image else ["disabled"])
         self.remove.state(["!disabled"] if image and editable_image else ["disabled"])
         self.restore.state(["!disabled"])
-        self.note.configure(text="Assets are saved in frames/. The first style becomes the layout's default and declares the mod's “full_bleed” setting, on by default (Mod info): untick it in the Mods window to see the game's own frame. The front preview is a game-scale card viewer; hand, field and Library assets are selectable here but belong to their own game screens.")
+        if self.locked is not None:
+            self.note.configure(text="This card's own design. Pictures are saved in frames/. The front preview is a "
+                                     "game-scale card viewer; hand, field and Library pictures belong to their own "
+                                     "game screens.")
+        else:
+            self.note.configure(text="Assets are saved in frames/. The first style becomes the layout's default and declares the mod's “full_bleed” setting, on by default (Mod info): untick it in the Mods window to see the game's own frame. The front preview is a game-scale card viewer; hand, field and Library assets are selectable here but belong to their own game screens.")
         self.loading = False
 
     def typed(self, name):
@@ -937,7 +1158,7 @@ class FramesPage(ttk.Frame):
         if name in ("width", "height") and not spec[5]: return
         part = self.size_part(key, True) if name in ("width", "height") else \
             (self.style(True) if key in ("frame", "back") else self.part(key, True))
-        default = {"x": spec[3][0], "y": spec[3][1], "width": spec[3][2], "height": spec[3][3]}[name]
+        default = dict(zip(("x", "y", "width", "height"), self.defaults(key)))[name]
         if key in LABEL_KEYS and name in ("x", "y"): default = None   # the game's own is 0: write it always
         if key.startswith("hand_"):
             minimum = -HAND_COORD_LIMIT if name in ("x", "y") else 1
@@ -945,14 +1166,47 @@ class FramesPage(ttk.Frame):
         else:
             minimum = -320
             limit = 140 if name == "width" else 196 if name == "height" else 320
+            if key == "art" and self.locked is not None:      # a full art card's picture runs past the card
+                limit = 420 if name == "width" else 590 if name == "height" else 320
         set_member(part, name, max(minimum, min(limit, value)), default); self.done()
 
+    def hand_picture_of_card(self):
+        """The card whose small picture the hand's Artwork is, when this page designs one card (the Variants tab)."""
+        cid = self.card.get() if self.locked is not None else None
+        return cid if cid in getattr(self.project, "added", {}) else None
+
+    def choose_hand_art(self):
+        """The hand's Artwork: its own picture, the card's small one (the game draws it into the box), kept whole and
+        see-through where it is clear; the card's picture is not changed."""
+        cid = self.hand_picture_of_card()
+        if cid is None: return
+        path = file_dialogs.askopenfilename(parent=self, title="A small picture for the hand",
+                                            filetypes=images.filetypes())
+        if not path: return
+        try:
+            image = images.read(path)
+            art.set_image(self.project, cid, "thumbnail", image, whole=True)
+        except (OSError, pngio.PngError, ValueError) as problem:
+            messagebox.showerror("FM Editor", f"Could not use {path}: {problem}", parent=self)
+            return
+        extra = self.project.added[cid].extra
+        if not image.opaque(): extra["art_transparent"] = True
+        self.done()
+
+    def remove_hand_art(self):
+        cid = self.hand_picture_of_card()
+        if cid is not None and (cid, "thumbnail") in art.state(self.project).images:
+            art.revert(self.project, cid, "thumbnail")
+            self.done()
+
     def choose_image(self):
+        if self.chosen == "hand_art" and self.hand_picture_of_card() is not None: return self.choose_hand_art()
         if self.chosen not in DIRECT_ASSETS | IMAGE_PARTS: return
         image = import_image(self, self.project, f"{self.style_name.get()}-{self.chosen}", FRAME_IMAGE_DIR)
         if image: self.set_asset(self.chosen, image); self.done()
 
     def remove_image(self):
+        if self.chosen == "hand_art" and self.hand_picture_of_card() is not None: return self.remove_hand_art()
         if self.chosen in DIRECT_ASSETS | IMAGE_PARTS:
             self.set_asset(self.chosen, None); self.done()
 
@@ -1007,7 +1261,55 @@ class FramesPage(ttk.Frame):
 
     def set_color(self, value):
         if self.loading or self.project is None or self.chosen not in TINTED: return
-        set_member(self.part(self.chosen, True), "color", rgb_tint(value), None); self.done()
+        color = rgb_tint(value)
+        set_member(self.part(self.chosen, True), "color", color, None)
+        if color is not None: self.text_asset(self.chosen)
+        self.done()
+
+    def shape_of(self, image):
+        """The text of the Star shape box for the star picture `image` (a file name or None)."""
+        if not image: return SHAPE_GAME
+        data = image_bytes(self.project, image)
+        for name, label in text_presets.SHAPES:
+            if data == text_presets.star(name): return label
+        return SHAPE_OWN
+
+    def shape_chosen(self):
+        """A level star's shape: the game's own, or the editor's picture of a shape (the tint colors it)."""
+        if self.loading or self.project is None or self.chosen != "stars": return
+        text = self.shape.get()
+        if text == SHAPE_OWN:
+            self.choose_image(); self.fill_form(); return
+        if text == SHAPE_GAME:
+            self.set_asset("stars", None)
+        else:
+            name = next(n for n, label in text_presets.SHAPES if label == text)
+            file = f"{FRAME_IMAGE_DIR}/{self.style_name.get()}-stars.png"
+            self.project.files[file] = text_presets.star(name)
+            self.set_asset("stars", file)
+        self.done()
+
+    def text_asset(self, key):
+        """Give a number or a word that is being colored the editor's white picture to color, when the style has
+        no picture of its own for it (the game's own numbers cannot be colored; a picture takes any color)."""
+        target = TEXT_ASSETS.get(key)
+        if target is None or self.asset(target): return
+        data = {"digits": text_presets.digits(), "atk_label": text_presets.label(False),
+                "dfd_label": text_presets.label(True)}[target]
+        name = f"{FRAME_IMAGE_DIR}/{self.style_name.get()}-{target}.png"
+        # A word's place is where the preview shows it now, before its picture is there: the game's own caption's.
+        place = self.rect(target) if target.endswith("label") else None
+        self.project.files[name] = data
+        self.set_asset(target, name)
+        if target == "digits" and self.defaults(key) is not SPECS[key][3]:
+            digits = self.part("digits", True)                     # the game's digits are 6 by 13, 6 apart
+            for member, value in zip(("width", "height", "step"), (6, 13, 6)): digits.setdefault(member, value)
+        if target.endswith("label"):
+            # A label's place is its own in the game (0, 0 and 16x8 left out): write the preview's.
+            x, y, w, h = place
+            part = self.part(target, True)
+            # (set_asset gave it the editor's start places: the game's own caption's place is where it goes.)
+            for member, value in (("x", x), ("y", y), ("width", w), ("height", h)): part[member] = value
 
     def reset(self):
         key = self.chosen; path = SPECS[key][2]

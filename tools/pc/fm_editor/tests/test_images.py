@@ -264,7 +264,8 @@ class ImportDialogsTest(unittest.TestCase):
 
     # The tabs that take a picture from the user.
     PICTURES = {"art_tab.py", "map_tab.py", "packs_tab.py", "duelists_tab.py", "guardian_stars_tab.py",
-                "bust_view.py", "tower_tab.py", "ui_tab.py", "ui_board.py"}
+                "bust_view.py", "tower_tab.py", "ui_tab.py", "ui_board.py",
+                "ui_frames.py", "variants_tab.py"}
 
     def source(self):
         return {path.name: path.read_text(encoding="utf-8", errors="replace")
@@ -288,7 +289,7 @@ class ImportDialogsTest(unittest.TestCase):
             for line, call in open_calls(text):
                 if "images.filetypes()" in call:
                     seen.add(name)
-                elif name in self.PICTURES:
+                elif name in self.PICTURES and '("Fonts"' not in call:    # (the name's font)
                     self.fail(f"{name}:{line}: a picture dialog without images.filetypes()")
         self.assertEqual(seen, self.PICTURES)
 
