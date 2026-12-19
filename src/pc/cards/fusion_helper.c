@@ -81,9 +81,16 @@ static void bonuses(int equipment, int monster, int modifier, int defense_modifi
     *defense = guard;
 }
 
+/* The rules as the duel has them, for fusion.h's planner. */
+static const FusionRules rules = {card, CardRules_Fusion, CardRules_Equip, NULL, bonuses};
+
+int FusionHelper_Step(const FusionCard *first, const FusionCard *second, FusionCard *out)
+{
+    return Fusion_Step(&rules, *first, *second, out);
+}
+
 static void update(void)
 {
-    static const FusionRules rules = {card, CardRules_Fusion, CardRules_Equip, NULL, bonuses};
     FusionCard hand[FUSION_HAND] = {{0}};
     int prefix[FUSION_HAND] = {-1, -1, -1, -1, -1};
     int slot, picked = 0, count = 0, side = gDuel_bActiveSide;

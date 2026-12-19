@@ -37,6 +37,8 @@
 #include <stdlib.h>
 #include <string.h>
 
+void AttackAnim_SetLifeHud(int side, int x, int y, int placed);   /* a seam: duel_seams.c */
+
 extern unsigned char gMain_bActiveModeState;
 
 /* The panel (Duel_InitScene): its sprite's halves are rows 0-19, the
@@ -53,6 +55,7 @@ enum { BANK = 14, SHELF_X = 256, PAGE_WORDS = 64, BAND = 256, CLUT_ROW = 480, CL
        MAX_W = (SOFT_GPU_WIDTH - SHELF_X) * 2, MAX_H = BAND, SIZES = 4 };
 
 DisplayObjectCapture *DisplayObject_Capture = NULL;
+int DisplayObject_CaptureProjected = 0;
 
 static int prepared, wide;
 static const UiConfig *config;
@@ -628,6 +631,7 @@ int DuelUi_DrawDigits(int side, DisplayObject *panel, void *digit_sprite, int va
     /* Each digit by the screen's rule where it is drawn (draw_piece): off
      * it with its half on a slide away. */
     make_place(which, x + PANEL_W / 2, y + half * HALF_H + HALF_H / 2, &place);
+    if (count > 2) AttackAnim_SetLifeHud(side ? 1 : 0, x + PANEL_W / 2, y + half * HALF_H + HALF_H / 2, 1);   /* where a mod's damage number goes (the deck count's two digits are not it) */
     place.tint = e->digits;
     Text_EncodeDecimalDigits(value, count, temp);
     for (i = count - 1; i >= 0; i--) {

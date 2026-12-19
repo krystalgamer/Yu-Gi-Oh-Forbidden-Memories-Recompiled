@@ -728,7 +728,7 @@ static void host_text_capture(const MemoriesModHost *host, int on)
     } else {
         return; /* another mod has it */
     }
-    if (text_capture_fn) text_capture_fn(on != 0);
+    if (text_capture_fn) text_capture_fn(on >= 2 ? 2 : on != 0);
 }
 static int host_text_key(const MemoriesModHost *host)
 {

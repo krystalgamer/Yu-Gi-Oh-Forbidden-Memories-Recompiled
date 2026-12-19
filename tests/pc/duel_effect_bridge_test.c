@@ -12,6 +12,7 @@ unsigned Memories_PresentedFrames(void){return 0;}
 int Log_Wanted(LogChannel c){(void)c;return 0;}
 void Log_Printf(LogChannel c,const char*f,...){(void)c;(void)f;}
 int RetailImage_Verified(RetailImageId id){assert(id==RETAIL_IMAGE_DUEL_EFFECTS);return 1;}
+int FusionAnim_Effect(void){return 0;}
 int Stars_EffectCell(int s,int*t,int*u,int*v,int*c){(void)s;(void)t;(void)u;(void)v;(void)c;return 0;}
 int Memories_MipsTry(unsigned a,const unsigned*b,unsigned n,unsigned*r){(void)a;(void)b;(void)n;(void)r;abort();}
 void duel_effects__DuelEffect_DispatchRequest(int id,int phase,void*buffer,DuelEffectRequest*request)

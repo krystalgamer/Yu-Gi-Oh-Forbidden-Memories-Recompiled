@@ -362,6 +362,7 @@ static unsigned char own_password[CARD_TABLE_ID_END];
 #define ART_PICTURE 1
 #define ART_THUMBNAIL 2
 static int art_handles[CARD_TABLE_ID_END]; /* card_art_cache.h: read when the card is seen */
+static char *art_files[CARD_TABLE_ID_END]; /* a mod's picture PNG of the card (the path it was made from), for the full-resolution picture a mod's faces draw */
 static int art_bigger; /* some PNG is bigger than the console's picture (add_full_picture) */
 static unsigned char art_parts[CARD_TABLE_ID_END];
 static unsigned char *plates[CARD_TABLE_ID_END];
@@ -1585,6 +1586,7 @@ static void add_entry(const char *mod, const char *directory, int index, const J
     int parts = 0;
     int base = 0, origin, count, n, value, has_password;
     int variant_of_mod_card = 0;    /* a variant of a card another entry added: it has that card's name and pictures */
+    char art_file_path[1200] = "";   /* the entry's art PNG, when it has one */
     unsigned stats, password = CARD_PASSWORD_NONE, entry_fusion_groups = 0;
     int entry_has_fusion_groups = 0;
     int entry_finish = 0;   /* -1: as the card has it */
@@ -1938,6 +1940,7 @@ static void add_entry(const char *mod, const char *directory, int index, const J
         if (parts) {
             art_handle = ArtCache_Add(mod, index, full[0][0] ? full[0] : NULL, full[1][0] ? full[1] : NULL, see_through);
             if (!art_handle) parts = 0;
+            else if (parts & ART_PICTURE) snprintf(art_file_path, sizeof(art_file_path), "%s", full[0]);
         }
     }
     /* Field-only artwork: its own PNG, never shared with "art" and never
@@ -2085,6 +2088,8 @@ static void add_entry(const char *mod, const char *directory, int index, const J
         own_password[id] = (unsigned char)(has_password != 0);
         if (has_password) passwords[id] = password;
         art_handles[id] = parts ? art_handle : variant_of_mod_card ? art_handles[base] : 0;
+        free(art_files[id]);
+        art_files[id] = (parts & ART_PICTURE) && art_file_path[0] ? strdup(art_file_path) : variant_of_mod_card && art_files[base] ? strdup(art_files[base]) : NULL;
         art_parts[id] = (unsigned char)(parts ? parts : variant_of_mod_card ? art_parts[base] : 0);
         field_art_records[id] = field_art_record ? field_art_record : variant_of_mod_card ? field_art_records[base] : NULL;
         plate_pictures[id] = title ? 1 : variant_of_mod_card && !(name && *name) ? plate_pictures[base] : 0;
@@ -2950,6 +2955,13 @@ void Cards_PatchThumbnail(int id, unsigned char *block)
     int from = art_of(id, ART_THUMBNAIL);
     const unsigned char *own = from ? own_art(from, ART_THUMBNAIL) : NULL;
     if (own) patch(block, own + CARD_THUMB_PIXELS, CARD_THUMB_BLOCK);
+}
+
+const char *Cards_ArtFile(int id)
+{
+    if (!Cards_Valid(id)) return NULL;
+    if (art_files[id]) return art_files[id];
+    return art_files[Cards_BaseId(id)];
 }
 
 /* The card's own field_art record (picture at CARD_ART_PIXELS, CLUT at

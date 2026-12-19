@@ -20,6 +20,9 @@ typedef struct {
     s32 count;
 } DisplayObjectCapture;
 extern DisplayObjectCapture *DisplayObject_Capture;
+/* While set along with it, the pieces of a turned card (DisplayObject_SubmitPacket's mode 0xF, the projected ones)
+ * are kept as well (a mod draws the card itself). */
+extern int DisplayObject_CaptureProjected;
 
 /* Duel_InitScene: the mods' "ui" read again for this duel. */
 void DuelUi_Prepare(void);

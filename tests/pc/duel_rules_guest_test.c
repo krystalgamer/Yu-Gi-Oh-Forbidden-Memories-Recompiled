@@ -13,6 +13,7 @@ int Cards_TrapId(int id) { return id >= 681 && id <= 686 ? id : 0; }
 int Cards_TrapThreshold(int id, int fallback) { (void)id; return fallback; }
 int Cards_CardEffectsReplace(int id) { (void)id; return 0; }
 void MonsterEffects_AttackTrapPlayed(int card, int side) { (void)card; (void)side; }
+void CardInfo_Announce(int id, int side, int record) { (void)id; (void)side; (void)record; }   /* a seam: no mod */
 void DuelCard_RemoveFromField(DuelCardRecord *card) { (void)card; abort(); }
 int Cards_Type(int id) { (void)id; abort(); }
 /* The translated ritual fixture does not load the card-type registry. Its

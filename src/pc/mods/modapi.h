@@ -102,6 +102,7 @@
  *  34  monster effects "battle_immunity" and "piercing", and a face-up effect's "conditions"
  *      (notes/monster-effects.md); manifest only; no host layout or event change
  *  35  loop_end in the audio table (notes/modding.md, "Audio"); no host layout or event change
+ *  36  text_capture(2): text only, the arrows, Enter and Escape stay the game's
  * A data mod declares its required version with min_api in mod.json. */
 #include "mod_types.h"
 
@@ -485,6 +486,11 @@ struct MemoriesModHost {
      * pad are not touched. Keys held when it starts end as they were
      * pressed. While a menu, a notice or one of the port's windows has the
      * keyboard, nothing is kept.
+     * text_capture(2) (API 36) keeps only the text: the typed characters, the
+     * clipboard's and Backspace and Enter (as text_key tells of them), and
+     * every key still goes on to the game as well (the arrows, Enter, Escape),
+     * for a screen that reads the keyboard as the pad and also takes typing.
+     * A host before API 36 takes the 2 as 1.
      * text_key: the next key kept, in the order it was typed: 32 to 126 a
      * printable ASCII character, MEMORIES_KEY_BACKSPACE, MEMORIES_KEY_ENTER
      * or MEMORIES_KEY_ESCAPE; 0 when none is waiting. Characters past ASCII

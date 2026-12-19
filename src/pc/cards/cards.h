@@ -259,6 +259,8 @@ int Cards_OwnPassword(int id, unsigned *password);
  * CardPreview_RequestResourceTransfer read (the picture, the title plate, the thumbnail), and the
  * 0x580-byte thumbnail block the duel copies for the hand and field. */
 void Cards_PatchArtRecord(int id, unsigned char *record);
+/* The PNG a mod's entry gave the card's picture (its own, else its base's), joined with the mod's directory; NULL for none. For the full-resolution picture of a card's face (a mod). */
+const char *Cards_ArtFile(int id);
 /* Before a read of a card's art record is asked of the disc: the record's picture and
  * plate, made or read here, where the game runs. A patch comes when the disc delivers, and
  * that is in an interrupt with MEMORIES_CLOCK=interrupt, where only what memory holds

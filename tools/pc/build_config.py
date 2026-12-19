@@ -319,6 +319,7 @@ def native_sources(target, backend="sdl"):
         "mods/*.c",
         "debug/*.c",
         "cards/*.c",
+        "duel_view/*.c",
         "free_duel/*.c",
         "saves/*.c",
         "text/*.c",

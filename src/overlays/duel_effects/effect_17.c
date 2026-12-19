@@ -14,6 +14,16 @@
 #include "fallback_semantic_views.h"
 #include "live_handler_data_semantic_views.h"
 #include "../../game/duel_effect_object_pool.h"
+#ifdef MEMORIES_PC
+#include "pc/duel_view/duel_view.h"
+/* A mod can show Dark Hole its own way (CardUse_HoleStays, src/pc/duel_view/duel_seams.c): the cards are then not sucked into the hole (they stay as they are, to be destroyed
+ * together when it ends). */
+#define EFFECT17_MOVES (!CardUse_HoleStays())
+#define EFFECT17_END (CardUse_HoleStays() ? 0 : 180)   /* the picture is over: a mod's hole ends at once, the game's lingers 180 ticks */
+#else
+#define EFFECT17_MOVES 1
+#define EFFECT17_END 180
+#endif
 
 const VECTOR gDuelEffect_BoardDestructionInitialScale = { ONE, ONE, ONE, 0 };
 
@@ -131,6 +141,9 @@ void DuelEffect_RunBoardDestruction(void *buffer, s32 phase)
             } else {
                 work->brightness = 128;
                 work->stage = 3;
+#ifdef MEMORIES_PC
+                CardUse_HoleDone();   /* the hole's picture is over: the board's destruction need not wait for its sound */
+#endif
             }
         }
         DuelEffect_SetFogBaseColor(work->brightness, work->brightness, work->brightness);
@@ -217,6 +230,7 @@ void DuelEffect_RunBoardDestruction(void *buffer, s32 phase)
             }
             for (i = 0; i < work->active_cards; i++) {
                 if (work->card_states[i] == 0) {
+                    if (EFFECT17_MOVES) {
                     gDuelEffect_CardObjectScratchWords[i]->xy.h.x += work->card_velocities[i].vx;
                     gDuelEffect_CardObjectScratchWords[i]->xy.h.y += work->card_velocities[i].vy;
                     gDuelEffect_CardObjectScratchWords[i]->field_34.h.z += work->card_velocities[i].vz;
@@ -225,6 +239,7 @@ void DuelEffect_RunBoardDestruction(void *buffer, s32 phase)
                     gDuelEffect_CardObjectScratchWords[i]->field_20.b.rotation_x += work->card_rotations[i].vx;
                     gDuelEffect_CardObjectScratchWords[i]->field_20.b.rotation_y += work->card_rotations[i].vy;
                     gDuelEffect_CardObjectScratchWords[i]->field_20.b.rotation_z += work->card_rotations[i].vz;
+                    }
                     work->card_ages[i]++;
                     if (work->card_ages[i] > 16) {
                         work->card_states[i] = 1;
@@ -232,7 +247,7 @@ void DuelEffect_RunBoardDestruction(void *buffer, s32 phase)
                 }
                 if (work->card_states[i] == 1) {
                     work->completed++;
-                    gDuelEffect_CardObjectScratchWords[i]->flags &= ~DISPLAY_OBJECT_FLAG_RENDERABLE;
+                    if (EFFECT17_MOVES) gDuelEffect_CardObjectScratchWords[i]->flags &= ~DISPLAY_OBJECT_FLAG_RENDERABLE;
                     work->card_states[i] = 2;
                     DuelEffect_SetRgbColor(&work->burst_color, work->config->burst_color[0],
                                  work->config->burst_color[1], work->config->burst_color[2]);
@@ -299,7 +314,7 @@ void DuelEffect_RunBoardDestruction(void *buffer, s32 phase)
         }
         work->tick++;
         PopMatrix();
-        if (work->stage == 3 && work->tick > 180) {
+        if (work->stage == 3 && work->tick > EFFECT17_END) {
             gDuelEffect_bRequestFinished = 1;
         }
     }

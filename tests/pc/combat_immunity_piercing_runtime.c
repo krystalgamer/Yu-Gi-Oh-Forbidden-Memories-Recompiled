@@ -50,6 +50,8 @@
 #include "../../mods/ai-hard-mode/planner.h"
 #include "../../mods/ai-hard-mode/ai_hard_mode.c"
 
+void CardInfo_Announce(int id, int side, int record) { (void)id; (void)side; (void)record; }   /* a mod's card info panel seam */
+
 /* --- Game State Globals --- */
 u16 gDuel_wSceneStateFlags = 0;
 DuelSideState gDuel_aSideStates[DUEL_SIDE_COUNT];
