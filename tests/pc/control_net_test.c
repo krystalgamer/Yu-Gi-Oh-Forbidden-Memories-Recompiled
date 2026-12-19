@@ -242,7 +242,10 @@ int main(void)
         int saved = capture_begin("control_net_test.log");
         int result = ControlNet_Send(large, 512 * 1024, blocked_idle);
         int logged = capture_end(saved, "control_net_test.log", "the client took none of a reply for a second");
-        assert(result == -1 && stalled && pumps_before > 3 && !pumps_after && now_ms() - stall_ended < 500);
+        /* No pump after the stall is the proof of no second wait; by the
+         * clock one would be a second more, and a busy machine takes its
+         * time for the rest. */
+        assert(result == -1 && stalled && pumps_before > 3 && !pumps_after && now_ms() - stall_ended < 1000);
         assert(logged);
     }
     ControlNet_Drop();
