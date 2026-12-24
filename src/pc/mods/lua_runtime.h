@@ -67,6 +67,17 @@ typedef struct MemoriesLuaHost {
     int (*sound_load)(void *context, const char *file, char *why, size_t why_size);
     int (*sound_play)(void *context, int sound, int volume, int pan);
     void (*sound_free)(void *context, int sound);
+    /* The name of a title menu's item, and of the option `option` of mod `mod` when that is this one; NULL else. */
+    const char *(*menu_item)(void *context, int item);
+    const char *(*option)(void *context, int mod, int option);
+    /* The mouse, its wheel and typed keys, as host->mouse and friends (modapi.h). */
+    int (*pointer)(void *context, int *x, int *y, unsigned *buttons);
+    void (*mouse)(void *context, int *dx, int *dy, unsigned *buttons);
+    void (*mouse_capture)(void *context, int mode);
+    int (*wheel)(void *context);
+    void (*wheel_take)(void *context, int on);
+    void (*typing)(void *context, int on);
+    int (*key)(void *context);
     const struct MemoriesLuaView *const *view; /* what it reads of the game (lua_view.h), NULL there until the cards are built */
 } MemoriesLuaHost;
 
@@ -80,6 +91,8 @@ void MemoriesLua_Free(MemoriesLua *lua);
 /* The state, for a host function of another unit (lua_yfm.c). NULL after a
  * script error disabled it. */
 lua_State *MemoriesLua_State(MemoriesLua *lua);
+/* Its host, for a body of MemoriesLua_Run, which has not the upvalues of yfm's functions. */
+const MemoriesLuaHost *MemoriesLua_Host(const MemoriesLua *lua);
 
 /* The bytes Lua holds now, and the limit they are held to (the allocator's
  * count: what Lua asked for, the wasted part of a block aside). */

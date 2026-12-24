@@ -454,6 +454,99 @@ static void script_media(void)
     Mods_SetAudioClips(NULL, NULL, NULL);
 }
 
+/* The menus' moments: another mod's option is no matter of this script's. */
+static const char *menu_word(int item) { return item == 3 ? "arena" : NULL; }
+static void script_menus(void)
+{
+    const int mod = find("events");
+    MemoriesModEvent menu = {MEMORIES_EVENT_MENU, MEMORIES_BEFORE, 3, 1, 7, -1, 0}, scene = {MEMORIES_EVENT_SCENE, MEMORIES_BEFORE, 2, 5, 0, 0, 0};
+    MemoriesModEvent away = {MEMORIES_EVENT_MENU, MEMORIES_BEFORE, 4, 0, 9, -1, 0};
+    MemoriesModEvent nameless = {MEMORIES_EVENT_MENU, MEMORIES_BEFORE, 4, 1, 7, -1, 0};
+    MemoriesModEvent mine = {MEMORIES_EVENT_SETTINGS, MEMORIES_AFTER, mod, 1, 6, 0, 0}, other = mine;
+    MemoriesModEvent saved = {MEMORIES_EVENT_SLOT_SAVE, MEMORIES_AFTER, 2, 77, 0, 0, 0}, loaded = {MEMORIES_EVENT_SLOT_LOAD, MEMORIES_AFTER, 1, 78, 0, 0, 0};
+    other.a = find("reach");
+    Mods_SetMenuItemSource(menu_word);
+    script("heard = {}\n"
+           "local function hear(word) heard[#heard + 1] = word end\n"
+           "yfm.on('menu', function(e) hear(tostring(e.item) .. e.menu .. e.value) if e.value == 9 then return 12 end if e.item then return false end end)\n"
+           "yfm.on('scene', function(e) assert(e.choice == 2 and e.from == 5) e.choice = 4 end)\n"
+           "yfm.after('option', function(e) hear(e.key .. e.value) end)\n"
+           "yfm.after('saved', function(e) hear('s' .. e.slot .. e.token) end)\n"
+           "yfm.after('loaded', function(e) hear('l' .. e.slot .. e.token) end)\n"
+           "yfm.on('damage', function(e) error(table.concat(heard, ' ')) end)\n"
+           "assert(yfm.input.key() == nil and yfm.input.wheel() == 0 and select('#', yfm.input.mouse()) == 3)\n"
+           "assert(not pcall(yfm.input.capture, 3) and not pcall(yfm.input.typing, 1) and not pcall(yfm.input.wheel, 1))");
+    Mods_Dispatch(&menu);
+    Mods_Dispatch(&nameless);
+    Mods_Dispatch(&away);
+    Mods_Dispatch(&scene);
+    Mods_Dispatch(&other); /* another mod's option is not told */
+    Mods_Dispatch(&mine);
+    Mods_Dispatch(&saved);
+    Mods_Dispatch(&loaded);
+    if (Mods_Failed(mod)) fprintf(stderr, "%s\n", Mods_Status(mod));
+    assert(!Mods_Failed(mod) && menu.handled && menu.result == -1 && !nameless.handled && away.handled && away.result == 12 && scene.a == 4 && !scene.handled);
+    Mods_DamageLife(1, 8000, 1, 0);
+    if (!strstr(Mods_Status(mod), "arena17 nil17 nil09 second6 s277 l178")) fprintf(stderr, "%s\n", Mods_Status(mod));
+    assert(strstr(Mods_Status(mod), "arena17 nil17 nil09 second6 s277 l178"));
+    script("yfm.on('scene', function(e) return false end)"); /* the title is gone: there is no staying */
+    scene.a = 2;
+    Mods_Dispatch(&scene);
+    assert(Mods_Failed(mod) && !scene.handled && scene.a == 2);
+    Mods_SetMenuItemSource(NULL);
+    Mods_SetEnabled(mod, 0);
+}
+
+/* yfm.input: the window's, through the host, and given back when the script ends or is turned off. */
+static int captured, wheel_taken, typing_on, keys_at;
+static int point_at(int *x, int *y, unsigned *buttons) { return *x = -5, *y = 200, *buttons = 1, 1; }
+static void moved(int *dx, int *dy, unsigned *buttons, int escape) { *dx = 3, *dy = -4, *buttons = escape ? 0x102 : 2; }
+static void capture(int mode) { captured = mode; }
+static int notches(void) { return -2; }
+static void take_wheel(int on) { wheel_taken = on; }
+static void type_keys(int on) { typing_on = on; }
+static int next_key(void)
+{
+    static const int keys[] = {'z', 0, 'a', ' ', 8, 13, 27, 0}; /* the first typed before the script had the keyboard */
+    return keys_at < 8 ? keys[keys_at++] : 0;
+}
+static void script_input(void)
+{
+    const int mod = find("events");
+    static const char *const ends[] = {"error('over')", "yfm.input.capture(0) yfm.input.wheel(false) yfm.input.typing(false)", ""};
+    char text[1200];
+    Mods_SetMouse(moved, capture);
+    Mods_SetPointer(point_at, notches, take_wheel);
+    Mods_SetText(type_keys, next_key);
+    for (int i = 0; i < 3; i++) {
+        keys_at = 0;
+        snprintf(text, sizeof(text),
+                 "local i = yfm.input\n"
+                 "yfm.on('damage', function(e)\n"
+                 "  if e.amount == 1 then\n"
+                 "    local x, y, b = i.pointer() assert(x == -5 and y == 200 and b == 1)\n"
+                 "    local dx, dy, held = i.mouse() assert(dx == 3 and dy == -4 and held == 2)\n"
+                 "    assert(i.wheel() == 0 and i.key() == nil)\n"
+                 "    i.capture(1) i.wheel(true) i.typing(true)\n"
+                 "    dx, dy, held = i.mouse() assert(held == 0x102 and i.pointer() == nil and i.wheel() == -2)\n"
+                 "    assert(i.key() == 'a' and i.key() == ' ' and i.key() == 'backspace' and i.key() == 'enter')\n"
+                 "    assert(i.key() == 'escape' and i.key() == nil)\n"
+                 "  else %s end end)", ends[i]);
+        script(text);
+        Mods_DamageLife(1, 8000, 1, 0);
+        if (Mods_Failed(mod)) fprintf(stderr, "%s\n", Mods_Status(mod));
+        assert(!Mods_Failed(mod) && captured == 1 && wheel_taken == 1 && typing_on == 1);
+        Mods_DamageLife(1, 8000, 2, 0);
+        assert(Mods_Failed(mod) == (i == 0));
+        if (i == 2) Mods_SetEnabled(mod, 0);
+        assert(!captured && !wheel_taken && !typing_on);
+        Mods_SetEnabled(mod, 0);
+    }
+    Mods_SetMouse(NULL, NULL);
+    Mods_SetPointer(NULL, NULL, NULL);
+    Mods_SetText(NULL, NULL);
+}
+
 /* yfm.left: it goes down as a handler works, in a coroutine too, and a job that heeds it is never cut short. */
 static void script_left(void)
 {
@@ -595,9 +688,11 @@ int main(void)
     make_dir("mods/plain");
     write_text("mods/plain/mod.json", "{ \"id\": \"plain\", \"enabled\": true }");
     make_dir("mods/events");
-    write_text("mods/events/mod.json", "{ \"id\": \"events\", \"enabled\": true, \"script\": \"main.lua\" }");
+    write_text("mods/events/mod.json", "{ \"id\": \"events\", \"enabled\": true, \"script\": \"main.lua\""
+               ", \"settings\": [{\"key\": \"first\", \"label\": \"First\", \"type\": \"int\", \"min\": 0, \"max\": 9, \"default\": 1}, {\"key\": \"second\", \"label\": \"Second\", \"type\": \"int\", \"min\": 0, \"max\": 9, \"default\": 1}] }");
     make_dir("mods/reach");
-    write_text("mods/reach/mod.json", "{ \"id\": \"reach\", \"enabled\": true, \"script\": \"main.lua\", \"script_game\": true }");
+    write_text("mods/reach/mod.json", "{ \"id\": \"reach\", \"enabled\": true, \"script\": \"main.lua\", \"script_game\": true"
+               ", \"settings\": [{\"key\": \"first\", \"label\": \"First\", \"type\": \"int\", \"min\": 0, \"max\": 9, \"default\": 1}, {\"key\": \"second\", \"label\": \"Second\", \"type\": \"int\", \"min\": 0, \"max\": 9, \"default\": 1}] }");
     write_text("mods/reach/main.lua", "");
     write_text("mods/events/main.lua", "");
     /* The example as it ships. */
@@ -651,6 +746,8 @@ int main(void)
     script_left();
     script_buffers();
     script_media();
+    script_menus();
+    script_input();
     Mods_Shutdown();
     printf("lua mods: ok\n");
     return 0;

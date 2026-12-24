@@ -335,6 +335,8 @@ int MemoriesLua_Call(MemoriesLua *lua, const char *name, long budget)
     return finish(lua, ran, name, why);
 }
 
+const MemoriesLuaHost *MemoriesLua_Host(const MemoriesLua *lua) { return &lua->host; }
+
 int MemoriesLua_Run(MemoriesLua *lua, int (*body)(lua_State *L), void *context, const char *what, long budget)
 {
     char why[512];
