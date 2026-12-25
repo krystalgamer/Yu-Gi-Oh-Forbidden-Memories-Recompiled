@@ -119,7 +119,7 @@ static int load_functions(void)
 
 /* --- the record ---------------------------------------------------------- */
 enum { OP_GP0 = 1, OP_LOAD, OP_MOVE, OP_FILL, OP_RESYNC, OP_PRECISE, OP_CAPTURE };
-#define ARENA_WORDS (8u << 20) /* 32 MiB: a frame's list is at most 2 MiB */
+#define ARENA_WORDS (8u << 20) /* 32 MiB: a frame's list is at most 10 MiB (sdk/libgpu.c, MAX_FRAME_WORDS) */
 static uint32_t *arena;
 static volatile size_t arena_used;
 static volatile int arena_overflow, want_resync; /* want_resync: a resync could not be recorded */

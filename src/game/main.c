@@ -257,6 +257,15 @@ void Graphics_BeginFrame(void)
             GsDrawOt(&gGraphics_pActiveFrameBuffer->ordering_tables[0]);
         }
     }
+#ifdef MEMORIES_PC
+    {
+        /* The frame is drawn, or it never will be: its tables are cleared
+           before they are used again, so the mods' packets they link to
+           (src/pc/memory.h) are free in either case. */
+        extern void Memories_ModPacketsFrame(void);
+        Memories_ModPacketsFrame();
+    }
+#endif
     idx = GsGetActiveBuff();
     i = 3;
     gGraphics_bActiveBuffer = idx;

@@ -5,6 +5,14 @@
 
 static uint8_t *word(MemoriesMemory *memory, uint32_t address)
 {
+    /* A packet of the mods' area (memory.h): where it is mapped, whichever
+     * resolver the build has, as the GPU's walker reads it (render/packets.c). */
+    uint32_t physical = address & MEMORIES_GUEST_PHYSICAL_MASK, offset = physical - Memories_ModPacketPhysical;
+    if (Memories_ModPacketBase && !(address & 3u) && physical >= Memories_ModPacketPhysical &&
+        offset < Memories_ModPacketSize && Memories_ModPacketSize - offset >= 4u &&
+        (address < MEMORIES_GUEST_PHYSICAL_END ||
+         (address >= MEMORIES_GUEST_RAM && address < MEMORIES_GUEST_RAM_UNCACHED)))
+        return Memories_ModPacketBase + offset;
     return Memories_Resolve(memory, address, 4, 4);
 }
 

@@ -3096,9 +3096,11 @@ after the game's own and every other mod's; running past its end breaks the
 next frame. A mod that draws a lot can ask for room of its own instead:
 
 * **`packet_area(host, bytes)`** (check `host->api >= 22`): `bytes` of this
-  frame's share of the mods' packet area, a megabyte past guest RAM. NULL when
-  it is used up this frame, or in a build without one (the translated macOS
-  and Android builds): then draw into the game's buffer as before. The packets
+  frame's share of the mods' packet area, 8 MiB past guest RAM that all mods
+  share (1 MiB, and none on Android and macOS, in the games up to
+  v0.3.1-preview.4). NULL when it is used up this frame, or where there is no
+  room for one: then draw into the game's buffer as before. Either way the
+  Mods window says so beside the mod, once until it is turned off. The packets
   link into the ordering tables like any other, so they sort with the cards
   and the field as before. Sort into the area by pointing the packet cursor
   at it, and put the cursor back after:
@@ -3113,7 +3115,12 @@ next frame. A mod that draws a lot can ask for room of its own instead:
   ```
 
   Ask again every frame: the area is free again once the frame's list has
-  been drawn (`DrawOTag`).
+  been drawn (`DrawOTag`), or the game has gone on to the next frame without
+  drawing it (a movie, a screen with the ordering tables off).
+
+  Room is not speed: a Galaxy A22 kept 60 frames a second in a duel with 2,600
+  textured triangles more, small ones over much of the picture at the console's
+  resolution, about 30 with 10,000 and 20 with 20,000.
 
 ### The duel's seams: taking over how a duel is shown (API 37)
 

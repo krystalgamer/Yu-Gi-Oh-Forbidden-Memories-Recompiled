@@ -19,6 +19,36 @@ void Mods_VisitState(void (*visit)(int, void *, size_t, unsigned, void *), void 
         visit(reordered ? 0 : 2, other_payload, sizeof(other_payload), test_version, context);
     }
 }
+/* The mods' packet area (mod_packets.c): what a load asked room for, and the answer. */
+static uint32_t asked_physical, asked_size;
+static int asked, room;
+int Memories_ReserveModPackets(uint32_t physical, uint32_t size)
+{
+    asked++;
+    asked_physical = physical;
+    asked_size = size;
+    return room;
+}
+/* A load asks for the packets a state holds, and is refused without room for them; a state with none asks nothing. */
+static void packets_checked(void)
+{
+    MemoriesStateMemory sink;
+    MemoriesState load;
+    uint32_t physical = 0x00900000u;
+    unsigned char packets[12] = {0};
+    MemoriesStateField fields[] = {{&physical, sizeof(physical)}, {packets, sizeof(packets)}};
+    Memories_StateMemoryOpen(&sink, NULL, 0);
+    Memories_StateWrite(&sink.state, "YFMSTATE00000000", 16);
+    load = (MemoriesState){1, NULL, sink.buffer, sink.used};
+    assert(Memories_StateCompatiblePackets(&load) && !asked);
+    Memories_StateChunk(&sink.state, "mod-packets", fields, 2);
+    load = (MemoriesState){1, NULL, sink.buffer, sink.used};
+    assert(!Memories_StateCompatiblePackets(&load) && asked == 1);
+    assert(asked_physical == physical && asked_size == sizeof(packets));
+    room = 1;
+    assert(Memories_StateCompatiblePackets(&load));
+    free(sink.buffer);
+}
 int main(int argc, char **argv)
 {
     const char *path;
@@ -66,6 +96,7 @@ int main(int argc, char **argv)
     state_registered = 0;
     test_signature = 2166136261u;
     assert(Memories_StateCompatibleMods(&state));
+    packets_checked();
     remove(path);
     return 0;
 }

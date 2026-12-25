@@ -25,17 +25,27 @@ void Memories_WriteLE32(uint8_t *bytes, uint32_t value);
  * direct address for it only when a mod first asks (src/pc/mods). A mod's
  * polygons go there instead of the game's 140 KB frame buffer
  * (GRAPHICS_PACKET_BUFFER_SIZE); the GPU's walker (render/packets.c) and
- * Memories_Resolve (guest/resolve.c) take its links. Handed out per frame (Memories_TakeModPackets)
- * and free again once DrawOTag has read the frame's list
- * (Memories_ModPacketsFrame). Never mapped in a translated build. */
+ * GsSortOt's (compat/libgs_ot.c) take its links in every build, by
+ * Memories_ModPacketBase. Memories_Resolve takes them only in the
+ * fixed-address builds (guest/resolve.c), not in the others (memory.c).
+ * Handed out per frame (Memories_TakeModPackets) and free again once
+ * DrawOTag has read the frame's list, or Graphics_BeginFrame has passed it
+ * by undrawn (Memories_ModPacketsFrame). A translated build has its bytes elsewhere: Memories_ModPacketBase is where the host reads
+ * them, and what a mod is handed is the guest's address, which its accesses resolve. */
 #define MEMORIES_MOD_PACKETS_FIRST 0x00800000u
 #define MEMORIES_MOD_PACKETS_LAST 0x01000000u /* the 24-bit link space's end */
-#define MEMORIES_MOD_PACKETS_SIZE 0x100000u
+#define MEMORIES_MOD_PACKETS_SIZE 0x800000u /* all of it; less where something else is mapped there, down to: */
+#define MEMORIES_MOD_PACKETS_STEP 0x100000u
 extern uint8_t *Memories_ModPacketBase;
 extern uint32_t Memories_ModPacketPhysical, Memories_ModPacketSize;
 void Memories_SetModPackets(void *base, uint32_t physical, uint32_t size);
-/* Maps the area at `physical` if there is none yet; 1 if it is there now. */
-int Memories_MapModPackets(uint32_t physical);
+/* Maps the area if there is none yet, as large as there is room for; 1 if there is one now. */
+int Memories_MapModPackets(void);
+/* Whether a save state's `size` bytes of an area that began at `physical` can be put back at the same addresses: maps an
+ * area over them if there is none yet, and changes nothing else. A load asks before it changes the game. */
+int Memories_ReserveModPackets(uint32_t physical, uint32_t size);
+/* Puts them back: 1 if they are at the same addresses here now. */
+int Memories_RestoreModPackets(uint32_t physical, const void *bytes, uint32_t size);
 /* `bytes` of this frame's area, 4-aligned; NULL when there is none or no room. */
 void *Memories_TakeModPackets(size_t bytes);
 void Memories_ModPacketsFrame(void);

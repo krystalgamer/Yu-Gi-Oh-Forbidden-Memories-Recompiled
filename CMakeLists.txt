@@ -1783,6 +1783,16 @@ if(BUILD_TESTING)
             target_compile_options(memories_state_host_heap_test PRIVATE -Wall -Wextra -Wpedantic -Werror)
             target_link_libraries(memories_state_host_heap_test PRIVATE Threads::Threads)
             add_test(NAME pc_state_host_heap COMMAND memories_state_host_heap_test)
+            # The region table itself, and the mods' packet area, which is
+            # never in it (src/pc/mod_packets.c, built into the test).
+            add_executable(memories_state_native_memory_test tests/pc/state_native_memory_test.c
+                src/pc/guest/translated_state_memory.c src/pc/guest/translated_state_symbols.c
+                src/pc/guest/translated_runtime.c src/pc/guest/state_io.c src/pc/memory.c)
+            target_include_directories(memories_state_native_memory_test PRIVATE src)
+            target_compile_definitions(memories_state_native_memory_test PRIVATE _DEFAULT_SOURCE)
+            target_compile_options(memories_state_native_memory_test PRIVATE -Wall -Wextra -Wpedantic -Werror)
+            target_link_libraries(memories_state_native_memory_test PRIVATE Threads::Threads)
+            add_test(NAME pc_state_native_memory COMMAND memories_state_native_memory_test)
         endif()
         # The registry from several threads, as Import and the picture reader
         # use it beside the game: this file natively, with no game around it.

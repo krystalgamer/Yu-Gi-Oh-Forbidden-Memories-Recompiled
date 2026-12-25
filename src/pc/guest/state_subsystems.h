@@ -6,5 +6,7 @@ void Memories_StateSubsystems(MemoriesState *state);
 void Memories_StateJumps(MemoriesState *state);
 #endif
 int Memories_StateCompatibleMods(MemoriesState *state);
+/* Whether the state's part of the mods' packet area (memory.h) can be put back at its addresses; maps the area for it. */
+int Memories_StateCompatiblePackets(const MemoriesState *state);
 int Memories_StateCompatibleLanguage(const MemoriesState *state, const char *path, char *why, size_t why_size);
 #endif

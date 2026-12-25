@@ -1,4 +1,5 @@
 #include "pc/compat/libgs_ot.h"
+#include "pc/compat/ot_chain.h"
 #include <stdio.h>
 #include <string.h>
 
@@ -88,6 +89,44 @@ int main(void)
     CHECK(get(SUB_OT + 8) == 0 && get(SUB_OT + 12) == 0);
     CHECK(Memories_GsClearOt(&memory, 0, 0, 0x1f800000u + 0x3f0) == MEMORIES_GS_ADDRESS);
     CHECK(Memories_GsClearOt(NULL, 0, 0, SUB_OT) == MEMORIES_GS_ARGUMENT);
+    {
+        /* Packets of the mods' area (memory.h) in a source table's entry 0,
+         * whose last one takes the destination's link: read and written
+         * where the area is mapped. Then a full area, in one chain. */
+        static uint8_t area[MEMORIES_MOD_PACKETS_SIZE];
+        const uint32_t first = MEMORIES_MOD_PACKETS_FIRST, last = first + (uint32_t)sizeof(area) - 4;
+        const uint32_t tail = MEMORIES_OT_TAIL_FIRST & 0xffffffu;
+        uint32_t at;
+        put(MAIN_OT, 6); put(MAIN_OT + 4, MAIN_TABLE);
+        put(SUB_OT, 2); put(SUB_OT + 4, SUB_TABLE);
+        CHECK(Memories_GsClearOt(&memory, 0, 0, MAIN_OT) == MEMORIES_GS_OK);
+        CHECK(Memories_GsClearOt(&memory, 0, 5, SUB_OT) == MEMORIES_GS_OK);
+        put(SUB_TABLE, first);
+        Memories_WriteLE32(area, 0x01000000u | (first + 8));
+        Memories_WriteLE32(area + 4, 0x30);
+        Memories_WriteLE32(area + 8, 0x01000000u | tail);
+        Memories_WriteLE32(area + 12, 0x31);
+        CHECK(Memories_GsSortOt(&memory, SUB_OT, MAIN_OT, 16) == MEMORIES_GS_ADDRESS); /* no mod has one */
+        Memories_SetModPackets(area, first, 10); /* the second tag is past its end */
+        CHECK(Memories_GsSortOt(&memory, SUB_OT, MAIN_OT, 16) == MEMORIES_GS_ADDRESS);
+        Memories_SetModPackets(area, first, sizeof(area));
+        CHECK(Memories_GsSortOt(&memory, SUB_OT, MAIN_OT, 16) == MEMORIES_GS_OK);
+        CHECK(Memories_ReadLE32(area + 8) == (0x01000000u | ((MAIN_TABLE + 4 * 4) & 0xffffffu)));
+        CHECK(get(MAIN_TABLE + 4 * 5) == ((SUB_TABLE + 12) & 0xffffffu));
+        CHECK(Memories_GsCollectOt(&memory, MAIN_OT, out, 32, 80, &count) == MEMORIES_GPU_OK);
+        CHECK(count == 10 && out[0] == 0x30 && out[1] == 0x31);
+
+        CHECK(Memories_GsClearOt(&memory, 0, 0, MAIN_OT) == MEMORIES_GS_OK);
+        CHECK(Memories_GsClearOt(&memory, 0, 5, SUB_OT) == MEMORIES_GS_OK);
+        put(SUB_TABLE, first);
+        for (at = first; at < last; at += 4) Memories_WriteLE32(area + (at - first), at + 4);
+        Memories_WriteLE32(area + (last - first), tail);
+        CHECK(Memories_GsSortOt(&memory, SUB_OT, MAIN_OT, MEMORIES_OT_HOP_LIMIT) == MEMORIES_GS_OK);
+        CHECK(Memories_ReadLE32(area + (last - first)) == ((MAIN_TABLE + 4 * 4) & 0xffffffu));
+        Memories_WriteLE32(area + (last - first), first); /* and a cycle still ends */
+        CHECK(Memories_GsSortOt(&memory, SUB_OT, MAIN_OT, MEMORIES_OT_HOP_LIMIT) == MEMORIES_GS_CHAIN_LIMIT);
+        Memories_SetModPackets(NULL, 0, 0);
+    }
     puts("LIBGS ordering-table clear, splice and draw-collection checks passed");
     return 0;
 }
