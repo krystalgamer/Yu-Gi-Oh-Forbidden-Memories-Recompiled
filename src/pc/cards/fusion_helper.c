@@ -154,11 +154,22 @@ static int answered(void)
 static int ask_fusion(int a, int b) { return Duel_CheckFusion(a, b); }
 static int ask_equip(int equipment, int monster) { return Duel_CheckEquip(equipment, monster); }
 
-static void look(void)
+/* The rules as the duel has them, for fusion.h's planner: a mod's code where one answers, else the tables. */
+static const FusionRules *duel_rules(void)
 {
     static const FusionRules tables = {card, CardRules_Fusion, CardRules_Equip, NULL, bonuses},
                              code = {card, ask_fusion, ask_equip, NULL, bonuses};
-    const FusionRules *rules = answered() ? &code : &tables;
+    return answered() ? &code : &tables;
+}
+
+int FusionHelper_Step(const FusionCard *first, const FusionCard *second, FusionCard *out)
+{
+    return Fusion_Step(duel_rules(), *first, *second, out);
+}
+
+static void look(void)
+{
+    const FusionRules *rules = duel_rules();
     FusionCard hand[FUSION_HAND] = {{0}}, field[DUEL_FIELD_ROW_SIZE] = {{0}};
     int prefix[FUSION_HAND] = {-1, -1, -1, -1, -1};
     int slot, picked = 0, count = 0, side = gDuel_bActiveSide, cursor;
@@ -258,7 +269,7 @@ static void look(void)
         key.cards = Cards_Refreshes();
         key.hooks = Hooks_Generation();
         key.events = Mods_EventsGeneration();
-        key.code = rules == &code;
+        key.code = answered();
         if (!have || memcmp(&key, &kept, sizeof(key))) {
             FusionLine none, ahead;
             Fusion_Plan(rules, hand, NULL, 0, 0, &none, &target);

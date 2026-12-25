@@ -342,6 +342,9 @@ DuelEffectRequest *DuelEffect_AllocateRequest(s32 id)
         GsOT *G32 *t;
         GsOT *b;
 
+#ifdef MEMORIES_PC
+        { extern void DuelView_EffectLog(int id); DuelView_EffectLog(id); }
+#endif
         q = gRuntime_pSharedWorkBase;
         p->flags = DUEL_EFFECT_REQUEST_FLAG_ACTIVE;
         t = gGraphics_apOrderingTables;
@@ -419,6 +422,15 @@ s32 DuelEffect_UpdateRequests(void) {
                     flags2 | DUEL_EFFECT_REQUEST_FLAG_INITIALIZED;
                 rec->phase = -1;
             }
+#ifdef MEMORIES_PC
+            /* The battle's presentation (scene step 9) draws its effects (the Guardian Star shine, the damage number) in screen units: the geometry offset must be 0, 0 as the
+             * game has it there. With the duel's 3D cards still drawn (a mod drawing the whole duel with one camera) the last thing drawn leaves the board's centre, (0xA0, 0x6C), and the
+             * first effect of the frame was put that far to the right and down (a direct attack's damage number off the picture's corner). */
+            if ((gDuel_wSceneStateFlags & 0xFu) == 9) {
+                SetGeomOffset(0, 0);
+                SetGeomScreen(gViewState_Current.projection);
+            }
+#endif
             rec->ordering_table_1 = gGraphics_apOrderingTables[1];
             gDuelEffect_pActiveRequest = rec;
             rec->ordering_table_2 = gGraphics_apOrderingTables[2];

@@ -198,6 +198,16 @@ if(BUILD_TESTING)
             target_compile_options(memories_trap_effects_test PRIVATE -mno-ms-bitfields)
         endif()
         add_test(NAME pc_trap_effects COMMAND memories_trap_effects_test)
+        # The duel's seams with no mod: each gives the answer that leaves the game as it was.
+        add_executable(memories_duel_seams_test tests/pc/duel_seams_test.c src/pc/duel_view/duel_seams.c)
+        target_include_directories(memories_duel_seams_test PRIVATE src)
+        target_compile_definitions(memories_duel_seams_test PRIVATE MEMORIES_PC _LANGUAGE_C LANGUAGE_C)
+        target_compile_options(memories_duel_seams_test PRIVATE -m32 -UNDEBUG)
+        target_link_options(memories_duel_seams_test PRIVATE -m32)
+        if(WIN32)
+            target_compile_options(memories_duel_seams_test PRIVATE -mno-ms-bitfields)
+        endif()
+        add_test(NAME pc_duel_seams COMMAND memories_duel_seams_test)
         # API 19 monster effect conditions, battle immunity and piercing on a
         # stand-in duel (monster_effects_duel.c against mocked game globals).
         add_executable(memories_monster_attacked_conditions_test tests/pc/monster_attacked_conditions_test.c

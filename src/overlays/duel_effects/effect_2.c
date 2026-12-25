@@ -10,6 +10,15 @@
 #include "texture_state_semantic_views.h"
 #include "fallback_semantic_views.h"
 #include "fusion_attack_semantic_views.h"
+#ifdef MEMORIES_PC
+#include "pc/duel_view/duel_view.h"
+/* a mod's attack shows this effect over its direct attack without the slash (the two bands of light across the number, which cover it): the burst, its rings, the strips
+ * and the flash stay. */
+#define EFFECT2_SLASH (!AttackAnim_Active())
+#define EFFECT2_NUMBER (!AttackAnim_Active())   /* the number is a mod's own */
+#define EFFECT2_FLASH (!AttackAnim_Active())    /* no flash of the whole picture */
+#define EFFECT2_SCALE(x) (AttackAnim_Active() ? (s32)(x) * AttackAnim_Effect2Scale() / 4096 : (s32)(x))
+#endif
 #include "../../game/duel_effect_object_pool.h"
 #ifdef MEMORIES_PC
 #include "pc/cards/damage_number.h"
@@ -118,9 +127,13 @@ void DuelEffect_RunAttackSlash(void *buffer, s32 phase, s16 number)
         if (work->stage != 0 &&
             (u16)DuelEffect_HasNonzeroColor(&work->number_color) && work->number != 0) {
 #ifdef MEMORIES_PC
+            if (EFFECT2_NUMBER)
             DuelEffect_DrawProjectedNumber(-DamageNumber_Magnitude(work->number, gDuelEffect_pActiveRequest->number_magnitude),
                          &work->number_color,
 #else
+#ifdef MEMORIES_PC
+            if (EFFECT2_NUMBER)
+#endif
             DuelEffect_DrawProjectedNumber(-__builtin_abs(work->number), &work->number_color,
 #endif
                          &position, 1, 16, 0);
@@ -147,14 +160,33 @@ void DuelEffect_RunAttackSlash(void *buffer, s32 phase, s16 number)
             setRGB1(packet, 0, 0, 0);
             setRGB2(packet, work->color.r, work->color.g, work->color.b);
             setRGB3(packet, work->color.r, work->color.g, work->color.b);
+#ifdef MEMORIES_PC
+            scale.vx = EFFECT2_SCALE(4096);
+            scale.vy = EFFECT2_SCALE(4096);
+            scale.vz = EFFECT2_SCALE(4096);
+#else
             scale.vx = 4096;
             scale.vy = 4096;
             scale.vz = 4096;
+#endif
             setVector(&rotation, 0, 0, -1536);
             DuelEffect_SetTransformMatrix(&world, &saved, &position, &rotation, &scale, 0);
             if (work->stage == 0) {
                 DuelEffect_InitIndexedQuadVertices(quad, 2, 3, 1, 2, work->config->widths,
                              work->config->heights);
+#ifdef MEMORIES_PC
+                if (EFFECT2_SLASH) DuelEffect_ProjectSubmitGt4(packet, quad, 0, 1);
+                DuelEffect_InitIndexedQuadVertices(quad, 4, 3, 3, 2, work->config->widths,
+                             work->config->heights);
+                if (EFFECT2_SLASH) DuelEffect_ProjectSubmitGt4(packet, quad, 0, 1);
+            } else {
+                if (work->stage == 1) {
+                    if (EFFECT2_FLASH) DuelEffect_SetGrayColor(&work->background_color, 255);
+                }
+                DuelEffect_InitIndexedQuadToYZero(quad, 2, 1, 1, work->config->widths,
+                             work->config->heights);
+                if (EFFECT2_SLASH) DuelEffect_ProjectSubmitGt4(packet, quad, 0, 1);
+#else
                 DuelEffect_ProjectSubmitGt4(packet, quad, 0, 1);
                 DuelEffect_InitIndexedQuadVertices(quad, 4, 3, 3, 2, work->config->widths,
                              work->config->heights);
@@ -166,11 +198,16 @@ void DuelEffect_RunAttackSlash(void *buffer, s32 phase, s16 number)
                 DuelEffect_InitIndexedQuadToYZero(quad, 2, 1, 1, work->config->widths,
                              work->config->heights);
                 DuelEffect_ProjectSubmitGt4(packet, quad, 0, 1);
+#endif
             }
             if (work->stage >= 2) {
                 DuelEffect_InitIndexedQuadToYZero(quad, 0, 1, 0, work->config->widths,
                              work->config->heights);
+#ifdef MEMORIES_PC
+                if (EFFECT2_SLASH) DuelEffect_ProjectSubmitGt4(packet, quad, 0, 1);
+#else
                 DuelEffect_ProjectSubmitGt4(packet, quad, 0, 1);
+#endif
             }
             if (work->stage != 0) {
                 gDuelEffect_pActiveRequest->progress = 1;
@@ -179,14 +216,24 @@ void DuelEffect_RunAttackSlash(void *buffer, s32 phase, s16 number)
                     DuelEffect_DrawRandomTileQuad(&work->color, quad, 0);
                     addVector(&work->positions[i], &work->velocities[i]);
                 }
+#ifdef MEMORIES_PC
+                scale.vx = EFFECT2_SCALE((work->scale >> 1) + 4096);
+                scale.vy = EFFECT2_SCALE((work->scale >> 1) + 4096);
+#else
                 scale.vx = (work->scale >> 1) + 4096;
                 scale.vy = (work->scale >> 1) + 4096;
+#endif
                 scale.vz = 0;
                 DuelEffect_SetTransformMatrix(&world, &saved, &position, &rotation, &scale, 1);
                 DuelEffect_DrawLayeredTileQuad(&work->color, work->config->sprite_size,
                              0, &position);
+#ifdef MEMORIES_PC
+                scale.vx = EFFECT2_SCALE(work->scale + 4096);
+                scale.vy = EFFECT2_SCALE(work->scale + 4096);
+#else
                 scale.vx = work->scale + 4096;
                 scale.vy = work->scale + 4096;
+#endif
                 scale.vz = 0;
                 DuelEffect_SetScaledLocalScreenMatrix(&saved, &scale);
                 color_copy = work->color;
@@ -196,15 +243,26 @@ void DuelEffect_RunAttackSlash(void *buffer, s32 phase, s16 number)
                 DuelEffect_DrawTexturedRingStrip(&color_copy, work->rings[0], work->rings[1],
                              work->rings[2], 0);
                 if (work->config->variant == 1) {
+#ifdef MEMORIES_PC
+                    scale.vx = EFFECT2_SCALE((work->scale + 4096) >> 1);
+                    scale.vy = EFFECT2_SCALE((work->scale + 4096) >> 1);
+#else
                     scale.vx = (work->scale + 4096) >> 1;
                     scale.vy = (work->scale + 4096) >> 1;
+#endif
                     scale.vz = 0;
                     DuelEffect_SetScaledLocalScreenMatrix(&saved, &scale);
                     DuelEffect_DrawTexturedRingStrip(&work->color, work->rings[0],
                                  work->rings[1], work->rings[2], 0);
+#ifdef MEMORIES_PC
+                    scale.vx = EFFECT2_SCALE(4096);
+                    scale.vy = EFFECT2_SCALE(work->scale);
+                    scale.vz = EFFECT2_SCALE(4096);
+#else
                     scale.vx = 4096;
                     scale.vy = work->scale;
                     scale.vz = 4096;
+#endif
                     for (i = 0; i < 64; i++) {
                         DuelEffect_SetTransformMatrix(&world, &saved, &position,
                                      &work->rotations[i], &scale, 2);

@@ -1725,7 +1725,8 @@ void DisplayObject_SubmitPacket(SpritePrim *sprite, void *packet, GsOT *ot, s32 
     /* SpritePrim is GsSPRITE's layout with word views of its pairs. */
 #ifdef MEMORIES_PC
     /* Kept for the port to draw itself (pc/cards/duel_ui.h). */
-    if (DisplayObject_Capture && (u32)mode >> 16 >= 1 && (u32)mode >> 16 <= 3 &&
+    if (DisplayObject_Capture &&
+        (((u32)mode >> 16 >= 1 && (u32)mode >> 16 <= 3) || (DisplayObject_CaptureProjected && (u32)mode >> 16 == 0xF)) &&
         DisplayObject_Capture->count < DISPLAY_OBJECT_CAPTURE_MAX) {
         DisplayObject_Capture->sprite[DisplayObject_Capture->count] = *sprite;
         DisplayObject_Capture->mode[DisplayObject_Capture->count++] = mode;

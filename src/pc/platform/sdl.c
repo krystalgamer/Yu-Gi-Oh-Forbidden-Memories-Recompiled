@@ -3652,8 +3652,10 @@ static int text_event(const SDL_Event *event)
         }
         if (key == SDLK_BACKSPACE) text_push(8);
         else if ((key == SDLK_RETURN || key == SDLK_KP_ENTER) && !event->key.repeat) text_push(13);
-        else if (key == SDLK_ESCAPE && !event->key.repeat) text_push(27);
-        return 1;   /* every key down is the field's: not Start, not a button */
+        else if (key == SDLK_ESCAPE && !event->key.repeat && text_taken != 2) text_push(27);
+        /* Text only (text_capture(2)): the keys that are not text (the arrows, Enter, Escape, and Backspace too)
+         * go on to the game as well; the mod was told of Backspace and Enter above. */
+        return text_taken != 2;   /* every key down is the field's: not Start, not a button */
     }
     return 0;   /* a release goes on to end what it began (above this) */
 }

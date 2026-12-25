@@ -362,6 +362,7 @@ static unsigned char own_password[CARD_TABLE_ID_END];
 #define ART_PICTURE 1
 #define ART_THUMBNAIL 2
 static int art_handles[CARD_TABLE_ID_END]; /* card_art_cache.h: read when the card is seen */
+static char *art_files[CARD_TABLE_ID_END]; /* a mod's picture PNG of the card (the path it was made from), for the full-resolution picture a mod's faces draw */
 static int art_bigger; /* some PNG is bigger than the console's picture (add_full_picture) */
 static unsigned char art_parts[CARD_TABLE_ID_END];
 static unsigned char *plates[CARD_TABLE_ID_END];
@@ -1777,6 +1778,7 @@ typedef struct RefreshSnapshot {
     unsigned char art_parts[CARD_TABLE_ID_END];
     unsigned char *field_art_records[CARD_TABLE_ID_END];
     unsigned field_art_says[CARD_TABLE_ID_END];
+    char *art_files[CARD_TABLE_ID_END];
 } RefreshSnapshot;
 
 static const RefreshSnapshot *refresh_was;   /* during the refresh's passes, else NULL */
@@ -1843,6 +1845,7 @@ static void add_entry(const char *mod, const char *directory, int index, const J
     int parts = 0;
     int base = 0, origin, count, n, value, has_password;
     int variant_of_mod_card = 0;    /* a variant of a card another entry added: it has that card's name and pictures */
+    char art_file_path[1200] = "";   /* the entry's art PNG, when it has one */
     unsigned stats, password = CARD_PASSWORD_NONE, entry_fusion_groups = 0;
     int entry_has_fusion_groups = 0;
     int entry_finish = 0;   /* -1: as the card has it */
@@ -2175,6 +2178,7 @@ static void add_entry(const char *mod, const char *directory, int index, const J
             const int thumbnail = entry_file(entry, keys[1], directory, full[1], sizeof(full[1]));
             if (art || thumbnail) known = ArtCache_Find(art ? full[0] : NULL, thumbnail ? full[1] : NULL, see_through);
             if (known) parts = art ? ART_PICTURE | ART_THUMBNAIL : ART_THUMBNAIL;
+            if (known && art) snprintf(art_file_path, sizeof(art_file_path), "%s", full[0]);
             full[0][0] = full[1][0] = 0;
         }
         for (k = 0; k < 3 && count; k++) {
@@ -2212,6 +2216,7 @@ static void add_entry(const char *mod, const char *directory, int index, const J
         } else if (parts) {
             art_handle = ArtCache_Add(mod, index, full[0][0] ? full[0] : NULL, full[1][0] ? full[1] : NULL, see_through);
             if (!art_handle) parts = 0;
+            else if (parts & ART_PICTURE) snprintf(art_file_path, sizeof(art_file_path), "%s", full[0]);
             if (!art_handle && cards_refreshing) refresh_no_room = 1;
         }
     }
@@ -2390,6 +2395,8 @@ static void add_entry(const char *mod, const char *directory, int index, const J
         own_password[id] = (unsigned char)(has_password != 0);
         if (has_password) passwords[id] = password;
         art_handles[id] = parts ? art_handle : variant_of_mod_card ? art_handles[base] : 0;
+        free(art_files[id]);
+        art_files[id] = (parts & ART_PICTURE) && art_file_path[0] ? strdup(art_file_path) : variant_of_mod_card && art_files[base] ? strdup(art_files[base]) : NULL;
         art_parts[id] = (unsigned char)(parts ? parts : variant_of_mod_card ? art_parts[base] : 0);
         if (field_path[0] && !field_art_record) {
             if (refresh_was->field_art_says[id] == field_says) {
@@ -2638,6 +2645,7 @@ static void snapshot_take(RefreshSnapshot *s)
     memcpy(s->art_parts, art_parts, sizeof(s->art_parts));
     memcpy(s->field_art_records, field_art_records, sizeof(s->field_art_records));
     memcpy(s->field_art_says, field_art_says, sizeof(s->field_art_says));
+    memcpy(s->art_files, art_files, sizeof(s->art_files));
 }
 
 static void snapshot_restore(const RefreshSnapshot *s)
@@ -2680,6 +2688,9 @@ static void snapshot_restore(const RefreshSnapshot *s)
     memcpy(art_parts, s->art_parts, sizeof(s->art_parts));
     memcpy(field_art_records, s->field_art_records, sizeof(s->field_art_records));
     memcpy(field_art_says, s->field_art_says, sizeof(s->field_art_says));
+    for (int id = 0; id < CARD_TABLE_ID_END; id++)
+        if (art_files[id] != s->art_files[id]) free(art_files[id]);
+    memcpy(art_files, s->art_files, sizeof(s->art_files));
 }
 
 int Cards_RefreshCheck(char *why, size_t why_size)
@@ -2789,6 +2800,7 @@ int Cards_Refresh(char *why, size_t why_size)
     memset(art_parts, 0, sizeof(art_parts));
     memset(field_art_records, 0, sizeof(field_art_records));
     memset(field_art_says, 0, sizeof(field_art_says));
+    memset(art_files, 0, sizeof(art_files));   /* the snapshot's now */
 
     context->refresh = 1;
     cards_refreshing = 1;
@@ -2840,6 +2852,7 @@ int Cards_Refresh(char *why, size_t why_size)
     }
 
     for (id = 0; id < CARD_TABLE_ID_END; id++) art_changed[id] = art_handles[id] != snap->art_handles[id];
+    for (id = 0; id < CARD_TABLE_ID_END; id++) free(snap->art_files[id]);
     free(snap);
     /* The first picture bigger than the console's may be one of these. */
     if (art_bigger) TexturePack_PrepareMade();
@@ -3596,6 +3609,13 @@ void Cards_PatchThumbnail(int id, unsigned char *block)
     int from = art_of(id, ART_THUMBNAIL);
     const unsigned char *own = from ? own_art(from, ART_THUMBNAIL) : NULL;
     if (own) patch(block, own + CARD_THUMB_PIXELS, CARD_THUMB_BLOCK);
+}
+
+const char *Cards_ArtFile(int id)
+{
+    if (!Cards_Valid(id)) return NULL;
+    if (art_files[id]) return art_files[id];
+    return art_files[Cards_BaseId(id)];
 }
 
 /* The card's own field_art record (picture at CARD_ART_PIXELS, CLUT at

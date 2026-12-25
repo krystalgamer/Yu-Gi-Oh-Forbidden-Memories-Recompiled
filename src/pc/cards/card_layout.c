@@ -882,6 +882,52 @@ const char *CardLayout_LibraryIconPath(int card_id)
     return path;
 }
 
+int CardLayout_Spec(int card_id, CardLayoutSpec *spec)
+{
+    const CardLayoutFrameStyle saved = current;
+    const int saved_mod = current_mod;
+    int ok;
+
+    memset(spec, 0, sizeof(*spec));
+    CardLayout_SetCard(card_id);
+    ok = CardLayout_Styled();
+    if (ok) {
+        CardLayoutPart frame = CardLayout_Part(CARD_LAYOUT_FRAME);
+        spec->full_bleed = CardLayout_FullBleed();
+        spec->spell = CardLayout_IsSpell();
+        spec->frame_w = frame.w;
+        spec->frame_h = frame.h;
+        spec->frame_visible = frame.visible;
+        snprintf(spec->frame, sizeof(spec->frame), "%s", CardLayout_FramePath());
+        spec->title = CardLayout_Part(CARD_LAYOUT_TITLE);
+        spec->stars = CardLayout_Part(CARD_LAYOUT_LEVEL_STARS);
+        spec->attribute = CardLayout_Part(CARD_LAYOUT_ATTRIBUTE);
+        spec->atk = CardLayout_Part(CARD_LAYOUT_ATK);
+        spec->def = CardLayout_Part(CARD_LAYOUT_DEF);
+        spec->atk_label = CardLayout_Part(CARD_LAYOUT_ATK_LABEL);
+        spec->def_label = CardLayout_Part(CARD_LAYOUT_DEF_LABEL);
+        spec->art = CardLayout_Part(CARD_LAYOUT_ART);
+        spec->stars_centered = CardLayout_StarsCentered();
+        spec->parts_over_art = CardLayout_PartsOverArt();
+        spec->game_title = CardLayout_GameTitle();
+        spec->game_label[0] = CardLayout_GameLabel(0);
+        spec->game_label[1] = CardLayout_GameLabel(1);
+        if (!CardLayout_Digits(spec->digits, sizeof(spec->digits), &spec->digits_w, &spec->digits_h, &spec->digits_step)) spec->digits[0] = 0;
+        if (!CardLayout_StarImage(spec->star, sizeof(spec->star), &spec->star_w, &spec->star_h, &spec->star_step)) spec->star[0] = 0;
+        if (!CardLayout_StatLabel(0, spec->stat_label[0], sizeof(spec->stat_label[0]), &spec->stat_label_x[0], &spec->stat_label_y[0], &spec->stat_label_w[0], &spec->stat_label_h[0])) spec->stat_label[0][0] = 0;
+        if (!CardLayout_StatLabel(1, spec->stat_label[1], sizeof(spec->stat_label[1]), &spec->stat_label_x[1], &spec->stat_label_y[1], &spec->stat_label_w[1], &spec->stat_label_h[1])) spec->stat_label[1][0] = 0;
+        spec->type_label_visible = 1;
+        if (!CardLayout_TypeLabel(Cards_Type(card_id), spec->type_label, sizeof(spec->type_label), &spec->type_label_x, &spec->type_label_y, &spec->type_label_w, &spec->type_label_h,
+                                  &spec->type_label_visible))
+            spec->type_label[0] = 0;
+        snprintf(spec->back, sizeof(spec->back), "%s", CardLayout_BackImagePath(card_id));
+        snprintf(spec->field_back, sizeof(spec->field_back), "%s", CardLayout_FieldBackPath(card_id));
+    }
+    current = saved;
+    current_mod = saved_mod;
+    return ok;
+}
+
 void CardLayout_SetCard(int card_id)
 {
     CardLayoutFrameStyle style;

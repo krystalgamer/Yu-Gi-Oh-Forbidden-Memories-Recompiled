@@ -241,6 +241,31 @@ const char *CardLayout_BackImagePath(int card_id);
 /* The style's optional 12x14 Library-grid cell image. */
 const char *CardLayout_LibraryIconPath(int card_id);
 
+/* Everything a face of `card_id` needs of its layout style in one call, for a mod that composes the card's face itself: the style the card wears, its frame
+ * picture and the box it is made for, each part (CardLayout_Part), the stars', the digits' and the labels' pictures. A pure lookup: the state the big card's own drawing
+ * keeps (CardLayout_SetCard) is saved and put back, so asking while a card is being drawn changes nothing. 0 (the rest not filled) when no style claims the card or its
+ * mod's frames are off. */
+typedef struct {
+    int full_bleed;                 /* the style's frame replaces the game's plate (CardLayout_FullBleed) */
+    int spell;                      /* laid out as a spell (no ATK/DFD/level) */
+    int frame_w, frame_h;           /* the frame's box (CARD_LAYOUT_FRAME w/h) */
+    int frame_visible;              /* the game's own plate is drawn (CARD_LAYOUT_FRAME's visible: no full bleed, or "game_frame") */
+    char frame[1024];               /* the frame's PNG, "" for none */
+    CardLayoutPart title, stars, attribute, atk, def, atk_label, def_label, art;
+    int stars_centered, parts_over_art, game_title, game_label[2];
+    char digits[1024];              /* the digit strip's PNG, "" for none */
+    int digits_w, digits_h, digits_step;
+    char star[1024];                /* the star picture's PNG, "" for none */
+    int star_w, star_h, star_step;
+    char stat_label[2][1024];       /* the ATK and DFD label pictures */
+    int stat_label_x[2], stat_label_y[2], stat_label_w[2], stat_label_h[2];
+    char back[1024];                /* the style's back_image (the big card's back), "" for none */
+    char field_back[1024];          /* its field_back_image (the small flat card's back), "" for none */
+    char type_label[1024];          /* a magic, trap, ritual or equip card's caption picture ("[Trap Card]"...), "" for the game's own */
+    int type_label_x, type_label_y, type_label_w, type_label_h, type_label_visible;
+} CardLayoutSpec;
+int CardLayout_Spec(int card_id, CardLayoutSpec *spec);
+
 /* Which card the next CardLayout_Get/CardLayout_FramePath/CardLayout_IsSpell
  * answer for: its frame (monster/magic/trap/ritual/purple/orange, cards.h
  * CARD_FRAME_*) comes from its own Cards_FrameColor if a mod set one, else

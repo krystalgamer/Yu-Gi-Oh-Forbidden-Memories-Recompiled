@@ -10,6 +10,7 @@
 #include "pc/cards/stars.h"
 
 extern unsigned char gDuelEffect_bRequestFinished;
+#include "pc/duel_view/fusion_anim.h"
 extern unsigned Memories_PresentedFrames(void);
 
 /* The bank's entry, src/overlays/duel_effects/dispatch.c (the decomp names
@@ -44,7 +45,7 @@ void Memories_DuelEffectControl(short id, short state, int buffer, DuelEffectReq
     static int mode = -1;
     static unsigned failed[8];
     uint32_t args[4], result;
-    int native, tpage, u, v, clut;
+    int native, tpage, u, v, clut, fusion;
     unsigned index = (unsigned)(unsigned short)id;
 
     if (mode < 0) {
@@ -56,6 +57,11 @@ void Memories_DuelEffectControl(short id, short state, int buffer, DuelEffectReq
     }
     LOG(LOG_DUEL_EFFECTS, "id=%d state=%d buffer=%08x payload=%d,%d,%d damage=%d",
         id, state, (unsigned)buffer, request->x, request->y, request->z, request->number);
+    if ((id == 1 || id == 0 || id == 4) && (fusion = FusionAnim_Effect()) != 0) { /* a mod's fusion animation shows the fusion and equip instead */
+        request->progress = 1;
+        gDuelEffect_bRequestFinished = 1;
+        return;
+    }
     native = mode == MODE_AUTO && RetailImage_Verified(RETAIL_IMAGE_DUEL_EFFECTS);
     /* The battle's guardian star (0xE): its first update gets the star
        less one and picks the icon's cell, u at +0x8C4, v +0x8C6, page

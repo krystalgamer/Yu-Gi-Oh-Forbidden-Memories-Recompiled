@@ -195,6 +195,8 @@ checked as well, when it starts.
 | 32 | the release after v0.3.0 | a card's `finish`, a foil shimmer over the card in its big view ([The manifest](more-cards.md#the-manifest)) |
 | 33 | the release after v0.3.0 | a frame style's own font for the card's name: `title`'s `font` and `font_size` ([Card layout](#card-layout-repositioning-or-hiding-the-big-card-display)) |
 | 34 | the release after v0.3.0 | monster effects `battle_immunity` and `piercing`, and a face-up effect's `conditions` ([monster effects](monster-effects.md)) |
+| 36 | the release after v0.3.0 | for a code mod, the [link between two devices](#the-link-between-two-devices-api-36); nothing in mod.json |
+| 37 | the release after v0.3.0 | `text_capture(host, 2)`: text only, the keys that are not text stay the game's; and the [duel seams](#the-duels-seams-taking-over-how-a-duel-is-shown-api-37), the places a mod can take over how a duel is shown, with what they use (`Cards_ArtFile`, `CardLayout_Spec`, `FusionHelper_Step`) |
 
 The FM Editor writes `min_api` on save as the lowest one of these that has
 everything the mod uses, never lowering one written higher, and its Mod
@@ -3019,7 +3021,9 @@ function: the one applied last is called first, and each one's `original`
 leads to the one before. Removing a mod in the Mods window takes its hooks
 out at once, and a function nobody hooks is the game's again, byte for
 byte. `hook` returns 0 for anything that is not a game function (the port's
-own code, the C library, a function of another mod). `host->unhook` removes
+own code, the C library, a function of another mod), except the
+[duel seams](#the-duels-seams-taking-over-how-a-duel-is-shown-api-37), which are
+port functions built to be hooked. `host->unhook` removes
 one hook, and `host->symbol("name")` looks a name up at run time, for a mod
 that can do without it.
 
@@ -3111,6 +3115,107 @@ next frame. A mod that draws a lot can ask for room of its own instead:
   Ask again every frame: the area is free again once the frame's list has
   been drawn (`DrawOTag`).
 
+### The duel's seams: taking over how a duel is shown (API 37)
+
+A hook (above) replaces a whole game function, and most of what a duel shows
+happens inside a few very large step functions (`duel_scene.c`), where there is
+no function to hook. So the game calls small functions of its own, **seams**, at
+the places where a mod may take over: how a field card is drawn, how an attack,
+a magic or trap card, a fusion is shown, and two rules. Each one is in
+[`src/pc/duel_view/duel_seams.c`](../src/pc/duel_view/duel_seams.c), does nothing
+or gives the answer the game would have (its default is in the table below), and
+the game plays exactly as before while no mod hooks it. A mod hooks them as it
+hooks any function, finding each by name, so a game without them (before API 37)
+gives NULL and the mod can do without or refuse to load:
+
+```c
+static void *orig_active;   /* static: the host keeps it up to date */
+static int my_attack_active(void) { return my_animation_running(); }
+
+void *seam = host->api >= 37 ? host->symbol(host, "AttackAnim_Active") : NULL;
+if (seam) host->hook(host, seam, (void *)my_attack_active, &orig_active);
+```
+
+What a mod can do with them: show attacks, magic and trap cards, fusions and
+cards destroyed in a way of its own (an animation, a different camera, a card
+that burns, a damage number), draw the cards on the board and the flat cards
+itself (any look, any resolution, a model standing on the card), and change
+two rules (magic cards used from the hand on the field, traps that can only
+be Set). The seams say *when* and *what the game must wait for*; the mod draws
+with the game's own calls (`GsSortPoly`), and finds a card's art file and
+layout with `Cards_ArtFile` and `CardLayout_Spec`.
+
+**Who owns a seam.** Hooks chain (the one applied last is called first, its
+`original` leads to the one before), but the seams of a group are one
+protocol, not independent calls: `AttackAnim_Active` says "my animation is
+running, wait", `AttackAnim_Impact` "the lunge has landed", `AttackAnim_Keep`
+"leave the card on the field". Two mods hooking the same group would answer
+for the same attack and the game would move on while one of them is still
+showing it, or both would draw the same card. So while a mod is on, **it owns
+every group it hooks**, and only one mod at a time should take a group over;
+the host logs an overlap warning when two hook one function. A group works as a whole, so hook the seams the
+group needs together, and when your mod is **not** taking part in this
+attack, card or fusion, call `original` and return what it returns, so another
+mod (or the game) answers. The rules, `DuelRules_MagicOnField` and
+`DuelRules_TrapSetOnly`, are one yes or no each and can be shared: chain them
+and answer 1 if either mod wants it. Hooks are made while the mod is applied
+and go when it is removed.
+
+The defaults, by group (an argument in brackets):
+
+| Seam | Default | What it is for |
+|---|---|---|
+| **The step and drawing** | | |
+| `DuelView_Tick()` | | Called at the start of every duel step, even while the step is held: the mod's timelines go on a frame. |
+| `DuelView_Busy()` | 0 | While it returns nonzero the duel's rules wait (the step returns), until the mod's animation lets them go on. |
+| `DuelView_DrawEntities(table)` | | After the field cards are drawn, with their ordering table: draw what the mod shows on its own. |
+| `DuelView_FogShift()` | 0 | Added to the fog's near and far distance (the fade moves with a camera that is further away). |
+| **Cards on the board** | | |
+| `DuelView_FieldCard(record, matrix, quad, table, pri)` | 0 | A field card is being drawn; return nonzero when the mod drew it, and the game does not. |
+| `DuelView_ShadowFade(record)` | 256 | The fraction (out of 256) of the card's ground shadow: a card that lands can bring it in. |
+| `DuelView_FlatCard(object, ot, x, y, stock)` | 0 | The same for the flat (2D) cards, the hand and the panels; `stock` is the game's own drawing to call for a card the mod leaves alone. |
+| `DuelCard_PositionTurn(object)` | 0 | Nonzero: the mod turns a card between attack and defense its own way. |
+| `DuelView_BattleMove(object)` | | A card of a battle begins to move to its place. |
+| **A battle** (`AttackAnim_*`) | | |
+| `Begin(attacker, target)` | | A battle begins (the record numbers; target -1 for a direct attack). |
+| `Active()` | 0 | Nonzero while the mod shows the battle: the game then does not stand the cards up, fade to black, flash, show its star shine or draw the slash of its effect. |
+| `Impact()` | 1 | 0 holds the damage until the mod's strike has landed. |
+| `Keep(index)`, `ReleaseKept()` | 0 | `Keep` nonzero leaves the board card on the field for the battle, moved by the mod; `ReleaseKept` gives the cards back as the game puts its own back. |
+| `Survivor(index)` | 0 | Nonzero: the mod shows what happens to this card, so the game does not put it away itself. |
+| `Returning()`, `TrayStays()`, `HideGhosts()` | 0 | Hold the step while a card goes back; keep the card's tray; hide what the mod keeps of the battle's cards. |
+| `FadeStep(step)`, `ViewFrames(frames)`, `SkipReplay()` | step, frames, 0 | Change how fast the game's fades and its view move go, and skip its replay of the view. |
+| `DamageBegin(who, amount)`, `Numbering()` | , 0 | The game works the damage out; `Numbering` nonzero keeps the step waiting while the mod's damage number shows. |
+| `BurnBegin(who)`, `BurnDue(who)`, `Burning()` | , , 0 | A destroyed card burns away on its zone; `Burning` nonzero holds the step until it is gone. |
+| `EffectPos(who, &x, &y)`, `Effect2Scale()` | 0, 4096 | Where the game's damage effect goes (nonzero with x, y set), and its size (4096 is its own). |
+| `LifeCounts(side)`, `SetLifeHud(side, x, y, placed)` | 1, | `LifeCounts` 0 holds the life points' count until the mod's number reaches them; `SetLifeHud` tells where the life points are drawn. |
+| `ForceDirectStep()`, `TestDamage(damage)` | 0, damage | Test aids. |
+| **A magic or trap card, and a card destroyed by an effect** (`CardUse_*`) | | |
+| `Custom()`, `Pending(object)` | 0, | The mod shows the use on the card's zone; `Pending` names the card whose question is waiting. |
+| `Begin(index)`, `Active()`, `Held()`, `HideVanilla()` | , 0, 1, | A magic card is being used from the hand: `Held` 0 keeps the game's hold going while the mod's own presentation is not over; `HideVanilla` hides the game's big card. |
+| `FieldArm(index)`, `OnField()`, `FieldBegin(index)`, `FieldHeld(ticks)`, `FieldGone()`, `FieldEnd()` | 0, 0, , 1, , | A magic card put on a zone face up and used there (see `DuelRules_MagicOnField`): the mod shows the card being activated while the game's effect plays, then the card goes. |
+| `BumpToZone(object)` | 0 | A magic card that survives a bump is used on the zone the player chose. |
+| `FieldLiftBegin(index, flags)` | | A field monster the computer picks for a fusion: its face stays over its zone for the animation. |
+| `BeginTrap(index)`, `TrapHeld()`, `TrapRemoved(x, y, z)`, `TrapDone()`, `KeepsCamera()` | , 1, 0, , 0 | A sprung trap: the mod shows its card on the zone to the end of the effect. |
+| `EffectBurn(index)`, `BoardBurn(index)`, `KeepObject(record)` | 0 | A card destroyed by an effect: nonzero means the mod burns it away on its zone instead of the game's effect, and `KeepObject` keeps the card's object until it is gone. |
+| `GhostHide()`, `GhostShow()`, `HoleShow()`, `HoleHide()`, `HoleStays()`, `HoleDone()`, `HoleOver()` | , , , , 0, , 0 | Dark Hole. `GhostHide` and `HoleShow` are called before every step of the duel scene, `GhostShow` and `HoleHide` after it, so a mod can show what it keeps of destroyed cards and of the hole only while the game's own step runs or does not; `HoleStays` nonzero keeps the cards in place instead of sucking them into the hole, and `HoleDone` and `HoleOver` tell when the hole's picture is over. |
+| `DuelView_EffectLog(id)`, `CardInfo_Announce(id, side, record)` | | An effect starts; a card's effect resolves (a card's information can be shown). |
+| **A fusion** (`FusionAnim_*`) | | |
+| `Fast()`, `Quiet()` | 0 | The mod shows the chain as one animation: the game's pairs go by quickly, and silently with `Quiet`. |
+| `StageX()`, `StageY()` | 64, 82 | Where the result's card waits. |
+| `StatsFrom(value)`, `StatsTo(value)` | | An equip's stat before and after. |
+| `Effect()` | 0 | Nonzero replaces the game's fusion and equip effects with the mod's. |
+| `DuelView_FusionPlanTrusted()` | 1 or 0 | Not a seam: 1 when no mod's code changes which cards fuse or equip, so a mod can show a chain before it happens. |
+| **Rules** | | |
+| `DuelRules_MagicOnField()`, `DuelRules_TrapSetOnly()` | 0 | Magic cards used from the hand go to a zone of the back row, face up, and are used there; traps can only be Set. `TrapSetOnly` binds the player's controls only: the computer's cards are played as its script chooses. |
+| **The computer's turn** | | |
+| `DuelPhases_AiFieldResult(result)`, `DuelPhases_AiHandResult(result)` | result | Plain game functions, hooked as any: they see every action the computer's script chose, whichever mod made it. 2 is one action (the selection record `gAi_Selection`, bytes 9, 10 and 11: the card, its target and the defense flag), 3 ends the turn, 0 waits a frame; the hand's result is nonzero when the card is chosen. The mod may change the record or the result before the game carries it out. |
+
+The exact use is in `duel_scene.c`, where each seam is called with a comment.
+
+**Android and macOS.** The seams of `duel_seams.c` are port code, which the
+translated ARM64 builds compile without hooks: there `host->hook` returns 0 for
+them, so a mod built on them must check what it returns. The two
+`DuelPhases_Ai*` functions are the game's own and can be hooked everywhere.
 ### One click: build a mod with nothing installed
 
 No Python and no compiler? The release's `sdk` folder has a script that

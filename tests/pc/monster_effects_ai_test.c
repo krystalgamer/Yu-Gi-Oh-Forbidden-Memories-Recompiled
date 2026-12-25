@@ -40,6 +40,7 @@ AiActiveCard gDuel_aActiveCards[112];
 DuelDeckCardRecord gDuel_aDeckCardRecords[80];
 
 s32 gDuel_adwCardStats[1024];
+void CardInfo_Announce(int id, int side, int record) { (void)id; (void)side; (void)record; }   /* a mod's card info panel seam */
 s32 gAiScript_aMemory[AI_SCRIPT_MEMORY_COUNT];
 const char *const MonsterEffect_WhenNames[MONSTER_WHEN_COUNT];
 const char *const MonsterEffect_DoNames[MONSTER_DO_COUNT];

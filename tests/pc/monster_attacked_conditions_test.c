@@ -45,6 +45,7 @@ DisplayObjectWorkSlots gDisplayObject_apWorkSlots;
 AiSelection gAi_Selection;
 DuelCardRecord gDuel_aCardRecords[30];
 s32 gDuel_adwCardStats[1024];
+void CardInfo_Announce(int id, int side, int record) { (void)id; (void)side; (void)record; }   /* a mod's card info panel seam */
 u8 gDuel_bEffectState = 0;
 u16 gDuel_wCardEffectFlags = 0;
 u8 gDuel_bQuitDialogState = 0;

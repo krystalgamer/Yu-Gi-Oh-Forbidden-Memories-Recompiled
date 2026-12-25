@@ -8,6 +8,7 @@
 #include "pc/mods/events.h"
 #include "pc/debug/log.h"
 #include "game/card_constants.h"
+#include "pc/duel_view/duel_view.h"
 #include "game/duel_card.h"
 #include "game/duel_scene.h"
 #include "game/duel_grid.h"
@@ -519,6 +520,7 @@ static int resolve(void)
     if (index >= n) return 0;
     effect = &effects[index];
     trace(card_effect ? "resolving card" : "resolving", trigger.card, trigger.record, effect);
+    CardInfo_Announce(trigger.card, side, card_effect ? -1 : trigger.record);   /* the card info panel opens on the card whose effect this is */
     S.chain++;
     count = times(effect, trigger.record);
     if (effect->each) LOG(LOG_DUEL_EFFECTS, "monster effects: for each: %d counted", count);
