@@ -49,11 +49,53 @@ static void packets_checked(void)
     assert(Memories_StateCompatiblePackets(&load));
     free(sink.buffer);
 }
+static int effect[2], effect_known = 1, taken_count;
+static uint32_t pads_taken[2][2] = {{5, 0x6000}, {6, 0x10001}}, pads_loaded[2][2];
+void *Mods_EffectState(unsigned *size) { *size = sizeof(effect); return effect; }
+void Mods_LeaveEffectOut(int left_out) { effect_known = left_out >= 0; }
+unsigned Mods_TakenPadsSave(uint32_t (*out)[2], unsigned room)
+{
+    assert(room >= 2);
+    memcpy(out, pads_taken, sizeof(pads_taken));
+    return (unsigned)taken_count;
+}
+void Mods_TakenPadsLoad(uint32_t (*from)[2], unsigned count)
+{
+    taken_count = (int)count;
+    memcpy(pads_loaded, from, count * sizeof(*from));
+}
+/* The scripts' parts of a state: a state from before has none, which is no answer and no button. */
+static void script_chunks(const char *path)
+{
+    for (int count = 0; count <= 2; count += 2) {
+        MemoriesState state = {0, NULL, NULL, 0};
+        unsigned char image[256];
+        state.file = fopen(path, "wb");
+        assert(state.file && fwrite("YFMSTATE00000000", 1, 16, state.file) == 16);
+        effect[0] = 337, effect[1] = 1, taken_count = count;
+        script_parts(&state);
+        fclose(state.file);
+        state.file = fopen(path, "rb");
+        assert(state.file);
+        state.image_size = fread(image, 1, sizeof(image), state.file);
+        fclose(state.file);
+        state.loading = 1, state.image = image;
+        effect[0] = effect[1] = 0, taken_count = 9;
+        script_parts(&state);
+        assert(effect_known && effect[0] == 337 && effect[1] == 1 && taken_count == count);
+        assert(!count || !memcmp(pads_loaded, pads_taken, sizeof(pads_taken)));
+        state.image_size = 16, taken_count = 9;
+        script_parts(&state);
+        assert(!effect_known && !taken_count);
+        effect_known = 1;
+    }
+}
 int main(int argc, char **argv)
 {
     const char *path;
     assert(argc == 2);
     path = argv[1];
+    script_chunks(path);
     MemoriesState state = {0, NULL, NULL, 0};
     unsigned signature = test_signature;
     MemoriesStateField fields = {&signature, sizeof(signature)};

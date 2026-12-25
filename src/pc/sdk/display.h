@@ -36,6 +36,8 @@ enum { MEMORIES_REFUSED_ROOM = 1, /* no room: video or main memory ran out */
  * is asked for again by the setting or the Video menu. The saved setting is not
  * changed. Says so in the log and, once, in a notice (Menu_ScaleRefused). */
 void Memories_ScaleRefused(int refused, int why);
+/* The bytes of packets since GsSetWorkBase, the frame's; a number past any frame's while they go elsewhere (libgs.c). */
+unsigned Memories_FramePackets(void);
 /* For game code that reads part of the picture back (StoreImage) and loads
  * it elsewhere to draw with (LoadImage): after the load, so the OpenGL
  * picture draws that copy from its scaled picture (SoftGpu_Capture)

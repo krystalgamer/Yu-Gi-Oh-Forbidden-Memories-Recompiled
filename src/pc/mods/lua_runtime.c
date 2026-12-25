@@ -100,6 +100,12 @@ static void budget_hook(lua_State *L, lua_Debug *debug)
     luaL_error(L, "script used more than %d instructions", (int)lua->budget_total);
 }
 void MemoriesLua_Charge(lua_State *L) { budget_hook(L, NULL); }
+void MemoriesLua_ChargeBytes(lua_State *L, size_t bytes)
+{
+    MemoriesLua *lua = *((MemoriesLua **)lua_getextraspace(L));
+    lua->budget_left -= (long)(bytes / 16) + 1;
+    if (lua->budget_left <= 0) budget_hook(L, NULL);
+}
 
 /* The memory limit's name: MEMORIES_LUA_MEMORY_MB is the game's spelling
  * (notes/modding.md), and the Lua library reads its own getenv at start-up
@@ -177,7 +183,7 @@ static int protect(MemoriesLua *lua, int arguments, int results, long budget, ch
 
 /* The callbacks' names. The state holds them from its start, so looking one up
  * allocates nothing and cannot fail, even with no memory left. */
-static const char *const callbacks[] = {"init", "frame", "overlay", "reset"};
+static const char *const callbacks[] = {"init", "frame", "overlay", "reset", "stop"};
 
 MemoriesLua *MemoriesLua_New(const MemoriesLuaHost *host, size_t limit)
 {
@@ -214,6 +220,7 @@ MemoriesLua *MemoriesLua_New(const MemoriesLuaHost *host, size_t limit)
 void MemoriesLua_Free(MemoriesLua *lua)
 {
     if (!lua) return;
+    MemoriesLuaYfm_Unshare(lua);
     if (lua->depth) { /* from inside one of its own calls: it runs nothing new, and goes when that is back */
         lua->doomed = lua->disabled = 1;
         return;

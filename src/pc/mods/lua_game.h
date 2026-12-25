@@ -13,6 +13,8 @@ typedef struct {
 void LuaGame_SetHost(const LuaGameHost *host);
 /* `ready`: whether a script may run now: not from the VBlank, where nothing may be allocated. */
 void LuaGame_SetReady(int (*ready)(void));
+/* The bytes left for this frame's polygons, below 0 when the game takes none now: what a script's GsSortPoly is held to. */
+void LuaGame_SetPacketRoom(long (*room)(void));
 void LuaGame_Close(MemoriesLua *lua); /* before the script goes */
 extern const luaL_Reg LuaGame_Functions[];
 #endif

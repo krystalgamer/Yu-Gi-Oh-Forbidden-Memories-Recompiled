@@ -26,6 +26,7 @@
 #include "pc/cards/build_deck_fold.h"
 #include "pc/cards/fields.h"
 #include "pc/cards/ai_guard.h"
+#include "pc/cards/tables.h"
 #include "pc/text/language.h"
 #include "pc/text/text.h"
 #include "pc/text/text_state.h"
@@ -251,6 +252,32 @@ static void card_art_shown(MemoriesState *state)
         Cards_ArtShownLoaded(ids, (int)count);
 }
 
+/* What scripts have to do with the game between two frames: the answer to a card's effect half begun (events.h), and the
+ * buttons they keep from it (yfm.input.take), of which most states have none. */
+static void script_parts(MemoriesState *state)
+{
+    unsigned size;
+    size_t have = 0;
+    MemoriesStateField answer;
+    uint32_t taken[64][2];
+    const uint8_t *chunk;
+    answer.data = Mods_EffectState(&size);
+    answer.size = size;
+    if (!Memories_StateLoading(state)) {
+        const unsigned count = Mods_TakenPadsSave(taken, 64);
+        MemoriesStateField pads = {taken, count * sizeof(*taken)};
+        Memories_StateChunk(state, "script-effect", &answer, 1);
+        if (count) Memories_StateChunk(state, "script-pads", &pads, 1);
+        return;
+    }
+    if (!Memories_StateFindChunk(state, "script-effect", &have) || have != size) Mods_LeaveEffectOut(-1);
+    else Memories_StateChunk(state, "script-effect", &answer, 1);
+    chunk = Memories_StateFindChunk(state, "script-pads", &have);
+    if (!chunk || have > sizeof(taken)) have = 0;
+    if (have) memcpy(taken, chunk, have);
+    Mods_TakenPadsLoad(taken, (unsigned)(have / sizeof(*taken)));
+}
+
 void Memories_StateSubsystems(MemoriesState *state)
 {
 #ifdef MEMORIES_TRANSLATED
@@ -313,6 +340,9 @@ void Memories_StateSubsystems(MemoriesState *state)
         seed.size = size;
         Memories_StateChunk(state, "mod-rng", &seed, 1);
     }
+    script_parts(state);
+    /* The pools worked out last: their blocks are in the state on arm64, what they are of is not. */
+    if (Memories_StateLoading(state)) Tables_ForgetPools();
     if (Mods_ModelCount()) {
         /* The models the battle slots' windows hold (mods.c), read in again
          * before the drive's own state, so a transfer saved mid-record goes

@@ -74,8 +74,19 @@ int Memories_DiscFileStart(const char *path)
 /* The table build_game32.py generates for the game: sorted by name. */
 static char exported_function[16];
 static int exported_variable = 42;
+/* The console's library, as a script calls it (lua_mods_test.c). */
+static int library_calls, library_depth;
+static short library_rect[4];
+static int fake_load(void *rect, void *pixels) { library_calls |= pixels ? 1 : 0; memcpy(library_rect, rect, sizeof(library_rect)); return 11; }
+static int fake_store(void *rect, void *pixels) { library_calls |= rect && pixels ? 2 : 0; return 12; }
+static int fake_sync(int mode) { library_calls |= mode ? 0 : 4; return 13; }
+static void fake_sort(void *packet, void *table, unsigned short depth) { library_calls |= packet && table ? 8 : 0; library_depth = depth; }
 const MemoriesModExport Memories_ModExports[] = {
+    {"DrawSync", (void *)(uintptr_t)fake_sync},
     {"Duel_DrawFieldCards", exported_function},
+    {"GsSortPoly", (void *)(uintptr_t)fake_sort},
+    {"LoadImage", (void *)(uintptr_t)fake_load},
+    {"StoreImage", (void *)(uintptr_t)fake_store},
     {"gDuel_wSceneStateFlags", &exported_variable},
     {"gRuntime_pSharedWorkBase", (void *)0x80010000u},
 };

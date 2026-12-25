@@ -86,6 +86,9 @@ HOST_HEAP_UNITS = {
     # jump's load must not take them back with the guest heap it restores, and a play from here's first load, its start
     # state, brings a guest heap from another session. Only this unit and box_art.c allocate and free them.
     "src/pc/cards/disc_art.c",
+    # The opponents' pools as the disc has them, read when first asked for (the Free Duel count, the editor, a script): a
+    # state from before an editor's Save would put the older ones back under the static that says they are read.
+    "src/pc/cards/disc_pools.c",
     "src/pc/cards/box_art.c",
     # A replay's own blocks, which a play from here must keep across its first
     # load, the start state, saved in another session whose heap tokens meet

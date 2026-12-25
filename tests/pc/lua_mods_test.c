@@ -8,6 +8,8 @@
 #include "pc/platform/menu.h"
 #include "pc/mods/lua_yfm.h"
 #include "pc/mods/lua_view.h"
+#include "pc/mods/lua_game.h"
+#include "pc/debug/pad_line.h"
 #include "pc/audio/replace.h"
 
 static char drawn_text[128];
@@ -382,6 +384,19 @@ static int decode_sound(const unsigned char *data, size_t size, struct AudioClip
     clip->count = 3;
     return clip->frames ? 0 : -1;
 }
+/* The same for yfm.sound.new, which hands over any samples; no room for those at 8001. */
+static int new_count, new_channels[2];
+static size_t new_frames[2];
+static unsigned new_rates[2];
+static int16_t new_samples[4];
+static int new_sound(int mod, const char *id, const int16_t *samples, size_t frames, int channels, unsigned rate)
+{
+    (void)mod, (void)id;
+    if (rate == 8001) return -1;
+    if (new_count < 2) new_frames[new_count] = frames, new_channels[new_count] = channels, new_rates[new_count] = rate;
+    if (!new_count) memcpy(new_samples, samples, frames * (size_t)channels * sizeof(*samples));
+    return 100 + ++new_count;
+}
 static void one_overlay(void);
 /* Text at a size of its own, blended, and the place of the game's picture. */
 static void script_area(void)
@@ -666,12 +681,22 @@ static void script_files(void)
     Mods_SetEnabled(mod, 0);
 }
 static char acts[400];
+static int act_damages; /* the act comes back as an event at once */
+static int act_quits;   /* or the game quits in it */
+static void shut_hook(MemoriesModEvent *event) { (void)event; }
 static int view_act(const MemoriesLuaAct *act)
 {
+    if (act_damages) Mods_DamageLife(0, 8000, 1, 0);
     const size_t at = strlen(acts);
     if (act->what == MEMORIES_ACT_MAGIC && act->number != 337) return -1;
     if (act->what == MEMORIES_ACT_FIELD && act->number > 6) return -1;
     snprintf(acts + at, sizeof(acts) - at, "%d:%d:%d:%d:%d ", act->what, act->side, act->place, act->number, act->defense);
+    if (act_quits) { /* where the game would not come back from: what is hung in after it stays */
+        act_quits = 0;
+        assert(Mods_HasSubscribers(MEMORIES_EVENT_REWARD));
+        Mods_Shutdown();
+        assert(!Mods_HasSubscribers(MEMORIES_EVENT_REWARD) && Mods_Subscribe(find("plain"), MEMORIES_EVENT_REWARD, 0, shut_hook));
+    }
     return act->side == 0 || act->what != MEMORIES_ACT_DESTROY;
 }
 static void script_acts(void)
@@ -694,7 +719,8 @@ static void script_acts(void)
 }
 static void script_reads(void)
 {
-    static const MemoriesLuaView view = {view_count, view_card, view_find, view_duel, view_duelists, view_duelist, view_duelist_find, view_act};
+    static const MemoriesLuaView view = {view_count, view_card, view_find, view_duel, view_duelists, view_duelist, view_duelist_find, view_act,
+                                         NULL, NULL};
     const int mod = find("events");
     /* Before the cards are there a script is told so, and may look without ending. */
     script("yfm.cards.count()");
@@ -734,6 +760,623 @@ static void script_reads(void)
     script_acts();
     script_files();
     MemoriesLuaView_Set(NULL);
+}
+
+/* --- API 3 (issue #525) ------------------------------------------------ */
+
+static void well(int mod)
+{
+    if (Mods_Failed(mod)) fprintf(stderr, "%s\n", Mods_Status(mod));
+    assert(!Mods_Failed(mod));
+}
+/* The script of "events", run to its end by a "damage" handler: `text` has to go through. */
+static void in_event(const char *text)
+{
+    static char all[8192];
+    const int mod = find("events");
+    assert(snprintf(all, sizeof(all), "yfm.on('damage', function(e)\n%s\nend)", text) < (int)sizeof(all));
+    script(all);
+    well(mod);
+    Mods_DamageLife(1, 8000, 1, 0);
+    well(mod);
+}
+static const char *const endings[] = {"error('over')", "while true do end", ""}; /* the last: its mod is turned off */
+/* What `takes` took is given back however the script ends. */
+static void ends(const char *takes, void (*taken)(int))
+{
+    const int mod = find("events");
+    char text[1024];
+    for (int i = 0; i < 3; i++) {
+        snprintf(text, sizeof(text), "yfm.on('damage', function(e) if e.amount == 1 then %s else %s end end)", takes, endings[i]);
+        script(text);
+        Mods_DamageLife(1, 8000, 1, 0);
+        well(mod);
+        taken(1);
+        Mods_DamageLife(1, 8000, 2, 0);
+        assert(Mods_Failed(mod) == (i < 2));
+        if (i == 2) Mods_SetEnabled(mod, 0);
+        taken(0);
+        Mods_SetEnabled(mod, 0);
+    }
+}
+
+/* yfm.setting: what the Mods window shows, the manifest's "default" (1 for "first") before the script's own fallback. */
+static void script_settings(void)
+{
+    Settings_RemoveNamed("mod.events.first");
+    in_event("  assert(yfm.setting('first') == 1 and yfm.setting('first', 7) == 1)\n"
+             "  assert(yfm.setting('undeclared') == 0 and yfm.setting('undeclared', 7) == 7)");
+    Settings_SetNamed("mod.events.first", 0);
+    in_event("assert(yfm.setting('first') == 0 and yfm.setting('first', 7) == 0)");
+    assert(!setenv("MEMORIES_MOD_EVENTS_FIRST", "5", 1));
+    in_event("assert(yfm.setting('first', 7) == 5)");
+    assert(!unsetenv("MEMORIES_MOD_EVENTS_FIRST"));
+    in_event("yfm.set_setting('first', 3) assert(yfm.setting('first') == 3)");
+    Settings_RemoveNamed("mod.events.first");
+    Mods_SetEnabled(find("events"), 0);
+}
+
+/* What yfm.on and yfm.after return: the handler goes, that one and no other, and its place can be taken again. */
+static void script_off(void)
+{
+    const int mod = find("events"), other = find("reach");
+    script("local offs = {}\n"
+           "for i = 1, 3 do offs[i] = yfm.on('damage', function(e) e.amount = e.amount + 10 ^ i // 1 | 0 end) end\n"
+           "local off = yfm.after('damage', function() seen = (seen or 0) + 1 end)\n"
+           "yfm.on('reward', function(e) if e.card <= 3 then offs[e.card]() elseif e.card == 4 then off() else e.card = seen end end)");
+    well(mod);
+    assert(8000 - Mods_DamageLife(1, 8000, 1, 0) == 1111);
+    sent(MEMORIES_EVENT_REWARD, 2, 0, 0, 0);
+    assert(8000 - Mods_DamageLife(1, 8000, 1, 0) == 1011);
+    sent(MEMORIES_EVENT_REWARD, 4, 0, 0, 0);
+    Mods_DamageLife(1, 8000, 1, 0);
+    assert(sent(MEMORIES_EVENT_REWARD, 9, 0, 0, 0).a == 2); /* after() heard two of the three */
+    reach("yfm.on('damage', function(e) e.amount = e.amount * 2 end) yfm.on('damage', function(e) e.amount = e.amount * 2 end)");
+    sent(MEMORIES_EVENT_REWARD, 2, 0, 0, 0); /* twice: the place is another script's by now */
+    sent(MEMORIES_EVENT_REWARD, 4, 0, 0, 0);
+    assert(8000 - Mods_DamageLife(1, 8000, 1, 0) == 4 * 1011);
+    Mods_SetEnabled(other, 0);
+    /* From inside itself, and as often as there is no room for. */
+    script("local off\n"
+           "off = yfm.on('damage', function(e) off() e.amount = 5 end)\n"
+           "for i = 1, 5000 do yfm.on('damage', function() end)() end");
+    well(mod);
+    assert(Mods_DamageLife(1, 8000, 1, 0) == 7995 && Mods_DamageLife(1, 8000, 1, 0) == 7999);
+    script("assert(not pcall(function() for i = 1, 2000 do last = yfm.on('damage', print) end end)) last() yfm.on('damage', print)\n"
+           "assert(not pcall(yfm.on, 'damage', print))");
+    well(mod);
+    Mods_SetEnabled(mod, 0);
+}
+
+/* yfm.on("effect"): once for the two calls that start a card's effect, and none of those that run it. */
+static int effect_side;
+static int view_side(void) { return effect_side; }
+static int effect_call(int card, int second, int frame)
+{
+    MemoriesModEvent event = {MEMORIES_EVENT_EFFECT, MEMORIES_BEFORE, card, second, frame, 0, 0};
+    int left_out;
+    Mods_Dispatch(&event);
+    left_out = event.handled;
+    event.phase = MEMORIES_AFTER;
+    Mods_Dispatch(&event);
+    return left_out;
+}
+static void redirect(MemoriesModEvent *event) { if (event->phase == MEMORIES_BEFORE && !event->c) event->a = 5; }
+static void script_effects(void)
+{
+    const int mod = find("events");
+    script("yfm.on('effect', function(e) yfm.act.heal(e.side, e.card) if e.card == 5 then return false end end)\n"
+           "yfm.after('effect', function(e) yfm.act.damage(e.side, e.card) end)");
+    acts[0] = 0, effect_side = 1;
+    assert(!effect_call(4, 0, 0) && !effect_call(4, 1, 1) && !effect_call(4, 1, 0) && !effect_call(0, 0, 1));
+    assert(!strcmp(acts, "0:1:0:4:0 1:1:0:4:0 "));
+    acts[0] = 0, effect_side = 0;
+    assert(effect_call(5, 0, 0) && effect_call(5, 1, 0));
+    assert(!strcmp(acts, "0:0:0:5:0 ")); /* nothing was started: there is no after */
+    assert(!effect_call(5, 1, 0)); /* one answer for one start */
+    assert(effect_call(5, 0, 0) && !effect_call(4, 0, 0) && !effect_call(5, 1, 0));
+    /* A state loaded between the two has the answer; one from before states had it does not, and it is asked for again. */
+    for (int card = 4; card <= 5; card++) {
+        unsigned size;
+        unsigned char half[32];
+        effect_call(card, 0, 0);
+        assert(Mods_EffectState(&size) && size <= sizeof(half));
+        memcpy(half, Mods_EffectState(&size), size);
+        effect_call(9 - card, 0, 0), effect_call(9 - card, 1, 0); /* played on, and back */
+        memcpy(Mods_EffectState(&size), half, size);
+        Mods_Reset();
+        acts[0] = 0;
+        assert(effect_call(card, 1, 0) == (card == 5) && !acts[0]);
+        Mods_LeaveEffectOut(-1);
+        assert(effect_call(card, 1, 0) == (card == 5) && strstr(acts, card == 5 ? "0:0:0:5:0 " : "0:0:0:4:0 "));
+    }
+    well(mod);
+    {
+        /* A mod before it makes every card another, at both calls: the answer is still for the card that was played. */
+        const int token = Mods_Subscribe(find("plain"), MEMORIES_EVENT_EFFECT, 10, redirect);
+        assert(effect_call(4, 0, 0) && effect_call(4, 1, 0) && !effect_call(4, 1, 1));
+        Mods_Unsubscribe(find("plain"), token);
+    }
+    /* The answer stands with the handler gone, by itself or as the script ended. */
+    script("local off off = yfm.on('effect', function() off() return false end) yfm.on('turn', function() error('over') end)");
+    assert(effect_call(4, 0, 0) && effect_call(4, 1, 0) && !effect_call(4, 0, 0) && !effect_call(4, 1, 0));
+    script("yfm.on('effect', function() return false end) yfm.on('turn', function() error('over') end)");
+    assert(effect_call(4, 0, 0));
+    Mods_TurnBegan(0);
+    assert(Mods_Failed(mod) && effect_call(4, 1, 0) && !effect_call(4, 0, 0));
+    script("yfm.on('effect', function() return 5 end)");
+    assert(!effect_call(4, 0, 0) && Mods_Failed(mod) && strstr(Mods_Status(mod), "effect: "));
+    Mods_SetEnabled(mod, 0);
+}
+
+/* stop(): once, with yfm and what the mod has still there. */
+static int stops(void)
+{
+    int n = 0;
+    for (const char *at = acts; (at = strstr(at, "1:0:0:77:0 ")); at++) n++;
+    return n;
+}
+static void script_stop(void)
+{
+    const int mod = find("events");
+    static const char *const text = "local s = yfm.sound.new(8000, 1, 'ab')\n"
+                                    "yfm.on('damage', function(e) error('over') end)\n"
+                                    "function stop() assert(yfm.sound.play(s) and yfm.save.write('stopped.txt', 'x')) yfm.act.damage(0, 77) end";
+    Mods_SetAudioClips(new_sound, play_sound, free_sound);
+    acts[0] = 0, sound_played = 0;
+    script(text);
+    well(mod);
+    Mods_DrawFrame();
+    Mods_Reset();
+    assert(!stops());
+    Mods_SetEnabled(mod, 0);
+    well(mod);
+    assert(stops() == 1 && sound_played);
+    Mods_SetEnabled(mod, 0);
+    Mods_DrawFrame();
+    assert(stops() == 1);
+    script(text); /* it had an error: no more of it is called */
+    Mods_DamageLife(1, 8000, 1, 0);
+    assert(Mods_Failed(mod));
+    Mods_SetEnabled(mod, 0);
+    assert(stops() == 1);
+    for (int i = 0; i < 2; i++) { /* an error in it, or no end: said, and it is gone all the same */
+        char bad[200];
+        snprintf(bad, sizeof(bad), "yfm.on('damage', function(e) e.amount = 9 end) yfm.input.take(1) function stop() %s end", endings[i]);
+        script(bad);
+        assert(Mods_TakenPads(0) == 1);
+        Mods_SetEnabled(mod, 0);
+        assert(strstr(Mods_Status(mod), "stop: ") && !Mods_TakenPads(0) && Mods_DamageLife(1, 8000, 1, 0) == 7999);
+    }
+    Mods_SetAudioClips(NULL, NULL, NULL);
+}
+/* And as the game quits, once: the last thing here. A function of the game's that a stop() calls may come to where the game
+ * quits: the rest of it is done there, and not again. */
+static void script_quits(void)
+{
+    acts[0] = 0;
+    script("function stop() yfm.act.damage(0, 77) end");
+    reach("function stop() yfm.act.damage(0, 77) yfm.act.heal(0, 9) end");
+    well(find("events"));
+    well(find("reach"));
+    assert(Mods_Subscribe(find("plain"), MEMORIES_EVENT_REWARD, 0, shut_hook));
+    act_quits = 1;
+    Mods_Shutdown();
+    assert(stops() == 2 && strstr(acts, "0:0:0:9:0 ") && Mods_HasSubscribers(MEMORIES_EVENT_REWARD));
+    acts[0] = 0;
+    Mods_Shutdown();
+    assert(!acts[0]);
+}
+
+/* yfm.menu_open, yfm.input.take, yfm.hud.hide and yfm.limit. */
+static unsigned menus_up;
+static unsigned menus_are_up(void) { return menus_up; }
+static int bar_is_high(void) { return 33; }
+static unsigned short all_held(int port) { return port ? 0x0001 : 0x4000; }
+static long limit_named(const char *name) { return !strcmp(name, "attack") ? 9999 : !strcmp(name, "life_points_max") ? 0 : -1; }
+static void pads_are_taken(int yes) { assert(Mods_TakenPads(0) == (yes ? 0x6000u : 0) && Mods_TakenPads(1) == (yes ? 1u : 0)); }
+static void hud_is_hidden(int yes) { assert(Mods_HiddenHud() == (yes ? MEMORIES_HUD_RANK | MEMORIES_HUD_FREE_DUEL_PROGRESS : 0u)); }
+static void script_host(void)
+{
+    const int mod = find("events"), other = find("reach");
+    static const char *const words[] = {"window", "notice", "window", "bar", "save", "decks", "bar", "window"};
+    char text[200];
+    in_event("assert(yfm.menu_open() == false and yfm.draw.menu_height() == 0)");
+    script("function overlay() assert(yfm.draw.menu_height() == 0) end");
+    one_overlay();
+    well(mod);
+    Mods_SetMenu(menus_are_up, bar_is_high);
+    menus_up = 0;
+    in_event("assert(yfm.menu_open() == false)");
+    for (int i = 0; i < 8; i++) { /* the player is in the first of several */
+        menus_up = (0xFFu << i) & 0xFF;
+        snprintf(text, sizeof(text), "assert(yfm.menu_open() == '%s')", words[i]);
+        in_event(text);
+        menus_up = 1u << i;
+        in_event(text);
+    }
+    script("assert(yfm.draw.menu_height() == 0) function overlay() assert(yfm.draw.menu_height() == 33) end");
+    one_overlay();
+    well(mod);
+    {
+        static uint32_t pixels[32 * 24]; /* a picture's dump has no bar on it */
+        script("function overlay() assert(yfm.draw.menu_height() == 0) end");
+        Mods_DrawPictureOverlay(pixels, 32, 24, 320, text_drawn, text_measured);
+        well(mod);
+        one_overlay();
+        assert(Mods_Failed(mod));
+    }
+    Mods_SetMenu(NULL, NULL);
+
+    Mods_PadSource = all_held;
+    in_event("local i = yfm.input i.take(0x6000) i.take(1, 1) assert(i.pad() == 0x4000 and i.pad(1) == 1)\n"
+             "for _, bad in ipairs{{}, {-1}, {0x10000}, {1.5}, {'x'}, {1, 2}, {1, -1}} do assert(not pcall(i.take, table.unpack(bad))) end");
+    pads_are_taken(1);
+    reach("yfm.input.take(0x4001)"); /* each its own */
+    assert(Mods_TakenPads(0) == 0x6001);
+    Mods_DamageLife(1, 8000, 1, 0);
+    in_event("yfm.input.take(0x0002)");
+    assert(Mods_TakenPads(0) == 0x4003 && !Mods_TakenPads(1));
+    in_event("yfm.input.take(2) yfm.input.take(0)");
+    assert(Mods_TakenPads(0) == 0x4001);
+    Mods_SetEnabled(other, 0);
+    pads_are_taken(0);
+    ends("yfm.input.take(0x6000) yfm.input.take(1, 1)", pads_are_taken);
+    Mods_PadSource = NULL;
+    script("function overlay() local ok, why = pcall(yfm.input.take, 1) assert(not ok and why:find('overlay')) end");
+    one_overlay();
+    well(mod);
+    assert(!Mods_TakenPads(0));
+    {
+        /* A save state has them, for the script that took them and while it runs; what a state has none of is let go. */
+        uint32_t kept_pads[4][2] = {{0}};
+        in_event("yfm.input.take(0x6000) yfm.input.take(1, 1)");
+        reach("yfm.input.take(2)");
+        assert(Mods_TakenPadsSave(kept_pads, 1) == 1 && Mods_TakenPadsSave(kept_pads, 4) == 2);
+        in_event("yfm.input.take(0x0400)");
+        Mods_TakenPadsLoad(kept_pads, 2);
+        assert(Mods_TakenPads(0) == 0x6002 && Mods_TakenPads(1) == 1);
+        Mods_SetEnabled(other, 0);
+        Mods_TakenPadsLoad(kept_pads, 2);
+        pads_are_taken(1);
+        Mods_TakenPadsLoad(kept_pads, 0);
+        assert(!Mods_TakenPads(0) && !Mods_TakenPads(1) && !Mods_TakenPadsSave(kept_pads, 4));
+        script("yfm.on('damage', function() error('over') end)");
+        Mods_DamageLife(1, 8000, 1, 0);
+        Mods_TakenPadsLoad((uint32_t[1][2]){{kept_pads[0][0], 0x6000}}, 1);
+        assert(!Mods_TakenPads(0));
+    }
+
+    in_event("local h = yfm.hud.hide h('rank', 'free_duel_progress') assert(not pcall(h, 'rank', 'life') and not pcall(h, 1))");
+    hud_is_hidden(1);
+    in_event("yfm.hud.hide('fusion_helper')");
+    assert(Mods_HiddenHud() == MEMORIES_HUD_FUSION_HELPER);
+    in_event("yfm.hud.hide('rank') yfm.hud.hide()");
+    hud_is_hidden(0);
+    ends("yfm.hud.hide('rank', 'free_duel_progress')", hud_is_hidden);
+
+    in_event("local ok, why = pcall(yfm.limit, 'attack') assert(not ok and why:find('not there yet'))");
+    Mods_SetLimitSource(limit_named);
+    in_event("assert(yfm.limit('attack') == 9999 and yfm.limit('life_points_max') == 0 and not pcall(yfm.limit))\n"
+             "local ok, why = pcall(yfm.limit, 'atack') assert(not ok and why:find('no limit \"atack\"', 1, true))");
+    Mods_SetLimitSource(NULL);
+    Mods_SetEnabled(mod, 0);
+}
+
+/* yfm.cards.notes and tag, yfm.duelists.drops and deck. */
+static const char *notes_of(int id) { return id == 1 ? "Burns. <burn: 300> <no-fusion>" : NULL; }
+static int tag_of(int id, const char *key, char *out, size_t size)
+{
+    char text[400];
+    if (id != 1) return -1;
+    memset(text, 'x', sizeof(text));
+    text[300] = '\0';
+    return snprintf(out, size, "%s", !strcmp(key, "burn") ? "300" : !strcmp(key, "long") ? text : "") * (strcmp(key, "none") ? 1 : 0) -
+           !strcmp(key, "none");
+}
+static const unsigned short *view_pool(int duelist, int pool, int *count)
+{
+    static const unsigned short weights[4][3] = {{2048, 0, 0}, {0, 2000, 48}, {1, 0, 2047}, {0, 0, 0}};
+    if (duelist < 1 || duelist > 2) return NULL;
+    *count = 3;
+    return weights[pool];
+}
+static const MemoriesLuaView rest_view = {view_count, view_card, view_find, view_duel, view_duelists, view_duelist, view_duelist_find, view_act,
+                                          view_side, view_pool};
+static void script_tables(void)
+{
+    MemoriesLuaView_Set(NULL);
+    in_event("for _, f in ipairs{yfm.cards.notes, yfm.cards.tag, yfm.duelists.drops, yfm.duelists.deck} do\n"
+             "  local ok, why = pcall(f, 1, 1) assert(not ok and why:find('not there yet')) end");
+    MemoriesLuaView_Set(&rest_view);
+    Mods_SetCardNotes(notes_of, tag_of);
+    in_event("local c, d = yfm.cards, yfm.duelists\n"
+             "assert(c.notes(1) == 'Burns. <burn: 300> <no-fusion>' and c.notes(2) == nil and c.notes(0) == nil and c.notes((1 << 32) + 1) == nil)\n"
+             "assert(c.tag(1, 'burn') == '300' and c.tag(1, 'no-fusion') == '' and c.tag(1, 'none') == nil and c.tag(2, 'burn') == nil)\n"
+             "assert(c.tag(1, 'long') == ('x'):rep(300) and c.tag((1 << 32) + 1, 'burn') == nil)\n"
+             "assert(not pcall(c.notes) and not pcall(c.notes, 'x') and not pcall(c.tag, 1) and not pcall(c.tag, 1, {}))\n"
+             "local function is(t, want) local n = 0 for k, v in pairs(t) do n = n + 1 assert(want[k] == v) end for _ in pairs(want) do n = n - 1 end assert(n == 0) end\n"
+             "is(d.drops(2, 1), {[2] = 2000, [3] = 48}) is(d.drops(1, 2), {[1] = 1, [3] = 2047}) is(d.drops(1, 3), {}) is(d.deck(1), {[1] = 2048})\n"
+             "assert(d.drops(0, 1) == nil and d.drops(3, 1) == nil and d.deck(3) == nil and d.deck((1 << 32) + 1) == nil)\n"
+             "for _, bad in ipairs{{1}, {1, 0}, {1, 4}, {1, 'x'}, {'x', 1}} do assert(not pcall(d.drops, table.unpack(bad))) end\n"
+             "assert(not pcall(d.deck))");
+    Mods_SetCardNotes(NULL, NULL);
+    in_event("assert(yfm.cards.notes(1) == nil and yfm.cards.tag(1, 'burn') == nil)");
+    Mods_SetEnabled(find("events"), 0);
+}
+
+/* yfm.draw.image: a picture made of pixels, and new ones for it. */
+static uint32_t sunk_pixels[2], sunk_hash;
+static int sunk;
+static void sink_any(const int clip[4], const uint32_t *pixels, int w, int h, uint32_t hash, int x, int y, int dw, int dh, unsigned alpha)
+{
+    (void)clip, (void)x, (void)y, (void)dw, (void)dh, (void)alpha;
+    if (w != 2 || h != 1) return;
+    assert(pixels != gone);
+    memcpy(sunk_pixels, pixels, sizeof(sunk_pixels));
+    sunk_hash = hash, sunk++;
+}
+static void script_images(void)
+{
+    static const ModsOverlaySink sink = {sink_nothing, sink_fill, sink_any, sink_nothing, sink_forget};
+    const int mod = find("events"), other = find("reach");
+    uint32_t hash;
+    Mods_SetOverlaySink(&sink);
+    script("local d = yfm.draw local a, b = '\\1\\2\\3\\4\\5\\6\\7\\8', '\\255\\0\\0\\255\\0\\255\\0\\128'\n"
+           "local p, w, h = d.image(2, 1, a) assert(p and w == 2 and h == 1)\n"
+           "local q = d.load('a.png') assert(q and q ~= p)\n"
+           "for _, bad in ipairs{{}, {2, 1}, {1, 1, a}, {2, 1, a .. 'x'}, {0, 1, ''}, {4097, 1, a}, {-2, -1, a}, {2, 1, a, 0}, {2, 1, a, 99},\n"
+           "  {1, 2, a, p}, {2, 1, a, (1 << 32) + p}, {1 << 32, 1 << 32, ''}, {2, 1, a, 'x'}} do assert(not pcall(d.image, table.unpack(bad))) end\n"
+           "yfm.on('damage', function(e) assert(d.image(2, 1, b, p) == p and d.image(2, 1, b, q) == q) end)\n"
+           "yfm.on('turn', function(e) p = q end)\n"
+           "yfm.on('reward', function(e) d.free(p) assert(not pcall(d.image, 2, 1, a, p)) end)\n"
+           "function overlay() d.picture(p, 0, 0) end");
+    well(mod);
+    sunk = 0;
+    one_overlay();
+    assert(sunk == 1 && sunk_pixels[0] == 0x04010203 && sunk_pixels[1] == 0x08050607);
+    hash = sunk_hash;
+    one_overlay();
+    assert(sunk == 2 && sunk_hash == hash);
+    Mods_DamageLife(1, 8000, 1, 0);
+    well(mod);
+    one_overlay();
+    assert(sunk == 3 && sunk_pixels[0] == 0xFFFF0000 && sunk_pixels[1] == 0x8000FF00 && sunk_hash != hash);
+    Mods_TurnBegan(0); /* one of a file, changed too */
+    one_overlay();
+    assert(sunk == 4 && sunk_pixels[1] == 0x8000FF00);
+    reach("for i = 1, 3 do assert(not pcall(yfm.draw.image, 2, 1, '12345678', i)) end"); /* another script's */
+    well(other);
+    sent(MEMORIES_EVENT_REWARD, 1, 0, 0, 0);
+    well(mod);
+    /* In overlay() what is listed is not drawn yet: a new picture may be made there, none may change. */
+    script("local p = yfm.draw.image(2, 1, '12345678') local n = 0\n"
+           "function overlay() local d = yfm.draw d.picture(p, 0, 0) d.free(d.image(2, 1, 'abcdefgh')) assert(not pcall(d.image, 2, 1, 'abcdefgh', p)) end");
+    one_overlay();
+    well(mod);
+    assert(sunk_pixels[0] == 0x34313233);
+    /* All the places, given back however it ends; and no room is no error. */
+    for (int i = 0; i < 3; i++) {
+        char text[300];
+        snprintf(text, sizeof(text), "for i = 1, 256 do assert(yfm.draw.image(1, 1, '1234') == i) end\n"
+                 "local p, why = yfm.draw.image(1, 1, '1234') assert(p == nil and why:find('256'))\n"
+                 "yfm.on('damage', function() %s end)", endings[i]);
+        script(text);
+        well(mod);
+        Mods_DamageLife(1, 8000, 1, 0);
+        assert(Mods_Failed(mod) == (i < 2));
+        Mods_SetEnabled(mod, 0);
+    }
+    Mods_SetOverlaySink(NULL);
+    Mods_SetEnabled(other, 0);
+}
+
+/* yfm.sound.new: the samples as they are written. */
+static void script_sounds_new(void)
+{
+    const int mod = find("events");
+    int freed;
+    script("local s, why = yfm.sound.new(8000, 1, 'ab') assert(s == nil and why:find('no sound'))");
+    well(mod);
+    Mods_SetAudioClips(new_sound, play_sound, free_sound);
+    script("local n = yfm.sound.new local s = n(22050, 2, '\\1\\128\\255\\127\\0\\0\\2\\1') assert(s and yfm.sound.play(s) and n(8000, 1, 'ab') ~= s)\n"
+           "for _, bad in ipairs{{}, {999, 1, 'ab'}, {192001, 1, 'ab'}, {8000, 0, 'ab'}, {8000, 3, 'abcdef'}, {8000, 1, ''}, {8000, 1, 'abc'},\n"
+           "  {8000, 2, 'ab'}, {8000, 1}, {8000.5, 1, 'ab'}} do assert(not pcall(n, table.unpack(bad))) end\n"
+           "local none, why = n(8001, 1, 'ab') assert(none == nil and why:find('no room'))"); /* new_sound refuses 8001 */
+    well(mod);
+    assert(new_frames[0] == 2 && new_channels[0] == 2 && new_rates[0] == 22050 && new_frames[1] == 1 && new_channels[1] == 1);
+    assert(new_samples[0] == -32767 && new_samples[1] == 32767 && new_samples[2] == 0 && new_samples[3] == 258);
+    reach("assert(yfm.sound.play(1) == false and yfm.sound.play(2) == false) yfm.sound.free(1)");
+    well(find("reach"));
+    Mods_SetEnabled(find("reach"), 0);
+    freed = sounds_freed;
+    Mods_SetEnabled(mod, 0);
+    assert(sounds_freed == freed + 2);
+    script("for i = 1, 256 do assert(yfm.sound.new(8000, 1, 'ab') == i) end local s, why = yfm.sound.new(8000, 1, 'ab') assert(not s and why:find('256'))\n"
+           "yfm.on('damage', function() error('over') end)");
+    well(mod);
+    freed = sounds_freed;
+    Mods_DamageLife(1, 8000, 1, 0);
+    assert(Mods_Failed(mod) && sounds_freed == freed + 256);
+    Mods_SetEnabled(mod, 0);
+    Mods_SetAudioClips(NULL, NULL, NULL);
+}
+
+/* What a script can make in its 8 MiB and its budget, and all of them together. */
+static size_t media_heard;
+static int count_sound(int mod, const char *id, const int16_t *samples, size_t frames, int channels, unsigned rate)
+{
+    (void)mod, (void)id, (void)samples, (void)rate;
+    media_heard += frames * (size_t)channels;
+    return 1;
+}
+static void script_sizes(void)
+{
+    const int mod = find("events");
+    Mods_SetAudioClips(count_sound, play_sound, free_sound);
+    /* The notes' own sizes, from rows put together; more in one piece. */
+    script("local function image(w, h, row) local rows = {} for y = 1, h do rows[y] = row(y) end return yfm.draw.image(w, h, table.concat(rows)) end\n"
+           "assert(image(640, 640, function(y) return string.pack('BBBB', y % 256, 0, 0, 255):rep(640) end))\n"
+           "assert(yfm.draw.image(960, 960, ('1234'):rep(960 * 960)))\n"
+           "local parts = {} for i = 1, 320 do parts[i] = ('ab'):rep(2048) end\n"
+           "assert(yfm.sound.new(22050, 1, table.concat(parts)))"); /* 30 seconds */
+    well(mod);
+    assert(media_heard == 320 * 2048);
+    /* A callback's budget goes by the bytes: 200,000 of 16. */
+    script("local one, half = ('1234'):rep(512 * 512), ('ab'):rep(1 << 18) local p = yfm.draw.image(512, 512, one)\n"
+           "local word = ('x'):rep(60000) yfm.share('word', word)\n"
+           "local todo = {function() yfm.draw.image(512, 512, one, p) end, function() yfm.sound.free(yfm.sound.new(44100, 1, half)) end,\n"
+           "  function() yfm.share('word', word) end, function() yfm.shared('events:word') end,\n"
+           "  function() pcall(yfm.share, 'word', {word, print}) end, function() yfm.duelists.deck(1) end}\n"
+           "yfm.on('reward', function(e) local left = yfm.left() todo[e.card]() e.card = left - yfm.left() end)\n"
+           "yfm.on('damage', function() for i = 1, 4 do yfm.draw.image(512, 512, one, p) end end)");
+    well(mod);
+    assert(sent(MEMORIES_EVENT_REWARD, 1, 0, 0, 0).a / 1000 == 65); /* 65,536 */
+    assert(sent(MEMORIES_EVENT_REWARD, 2, 0, 0, 0).a > 90000);
+    assert(sent(MEMORIES_EVENT_REWARD, 3, 0, 0, 0).a >= 3750);
+    assert(sent(MEMORIES_EVENT_REWARD, 4, 0, 0, 0).a >= 15000);
+    assert(sent(MEMORIES_EVENT_REWARD, 5, 0, 0, 0).a >= 3750);
+    assert(sent(MEMORIES_EVENT_REWARD, 6, 0, 0, 0).a >= 4); /* three cards */
+    well(mod);
+    Mods_DamageLife(0, 8000, 1, 0);
+    assert(Mods_Failed(mod) && strstr(Mods_Status(mod), "200000 instructions"));
+    /* 128 MiB for all: 56 of 768 x 768, whoever has them; a sound counts as it is played; and all of it comes back. */
+    for (int i = 0; i < 2; i++) {
+        script("local all = ('1234'):rep(768 * 768) for i = 1, 40 do assert(yfm.draw.image(768, 768, all)) end");
+        well(mod);
+        reach("local all = ('1234'):rep(768 * 768) for i = 1, 16 do assert(yfm.draw.image(768, 768, all)) end\n"
+              "local p, why = yfm.draw.image(768, 768, all) assert(p == nil and why:find('128 MiB'))\n"
+              "p, why = yfm.sound.new(1000, 1, ('ab'):rep(20000)) assert(p == nil and why:find('128 MiB'))\n"
+              "assert(yfm.draw.image(8, 8, ('1234'):rep(64)) and yfm.draw.load('a.png'))\n"
+              "local s = {} for i = 1, 8 do s[i] = yfm.sound.new(1000, 1, ('ab'):rep(1000)) end assert(#s == 8) for i = 1, 8 do yfm.sound.free(s[i]) end");
+        well(find("reach"));
+        Mods_SetEnabled(find("reach"), 0);
+        Mods_SetEnabled(mod, 0);
+    }
+    Mods_SetAudioClips(NULL, NULL, NULL);
+}
+
+/* yfm.share and yfm.shared: copies, by name, gone with who shares them. */
+static void is_shared(int yes)
+{
+    const int other = find("reach");
+    char text[200];
+    snprintf(text, sizeof(text), "local v = yfm.shared('events:v') assert(%s)", yes ? "v.n == 1 and v.list[2] == 'b'" : "v == nil");
+    reach(text);
+    well(other);
+    Mods_SetEnabled(other, 0);
+}
+static void script_shares(void)
+{
+    const int mod = find("events"), other = find("reach");
+    script("local t = {n = 1, list = {'a', 'b', {deep = true}}, [2.5] = false}\n"
+           "yfm.share('v', t) t.n = 2 t.list[2] = 'changed'\n" /* as it was then */
+           "yfm.share('text', 'a\\0b') yfm.share('no', false) yfm.share('int', 1 << 40) yfm.share('real', 0.5) yfm.share('gone', 1) yfm.share('gone', nil)\n"
+           "yfm.share('twice', 1) yfm.share('twice', 2) yfm.share('never', nil)\n"
+           "local me = yfm.shared('events:v') me.n = 9 assert(yfm.shared('events:v').n == 1)\n"
+           "local self = {} self.me = self\n"
+           "assert(not pcall(yfm.share, 'x')) for _, bad in ipairs{{}, {'', 1}, {'a b', 1}, {'a:b', 1}, {('n'):rep(64), 1}, {'a\\0b', 1}, {'f', print}, {'f', {print}}, {'f', self},\n"
+           "  {'f', ('x'):rep(65536)}, {1.5, 1}} do assert(not pcall(yfm.share, table.unpack(bad, 1, 2))) end\n"
+           "assert(not pcall(yfm.share, 'v', print) and yfm.shared('events:v').n == 1 and yfm.shared('events:f') == nil)\n" /* the old one stays */
+           "yfm.share(('n'):rep(63), 1) yfm.share('big', ('x'):rep(65000)) assert(#yfm.shared('events:big') == 65000)");
+    well(mod);
+    is_shared(1);
+    reach("local s = yfm.shared local v = s('events:v')\n"
+          "assert(v.n == 1 and #v.list == 3 and v.list[2] == 'b' and v.list[3].deep == true and v[2.5] == false)\n"
+          "assert(s('events:text') == 'a\\0b' and s('events:no') == false and math.type(s('events:int')) == 'integer' and s('events:int') == 1 << 40)\n"
+          "assert(s('events:real') == 0.5 and s('events:gone') == nil and s('events:twice') == 2 and s('events:never') == nil)\n"
+          "assert(s('event:v') == nil and s('eventss:v') == nil and s('events:vv') == nil and s('reach:v') == nil)\n"
+          "for _, bad in ipairs{'v', ':v', 'events:', ''} do assert(not pcall(s, bad)) end assert(not pcall(s))\n"
+          "yfm.share('v', 'mine') assert(s('reach:v') == 'mine' and s('events:v').n == 1) yfm.share('v', nil) assert(s('events:v').n == 1)");
+    well(other);
+    script("for i = 1, 64 do yfm.share('n' .. i, i) end assert(not pcall(yfm.share, 'more', 1)) yfm.share('n5', 'again') yfm.share('n6', nil) yfm.share('more', 1)");
+    well(mod);
+    Mods_SetEnabled(other, 0);
+    ends("yfm.share('v', {n = 1, list = {'a', 'b'}})", is_shared);
+}
+
+static long packets_left = 16 * 1024;
+static long packets(void) { return packets_left; }
+/* yfm.game.copy, and the four of the console's library that a script can call. */
+static void script_copies(void)
+{
+    const int mod = find("reach"), other = find("reach-too");
+    reach("local none, why = yfm.game.call('GsSortPoly', 1, 1, 0) assert(none == nil and why:find('no frame'))");
+    well(mod);
+    LuaGame_SetPacketRoom(packets);
+    packets_left = 16 * 1024 - 1;
+    reach("local none, why = yfm.game.call('GsSortPoly', 1, 1, 0) assert(none == nil and why:find('no room'))");
+    well(mod);
+    packets_left = -1;
+    reach("local none, why = yfm.game.call('GsSortPoly', 1, 1, 0) assert(none == nil and why:find('no frame'))");
+    well(mod);
+    assert(!(library_calls & 8));
+    packets_left = 16 * 1024;
+    script("yfm.game.copy(1, 'x')"); /* a mod that did not ask to reach the game */
+    assert(Mods_Failed(find("events")) && strstr(Mods_Status(find("events")), "script_game"));
+    Mods_SetEnabled(find("events"), 0);
+    reach("local g = yfm.game local a, b = g.buffer(20), g.buffer(16)\n"
+          "g.copy(a, 'ab\\0d') assert(g.read(a, 'u32') == 0x64006261)\n"
+          "g.copy(a, ('z'):rep(20)) g.copy(a + 4, 'y') g.copy(a, 'x', 19) g.copy(a + 19, 'w', -18) g.copy(a, '', 20)\n"
+          "assert(g.read(a, 'u8') == 122 and g.read(a, 'u8', 1) == 119 and g.read(a, 'u8', 4) == 121 and g.read(a, 'u8', 19) == 120)\n"
+          "for _, bad in ipairs{{a, ('q'):rep(21)}, {a, 'qq', 19}, {a, 'q', 20}, {a, 'q', -1}, {a + 20, 'q'}, {a - 1, 'q', 1}, {0, 'q'}, {-1, 'q'}, {a},\n"
+          "  {'a', 'q'}, {a, 'q', math.maxinteger}, {a, 'q', math.mininteger}, {a + (1 << 40), 'q'}, {a, 'q', b - a}} do assert(not pcall(g.copy, table.unpack(bad))) end\n"
+          "assert(g.read(a, 'u8') == 122 and g.read(a, 'u8', 19) == 120 and g.read(b, 'u32') == 0)\n" /* whole or not at all */
+          "yfm.share('buffer', a)\n"
+          "g.copy(b, string.pack('<i2i2i2i2', 1, 2, 3, 4))\n"
+          "assert(g.call('LoadImage', b, a) == 11 and g.call('StoreImage', b, a) == 12 and g.call('DrawSync', 0) == 13 and select('#', g.call('GsSortPoly', a, b, 60000)) == 1)\n"
+          "assert(not pcall(g.hook, 'LoadImage', print))");
+    well(mod);
+    assert(library_calls == 15 && library_rect[0] == 1 && library_rect[3] == 4 && library_depth == 60000);
+    Mods_SetEnabled(other, 0);
+    write_text("mods/reach-too/main.lua",
+               "local g, a = yfm.game, yfm.shared('reach:buffer') local mine = g.buffer(8)\n"
+               "assert(a and mine ~= a and not pcall(g.copy, a, 'q') and not pcall(g.copy, mine, 'q', a - mine) and g.read(a, 'u8') == 122)");
+    Mods_SetEnabled(other, 1);
+    well(other);
+    Mods_SetEnabled(other, 0);
+    Mods_SetEnabled(mod, 0);
+}
+
+/* A recording's I line: the taken buttons are at its end, and only where there are any. */
+static void pad_lines(void)
+{
+    static const PadEvent plain = {70, {0x4000, 1}, {0x4000, 0}, {0, 0}, 1}, taking = {4000000000u, {0xFFFF, 2}, {0, 3}, {0x6000, 0x10}, 0};
+    PadEvent read;
+    unsigned old[6];
+    char line[100], path[2048];
+    FILE *file;
+    snprintf(path, sizeof(path), "%s/lines.txt", root);
+    assert((file = fopen(path, "w+")));
+    PadLine_Write(file, &plain);
+    PadLine_Write(file, &taking);
+    rewind(file);
+    assert(fgets(line, sizeof(line), file) && !strcmp(line, "I 70 4000 4000 0001 0000 1\n"));
+    assert(PadLine_Read(line, &read) && PadLine_Same(&read, &plain) && read.index == 70);
+    assert(fgets(line, sizeof(line), file) && PadLine_Read(line, &read) && PadLine_Same(&read, &taking) && read.index == 4000000000u);
+    assert(sscanf(line, "I %u %x %x %x %x %u", &old[0], &old[1], &old[2], &old[3], &old[4], &old[5]) == 6 && old[1] == 0xFFFF); /* an earlier game */
+    read.taken[1] = 0;
+    assert(!PadLine_Same(&read, &taking) && !PadLine_Read("I 70 4000 4000 0001\n", &read) && !PadLine_Read("H 1 2 3\n", &read));
+    fclose(file);
+}
+
+/* A script that ended inside a call of its own runs that call to its end, and takes nothing more meanwhile. */
+static void script_ended_inside(void)
+{
+    const int mod = find("events");
+    script("yfm.on('turn', function() yfm.act.heal(0, 1)\n"
+           "  for _, f in ipairs{{yfm.on, 'reward', function(e) e.card = 1 end}, {yfm.input.take, 1}, {yfm.hud.hide, 'rank'}, {yfm.share, 'v', 1},\n"
+           "    {yfm.draw.image, 1, 1, '1234'}, {yfm.input.typing, true}} do local ok, why = pcall(table.unpack(f)) said = why end\n"
+           "end) yfm.on('damage', function() error('inside') end)");
+    act_damages = 1;
+    Mods_TurnBegan(0);
+    act_damages = 0;
+    assert(Mods_Failed(mod) && strstr(Mods_Status(mod), "inside") && !Mods_TakenPads(0) && !Mods_HiddenHud());
+    assert(sent(MEMORIES_EVENT_REWARD, 5, 0, 0, 0).a == 5);
+    script("yfm.on('damage', function(e) e.amount = 2 end) assert(yfm.shared('events:v') == nil and yfm.draw.image(1, 1, '1234') == 1)");
+    well(mod);
+    assert(sent(MEMORIES_EVENT_REWARD, 5, 0, 0, 0).a == 5 && Mods_DamageLife(1, 8000, 1, 0) == 7998);
+    Mods_SetEnabled(mod, 0);
 }
 
 int main(void)
@@ -782,6 +1425,9 @@ int main(void)
     write_text("mods/reach/mod.json", "{ \"id\": \"reach\", \"enabled\": true, \"script\": \"main.lua\", \"script_game\": true"
                ", \"settings\": [{\"key\": \"first\", \"label\": \"First\", \"type\": \"int\", \"min\": 0, \"max\": 9, \"default\": 1}, {\"key\": \"second\", \"label\": \"Second\", \"type\": \"int\", \"min\": 0, \"max\": 9, \"default\": 1}] }");
     write_text("mods/reach/main.lua", "");
+    make_dir("mods/reach-too");
+    write_text("mods/reach-too/mod.json", "{ \"id\": \"reach-too\", \"enabled\": true, \"script\": \"main.lua\", \"script_game\": true }");
+    write_text("mods/reach-too/main.lua", "");
     write_text("mods/events/main.lua", "");
     /* The example as it ships. */
     make_dir("mods/lua-rules");
@@ -837,7 +1483,20 @@ int main(void)
     script_menus();
     script_input();
     script_area();
-    Mods_Shutdown();
+    script_settings();
+    script_off();
+    script_host();
+    script_tables(); /* leaves the view there */
+    script_effects();
+    script_sounds_new();
+    script_sizes();
+    pad_lines();
+    script_stop();
+    script_images();
+    script_shares();
+    script_copies();
+    script_ended_inside();
+    script_quits();
     printf("lua mods: ok\n");
     return 0;
 }

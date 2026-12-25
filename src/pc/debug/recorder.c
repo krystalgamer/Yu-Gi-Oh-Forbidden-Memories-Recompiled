@@ -22,6 +22,7 @@
 #include "pc/saves/deck_menu.h"
 #include "pc/sdk/display.h"
 #include "pc/text/language.h"
+#include "pc/debug/pad_line.h"
 #include "pc/tower/tower.h"
 #include "pc/compat/signal.h"
 #include <stdio.h>
@@ -31,12 +32,6 @@
 #include <string.h>
 #include <sys/stat.h>
 #include <time.h>
-
-typedef struct {
-    uint32_t index;
-    uint16_t bits[2], fixed[2];
-    uint8_t pad2;
-} PadEvent;
 
 #define PENDING_MAX 1024 /* changes between two safe points; a frame has a few VBlanks */
 
@@ -252,14 +247,15 @@ static void read_script(const char *path)
         return;
     }
     while (fgets(line, sizeof(line), file)) {
-        unsigned index, b1, f1, b2, f2, c2, frame;
+        unsigned index, frame;
+        PadEvent pads;
         int at = 0;
         if (sscanf(line, "C %u %u %n", &index, &frame, &at) == 2 && at) {
             add_command(index, frame, line + at);
         } else if ((line[0] == 'A' || line[0] == 'P') && line[1] == ' ' &&
                    sscanf(line + 2, "%u %u %n", &index, &frame, &at) == 2 && at) {
             add_action(index, frame, line[0], line + 2 + at);
-        } else if (sscanf(line, "I %u %x %x %x %x %u", &index, &b1, &f1, &b2, &f2, &c2) == 6) {
+        } else if (PadLine_Read(line, &pads)) {
             if (script_count == room) {
                 PadEvent *grown;
                 room = room ? room * 2 : 1024;
@@ -267,13 +263,7 @@ static void read_script(const char *path)
                 if (!grown) break;
                 script = grown;
             }
-            script[script_count].index = index;
-            script[script_count].bits[0] = (uint16_t)b1;
-            script[script_count].fixed[0] = (uint16_t)f1;
-            script[script_count].bits[1] = (uint16_t)b2;
-            script[script_count].fixed[1] = (uint16_t)f2;
-            script[script_count].pad2 = (uint8_t)(c2 != 0);
-            script_count++;
+            script[script_count++] = pads;
         } else if (sscanf(line, "E %u %u", &index, &frame) == 2) {
             play_end = index;
             play_end_frame = frame;
@@ -2442,20 +2432,20 @@ void Recorder_Init(void)
     }
 }
 
-void Recorder_Pads(uint16_t bits[2], uint16_t fixed[2], int *pad2_connected)
+void Recorder_Pads(uint16_t bits[2], uint16_t fixed[2], int *pad2_connected, uint16_t taken[2])
 {
     unsigned index;
     if (player_play && !playing) {
         /* After the end (or a stop) the pads are the viewer's again, but not the buttons the replay remote took while they
          * stay held: a Start that unpaused the end, a Cross that stepped it, an arrow that jumped (replay_remote.h). */
-        const uint16_t taken = ReplayRemote_GameMask();
-        bits[0] = (uint16_t)(bits[0] & ~taken);
-        fixed[0] = (uint16_t)(fixed[0] & ~taken);
+        const uint16_t remote = ReplayRemote_GameMask();
+        bits[0] = (uint16_t)(bits[0] & ~remote);
+        fixed[0] = (uint16_t)(fixed[0] & ~remote);
     }
     if (!recording && !playing) return;
     if (phase != RUNNING) {
         /* Until the start state is in: the same nothing, recording or playing. */
-        bits[0] = bits[1] = fixed[0] = fixed[1] = 0, *pad2_connected = 0;
+        bits[0] = bits[1] = fixed[0] = fixed[1] = taken[0] = taken[1] = 0, *pad2_connected = 0;
         clear_played();
         return;
     }
@@ -2468,9 +2458,11 @@ void Recorder_Pads(uint16_t bits[2], uint16_t fixed[2], int *pad2_connected)
             bits[1] = event->bits[1];
             fixed[0] = event->fixed[0];
             fixed[1] = event->fixed[1];
+            taken[0] = event->taken[0];
+            taken[1] = event->taken[1];
             *pad2_connected = event->pad2;
         } else {
-            bits[0] = bits[1] = fixed[0] = fixed[1] = 0;
+            bits[0] = bits[1] = fixed[0] = fixed[1] = taken[0] = taken[1] = 0;
             *pad2_connected = 0;
         }
     }
@@ -2487,6 +2479,8 @@ void Recorder_Pads(uint16_t bits[2], uint16_t fixed[2], int *pad2_connected)
         event.bits[1] = bits[1];
         event.fixed[0] = fixed[0];
         event.fixed[1] = fixed[1];
+        event.taken[0] = taken[0];
+        event.taken[1] = taken[1];
         event.pad2 = (uint8_t)(*pad2_connected != 0);
         if (pending_count < PENDING_MAX) pending[pending_count++] = event;
         else dropped++;
@@ -2597,12 +2591,8 @@ void Recorder_Point(unsigned frame)
         }
         for (i = 0; i < count; i++) {
             const PadEvent *event = &taken[i];
-            if (have_last && !memcmp(event->bits, last_written.bits, sizeof(event->bits)) &&
-                !memcmp(event->fixed, last_written.fixed, sizeof(event->fixed)) && event->pad2 == last_written.pad2) {
-                continue;
-            }
-            fprintf(out, "I %u %04x %04x %04x %04x %u\n", event->index, event->bits[0], event->fixed[0],
-                    event->bits[1], event->fixed[1], event->pad2);
+            if (have_last && PadLine_Same(event, &last_written)) continue;
+            PadLine_Write(out, event);
             last_written = *event;
             have_last = 1;
         }

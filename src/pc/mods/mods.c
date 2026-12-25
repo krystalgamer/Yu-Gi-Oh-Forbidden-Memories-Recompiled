@@ -165,6 +165,9 @@ typedef struct {
     int sounds;                  /* its code added sounds of its own (host->sound_add) */
     unsigned hud_hidden;         /* MEMORIES_HUD_* parts it hides (host->hide_hud) */
     int packets_refused;         /* it was refused packet area, which is said once (host_packet_area) */
+    unsigned script_hud;         /* the same of its script (yfm.hud.hide), which its end takes back */
+    unsigned script_pads[2];     /* the buttons its script keeps from the game (yfm.input.take) */
+    int stopping;                /* its script's stop() was called: not again, from inside it either */
 } Mod;
 
 /* One stretch of the disc a mod replaces, and one run of patched bytes
@@ -261,6 +264,7 @@ static void activate(int index, int on);
 static void script_pictures_bury(void);
 static void lua_call_script(int i, const char *name);
 static void lua_release_script(int i);
+static void lua_stop_script(int i);
 static void lua_start_script(int i);
 static unsigned read_script_hash(const Mod *mod);
 
@@ -765,7 +769,7 @@ unsigned Mods_HiddenHud(void)
 {
     unsigned mask = 0;
     for (int i = 0; i < mod_count; i++)
-        if (mods[i].active) mask |= mods[i].hud_hidden;
+        if (mods[i].active) mask |= mods[i].hud_hidden | mods[i].script_hud;
     return mask;
 }
 static const char *(*notes_source)(int);
@@ -2068,8 +2072,8 @@ size_t Mods_Prefetched(int *jobs, int *unread)
 }
 
 /* A picture of the mod's own (a PNG under its directory) as 0xAARRGGBB
- * pixels, for draw_image; NULL when it cannot be read. */
-static uint32_t *host_load_image(const MemoriesModHost *host, const char *relative, int *width, int *height)
+ * pixels, to free(); NULL when it cannot be read. */
+static uint32_t *read_picture(const MemoriesModHost *host, const char *relative, int *width, int *height)
 {
     uint32_t *pixels = NULL;
     int w = 0, h = 0;
@@ -2080,7 +2084,12 @@ static uint32_t *host_load_image(const MemoriesModHost *host, const char *relati
     }
     if (width) *width = pixels ? w : 0;
     if (height) *height = pixels ? h : 0;
-    return kept_add(pixels);
+    return pixels;
+}
+/* The same for draw_image, free_image's to free. */
+static uint32_t *host_load_image(const MemoriesModHost *host, const char *relative, int *width, int *height)
+{
+    return kept_add(read_picture(host, relative, width, height));
 }
 
 /* --- pictures stretched once, drawn from then on ------------------------ */
@@ -2330,9 +2339,13 @@ static void stretch_age(void)
     }
 }
 
+static int script_picture_hash(const uint32_t *pixels, uint32_t *hash);
 static uint32_t image_hash(const uint32_t *pixels, int w, int h)
 {
-    KeptImage *kept = *kept_slot(pixels);
+    KeptImage *kept;
+    uint32_t hash;
+    if (script_picture_hash(pixels, &hash)) return hash;
+    kept = *kept_slot(pixels);
     if (!kept) return pixels_hash(pixels, (size_t)w * (size_t)h);
     if (kept->w != w || kept->h != h) {
         kept->hash = pixels_hash(pixels, (size_t)w * (size_t)h);
@@ -2355,19 +2368,25 @@ static void host_image_changed(const MemoriesModHost *host, const uint32_t *pixe
     if (kept) kept->w = kept->h = 0;
 }
 
-static void host_free_image(const MemoriesModHost *host, uint32_t *pixels)
+/* The pixels are about to go: nothing drawn keeps them. */
+static void image_gone(const uint32_t *pixels)
 {
-    (void)host;
     for (int i = 0; pixels && i < STRETCHES; i++) {
         if (stretches[i].pixels == pixels) stretch_drop(&stretches[i]);
     }
+    if (pixels && overlay_sink) overlay_sink->forget(pixels);
+}
+
+static void host_free_image(const MemoriesModHost *host, uint32_t *pixels)
+{
+    (void)host;
+    image_gone(pixels);
     if (pixels) {
         KeptImage **at = kept_slot(pixels), *kept = *at;
         if (kept) {
             *at = kept->next;
             free(kept);
         }
-        if (overlay_sink) overlay_sink->forget(pixels);
     }
     free(pixels);
 }
@@ -5038,6 +5057,7 @@ static void activate_once(int index, int on)
         if (mod->hooks.applied) mod->hooks.applied(1);
         lua_start_script(index); /* last: it sees the mod applied */
     } else {
+        lua_stop_script(index); /* first: it still has all that the mod brings */
         drop_overrides(index);
         /* The manifest's sounds, and those its code added (host->sound_add). */
         if ((mod->audio || mod->sounds) && audio_unload) audio_unload(index);
@@ -6408,10 +6428,15 @@ int Mods_Loaded(int index) { return index >= 0 && index < loaded_count ? loaded[
 
 void Mods_Shutdown(void)
 {
+    static unsigned shutdowns;
+    const unsigned before = shutdowns;
     int i;
     /* Every mod's event callbacks go before any shutdown hook runs, and the
      * frame and reset hooks stop: the process is on its way out, and a hook
      * may free what the callbacks use. The caller stops the clock first. */
+    for (i = 0; i < mod_count; i++) lua_stop_script(i); /* before that: with the game's own exit a script is turned off too */
+    if (shutdowns != before) return; /* a stop() ran the game to where it quits (LibEtc_ExitIfQuit): all this is done */
+    shutdowns++;
     shut_down = 1;
     Link_Free(the_link);
     the_link = NULL;
@@ -6635,7 +6660,8 @@ void Mods_Note(const char *id, const char *format, ...)
  *
  * A mod's "script" is a Lua file beside its manifest. It runs when the mod is
  * applied, where a C mod's MemoriesModInit runs, and its init, frame, overlay
- * and reset functions are called where a C mod's callbacks are. The Lua state
+ * and reset functions are called where a C mod's callbacks are, and stop as
+ * the mod is turned off or the game quits. The Lua state
  * is on the host heap: a save state holds the game, not it, and a load tells
  * the script through reset().
  *
@@ -6647,7 +6673,8 @@ void Mods_Note(const char *id, const char *format, ...)
 #define HOST(context) ((const MemoriesModHost *)(context))
 static void script_log(void *context, const char *text) { host_log(HOST(context), "%s", text); }
 static int script_log_enabled(void *context) { return host_log_enabled(HOST(context)); }
-static int script_setting(void *context, const char *key, int fallback) { return host_setting(HOST(context), key, fallback); }
+/* Not host->setting, which passes over the manifest's "default" (notes/modding.md): what the Mods window shows. */
+static int script_setting(void *context, const char *key, int fallback) { return Mods_Setting(HOST(context)->id, key, fallback); }
 static void script_set_setting(void *context, const char *key, int value) { host_set_setting(HOST(context), key, value); }
 static void *script_open_data(void *context, const char *relative, const char *mode)
 {
@@ -6704,24 +6731,66 @@ static void script_fill(void *context, int x, int y, int w, int h, unsigned long
 #define SCRIPT_PICTURES 256
 #define SCRIPT_SOUNDS 256
 #define SCRIPT_FILE_MAX (64L << 20)
-static struct { int mod; uint32_t *pixels; int w, h; } script_pictures[SCRIPT_PICTURES];
-static struct { int mod, handle; } script_sounds[SCRIPT_SOUNDS];
+/* Their pixels are in memory that no save state has (MemoriesLua_NewBuffer), those of a file too: a load would put the ones it
+ * had back over what the script drew since. */
+static struct { int mod; uint32_t *pixels; int w, h, hashed; uint32_t hash; } script_pictures[SCRIPT_PICTURES];
+static struct { int mod, handle; size_t bytes; } script_sounds[SCRIPT_SOUNDS];
+/* What all of them take together, a sound as the mixer has it: a phone has a few hundred megabytes for the whole game. */
+#define SCRIPT_MEDIA_BYTES ((size_t)128 << 20)
+static size_t script_media_bytes;
+static int script_media_room(size_t bytes, char *why, size_t why_size)
+{
+    if (bytes <= SCRIPT_MEDIA_BYTES - script_media_bytes) return 1;
+    snprintf(why, why_size, "the scripts' pictures and sounds have %u MiB together, and there is no room for this one",
+             (unsigned)(SCRIPT_MEDIA_BYTES >> 20));
+    return 0;
+}
 
-static int script_picture_load(void *context, const char *file, int *w, int *h, char *why, size_t why_size)
+static int script_picture_hash(const uint32_t *pixels, uint32_t *hash)
+{
+    int i = 0;
+    while (i < SCRIPT_PICTURES && (script_pictures[i].pixels != pixels || !pixels)) i++;
+    if (i == SCRIPT_PICTURES) return 0;
+    if (!script_pictures[i].hashed) {
+        script_pictures[i].hash = pixels_hash(pixels, (size_t)script_pictures[i].w * (size_t)script_pictures[i].h);
+        script_pictures[i].hashed = 1;
+    }
+    *hash = script_pictures[i].hash;
+    return 1;
+}
+
+/* A free place with room for w x h pixels, or -1 and why. */
+static int script_picture_place(void *context, int w, int h, char *why, size_t why_size)
 {
     int i = 0;
     while (i < SCRIPT_PICTURES && script_pictures[i].pixels) i++;
     if (i == SCRIPT_PICTURES) {
         snprintf(why, why_size, "the scripts have %d pictures already", SCRIPT_PICTURES);
-        return 0;
+        return -1;
     }
-    script_pictures[i].pixels = host_load_image(HOST(context), file, w, h);
+    if (!script_media_room((size_t)w * (size_t)h * sizeof(uint32_t), why, why_size)) return -1;
+    script_pictures[i].pixels = (uint32_t *)MemoriesLua_NewBuffer((size_t)w * (size_t)h * sizeof(uint32_t));
     if (!script_pictures[i].pixels) {
+        snprintf(why, why_size, "no memory left for a picture of %d by %d", w, h);
+        return -1;
+    }
+    script_pictures[i].mod = (int)(owner(HOST(context)) - mods);
+    script_pictures[i].w = w, script_pictures[i].h = h, script_pictures[i].hashed = 0;
+    script_media_bytes += (size_t)w * (size_t)h * sizeof(uint32_t);
+    return i;
+}
+
+static int script_picture_load(void *context, const char *file, int *w, int *h, char *why, size_t why_size)
+{
+    uint32_t *read = read_picture(HOST(context), file, w, h);
+    int i;
+    if (!read) {
         snprintf(why, why_size, "%s is no PNG picture in the mod's folder", file);
         return 0;
     }
-    script_pictures[i].mod = (int)(owner(HOST(context)) - mods);
-    script_pictures[i].w = *w, script_pictures[i].h = *h;
+    i = script_picture_place(context, *w, *h, why, why_size);
+    if (i >= 0) memcpy(script_pictures[i].pixels, read, (size_t)*w * (size_t)*h * sizeof(*read));
+    free(read);
     return i + 1;
 }
 static int script_picture(const void *context, int picture)
@@ -6736,6 +6805,28 @@ static void script_picture_draw(void *context, int picture, int x, int y, int w,
                     script_pictures[picture - 1].h, x, y, w ? w : script_pictures[picture - 1].w,
                     h ? h : script_pictures[picture - 1].h, alpha);
 }
+static int script_picture_new(void *context, int w, int h, const unsigned char *rgba, int picture, char *why, size_t why_size)
+{
+    int i = picture - 1;
+    if (picture && !script_picture(context, picture)) {
+        snprintf(why, why_size, "this script has no picture %d", picture);
+        return 0;
+    }
+    if (picture && (script_pictures[i].w != w || script_pictures[i].h != h)) {
+        snprintf(why, why_size, "that picture is %d by %d, and stays so", script_pictures[i].w, script_pictures[i].h);
+        return 0;
+    }
+    /* What the overlays list is drawn once they are back, and they may run twice for one frame. */
+    if (picture && overlay.whole) {
+        snprintf(why, why_size, "a picture gets its new pixels in frame() or an event, not in overlay()");
+        return 0;
+    }
+    if (!picture && (i = script_picture_place(context, w, h, why, why_size)) < 0) return 0;
+    for (size_t at = 0; at < (size_t)w * (size_t)h; at++, rgba += 4)
+        script_pictures[i].pixels[at] = (uint32_t)rgba[3] << 24 | (uint32_t)rgba[0] << 16 | (uint32_t)rgba[1] << 8 | rgba[2];
+    script_pictures[i].hashed = 0;
+    return i + 1;
+}
 /* Let go of in the overlay callback, a picture may be on the list of what is drawn once the callbacks are back
  * (overlay_to_sink): it is freed as the next pass begins. */
 typedef struct BuriedPicture {
@@ -6748,17 +6839,20 @@ static void script_pictures_bury(void)
     while (buried_pictures) {
         BuriedPicture *one = buried_pictures;
         buried_pictures = one->next;
-        host_free_image(NULL, one->pixels);
-        free(one);
+        image_gone(one->pixels);
+        MemoriesLua_FreeBuffer((unsigned char *)one->pixels);
+        MemoriesLua_FreeBuffer((unsigned char *)one);
     }
 }
 static void script_picture_free(void *context, int picture)
 {
     BuriedPicture *one;
     if (!script_picture(context, picture)) return;
+    script_media_bytes -= (size_t)script_pictures[picture - 1].w * (size_t)script_pictures[picture - 1].h * sizeof(uint32_t);
     if (!overlay.whole) {
-        host_free_image(HOST(context), script_pictures[picture - 1].pixels);
-    } else if ((one = malloc(sizeof(*one)))) {
+        image_gone(script_pictures[picture - 1].pixels);
+        MemoriesLua_FreeBuffer((unsigned char *)script_pictures[picture - 1].pixels);
+    } else if ((one = (BuriedPicture *)MemoriesLua_NewBuffer(sizeof(*one)))) {
         one->pixels = script_pictures[picture - 1].pixels;
         one->next = buried_pictures;
         buried_pictures = one;
@@ -6794,18 +6888,45 @@ static int script_sound_load(void *context, const char *file, char *why, size_t 
         snprintf(why, why_size, "%s is empty or over %ld MiB", file, SCRIPT_FILE_MAX >> 20);
     else if (!(data = malloc((size_t)size)) || fread(data, 1, (size_t)size, in) != (size_t)size)
         snprintf(why, why_size, "%s cannot be read", file);
-    else if (!clip_decode(data, (size_t)size, &clip, why, why_size)) {
+    else if (!clip_decode(data, (size_t)size, &clip, why, why_size) &&
+             script_media_room(clip.count * 2 * sizeof(*clip.frames), why, why_size)) {
         script_sounds[i].mod = (int)(owner(HOST(context)) - mods);
         script_sounds[i].handle = host_sound_add(HOST(context), clip.frames, clip.count, 2, AUDIO_RATE);
         if (script_sounds[i].handle <= 0) {
             script_sounds[i].handle = 0;
             snprintf(why, why_size, "%s: no room for the sound", file);
+        } else {
+            script_media_bytes += script_sounds[i].bytes = clip.count * 2 * sizeof(*clip.frames);
         }
     }
     if (in) fclose(in);
     free(data);
     free(clip.frames);
     return i < SCRIPT_SOUNDS && script_sounds[i].handle ? i + 1 : 0;
+}
+static int script_sound_new(void *context, const short *samples, size_t frames, int channels, unsigned rate, char *why, size_t why_size)
+{
+    const size_t bytes = (size_t)((uint64_t)frames * AUDIO_RATE / rate + 1) * 2 * sizeof(*samples);
+    int i = 0, handle;
+    while (i < SCRIPT_SOUNDS && script_sounds[i].handle) i++;
+    if (i == SCRIPT_SOUNDS) {
+        snprintf(why, why_size, "the scripts have %d sounds already", SCRIPT_SOUNDS);
+        return 0;
+    }
+    if (!clip_add) {
+        snprintf(why, why_size, "there is no sound here");
+        return 0;
+    }
+    if (!script_media_room(bytes, why, why_size)) return 0;
+    handle = host_sound_add(HOST(context), samples, frames, channels, rate);
+    if (handle <= 0) {
+        snprintf(why, why_size, "no room for the sound, or it is too long");
+        return 0;
+    }
+    script_sounds[i].mod = (int)(owner(HOST(context)) - mods);
+    script_sounds[i].handle = handle;
+    script_media_bytes += script_sounds[i].bytes = bytes;
+    return i + 1;
 }
 static int script_sound(const void *context, int sound)
 {
@@ -6821,6 +6942,7 @@ static void script_sound_free(void *context, int sound)
     if (!script_sound(context, sound)) return;
     host_sound_free(HOST(context), script_sounds[sound - 1].handle);
     script_sounds[sound - 1].handle = 0;
+    script_media_bytes -= script_sounds[sound - 1].bytes;
 }
 static void script_media_free(int mod)
 {
@@ -6828,6 +6950,60 @@ static void script_media_free(int mod)
     for (i = 1; i <= SCRIPT_PICTURES; i++) script_picture_free(&mods[mod].host, i);
     for (i = 1; i <= SCRIPT_SOUNDS; i++) script_sound_free(&mods[mod].host, i);
 }
+
+/* The buttons the scripts keep from the game, of both pads: worked out here, as run_vblank (libetc.c), which may be an
+ * interrupt, only reads them. */
+static volatile unsigned pads_taken[2];
+unsigned Mods_TakenPads(int port) { return pads_taken[port & 1]; }
+static void take_pads(int mod, int port, unsigned buttons)
+{
+    unsigned all = 0;
+    mods[mod].script_pads[port] = buttons;
+    for (int i = 0; i < mod_count; i++) all |= mods[i].script_pads[port];
+    pads_taken[port] = all;
+}
+unsigned Mods_TakenPadsSave(uint32_t (*out)[2], unsigned room)
+{
+    unsigned count = 0;
+    for (int i = 0; i < mod_count && count < room; i++) {
+        const uint32_t bits = mods[i].script_pads[0] | (uint32_t)mods[i].script_pads[1] << 16;
+        if (!bits) continue;
+        out[count][0] = hash_bytes(2166136261u, mods[i].id, strlen(mods[i].id));
+        out[count++][1] = bits;
+    }
+    return count;
+}
+void Mods_TakenPadsLoad(uint32_t (*from)[2], unsigned count)
+{
+    for (int i = 0; i < mod_count; i++) {
+        const uint32_t id = hash_bytes(2166136261u, mods[i].id, strlen(mods[i].id));
+        uint32_t bits = 0;
+        for (unsigned k = 0; k < count && mods[i].lua; k++) if (from[k][0] == id) bits = from[k][1];
+        take_pads(i, 0, bits & 0xFFFF);
+        take_pads(i, 1, bits >> 16);
+    }
+}
+static void script_pad_take(void *context, int port, unsigned buttons) { take_pads((int)(owner(HOST(context)) - mods), port, buttons); }
+static unsigned (*menu_up_source)(void);
+static int (*menu_height_source)(void);
+void Mods_SetMenu(unsigned (*up)(void), int (*height)(void)) { menu_up_source = up, menu_height_source = height; }
+static const char *script_menu_open(void *context)
+{
+    static const char *const words[] = {"window", "notice", "window", "bar", "save", "decks", "bar", "window"}; /* MODS_MENU_*, in order */
+    const unsigned up = menu_up_source ? menu_up_source() : 0;
+    (void)context;
+    for (int i = 0; i < 8; i++) if (up >> i & 1) return words[i];
+    return NULL;
+}
+/* A picture's dump (Mods_DrawPictureOverlay) has no bar on it. */
+static int script_menu_height(void *context) { (void)context; return menu_height_source && !listing_off ? menu_height_source() : 0; }
+static void script_hide_hud(void *context, unsigned mask) { owner(HOST(context))->script_hud = mask; }
+static const char *script_card_notes(void *context, int id) { return host_card_notes(HOST(context), id); }
+static int script_card_tag(void *context, int id, const char *key, char *out, size_t size)
+{
+    return host_card_tag(HOST(context), id, key, out, size);
+}
+static long script_limit_of(void *context, const char *name) { return limit_source ? host_limit(HOST(context), name) : -2; }
 
 static const MemoriesLuaView *lua_view;
 static int starting_script;
@@ -6854,9 +7030,21 @@ static void lua_ended(int i);
 static void script_event(void *context, MemoriesModEvent *event)
 {
     const struct ScriptHandler *one = context;
-    Mod *mod = &mods[one->mod];
-    if (!mod->lua || (int)event->phase != one->phase || MemoriesLuaYfm_Event(mod->lua, one->handler, event)) return;
-    lua_ended(one->mod);
+    const int i = one->mod; /* the handler may take itself away, and its place be another's */
+    MemoriesLua *const lua = mods[i].lua;
+    if (!lua || (int)event->phase != one->phase) return;
+    if (event->type == MEMORIES_EVENT_EFFECT) {
+        /* The start of a card's effect, of which the second call is a part (Mods_LeaveEffectOut): that one is asked about only
+         * where the answer to the first is not known. Not each frame of it (c). */
+        if (event->c || event->a <= 0) return;
+        if (event->phase == MEMORIES_AFTER ? event->b || event->handled : event->b && Mods_EffectLeftOut() >= 0) return;
+    }
+    if (!MemoriesLuaYfm_Event(lua, one->handler, event)) {
+        if (mods[i].lua == lua) lua_ended(i);
+        return;
+    }
+    if (event->type == MEMORIES_EVENT_EFFECT && event->phase == MEMORIES_BEFORE && event->handled && !event->b)
+        Mods_LeaveEffectOut(1);
 }
 
 static int script_subscribe(void *context, unsigned event, int phase, int priority, int handler)
@@ -6866,7 +7054,16 @@ static int script_subscribe(void *context, unsigned event, int phase, int priori
     if (k == SCRIPT_HANDLERS) return 0;
     script_handlers[k] = (struct ScriptHandler){(int)(owner(HOST(context)) - mods), 0, phase, handler};
     script_handlers[k].token = Mods_SubscribeWith(script_handlers[k].mod, event, priority, script_event, &script_handlers[k]);
-    return script_handlers[k].token != 0;
+    return script_handlers[k].token;
+}
+static void script_unsubscribe(void *context, int token)
+{
+    const int i = (int)(owner(HOST(context)) - mods);
+    for (int k = 0; token && k < SCRIPT_HANDLERS; k++) {
+        if (script_handlers[k].token != token || script_handlers[k].mod != i) continue;
+        Mods_Unsubscribe(i, token);
+        script_handlers[k].token = 0;
+    }
 }
 
 /* yfm.state: the table goes into the script's buffer, one of the registered states, as a save state is made. */
@@ -6914,7 +7111,10 @@ static void lua_close_script(int i)
 {
     LuaGame_Close(mods[i].lua);
     script_media_free(i);
-    release_mouse(i); /* what it had taken of the player's goes back */
+    take_pads(i, 0, 0); /* what it had taken of the player's goes back */
+    take_pads(i, 1, 0);
+    mods[i].script_hud = 0;
+    release_mouse(i);
     release_wheel(i);
     release_text(i);
     Mods_UnsubscribeWith(i, script_save);
@@ -6948,9 +7148,16 @@ static void lua_ended(int i)
 
 static void lua_call_script(int i, const char *name)
 {
-    Mod *mod = &mods[i];
-    if (!mod->active || !mod->lua || MemoriesLua_Call(mod->lua, name, MEMORIES_LUA_CALLBACK_BUDGET)) return;
-    lua_ended(i);
+    MemoriesLua *const lua = mods[i].lua;
+    if (!mods[i].active || !lua || MemoriesLua_Call(lua, name, MEMORIES_LUA_CALLBACK_BUDGET)) return;
+    if (mods[i].lua == lua) lua_ended(i); /* else it ended in a call inside this one, and another may run by now */
+}
+/* Its stop(), as its mod is turned off or the game quits, while it still runs and the mod is still applied. */
+static void lua_stop_script(int i)
+{
+    if (mods[i].stopping) return;
+    mods[i].stopping = 1;
+    lua_call_script(i, "stop");
 }
 
 /* The script's bytes: a changed script is another mod to a save state and to a
@@ -6976,7 +7183,10 @@ static void lua_start_script(int i)
         .write_data = script_write_data, .pad = script_pad, .rand = script_rand,
         .overlay_size = script_overlay_size, .draw_text = script_draw_text, .text_width = script_text_width,
         .area = script_area, .draw_text_px = script_draw_text_px, .text_width_px = script_text_width_px,
-        .fill = script_fill, .subscribe = script_subscribe, .view = &lua_view,
+        .fill = script_fill, .subscribe = script_subscribe, .unsubscribe = script_unsubscribe, .view = &lua_view,
+        .picture_new = script_picture_new, .sound_new = script_sound_new, .pad_take = script_pad_take,
+        .menu_open = script_menu_open, .menu_height = script_menu_height, .hide_hud = script_hide_hud, .card_notes = script_card_notes,
+        .card_tag = script_card_tag, .limit = script_limit_of,
         .picture_load = script_picture_load, .picture_draw = script_picture_draw, .picture_free = script_picture_free,
         .menu_item = script_menu_item, .option = script_option,
         .pointer = script_pointer, .mouse = script_mouse, .mouse_capture = script_mouse_capture, .wheel = script_wheel,
@@ -6985,6 +7195,7 @@ static void lua_start_script(int i)
     };
     size_t limit;
     if (!mod->script[0] || mod->lua) return;
+    mod->stopping = 0;
     mod->script_hash = read_script_hash(mod); /* it may have been edited since the last time */
     say("%s runs %s", mod->id, mod->script);
     if (!mod->initialized) fill_host(mod);

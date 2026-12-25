@@ -60,6 +60,8 @@ const char *const MonsterEffect_WhenNames[MONSTER_WHEN_COUNT] = {
 int Fields_Declared(int field) { return field >= 1 && field <= 6; }
 int Fields_Carrier(int field) { return field; }
 void Fields_Activate(int field) { (void)field; }
+void Fields_Start(int field) { (void)field; }
+int Mods_EffectLeftOut(void) { return 0; }
 int Fields_Active(void) { return -1; }
 void Duel_ApplyCardObjectFlags(DisplayObject *object) { (void)object; }
 

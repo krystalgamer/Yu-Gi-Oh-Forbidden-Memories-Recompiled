@@ -56,15 +56,20 @@ typedef struct MemoriesLuaHost {
     void (*draw_text)(void *context, int x, int middle, const char *text, unsigned long rgb, int scale);
     int (*text_width)(void *context, const char *text, int scale);
     void (*fill)(void *context, int x, int y, int w, int h, unsigned long rgb, unsigned alpha);
-    /* yfm.on and yfm.after: a handler (a registry reference) of an event (mod_types.h) in a phase. 0 when it is refused. */
+    /* yfm.on and yfm.after: a handler (a registry reference) of an event (mod_types.h) in a phase. 0 when it is refused, else
+     * a number that no other subscription ever has, for unsubscribe. */
     int (*subscribe)(void *context, unsigned event, int phase, int priority, int handler);
+    void (*unsubscribe)(void *context, int subscription);
     /* The mod's own pictures (PNG) and sounds (WAV, Ogg Vorbis), by a number from 1 up that is the script's: 0 when it
      * cannot, with why. Drawn only in the overlay callback, and freed with the script. */
     int (*picture_load)(void *context, const char *file, int *w, int *h, char *why, size_t why_size);
     void (*picture_draw)(void *context, int picture, int x, int y, int w, int h, unsigned alpha);
     void (*picture_free)(void *context, int picture);
+    /* One of `rgba`'s pixels; or, with `picture`, these pixels into that one, of the same size. */
+    int (*picture_new)(void *context, int w, int h, const unsigned char *rgba, int picture, char *why, size_t why_size);
     void (*clip)(void *context, int x, int y, int w, int h);
     int (*sound_load)(void *context, const char *file, char *why, size_t why_size);
+    int (*sound_new)(void *context, const short *samples, size_t frames, int channels, unsigned rate, char *why, size_t why_size);
     int (*sound_play)(void *context, int sound, int volume, int pan);
     void (*sound_free)(void *context, int sound);
     /* The name of a title menu's item, and of the option `option` of mod `mod` when that is this one; NULL else. */
@@ -87,6 +92,17 @@ typedef struct MemoriesLuaHost {
     void (*wheel_take)(void *context, int on);
     void (*typing)(void *context, int on);
     int (*key)(void *context);
+    /* Pad buttons kept from the game; which menu of the port's is up, NULL for none, and the height of its bar on
+     * the overlay's canvas; the parts of its HUD not shown
+     * (MEMORIES_HUD_*, modapi.h). */
+    void (*pad_take)(void *context, int port, unsigned buttons);
+    const char *(*menu_open)(void *context);
+    int (*menu_height)(void *context);
+    void (*hide_hud)(void *context, unsigned mask);
+    /* As host->card_notes, card_tag and limit, which is -2 before there are any. */
+    const char *(*card_notes)(void *context, int id);
+    int (*card_tag)(void *context, int id, const char *key, char *out, size_t size);
+    long (*limit)(void *context, const char *name);
     const struct MemoriesLuaView *const *view; /* what it reads of the game (lua_view.h), NULL there until the cards are built */
 } MemoriesLuaHost;
 
@@ -145,6 +161,8 @@ int MemoriesLua_InOverlay(const MemoriesLua *lua);
 /* Take one hook's count of instructions off the budget, as if they had run on L
  * (what the sandbox charges for a new coroutine): an error once it is spent. */
 void MemoriesLua_Charge(lua_State *L);
+/* The same for a host function that goes through `bytes` of the script's: an instruction for each 16. */
+void MemoriesLua_ChargeBytes(lua_State *L, size_t bytes);
 
 /* How the script stands: never disabled without a reason. */
 const MemoriesLuaStatus *MemoriesLua_Status(const MemoriesLua *lua);

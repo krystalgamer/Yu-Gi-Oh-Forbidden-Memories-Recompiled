@@ -46,6 +46,10 @@ typedef struct MemoriesLuaView {
     int (*duelist)(int id, MemoriesLuaDuelist *out); /* 0: there is no such duelist */
     int (*duelist_find)(const char *name);           /* below 1: none */
     int (*act)(const MemoriesLuaAct *act);      /* 1 taken, 0 not now, -1 no such card or field */
+    int (*side)(void);                          /* whose card's effect is starting */
+    /* The weights of card 1 to card *count in a duelist's pool: 0 the deck's, 1 to 3 the drops'. NULL for no such duelist.
+     * Good until the next call. */
+    const unsigned short *(*pool)(int duelist, int pool, int *count);
 } MemoriesLuaView;
 
 /* NULL until the cards are there (they are built after the scripts are read); mods.c. */

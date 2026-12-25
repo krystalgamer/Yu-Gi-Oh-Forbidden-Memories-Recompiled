@@ -156,6 +156,7 @@ static Any const thunks[ARGUMENTS + 1][SLOTS] = {
 
 static void allowed(lua_State *L)
 {
+    if (!MemoriesLua_State(*(MemoriesLua **)lua_getextraspace(L))) luaL_error(L, "the script has ended"); /* inside its own call */
     if (!game_host || !game_host->allowed(*(MemoriesLua **)lua_getextraspace(L)))
         luaL_error(L, "yfm.game reaches into the game itself: the mod.json has to say \"script_game\": true");
 }
@@ -181,9 +182,20 @@ static const char *function_types(lua_State *L, int index)
     return types;
 }
 
+/* GsSortPoly copies its polygon into the frame's buffer and looks at no end, as the game never fills it by itself: a
+ * script may, and what the game has yet to draw needs a part. */
+#define PACKETS_LEFT (16 * 1024)
+static long (*packet_room)(void);
+void LuaGame_SetPacketRoom(long (*room)(void)) { packet_room = room; }
+
 static int game_call(lua_State *L)
 {
     union { void *pointer; Native function; } at = {named(L, 1)};
+    if (!strcmp(lua_tostring(L, 1), "GsSortPoly") && (!packet_room || packet_room() < PACKETS_LEFT)) {
+        lua_pushnil(L);
+        lua_pushstring(L, packet_room && packet_room() >= 0 ? "this frame has no room for more polygons" : "no frame is being drawn");
+        return 2;
+    }
     return call_native(L, at.function, function_types(L, 1), 2);
 }
 
@@ -287,7 +299,7 @@ static int game_write(lua_State *L)
 #define POOL_SIZE (64 * 1024)
 #define POOL_UNIT 16
 static _Alignas(POOL_UNIT) unsigned char pool[POOL_SIZE];
-static struct { MemoriesLua *lua; int first, count; } blocks[SLOTS];
+static struct { MemoriesLua *lua; int first, count, size; } blocks[SLOTS];
 
 static int game_buffer(lua_State *L)
 {
@@ -302,10 +314,34 @@ static int game_buffer(lua_State *L)
             first = blocks[i].first + blocks[i].count, i = -1;
     if (free_block < 0 || first + count > POOL_SIZE / POOL_UNIT) return luaL_error(L, "no room left for a buffer: the scripts have 64 KiB");
     blocks[free_block].lua = *(MemoriesLua **)lua_getextraspace(L);
-    blocks[free_block].first = first, blocks[free_block].count = count;
+    blocks[free_block].first = first, blocks[free_block].count = count, blocks[free_block].size = (int)size;
     memset(pool + first * POOL_UNIT, 0, (size_t)count * POOL_UNIT);
     lua_pushinteger(L, (lua_Integer)(uintptr_t)(pool + first * POOL_UNIT));
     return 1;
+}
+
+/* yfm.game.copy(address, text[, offset]): the text's bytes at an address in one of the script's own buffers. */
+static int game_copy(lua_State *L)
+{
+    const lua_Integer given = luaL_checkinteger(L, 1);
+    const uintptr_t address = (uintptr_t)given, start = (uintptr_t)pool;
+    size_t length;
+    const char *text = luaL_checklstring(L, 2, &length);
+    const lua_Integer offset = luaL_optinteger(L, 3, 0);
+    lua_Integer at;
+    allowed(L);
+    luaL_argcheck(L, offset >= -POOL_SIZE && offset <= POOL_SIZE, 3, "outside the buffer");
+    for (int i = 0; i < SLOTS && (lua_Integer)address == given /* a 32-bit game's has 32 */ && address >= start && address - start < POOL_SIZE; i++) {
+        if (blocks[i].lua != *(MemoriesLua **)lua_getextraspace(L)) continue;
+        at = (lua_Integer)(address - start) - (lua_Integer)blocks[i].first * POOL_UNIT;
+        if (at < 0 || at >= blocks[i].size) continue;
+        at += offset;
+        if (at < 0 || at > blocks[i].size || length > (size_t)(blocks[i].size - at))
+            return luaL_error(L, "%I bytes do not fit there: the buffer has %d", (LUAI_UACINT)length, blocks[i].size);
+        memcpy(pool + blocks[i].first * POOL_UNIT + at, text, length);
+        return 0;
+    }
+    return luaL_error(L, "no address in a buffer of this script's (yfm.game.buffer)");
 }
 
 static int game_address(lua_State *L)
@@ -324,4 +360,4 @@ void LuaGame_Close(MemoriesLua *lua)
     for (int k = 0; k < SLOTS; k++) if (lua && blocks[k].lua == lua) blocks[k].lua = NULL;
 }
 
-const luaL_Reg LuaGame_Functions[] = {{"address", game_address}, {"buffer", game_buffer}, {"call", game_call}, {"hook", game_hook}, {"read", game_read}, {"write", game_write}, {NULL, NULL}};
+const luaL_Reg LuaGame_Functions[] = {{"address", game_address}, {"buffer", game_buffer}, {"call", game_call}, {"copy", game_copy}, {"hook", game_hook}, {"read", game_read}, {"write", game_write}, {NULL, NULL}};

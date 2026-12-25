@@ -358,6 +358,7 @@ static void change_life(int side, int amount, int sound)
 static int change_field(int field, int side)
 {
     int carrier;
+    const int before = Fields_Active();
     if (!Fields_Declared(field)) return 0;
     carrier = Fields_Carrier(field);
     Fields_Activate(field);
@@ -369,6 +370,7 @@ static int change_field(int field, int side)
     S.running = 1;
     S.magic_card = 329 + carrier;
     DuelEffect_StartRetailCardEffect(S.magic_card, 0);
+    if (Mods_EffectLeftOut() > 0) Fields_Start(before); /* a script left it out: the field stays the one it was */
     return 1;
 }
 

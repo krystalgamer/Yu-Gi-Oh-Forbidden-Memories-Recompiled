@@ -23,6 +23,12 @@ int Mods_HasState(int owner);
 void Mods_DropState(int owner, const void *data);
 void Mods_UnsubscribeWith(int owner, ModsContextCallback callback);
 void Mods_VisitState(void (*visit)(int owner, void *data, size_t size, unsigned version, void *context), void *context);
+/* A card's effect starts in two calls some frames apart (EFFECT with b 0, then 1), and a script answers once for both:
+ * whether the first one was left out, 1 or 0; -1 not known (a save state from before they held it). */
+void Mods_LeaveEffectOut(int left_out);
+int Mods_EffectLeftOut(void);
+/* That and the card, for a save state. */
+void *Mods_EffectState(unsigned *size);
 /* While on, a FUSION or EQUIP dispatched is a question (the fusion helper's:
  * what would these two cards make?): the before callbacks answer it, and no
  * after callback hears of it, as nothing was done. */

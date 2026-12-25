@@ -22,11 +22,12 @@ WIDE = {"void": "v", "ptr": "p", "i32": "i"}
 NARROW = {"i16": "hH", "i8": "bB"}
 COMMENT = re.compile(r"/\*.*?\*/|//[^\n]*", re.S)
 MOST = 8
-# The port's own that a script may call beside the game's: what C mods already lean on to read cards, effects and tables.
+# The port's own that a script may call beside the game's: what C mods already lean on to read cards, effects and tables, and
+# the console's library where it has them (src/pc/sdk) to draw with.
 PORT = {
-    "Cards_AiId", "Cards_EffectId", "Cards_MonsterEffects", "Cards_MonsterEffectsEx", "Cards_Valid", "Fields_Active",
-    "MonsterEffects_AiBattleEdge", "MonsterEffects_BattleImmunity", "MonsterEffects_DestroysBoth",
-    "MonsterEffects_HasPiercingDamage", "Tables_TerrainBonus", "Tables_Value",
+    "Cards_AiId", "Cards_EffectId", "Cards_MonsterEffects", "Cards_MonsterEffectsEx", "Cards_Valid", "DrawSync",
+    "Fields_Active", "GsSortPoly", "LoadImage", "MonsterEffects_AiBattleEdge", "MonsterEffects_BattleImmunity",
+    "MonsterEffects_DestroysBoth", "MonsterEffects_HasPiercingDamage", "StoreImage", "Tables_TerrainBonus", "Tables_Value",
 }
 
 
