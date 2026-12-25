@@ -4161,7 +4161,8 @@ void DuelScene_UpdateCardUse(void)
         gDuel_bSceneSubStep = before;
         gDisplayObject_apWorkSlots.slots[1]->field_60.frames = 1;
     }
-    CardUse_HideVanilla();
+    /* From step 4 the game's big card is gone and the effect runs: the work slots are the effect's (a ritual leaves the monster it summoned in one), and hiding them would hide that. */
+    if ((gDuel_bSceneSubStep & 0xF) < 4) CardUse_HideVanilla();
 }
 #endif
 
@@ -5855,7 +5856,13 @@ void DuelScene_UpdateHandActions(void)
 #ifdef MEMORIES_PC
                 /* A mod's hook sees the script's answer (DuelPhases_AiHandResult) first, so that the guard
                  * below also covers a hook that never gives one. */
-                result = DuelPhases_AiHandResult(result);
+                {
+                    const s32 answer = result;
+                    result = DuelPhases_AiHandResult(result);
+                    if (answer != 0 && result == 0) {   /* a wait: the script goes back to the command that answered */
+                        gAiScript_State.script_cursor = gAiScript_State.previous_cursor;
+                    }
+                }
                 /* The AI guard (pc/cards/ai_guard.h): a decision that never
                  * ends, from a looping script or a mod's hook, is ended here
                  * with a simple legal play. */
@@ -6635,6 +6642,9 @@ void DuelScene_UpdateFieldActions(void)
              * case 0, so that the guard below also covers a hook that never lets one through. */
             if (a != 0) {
                 a = DuelPhases_AiFieldResult(a);
+                if (a == 0) {   /* a wait: the script is already past the command that answered, so it goes back to it */
+                    gAiScript_State.script_cursor = gAiScript_State.previous_cursor;
+                }
             }
             /* The AI guard (pc/cards/ai_guard.h), as in the hand's case 0.
              * A play (2) is Ai_SelectFieldPlay's, taken as AiScript_PlayFieldCard's
