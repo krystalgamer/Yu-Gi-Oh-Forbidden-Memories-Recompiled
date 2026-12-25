@@ -20,9 +20,6 @@
  * together when it ends). */
 #define EFFECT17_MOVES (!CardUse_HoleStays())
 #define EFFECT17_END (CardUse_HoleStays() ? 0 : 180)   /* the picture is over: a mod's hole ends at once, the game's lingers 180 ticks */
-#else
-#define EFFECT17_MOVES 1
-#define EFFECT17_END 180
 #endif
 
 const VECTOR gDuelEffect_BoardDestructionInitialScale = { ONE, ONE, ONE, 0 };
@@ -230,7 +227,9 @@ void DuelEffect_RunBoardDestruction(void *buffer, s32 phase)
             }
             for (i = 0; i < work->active_cards; i++) {
                 if (work->card_states[i] == 0) {
+#ifdef MEMORIES_PC
                     if (EFFECT17_MOVES) {
+#endif
                     gDuelEffect_CardObjectScratchWords[i]->xy.h.x += work->card_velocities[i].vx;
                     gDuelEffect_CardObjectScratchWords[i]->xy.h.y += work->card_velocities[i].vy;
                     gDuelEffect_CardObjectScratchWords[i]->field_34.h.z += work->card_velocities[i].vz;
@@ -239,7 +238,9 @@ void DuelEffect_RunBoardDestruction(void *buffer, s32 phase)
                     gDuelEffect_CardObjectScratchWords[i]->field_20.b.rotation_x += work->card_rotations[i].vx;
                     gDuelEffect_CardObjectScratchWords[i]->field_20.b.rotation_y += work->card_rotations[i].vy;
                     gDuelEffect_CardObjectScratchWords[i]->field_20.b.rotation_z += work->card_rotations[i].vz;
+#ifdef MEMORIES_PC
                     }
+#endif
                     work->card_ages[i]++;
                     if (work->card_ages[i] > 16) {
                         work->card_states[i] = 1;
@@ -247,7 +248,11 @@ void DuelEffect_RunBoardDestruction(void *buffer, s32 phase)
                 }
                 if (work->card_states[i] == 1) {
                     work->completed++;
+#ifdef MEMORIES_PC
                     if (EFFECT17_MOVES) gDuelEffect_CardObjectScratchWords[i]->flags &= ~DISPLAY_OBJECT_FLAG_RENDERABLE;
+#else
+                    gDuelEffect_CardObjectScratchWords[i]->flags &= ~DISPLAY_OBJECT_FLAG_RENDERABLE;
+#endif
                     work->card_states[i] = 2;
                     DuelEffect_SetRgbColor(&work->burst_color, work->config->burst_color[0],
                                  work->config->burst_color[1], work->config->burst_color[2]);
@@ -314,7 +319,11 @@ void DuelEffect_RunBoardDestruction(void *buffer, s32 phase)
         }
         work->tick++;
         PopMatrix();
+#ifdef MEMORIES_PC
         if (work->stage == 3 && work->tick > EFFECT17_END) {
+#else
+        if (work->stage == 3 && work->tick > 180) {
+#endif
             gDuelEffect_bRequestFinished = 1;
         }
     }

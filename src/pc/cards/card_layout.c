@@ -885,6 +885,7 @@ const char *CardLayout_LibraryIconPath(int card_id)
 int CardLayout_Spec(int card_id, CardLayoutSpec *spec)
 {
     const CardLayoutFrameStyle saved = current;
+    const int saved_mod = current_mod;
     int ok;
 
     memset(spec, 0, sizeof(*spec));
@@ -923,6 +924,7 @@ int CardLayout_Spec(int card_id, CardLayoutSpec *spec)
         snprintf(spec->field_back, sizeof(spec->field_back), "%s", CardLayout_FieldBackPath(card_id));
     }
     current = saved;
+    current_mod = saved_mod;
     return ok;
 }
 

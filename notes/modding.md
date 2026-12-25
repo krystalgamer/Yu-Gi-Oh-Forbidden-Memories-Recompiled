@@ -3205,11 +3205,16 @@ The defaults, by group (an argument in brackets):
 | `Effect()` | 0 | Nonzero replaces the game's fusion and equip effects with the mod's. |
 | `DuelView_FusionPlanTrusted()` | 1 or 0 | Not a seam: 1 when no mod's code changes which cards fuse or equip, so a mod can show a chain before it happens. |
 | **Rules** | | |
-| `DuelRules_MagicOnField()`, `DuelRules_TrapSetOnly()` | 0 | Magic cards used from the hand go to a zone of the back row, face up, and are used there; traps can only be Set. |
+| `DuelRules_MagicOnField()`, `DuelRules_TrapSetOnly()` | 0 | Magic cards used from the hand go to a zone of the back row, face up, and are used there; traps can only be Set. `TrapSetOnly` binds the player's controls only: the computer's cards are played as its script chooses. |
 | **The computer's turn** | | |
 | `DuelPhases_AiFieldResult(result)`, `DuelPhases_AiHandResult(result)` | result | Plain game functions, hooked as any: they see every action the computer's script chose, whichever mod made it. 2 is one action (the selection record `gAi_Selection`, bytes 9, 10 and 11: the card, its target and the defense flag), 3 ends the turn, 0 waits a frame; the hand's result is nonzero when the card is chosen. The mod may change the record or the result before the game carries it out. |
 
 The exact use is in `duel_scene.c`, where each seam is called with a comment.
+
+**Android and macOS.** The seams of `duel_seams.c` are port code, which the
+translated ARM64 builds compile without hooks: there `host->hook` returns 0 for
+them, so a mod built on them must check what it returns. The two
+`DuelPhases_Ai*` functions are the game's own and can be hooked everywhere.
 ### One click: build a mod with nothing installed
 
 No Python and no compiler? The release's `sdk` folder has a script that

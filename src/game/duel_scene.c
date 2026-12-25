@@ -350,9 +350,6 @@ static void equip_climb(DuelCardRecord *card, s32 before, s32 done)
     card->defense_modifier = equip_defense_before + (equip_defense - equip_attack) * done / equip_span;
 }
 #else
-#define CHAIN_RAMP 8
-#define CHAIN_SE(id) SD_SEPlayFull(id)
-#define CHAIN_SE_FAST(id) SD_SEPlayFull(id)
 #define PLACED_EQUIP_EFFECT gDuel_wEquipCardId
 #endif
 #ifdef MEMORIES_PC
@@ -3213,13 +3210,17 @@ void DuelScene_UpdateResume(void)
 #ifdef MEMORIES_PC
     if (!CardUse_EffectBurn(card->kind_index.card_record_index))
 #endif
+#ifdef MEMORIES_PC
     {
+#endif
     obj = DuelEffect_CreateRequest(0xB);
     obj->x = card->xy.h.x;
     obj->y = card->xy.h.y;
     obj->z = (u16)card->field_34.h.z;
     obj->phase = Duel_GetCardEffectVariant(card);
+#ifdef MEMORIES_PC
     }
+#endif
     DuelCard_RemoveFromField(&gDuel_aCardRecords[card->kind_index.card_record_index]);
     SD_SEPlayFull(0x1F);
 }
@@ -4067,20 +4068,27 @@ extern void CardUse_FieldEnd(void);
  * zone, off the field). The big card window, the fade and the card flares of the step above are not made. */
 static void DuelScene_UpdateCardUseField(void)
 {
-    DisplayObject *p = gDisplayObject_apWorkSlots.slots[0];
+    DisplayObject *p;
     DuelCardRecord *slot;
     DuelEffectRequest *e;
     u8 state;
     static u16 ticks;
+    static int record;               /* the card's, and where it lies: an effect takes slots[0] for its own */
+    static s16 card_x, card_y, card_z;   /* (a ritual keeps the monster it summons there) */
 
     if ((gDuel_wSceneStateFlags & DUEL_SCENE_FLAG_INITIALIZED) == 0) {
         gDuel_wSceneStateFlags |= 0xC000;
-        slot = &gDuel_aCardRecords[p->kind_index.card_record_index];
+        p = gDisplayObject_apWorkSlots.slots[0];
+        record = p->kind_index.card_record_index;
+        card_x = p->xy.s.x;
+        card_y = p->xy.s.y;
+        card_z = p->field_34.h.z;
+        slot = &gDuel_aCardRecords[record];
         gDuel_wPlacementCardId = *(u16 *)&slot->card_id;
         if (p->resource_branch_index == CARD_TYPE_MAGIC) {
             gDuel_pActiveSideState->rank.pure_magic_used = gDuel_pActiveSideState->rank.pure_magic_used + 1;
         }
-        CardUse_FieldBegin(p->kind_index.card_record_index);
+        CardUse_FieldBegin(record);
         gDuel_bSceneSubStep = 1;
         ticks = 0;
     }
@@ -4106,7 +4114,7 @@ static void DuelScene_UpdateCardUseField(void)
     case 4:   /* the card's effect plays with the card on its zone */
         if ((state & DUEL_SCENE_SUBSTEP_STARTED) == 0) {
             gDuel_bSceneSubStep = state | DUEL_SCENE_SUBSTEP_STARTED;
-            gDuel_aCardRecords[p->kind_index.card_record_index].status.f.flags &= ~DUEL_CARD_FLAG_OCCUPIED;   /* the effects see the field without this card (Dark Hole takes every card on it): the card is a display here */
+            gDuel_aCardRecords[record].status.f.flags &= ~DUEL_CARD_FLAG_OCCUPIED;   /* the effects see the field without this card (Dark Hole takes every card on it): the card is a display here */
             DuelEffect_StartCardEffect((s16)gDuel_wPlacementCardId, 1);
             ticks = 0;
             return;
@@ -4115,12 +4123,12 @@ static void DuelScene_UpdateCardUseField(void)
         if (ticks < 4 || (gDuel_wCardEffectFlags != 0 && ticks < 900)) {
             return;
         }
-        slot = &gDuel_aCardRecords[p->kind_index.card_record_index];   /* the effect is over: the card goes, as a sprung trap does */
+        slot = &gDuel_aCardRecords[record];   /* the effect is over: the card goes, as a sprung trap does */
         slot->status.f.flags |= DUEL_CARD_FLAG_OCCUPIED;
         e = DuelEffect_CreateRequest(8);
-        e->x = p->xy.s.x;
-        e->y = p->xy.s.y;
-        e->z = p->field_34.h.z;
+        e->x = card_x;
+        e->y = card_y;
+        e->z = card_z;
         DuelCard_RemoveFromField(slot);
         SD_SEPlayFull(0x17);
         CardUse_FieldGone();
@@ -4614,7 +4622,11 @@ void DuelScene_UpdateCardPlacement(void)
                 object->field_34.motion.velocity_x = placement_velocity((64 - object->xy.s.x) * 256);
                 object->field_38.motion.velocity_y = placement_velocity((82 - object->xy.s.y) * 256);
                 DisplayObject_SetDepthOffset(gDisplayObject_apWorkSlots.slots[0], (s8)((u8)object->depth_offset - 1));
+#ifdef MEMORIES_PC
                 CHAIN_SE_FAST(10);
+#else
+                SD_SEPlayFull(10);
+#endif
                 gDuel_wPlacementCardId = 0;
                 if (gDisplayObject_apWorkSlots.slots[0]) {
                     do {
@@ -4735,13 +4747,21 @@ void DuelScene_UpdateCardPlacement(void)
                         object->xy.h.x = gDisplayObject_apWorkSlots.slots[0]->xy.h.x - 44;
                         object->flags &= ~DISPLAY_OBJECT_FLAG_RENDERABLE;
                         gDuel_pCardPreviewObject = object;
+#ifdef MEMORIES_PC
                         DisplayObject_StartAlphaTransition(gDisplayObject_apWorkSlots.slots[0], 0, 64, CHAIN_RAMP);
+#else
+                        DisplayObject_StartAlphaTransition(gDisplayObject_apWorkSlots.slots[0], 0, 64, 8);
+#endif
                         if (slots[1]) {
                             s32 second = slots[1]->xy.s.x;
                             s32 first = gDisplayObject_apWorkSlots.slots[0]->xy.s.x;
                             second += 52;
                             gDuel_pCardPreviewObject->xy.h.x = (first + second) / 2 - 70;
+#ifdef MEMORIES_PC
                             DisplayObject_StartAlphaTransition(slots[1], 0, 64, CHAIN_RAMP);
+#else
+                            DisplayObject_StartAlphaTransition(slots[1], 0, 64, 8);
+#endif
                         }
                         gDuel_wTrapPresentationMode = 1;
                     }
@@ -4767,7 +4787,11 @@ void DuelScene_UpdateCardPlacement(void)
 #endif
                         return;
                     }
+#ifdef MEMORIES_PC
                     alpha = gDuel_pCardPreviewObject->field_20.b.rotation_y + CHAIN_RAMP;
+#else
+                    alpha = gDuel_pCardPreviewObject->field_20.b.rotation_y + 8;
+#endif
                     gDuel_pCardPreviewObject->field_20.b.rotation_y = alpha;
                     if ((s8)alpha >= 0) {
                         DisplayObject *entry = gDuel_pCardPreviewObject;
@@ -4919,7 +4943,11 @@ void DuelScene_UpdateCardPlacement(void)
                     s32 alpha;
                     object = gDisplayObject_apWorkSlots.slots[0];
                     if (!(gDuel_wTrapPresentationMode & DUEL_TRAP_PRESENTATION_STARTED)) {
+#ifdef MEMORIES_PC
                         alpha = gDuel_pCardPreviewObject->field_20.b.rotation_y + CHAIN_RAMP;
+#else
+                        alpha = gDuel_pCardPreviewObject->field_20.b.rotation_y + 8;
+#endif
                         gDuel_pCardPreviewObject->field_20.b.rotation_y = alpha;
                         if ((u8)alpha < 64)
                         return;
@@ -5023,7 +5051,11 @@ void DuelScene_UpdateCardPlacement(void)
                 effect->phase = 1;
                 if (PLACED_EQUIP_EFFECT == 0x291)
                 effect->phase = 10;
+#ifdef MEMORIES_PC
                 CHAIN_SE_FAST(22);
+#else
+                SD_SEPlayFull(22);
+#endif
             } else if (gDuelEffect_pTrackedRequest->progress) {
                 gDuel_bSceneSubStep = 4;
             }
@@ -5081,7 +5113,11 @@ void DuelScene_UpdateCardPlacement(void)
                     if (slots[0]->resource_branch_index >= CARD_TYPE_MAGIC || slots[1]->resource_branch_index >= CARD_TYPE_MAGIC)
                     request->phase = 1;
                 }
+#ifdef MEMORIES_PC
                 CHAIN_SE_FAST(24);
+#else
+                SD_SEPlayFull(24);
+#endif
                 return;
             }
             if (gDuelEffect_pTrackedRequest->progress) {
@@ -5089,7 +5125,11 @@ void DuelScene_UpdateCardPlacement(void)
                 slots = gDisplayObject_apWorkSlots.slots;
                 slots[0]->flags &= ~DISPLAY_OBJECT_FLAG_RENDERABLE;
                 slots[1]->flags &= ~DISPLAY_OBJECT_FLAG_RENDERABLE;
+#ifdef MEMORIES_PC
                 CHAIN_SE_FAST(25);
+#else
+                SD_SEPlayFull(25);
+#endif
                 gDuel_bSceneSubStep = 4;
             } else {
                 object = gDisplayObject_apWorkSlots.slots[0];
@@ -5116,7 +5156,11 @@ void DuelScene_UpdateCardPlacement(void)
                 gDuel_bSceneSubStep |= DUEL_SCENE_SUBSTEP_STARTED;
                 object->flags |= DISPLAY_OBJECT_FLAG_CLIP_TEST;
                 object->attribute &= ~0x08000000;
+#ifdef MEMORIES_PC
                 CHAIN_SE_FAST(26);
+#else
+                SD_SEPlayFull(26);
+#endif
                 if (slots[1]->resource_branch_index >= CARD_TYPE_MAGIC && object->resource_branch_index < CARD_TYPE_MAGIC) {
                     DisplayObject *other = slots[1];
                     slots[1] = object;
@@ -5686,9 +5730,6 @@ int Duel_CheckQuitInput(void)
 /* Rules a mod can turn on (src/pc/duel_view/duel_seams.c): a trap can only be Set; a magic card used from the hand goes to a zone of the back row, face up, and is used there. */
 #define RULE_TRAP_SET_ONLY(kind) (DuelRules_TrapSetOnly() && (kind) == CARD_TYPE_TRAP)
 #define RULE_MAGIC_ON_FIELD() DuelRules_MagicOnField()
-#else
-#define RULE_TRAP_SET_ONLY(kind) 0
-#define RULE_MAGIC_ON_FIELD() 0
 #endif
 
 #ifdef MEMORIES_PC
@@ -5941,7 +5982,11 @@ void DuelScene_UpdateHandActions(void)
                 card_id = gDuel_abCardStagingBuffer.deck.field_cards[obj->kind_index.card_record_index].card_id;
                 value = CARD_KIND(card_id);
                 if (value >= CARD_TYPE_MAGIC && obj->field_20.b.rotation_y == 0 &&
+#ifdef MEMORIES_PC
                     value != CARD_TYPE_EQUIP && value != CARD_TYPE_TRAP && !RULE_MAGIC_ON_FIELD()) {
+#else
+                    value != CARD_TYPE_EQUIP && value != CARD_TYPE_TRAP) {
+#endif
                     gDisplayObject_apWorkSlots.slots[0] = obj;
                     gDuel_pActiveSideState->hand[(s8)side->hand_cursor_slot] = -1;
                     gDuel_bSceneSubStep = 5;
@@ -6110,11 +6155,13 @@ void DuelScene_UpdateHandActions(void)
                         gDuel_bSceneSubStep |= 0x20;
                         SD_SEPlayFull(0xB);
                     }
+#ifdef MEMORIES_PC
                     if (RULE_TRAP_SET_ONLY(value)) {   /* a trap is only Set: no arrows to turn it up */
                         gDuel_pFlipLeftMarker = 0;
                         gDuel_pFlipRightMarker = 0;
                         return;
                     }
+#endif
                     sprite = DisplayObject_AcquireSlot(DisplayObject_FindFreeGeneralSlot(), 2);
                     DisplayObject_ConfigureSpriteAtPosition(
                         sprite, obj->xy.s.x - 8, obj->xy.s.y + 0x1E,
@@ -6151,8 +6198,12 @@ void DuelScene_UpdateHandActions(void)
                         return;
                     }
                 }
+#ifdef MEMORIES_PC
             } else if ((gInput_awPadRepeat[0] & PAD_DIRECTION_HORIZONTAL_MASK) &&
                        !RULE_TRAP_SET_ONLY(CARD_KIND(gDuel_abCardStagingBuffer.deck.field_cards[obj->kind_index.card_record_index].card_id))) {
+#else
+            } else if (gInput_awPadRepeat[0] & PAD_DIRECTION_HORIZONTAL_MASK) {
+#endif
                 obj->field_60.step = 0x10;
                 gDuel_bSceneSubStep |= 0x20;
                 if (gInput_awPadRepeat[0] & PAD_DIRECTION_RIGHT) {
@@ -6177,7 +6228,11 @@ void DuelScene_UpdateHandActions(void)
                 card_id = gDuel_abCardStagingBuffer.deck.field_cards[obj->kind_index.card_record_index].card_id;
                 value = CARD_KIND(card_id);
                 if (value >= CARD_TYPE_MAGIC && obj->field_20.b.rotation_y == 0 &&
+#ifdef MEMORIES_PC
                     value != CARD_TYPE_EQUIP && value != CARD_TYPE_TRAP && !RULE_MAGIC_ON_FIELD()) {
+#else
+                    value != CARD_TYPE_EQUIP && value != CARD_TYPE_TRAP) {
+#endif
                     DisplayObject_ReleaseIfPresent(gDuel_pFlipLeftMarker);
                     DisplayObject_ReleaseIfPresent(gDuel_pFlipRightMarker);
                     gDisplayObject_apWorkSlots.slots[0] = obj;
@@ -6576,6 +6631,11 @@ void DuelScene_UpdateFieldActions(void)
         case 0:
             a = AiScript_Run();
 #ifdef MEMORIES_PC
+            /* A mod's hook sees the script's answer (DuelPhases_AiFieldResult) first, as in the hand's
+             * case 0, so that the guard below also covers a hook that never lets one through. */
+            if (a != 0) {
+                a = DuelPhases_AiFieldResult(a);
+            }
             /* The AI guard (pc/cards/ai_guard.h), as in the hand's case 0.
              * A play (2) is Ai_SelectFieldPlay's, taken as AiScript_PlayFieldCard's
              * is: the action path below runs it. */
@@ -6588,12 +6648,6 @@ void DuelScene_UpdateFieldActions(void)
             if (a == 0) {
                 return;
             }
-#ifdef MEMORIES_PC
-            a = DuelPhases_AiFieldResult(a);
-            if (a == 0) {
-                return;
-            }
-#endif
             if (a == 3) {
                 gDuel_wOutcomeFlags &= 0xEFFF;
                 DisplayObject_ReleaseIfPresent(gDuel_pActionReadyMarker);
@@ -7726,12 +7780,11 @@ void DuelScene_UpdateBattle(void)
         w = 0x10;
         one = 1;
         slots = gDisplayObject_apWorkSlots.slots;
+#ifdef MEMORIES_PC
         y = 0x5C;
         cb = DisplayObject_UpdateCosineSlideWithRollReset;
-#ifdef MEMORIES_PC
         h = 0x18;
         if (!AttackAnim_Active()) { /* a mod's attack keeps the side panels (the life points are where the damage number goes) */
-#endif
         o = gDuel_pTerrainIcon;
         o->position.s.x = -0x74;
         o->field_2C.slide.frames = w;
@@ -7739,16 +7792,28 @@ void DuelScene_UpdateBattle(void)
         o->update = cb;
         o->position.target.y = o->xy.h.y;
         o = gDuel_pLifePointsPanel;
-#ifndef MEMORIES_PC
-        h = 0x18;
-#endif
         o->position.target.x = 0x198;
         o->field_2C.slide.frames = w;
         o->update_state = one;
         o->update = cb;
         o->position.target.y = o->xy.h.y;
-#ifdef MEMORIES_PC
         }
+#else
+        o = gDuel_pTerrainIcon;
+        y = 0x5C;
+        o->position.s.x = -0x74;
+        cb = DisplayObject_UpdateCosineSlideWithRollReset;
+        o->field_2C.slide.frames = w;
+        o->update_state = one;
+        o->update = cb;
+        o->position.target.y = o->xy.h.y;
+        o = gDuel_pLifePointsPanel;
+        h = 0x18;
+        o->position.target.x = 0x198;
+        o->field_2C.slide.frames = w;
+        o->update_state = one;
+        o->update = cb;
+        o->position.target.y = o->xy.h.y;
 #endif
         o = slots[0];
         o->position.target.x = 0x38;
@@ -8237,11 +8302,11 @@ void DuelScene_UpdateBattle(void)
 #ifdef MEMORIES_PC
         if (!AttackAnim_Impact()) return;   /* the damage waits for our lunge to land */
 #endif
-        if (gDisplayObject_apWorkSlots.slots[1] == 0
 #ifdef MEMORIES_PC
-            || AttackAnim_ForceDirectStep()   /* a mod's test aid: the direct attack's step for any attack */
+        if (gDisplayObject_apWorkSlots.slots[1] == 0 || AttackAnim_ForceDirectStep()) {   /* a mod's test aid: the direct attack's step for any attack */
+#else
+        if (gDisplayObject_apWorkSlots.slots[1] == 0) {
 #endif
-        ) {
             gDuel_bSceneSubStep = 9;
             return;
         }
@@ -8289,7 +8354,9 @@ void DuelScene_UpdateBattle(void)
                     SD_SEPlayFull(arg);
                 } else
 #endif
+#ifdef MEMORIES_PC
                 {
+#endif
                 req =
                     DuelEffect_AllocateRequest(2);
                 req->x = side->xy.h.x + 0x46;
@@ -8334,7 +8401,9 @@ void DuelScene_UpdateBattle(void)
                     arg = result + 0xD;
                 }
                 SD_SEPlayFull(arg);
+#ifdef MEMORIES_PC
                 }
+#endif
             }
         {
             s32 f = gDuel_bSceneSubStep;
@@ -12211,13 +12280,17 @@ void DuelEffect_ApplyMonsterRemoval(void) {
 #ifdef MEMORIES_PC
     if (!CardUse_EffectBurn((int)(e - gDuel_aCardRecords)))   /* a mod burns the card away on its zone in place of the game's effect */
 #endif
+#ifdef MEMORIES_PC
     {
+#endif
     p = DuelEffect_CreateRequest(0xB);
     p->x = e->object->xy.h.x;
     p->y = e->object->xy.h.y;
     p->z = (u16)e->object->field_34.h.z;
     p->phase = Duel_GetCardEffectVariant(e->object);
+#ifdef MEMORIES_PC
     }
+#endif
     DuelCard_RemoveFromField(e);
     SD_SEPlayFull(0x1F);
 }
@@ -12321,11 +12394,11 @@ void DuelEffect_ApplyBoardDestruction(void) {
         return;
     }
 
-    if ((gFile_wTransferStepFlags & 0x4000) != 0
 #ifdef MEMORIES_PC
-        && !CardUse_HoleOver()
+    if ((gFile_wTransferStepFlags & 0x4000) != 0 && !CardUse_HoleOver()) {
+#else
+    if ((gFile_wTransferStepFlags & 0x4000) != 0) {
 #endif
-        ) {
         return;
     }
 
@@ -12423,14 +12496,18 @@ void DuelEffect_ApplyRaigeki(void) {
 #ifdef MEMORIES_PC
             if (!CardUse_EffectBurn((int)(r - gDuel_aCardRecords)))
 #endif
+#ifdef MEMORIES_PC
             {
+#endif
             q = DuelEffect_AllocateRequest(0xB);
             q->buffer = q->buffer + gDuel_sEffectWorkCounter * 0x3000;
             q->x = r->object->xy.h.x;
             q->y = r->object->xy.h.y;
             q->z = (u16)r->object->field_34.h.z;
             q->phase = Duel_GetCardEffectVariant(r->object);
+#ifdef MEMORIES_PC
             }
+#endif
             DuelCard_RemoveFromField(r);
             a = 0x1F;
             SD_SEPlayFull(a);
