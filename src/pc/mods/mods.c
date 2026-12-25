@@ -163,8 +163,8 @@ typedef struct {
     int script_game;             /* "script_game": it reaches the game's own functions and variables (yfm.game) */
     unsigned char *script_state; /* its yfm.state as a save state has it, then as it was declared; NULL: it has none */
     int sounds;                  /* its code added sounds of its own (host->sound_add) */
-    unsigned hud_hidden;
-    int packets_refused; /* said once (host_packet_area) */         /* MEMORIES_HUD_* parts it hides (host->hide_hud) */
+    unsigned hud_hidden;         /* MEMORIES_HUD_* parts it hides (host->hide_hud) */
+    int packets_refused;         /* it was refused packet area, which is said once (host_packet_area) */
 } Mod;
 
 /* One stretch of the disc a mod replaces, and one run of patched bytes
@@ -553,10 +553,11 @@ static void *host_packet_area(const MemoriesModHost *host, size_t bytes)
         }
     }
     area = Memories_TakeModPackets(bytes);
-    if (!area && bytes && Memories_ModPacketBase && !mod->packets_refused) {
+    if (!area && bytes && !mod->packets_refused) {
         mod->packets_refused = 1;
-        Mods_Note(mod->id, "asked for %u KiB of polygons in a frame that has %u KiB left", (unsigned)(bytes / 1024),
-                  (unsigned)((Memories_ModPacketSize - Memories_ModPacketsUsed()) / 1024));
+        if (!Memories_ModPacketBase) Mods_Note(mod->id, "no room in memory for the mods' polygons: it has only the game's");
+        else Mods_Note(mod->id, "asked for %u KiB of polygons in a frame that has %u KiB left", (unsigned)(bytes / 1024),
+                       (unsigned)((Memories_ModPacketSize - Memories_ModPacketsUsed()) / 1024));
     }
     return area;
 }
@@ -5047,6 +5048,7 @@ static void activate_once(int index, int on)
         }
         mod->active = 0;
         mod->hud_hidden = 0;
+        mod->packets_refused = 0;
         release_mouse(index);
         release_wheel(index);
         release_text(index);

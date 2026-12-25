@@ -27,7 +27,8 @@ void Memories_SetModPackets(void *base, uint32_t physical, uint32_t size)
 static void *map(uint32_t address, uint32_t size)
 {
 #ifdef MEMORIES_TRANSLATED
-    /* A region with no flag: guest accesses reach it, and a state does not take it whole (state_subsystems.c has its used part). */
+    /* A region with no flag: guest accesses reach it, and a state's region table leaves it out (translated_state_memory.c):
+     * its used part is a chunk of its own (state_subsystems.c). */
     void *host = mmap(NULL, size, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
     if (host == MAP_FAILED) return NULL;
     if (!GuestRuntime_RegisterData(host, size, address)) return host;
@@ -40,13 +41,15 @@ static void *map(uint32_t address, uint32_t size)
 #endif
 }
 
-int Memories_MapModPackets(void)
+/* The largest area there is room for that has all of physical `from`..`to` in it (nothing asked for: from == to). */
+static int map_over(uint32_t from, uint32_t to)
 {
     uint32_t size, physical;
-    if (Memories_ModPacketBase) return 1;
     for (size = MEMORIES_MOD_PACKETS_SIZE; size >= MEMORIES_MOD_PACKETS_STEP; size -= MEMORIES_MOD_PACKETS_STEP) {
         for (physical = MEMORIES_MOD_PACKETS_FIRST; physical + size <= MEMORIES_MOD_PACKETS_LAST; physical += MEMORIES_MOD_PACKETS_STEP) {
-            void *base = map(MEMORIES_GUEST_RAM + physical, size);
+            void *base;
+            if (from < to && (physical > from || physical + size < to)) continue;
+            base = map(MEMORIES_GUEST_RAM + physical, size);
             if (!base) continue;
             Memories_SetModPackets(base, physical, size);
             return 1;
@@ -55,11 +58,23 @@ int Memories_MapModPackets(void)
     return 0;
 }
 
+int Memories_MapModPackets(void)
+{
+    return Memories_ModPacketBase || map_over(0, 0);
+}
+
+int Memories_ReserveModPackets(uint32_t physical, uint32_t size)
+{
+    if (physical < MEMORIES_MOD_PACKETS_FIRST || physical >= MEMORIES_MOD_PACKETS_LAST ||
+        size > MEMORIES_MOD_PACKETS_LAST - physical) return 0;
+    if (!Memories_ModPacketBase && !map_over(physical, physical + size)) return 0;
+    return physical >= Memories_ModPacketPhysical && physical - Memories_ModPacketPhysical <= Memories_ModPacketSize &&
+           size <= Memories_ModPacketSize - (physical - Memories_ModPacketPhysical);
+}
+
 int Memories_RestoreModPackets(uint32_t physical, const void *bytes, uint32_t size)
 {
-    if (!Memories_MapModPackets() || physical < Memories_ModPacketPhysical ||
-        physical - Memories_ModPacketPhysical > Memories_ModPacketSize ||
-        size > Memories_ModPacketSize - (physical - Memories_ModPacketPhysical)) return 0;
+    if (!Memories_ReserveModPackets(physical, size)) return 0;
     used = physical - Memories_ModPacketPhysical;
     memcpy(Memories_ModPacketBase + used, bytes, size);
     used += size;

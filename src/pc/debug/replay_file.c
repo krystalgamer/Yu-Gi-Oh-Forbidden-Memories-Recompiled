@@ -23,7 +23,7 @@
 #include <unistd.h> /* access, F_OK (compat/fs.h has it on Windows) */
 
 #define RECORDING_MAX (256ul << 20) /* about 50 hours of pad changes and frame hashes */
-#define STATE_MAX (64ul << 20)      /* a save state is under 8 MB */
+#define STATE_MAX (64ul << 20)      /* a save state is some 8 MB, an arm64 one 15, and 8 more with the mods' packet area full */
 #define PROGRESS_MAX (16ul << 20)   /* one progress file: a slot is 8 KB, a card 128 KB */
 
 static int copy_file(const char *from, const char *to)

@@ -101,6 +101,11 @@ int main(void)
         CHECK(!Memories_RestoreModPackets(0x008000fcu, "abcdefgh", 8));
         CHECK(!Memories_RestoreModPackets(0x00900000u, "abcdefgh", 8));
         CHECK(Memories_ModPacketsUsed() == 0x2c);
+        /* Asked before a load: the same answers, with nothing changed. */
+        CHECK(Memories_ReserveModPackets(0x00800000u, sizeof(area)) && Memories_ReserveModPackets(0x008000f8u, 8));
+        CHECK(!Memories_ReserveModPackets(0x00800000u, sizeof(area) + 1) && !Memories_ReserveModPackets(0x00900000u, 8));
+        CHECK(!Memories_ReserveModPackets(0x007ffff0u, 8) && !Memories_ReserveModPackets(0x00fffff8u, 0xffffffffu));
+        CHECK(Memories_ModPacketsUsed() == 0x2c && !memcmp(area + 0x20, "abcdefgh", 8));
         Memories_SetModPackets(NULL, 0, 0);
         CHECK(Memories_GpuCollect(&memory, 0x480, out, 16, 8, &count) == MEMORIES_GPU_ADDRESS);
     }

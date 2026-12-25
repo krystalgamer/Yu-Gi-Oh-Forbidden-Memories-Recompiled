@@ -5,6 +5,11 @@
 #include <stdlib.h>
 #include <string.h>
 #include <sys/mman.h>
+/* The mods' packet area as the translated builds have it, over the system's
+ * own mmap: its bytes anywhere, registered at the guest's address. */
+#define MEMORIES_TRANSLATED
+#define MEMORIES_TRANSLATED_MMAN_IMPLEMENTATION
+#include "../../src/pc/mod_packets.c"
 
 /* No game beside the test: no symbol table, so states stay same-build
  * (translated_state_symbols.c). */
@@ -14,11 +19,81 @@ int Memories_SymbolTablePath(char *out, size_t size)
     return -1;
 }
 
+/* Another process: no area, and `block` of 1 MiB registered at physical
+ * `taken` (0: nothing is). */
+static void other_process(MemoriesMemory *ram, void *block, uint32_t taken)
+{
+    if (Memories_ModPacketBase) munmap(Memories_ModPacketBase, Memories_ModPacketSize);
+    Memories_SetModPackets(NULL, 0, 0);
+    GuestRuntime_Reset();
+    assert(!GuestRuntime_Bind(ram));
+    if (taken) assert(!GuestRuntime_RegisterData(block, MEMORIES_MOD_PACKETS_STEP, MEMORIES_GUEST_RAM + taken));
+}
+/* A state never names the area: it loads in a process without one, with one,
+ * and with one of another size or place that has room for the used part. */
+static void packet_area(void)
+{
+    MemoriesMemory *ram = calloc(1, sizeof(*ram));
+    void *block = malloc(MEMORIES_MOD_PACKETS_STEP);
+    const uint32_t first = MEMORIES_MOD_PACKETS_FIRST;
+    MemoriesStateMemory sink;
+    MemoriesState load;
+    MemoriesNativeMemoryState *pending;
+    uint8_t header[16] = {0}, used_part[64];
+    uint32_t used_size;
+    char why[128];
+    assert(ram && block);
+    other_process(ram, NULL, 0);
+    assert(Memories_MapModPackets() && Memories_ModPacketPhysical == first);
+    void *packets = Memories_TakeModPackets(sizeof(used_part));
+    assert((uintptr_t)packets == MEMORIES_GUEST_RAM + first);
+    memset(GuestRuntime_ResolveData(packets, sizeof(used_part)), 0x5a, sizeof(used_part));
+    used_size = Memories_ModPacketsUsed();
+    memcpy(used_part, Memories_ModPacketBase, used_size);
+    Memories_StateMemoryOpen(&sink, NULL, 0);
+    Memories_StateWrite(&sink.state, header, sizeof(header));
+    assert(!Memories_NativeMemorySave(&sink.state));
+    load = (MemoriesState){1, NULL, sink.buffer, sink.used};
+    /* With the area mapped, as the process that saved it. */
+    assert((pending = Memories_NativeMemoryPrepare(&load, why, sizeof(why))));
+    assert(!Memories_NativeMemoryApply(pending));
+    Memories_NativeMemoryFree(pending);
+    assert(GuestRuntime_ResolveData(packets, 4) == Memories_ModPacketBase);
+    /* Without one. */
+    other_process(ram, NULL, 0);
+    assert((pending = Memories_NativeMemoryPrepare(&load, why, sizeof(why))));
+    Memories_NativeMemoryFree(pending);
+    /* The largest area there is room for is above the block, the state's
+     * packets are below it: the area goes over them. */
+    other_process(ram, block, first + 3 * MEMORIES_MOD_PACKETS_STEP);
+    assert(Memories_ReserveModPackets(first, used_size));
+    assert(Memories_ModPacketPhysical == first && Memories_ModPacketSize == 3 * MEMORIES_MOD_PACKETS_STEP);
+    assert(!Memories_ModPacketsUsed());
+    assert((pending = Memories_NativeMemoryPrepare(&load, why, sizeof(why))));
+    assert(!Memories_NativeMemoryApply(pending));
+    Memories_NativeMemoryFree(pending);
+    assert(Memories_RestoreModPackets(first, used_part, used_size));
+    assert(!memcmp(GuestRuntime_ResolveData(packets, used_size), used_part, used_size));
+    assert(Memories_ModPacketsUsed() == used_size);
+    /* Something else has the addresses: refused, before and after there is an
+     * area elsewhere. */
+    other_process(ram, block, first);
+    assert(!Memories_ReserveModPackets(first, used_size) && !Memories_ModPacketBase);
+    assert(Memories_MapModPackets() && Memories_ModPacketPhysical == first + MEMORIES_MOD_PACKETS_STEP);
+    assert(!Memories_RestoreModPackets(first, used_part, used_size) && !Memories_ModPacketsUsed());
+    other_process(ram, NULL, 0);
+    GuestRuntime_Reset();
+    free(sink.buffer); free(block); free(ram);
+}
+
 int main(void)
 {
     MemoriesMemory *old_ram = calloc(1, sizeof(*old_ram)), *new_ram = calloc(1, sizeof(*new_ram));
     uint64_t old_global[6], new_global[6] = {0}, old_constant = 22, new_constant = 11;
-    uint64_t adjacent[4] = {0}, moved[2] = {0};
+    /* The last word is no region's: adjacent + 4 is then only the second
+     * region's end, and not also the start of whatever the compiler puts
+     * after the array, which a load takes such an address for. */
+    uint64_t adjacent[5] = {0}, moved[2] = {0};
     uint64_t *heap = malloc(3 * sizeof(*heap));
     uint32_t heap_token;
     MemoriesState save = {0, tmpfile(), NULL, 0}, load;
@@ -138,7 +213,8 @@ int main(void)
     free((void *)(uintptr_t)new_global[0]);
     assert(!munmap(mapping, 4096) && !munmap(restored_mapping, 4096));
     GuestRuntime_Reset();
+    packet_area();
     free(image); free(heap); free(old_ram); free(new_ram);
-    puts("Native state memory: stable tokens, heap recreation, ASLR fixups, constants and preflight rejection passed");
+    puts("Native state memory: stable tokens, heap recreation, ASLR fixups, constants, preflight rejection and the mods' packet area passed");
     return 0;
 }

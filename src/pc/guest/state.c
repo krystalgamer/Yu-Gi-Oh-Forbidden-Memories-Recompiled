@@ -975,6 +975,11 @@ static int load_image(uint8_t *image, size_t length, const char *path)
         free(image);
         return -1;
     }
+    if (!Memories_StateCompatiblePackets(&state)) {
+        refuse("%s holds polygons of its mods at addresses that something else has in this run", path);
+        free(image);
+        return -1;
+    }
     pending_image = image;
     Memories_StateGapRestart();
     pending_size = length;

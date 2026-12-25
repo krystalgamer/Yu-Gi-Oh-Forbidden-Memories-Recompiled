@@ -198,11 +198,24 @@ static void texture_tags(MemoriesState *state)
     free(runs);
 }
 
+/* A load refuses a state whose packets do not fit here before it changes anything: without them the frame it goes on to
+ * would link into nothing, and DrawOTag end the game. Dropping that frame's list instead would mean unlinking the
+ * mods' packets from the game's tables in the loaded RAM. */
+int Memories_StateCompatiblePackets(const MemoriesState *state)
+{
+    size_t size;
+    const uint8_t *chunk = Memories_StateFindChunk(state, "mod-packets", &size);
+    uint32_t physical;
+    if (!chunk || size <= sizeof(physical)) return 1;
+    memcpy(&physical, chunk, sizeof(physical));
+    return Memories_ReserveModPackets(physical, (uint32_t)(size - sizeof(physical)));
+}
+
 /* The state point is before GsDrawOt: the frame's ordering tables still link into the mods' packet area (memory.h), so what
  * is used of it goes with them. Mapped as it loads too: a new process has no mod that asked for it yet. */
 static void mod_packets(MemoriesState *state)
 {
-    unsigned size;
+    size_t size;
     if (!Memories_StateLoading(state)) {
         uint32_t physical = Memories_ModPacketPhysical;
         MemoriesStateField fields[] = {{&physical, sizeof(physical)}, {Memories_ModPacketBase, Memories_ModPacketsUsed()}};
@@ -213,7 +226,7 @@ static void mod_packets(MemoriesState *state)
         Memories_ModPacketsFrame();
         if (!chunk || size <= sizeof(physical)) return;
         memcpy(&physical, chunk, sizeof(physical));
-        if (!Memories_RestoreModPackets(physical, chunk + sizeof(physical), size - (uint32_t)sizeof(physical)))
+        if (!Memories_RestoreModPackets(physical, chunk + sizeof(physical), (uint32_t)(size - sizeof(physical))))
             fprintf(stderr, "memories-pc: state: no room for the mods' packet area\n");
     }
 }

@@ -552,6 +552,11 @@ static int load_image(uint8_t *image, size_t length, const char *path, int slot,
     if (!chunk || have != sizeof(MemoriesMemory)) goto refused;
     if (!Memories_StateCompatibleMods(&state)) { reason = "this state has different mods"; goto refused; }
     if (!Memories_StateCompatibleLanguage(&state, path, why, size)) { free(image); return -1; }
+    /* Before the regions are checked: the area it may map is one they must not overlap. */
+    if (!Memories_StateCompatiblePackets(&state)) {
+        reason = "this state holds polygons of its mods at addresses that something else has in this run";
+        goto refused;
+    }
     pending_memory = Memories_NativeMemoryPrepare(&state, why, size);
     if (!pending_memory) {
         if (other_build && why && size) {
@@ -572,7 +577,10 @@ static int load_image(uint8_t *image, size_t length, const char *path, int slot,
          * a guest store of a host address is lowered to a 4-byte token or
          * aborts, the only saved native frames are on the game stack, and
          * the same build's loads have never relocated it), nor the chunks
-         * relocation skips (Memories_NativeStateRelocateField). */
+         * relocation skips (Memories_NativeStateRelocateField), nor
+         * "mod-packets": GPU packets, whose links are guest addresses,
+         * copied back as they are (state_subsystems.c). Up to 8 MiB of
+         * colours and coordinates would only refuse a state by chance. */
         size_t missing = Memories_NativeMemoryUncarried(pending_memory, saved_entry.image_base);
         missing += Memories_NativeSymbolsScan((const uint8_t *)&saved_entry.context, 13 * sizeof(uint64_t),
                                               saved_entry.image_base, 1, 1);
@@ -587,7 +595,7 @@ static int load_image(uint8_t *image, size_t length, const char *path, int slot,
                 missing += Memories_NativeSymbolsScan(image + at + 20, bytes, saved_entry.image_base, 1, 0);
             else if (strcmp(tag, "arm64-regions") && strcmp(tag, "arm64-entry") && strcmp(tag, "arm64-symbols") &&
                      strcmp(tag, "memory") && strcmp(tag, "soft_gpu") && strcmp(tag, "gte") &&
-                     strcmp(tag, "arm64-jump-floats"))
+                     strcmp(tag, "arm64-jump-floats") && strcmp(tag, "mod-packets"))
                 missing += Memories_NativeSymbolsScan(image + at + 20, bytes, saved_entry.image_base, 0, 0);
             at += 20 + bytes;
         }

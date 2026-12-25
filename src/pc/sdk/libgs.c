@@ -6,6 +6,7 @@
 #include "psyq/libgpu.h"
 #include "psyq/libgs.h" /* the declarations the game calls through */
 #include "pc/compat/libgs_ot.h"
+#include "pc/compat/ot_chain.h" /* MEMORIES_OT_HOP_LIMIT */
 #include "pc/guest/image.h"
 #include "pc/debug/crash.h"
 #include "pc/compat/pgxp.h"
@@ -38,8 +39,6 @@ void *Graphics_GetDefaultOrderingTable(void)
 
 
 #define IMAGE ((MemoriesMemory *)(uintptr_t)MEMORIES_GUEST_RAM) /* unused token */
-/* Four frame tables hold 0x1444 entries; anything longer is a corrupt chain. */
-#define SORT_HOP_LIMIT 0x20000u
 
 static void require(MemoriesGsResult result, const char *name)
 {
@@ -59,7 +58,7 @@ void GsClearOt(unsigned short offset, unsigned short point, GsOT *ot)
 GsOT *GsSortOt(GsOT *source, GsOT *destination)
 {
     require(Memories_GsSortOt(IMAGE, (uint32_t)(uintptr_t)source,
-                              (uint32_t)(uintptr_t)destination, SORT_HOP_LIMIT), "GsSortOt");
+                              (uint32_t)(uintptr_t)destination, MEMORIES_OT_HOP_LIMIT), "GsSortOt");
     return destination;
 }
 

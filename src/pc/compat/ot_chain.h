@@ -2,6 +2,13 @@
 #define MEMORIES_OT_CHAIN_H
 #include <stdint.h>
 #include <stddef.h>
+#include "pc/memory.h"
+
+/* The most packets a walk of an ordering table follows before its chain is
+ * taken for a cycle, here and in GsSortOt (sdk/libgs.c): far more than the
+ * game's buffers hold (four frame tables have 0x1444 entries), and a full
+ * area of the mods' packets (memory.h), each at least its 4-byte tag. */
+#define MEMORIES_OT_HOP_LIMIT (0x20000u + MEMORIES_MOD_PACKETS_SIZE / 4)
 
 typedef struct MemoriesOtChain {
     uint32_t first, last;
@@ -15,7 +22,7 @@ static inline int Memories_FlattenOtChain(const uint32_t *tags, uint32_t base,
     void *context, MemoriesOtChain *out)
 {
     const uint32_t mask = 0xffffffu;
-    unsigned hops = 0x20000u;
+    unsigned hops = MEMORIES_OT_HOP_LIMIT;
     uint32_t *last = NULL;
     MemoriesOtChain chain = {mask, 0, 0};
     if (!tags || !resolve || !out || !count || count > 0x4000u) return -1;

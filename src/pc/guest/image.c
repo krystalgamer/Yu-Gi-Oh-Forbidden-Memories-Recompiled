@@ -736,6 +736,7 @@ int Memories_GuestMap(void)
         reserve_free(MEMORIES_LOW_MEMORY_BASE, MEMORIES_LOW_MEMORY_BASE + MEMORIES_LOW_MEMORY_SIZE);
         reserve_free(0x9FF00000u, 0x9FF40000u);
         reserve_free(0xB0000000u, 0xB0800000u);
+        reserve_free(0x80800000u, 0x81000000u); /* the mods' packet area (memory.h), mapped when a mod first asks */
         reserve_low_memory();
     }
 #endif
