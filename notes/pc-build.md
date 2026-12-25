@@ -5322,7 +5322,10 @@ are not divided into sub-quads (`ProjectionOut.f4` 0): a flat quad has one
 depth, and the sub-quads' corners rounded again. `gl_picture.c` then takes an
 exact quad's texels as the whole `w` x `h` (a sprite's last column and row, as a
 rectangle does) when it asks for its HD label, digit or title picture; it was
-one texel short. GL at 2x and up only; `card_precise` (default 1) turns it off.
+one texel short. GL at 2x and up only; `card_precise` (default 1) turns it off. Not while the
+game runs a card effect: the ritual summon grows the big card from nothing,
+and leaving out the division changed what the software GPU rasters into VRAM.
+A mod that draws a scaled flat card outside an effect still does.
 
 A card quad the scope kept (`PgxpVertex.kept`, which `DrawOTag` sets for the
 words `Pgxp_FindAt` says 2 for, and the vertex's `kept` in `gl_picture.c`) is

@@ -17,6 +17,7 @@
 #include "display_object.h"
 #include "display_object_system.h"
 #include "card_preview.h"
+#include "duel_scene.h"
 #include "pc/compat/pgxp.h"
 
 /* The card's frame plate: what CardPreview_CreateResourceObjects sets CardPreview_UpdateVariant
@@ -29,6 +30,9 @@ static inline int CardPrecise_IsFrame(const DisplayObject *object)
 static inline int CardPrecise_Begin(const DisplayObject *card, struct ProjectionOut *proj)
 {
     if (!Pgxp_CardAllowed) return 0;
+    /* A card the game itself animates in an effect (the ritual's grows from nothing) keeps the console's divided
+     * polygons: the software GPU rasters them too, and VRAM must not depend on the setting or the scale. */
+    if (gDuel_wCardEffectFlags) return 0;
     if (card->field_20.b.rotation_x || card->field_20.b.rotation_y) return 0;
     if (card->field_44.scale.x == 0x1000 && card->field_44.scale.y == 0x1000) return 0;
     Pgxp_CardBegin();
