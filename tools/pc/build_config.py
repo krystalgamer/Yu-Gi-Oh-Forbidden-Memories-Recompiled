@@ -267,6 +267,28 @@ REGIONAL_UNITS = {
 NOT_HOST_UNITS = MIPS_ONLY_UNITS | REGIONAL_UNITS
 
 
+# A pointer of the wrong type in the port's own C (src/pc, not the decompiled
+# game, which is full of them by nature) is an error: `unsigned *` for
+# `size_t *` is the same type on 32 bits and writes past the variable on 64.
+# llvm-mingw's clang rejects these by default; the pinned clang 21 and the
+# NDK's only warn, and say nothing under -w.
+POINTER_ERRORS = ["-Werror=incompatible-pointer-types", "-Werror=int-conversion"]
+_POINTER_SILENCERS = {"-w", "-Wno-incompatible-pointer-types", "-Wno-int-conversion"}
+# -w silences a -Werror= too (only clang's errors by default survive it), and
+# -Wno-everything would drop those errors: a unit built with -w loses it and
+# names its loud warnings instead.
+_QUIET = ["-Wno-pointer-to-int-cast", "-Wno-gnu-folding-constant", "-Wno-incompatible-library-redeclaration",
+          "-Wno-unknown-warning-option"]
+
+
+def pointer_checked(source, flags):
+    """A unit's compile flags, with POINTER_ERRORS if it is the port's own."""
+    if not source.startswith("src/pc/"):
+        return flags
+    quiet = _QUIET if "-w" in flags else []
+    return [flag for flag in flags if flag not in _POINTER_SILENCERS] + quiet + POINTER_ERRORS
+
+
 def game_sources():
     """Return the shared resident and overlay inventory for every target."""
     groups = {

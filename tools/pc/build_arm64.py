@@ -33,6 +33,7 @@ from build_config import (
     TARGETS,
     game_sources,
     native_sources,
+    pointer_checked,
 )
 from direct_overlay_bridges import ENTRIES as DIRECT_OVERLAY_ENTRIES
 import model_gate_port
@@ -254,6 +255,7 @@ def compile_sources(jobs, ordinary, path_for, cc, flags, game_extra, args):
             ("-O2" if args.optimize and source in ordinary and flag == "-O0" else flag)
             for flag in flags
         ]
+        emit_flags = pointer_checked(source, emit_flags)
         command = [
             cc,
             *emit_flags,

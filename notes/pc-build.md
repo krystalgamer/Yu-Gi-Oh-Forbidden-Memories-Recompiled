@@ -6337,6 +6337,14 @@ other people's Linux: it asks only for glibc 2.29 or later and the system's
 `libGL.so.1`, and for no 32-bit library. Releases carry it as
 `-linux-x64.tar.gz` (`package.py linux-x64`).
 
+**Wrong pointer types are errors** under `src/pc` (not in the decompiled
+game) in the Linux x64, Android arm64 and macOS builds:
+`-Werror=incompatible-pointer-types -Werror=int-conversion`
+(`pointer_checked` in `build_config.py`). `unsigned *` for `size_t *` is
+harmless on 32 bits and writes past the variable on 64. llvm-mingw's clang
+(23) refuses it by default, clang 21 only warns, and `-w` silences the
+`-Werror=` as well, so these units are built without `-w`.
+
 What differs from 64-bit Windows:
 
 - **Addresses.** The game's sections are at the 32-bit Linux game's fixed
