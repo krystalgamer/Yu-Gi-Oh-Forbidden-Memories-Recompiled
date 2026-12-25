@@ -87,21 +87,55 @@ static int read_text(lua_State *L)
 
 /* A file's whole text, or nil (no file, or none that can be read). Read in a
  * protected call: one too big for the script's memory is closed all the same. */
-static int save_read(lua_State *L)
+static int read_file(lua_State *L, int own)
 {
     MemoriesLuaHost *host = host_of(L);
     const char *name = luaL_checkstring(L, 1);
     void *file;
     int status;
-    if (!host->open_data || !host->read_data) return luaL_error(L, "yfm.save is not available");
+    void *(*const asset)(void *, const char *) = own ? host->open_asset : NULL;
+    if (!host->read_data || (own ? !asset : !host->open_data)) return luaL_error(L, "there are no files here");
     lua_pushvalue(L, lua_upvalueindex(1));
     lua_pushvalue(L, lua_upvalueindex(2));
     lua_pushcclosure(L, read_text, 2);
-    if (!Paths_Contained(name) || !(file = host->open_data(host->context, name, "rb"))) return 0;
+    if (!Paths_Contained(name)) return 0;
+    if (!(file = own ? asset(host->context, name) : host->open_data(host->context, name, "rb"))) return 0;
     lua_pushlightuserdata(L, file);
     status = lua_pcall(L, 1, 1, 0);
     if (host->close_data) host->close_data(host->context, file);
     return status == LUA_OK ? 1 : lua_error(L);
+}
+
+static int save_read(lua_State *L) { return read_file(L, 0); }
+/* yfm.files.read(name): the same of the mod's own folder, which it cannot write to. */
+static int files_read(lua_State *L) { return read_file(L, 1); }
+
+/* yfm.disc.read(path, offset, size): bytes of a file on the player's disc, fewer at its end, nil past it or with no such file. */
+#define DISC_SECTOR 2048
+#define DISC_READ_MAX (1 << 20)
+static int disc_read(lua_State *L)
+{
+    const MemoriesLuaHost *host = host_of(L);
+    const char *path = luaL_checkstring(L, 1);
+    const lua_Integer offset = luaL_checkinteger(L, 2);
+    lua_Integer size = luaL_checkinteger(L, 3);
+    unsigned whole = 0;
+    char name[128];
+    unsigned char *sectors;
+    int start, first, count;
+    luaL_argcheck(L, offset >= 0 && offset < 1 << 30, 2, "0 or more");
+    luaL_argcheck(L, size >= 1 && size <= DISC_READ_MAX, 3, "1 to 1048576 bytes");
+    if (!host->disc_file || !host->disc_read) return luaL_error(L, "there is no disc here");
+    snprintf(name, sizeof(name), "\\%s;1", path);
+    for (char *c = name; *c; c++) if (*c == '/') *c = '\\';
+    if ((start = host->disc_file(host->context, name, &whole)) < 0 || offset >= whole) return 0;
+    if (size > whole - offset) size = whole - offset;
+    first = (int)(offset / DISC_SECTOR);
+    count = (int)((offset + size - 1) / DISC_SECTOR) - first + 1;
+    sectors = lua_newuserdatauv(L, (size_t)count * DISC_SECTOR, 0);
+    if (host->disc_read(host->context, start + first, count, sectors) != count) return 0;
+    lua_pushlstring(L, (const char *)sectors + offset % DISC_SECTOR, (size_t)size);
+    return 1;
 }
 
 static int save_write(lua_State *L)
@@ -176,6 +210,43 @@ static int yfm_text_width(lua_State *L)
     int scale = (int)luaL_optinteger(L, 2, 1);
     lua_pushinteger(L, drawing(L) && host->text_width ? host->text_width(host->context, text, scale) : 0);
     return 1;
+}
+
+static int alpha_at(lua_State *L, int index)
+{
+    const lua_Integer alpha = luaL_optinteger(L, index, 255);
+    return alpha < 0 ? 0 : alpha > 255 ? 255 : (int)alpha;
+}
+
+/* yfm.draw.text_px(x, middle, text, px[, color[, alpha]]): the text at a size of its own, in pixels. */
+static int yfm_text_px(lua_State *L)
+{
+    const MemoriesLuaHost *host = host_of(L);
+    const int x = (int)luaL_checkinteger(L, 1), middle = (int)luaL_checkinteger(L, 2), px = (int)luaL_checkinteger(L, 4);
+    const char *text = luaL_checkstring(L, 3);
+    const unsigned long color = (unsigned long)luaL_optinteger(L, 5, 0xFFFFFF) & 0xFFFFFFu;
+    const int alpha = alpha_at(L, 6);
+    if (drawing(L) && host->draw_text_px) host->draw_text_px(host->context, x, middle, text, color, px, (unsigned)alpha);
+    return 0;
+}
+
+static int yfm_text_width_px(lua_State *L)
+{
+    const MemoriesLuaHost *host = host_of(L);
+    const char *text = luaL_checkstring(L, 1);
+    const int px = (int)luaL_checkinteger(L, 2);
+    lua_pushinteger(L, drawing(L) && host->text_width_px ? host->text_width_px(host->context, text, px) : 0);
+    return 1;
+}
+
+/* yfm.draw.area(): where the game's picture is in the window, x, y, w and h, and how many of the game's pixels it is wide. */
+static int yfm_area(lua_State *L)
+{
+    const MemoriesLuaHost *host = host_of(L);
+    int at[5] = {0};
+    if (drawing(L) && host->area) host->area(host->context, &at[0], &at[1], &at[2], &at[3], &at[4]);
+    for (int i = 0; i < 5; i++) lua_pushinteger(L, at[i]);
+    return 5;
 }
 
 static int yfm_fill(lua_State *L)
@@ -635,6 +706,87 @@ static int cards_find(lua_State *L)
     return 1;
 }
 
+/* --- yfm.act ----------------------------------------------------------- */
+
+/* Each asks the duel for one thing and says whether it is taken; it is done, and shown, once the field has settled. */
+static int ask(lua_State *L, int what, int side, int place, lua_Integer number, lua_Integer defense)
+{
+    const MemoriesLuaAct act = {what, side, place, (int)number, (int)defense};
+    const int taken = view_of(L)->act(&act);
+    if (taken < 0) return luaL_error(L, what == MEMORIES_ACT_FIELD ? "there is no field %d" : "card %d is no magic card with an effect of its own", (int)number);
+    lua_pushboolean(L, taken);
+    return 1;
+}
+static int side_at(lua_State *L, int index)
+{
+    const lua_Integer side = luaL_checkinteger(L, index);
+    luaL_argcheck(L, side == 0 || side == 1, index, "a side is 0 (the player) or 1 (the opponent)");
+    return (int)side;
+}
+static lua_Integer number_at(lua_State *L, int index, lua_Integer low, lua_Integer high)
+{
+    const lua_Integer number = luaL_checkinteger(L, index);
+    if (number < low || number > high) luaL_error(L, "argument %d is %I to %I", index, (LUAI_UACINT)low, (LUAI_UACINT)high);
+    return number;
+}
+#define ACT_MAX 65535
+static int act_heal(lua_State *L) { return ask(L, MEMORIES_ACT_HEAL, side_at(L, 1), 0, number_at(L, 2, 1, ACT_MAX), 0); }
+static int act_damage(lua_State *L) { return ask(L, MEMORIES_ACT_DAMAGE, side_at(L, 1), 0, number_at(L, 2, 1, ACT_MAX), 0); }
+static int act_boost(lua_State *L)
+{
+    const int side = side_at(L, 1), place = (int)number_at(L, 2, 1, 5) - 1;
+    const lua_Integer attack = number_at(L, 3, -ACT_MAX, ACT_MAX);
+    return ask(L, MEMORIES_ACT_BOOST, side, place, attack, lua_isnoneornil(L, 4) ? attack : number_at(L, 4, -ACT_MAX, ACT_MAX));
+}
+static int act_destroy(lua_State *L) { const int side = side_at(L, 1); return ask(L, MEMORIES_ACT_DESTROY, side, (int)number_at(L, 2, 1, 5) - 1, 0, 0); }
+static int act_magic(lua_State *L) { return ask(L, MEMORIES_ACT_MAGIC, side_at(L, 1), 0, number_at(L, 2, 1, ACT_MAX), 0); }
+static int act_field(lua_State *L) { return ask(L, MEMORIES_ACT_FIELD, side_at(L, 1), 0, number_at(L, 2, 1, ACT_MAX), 0); }
+static const luaL_Reg act_functions[] = {
+    {"boost", act_boost},
+    {"damage", act_damage},
+    {"destroy", act_destroy},
+    {"field", act_field},
+    {"heal", act_heal},
+    {"magic", act_magic},
+    {NULL, NULL}
+};
+
+static int duelists_count(lua_State *L)
+{
+    lua_pushinteger(L, view_of(L)->duelist_count());
+    return 1;
+}
+static int duelists_get(lua_State *L)
+{
+    const MemoriesLuaView *view = view_of(L);
+    const lua_Integer id = luaL_checkinteger(L, 1);
+    MemoriesLuaDuelist one = {0};
+    if (id < 1 || id > 0x7FFFFFFF || !view->duelist((int)id, &one)) return 0;
+    lua_createtable(L, 0, 5);
+    number_field(L, "id", (int)id);
+    number_field(L, "base", one.base);
+    number_field(L, "wins", one.wins);
+    number_field(L, "losses", one.losses);
+    lua_pushstring(L, one.name);
+    lua_setfield(L, -2, "name");
+    return 1;
+}
+static int duelists_find(lua_State *L)
+{
+    const int id = view_of(L)->duelist_find(luaL_checkstring(L, 1));
+    if (id < 1) return 0;
+    lua_pushinteger(L, id);
+    return 1;
+}
+static const luaL_Reg duelist_functions[] = {
+    {"count", duelists_count},
+    {"find", duelists_find},
+    {"get", duelists_get},
+    {NULL, NULL}
+};
+static const luaL_Reg file_functions[] = {{"read", files_read}, {NULL, NULL}};
+static const luaL_Reg disc_functions[] = {{"read", disc_read}, {NULL, NULL}};
+
 static const luaL_Reg card_functions[] = {
     {"count", cards_count},
     {"find", cards_find},
@@ -684,6 +836,7 @@ static int yfm_duel(lua_State *L)
     lua_createtable(L, 0, 3);
     number_field(L, "turn", duel.turn);
     number_field(L, "field", duel.field);
+    if (duel.opponent) number_field(L, "opponent", duel.opponent);
     lua_createtable(L, 2, 0);
     for (i = 0; i < 2; i++) {
         lua_createtable(L, 0, 5);
@@ -900,10 +1053,13 @@ static const luaL_Reg draw_functions[] = {
     {"free", yfm_free_picture},
     {"load", yfm_load_picture},
     {"picture", yfm_picture},
+    {"area", yfm_area},
     {"fill", yfm_fill},
     {"size", yfm_size},
     {"text_width", yfm_text_width},
     {"text", yfm_text},
+    {"text_px", yfm_text_px},
+    {"text_width_px", yfm_text_width_px},
     {NULL, NULL}
 };
 
@@ -947,6 +1103,10 @@ void MemoriesLuaYfm_Install(lua_State *L, MemoriesLua *lua, const MemoriesLuaHos
     open_table(L, "save", save_functions);
     open_table(L, "input", input_functions);
     open_table(L, "draw", draw_functions);
+    open_table(L, "act", act_functions);
+    open_table(L, "disc", disc_functions);
+    open_table(L, "duelists", duelist_functions);
+    open_table(L, "files", file_functions);
     open_table(L, "cards", card_functions);
     open_table(L, "sound", sound_functions);
     open_table(L, "game", LuaGame_Functions);

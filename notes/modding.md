@@ -3666,6 +3666,10 @@ reaches the host only through `yfm`:
 | `yfm.state` | a table the script keeps in save states, below |
 | `yfm.left()` | the instructions left to the callback or handler running now, to the thousand: a long job stops in time (a coroutine that yields) and goes on in the next frame |
 | `yfm.cards`, `yfm.duel()` | the cards, and the duel as it is now, below |
+| `yfm.act` | what a script may do to the duel, below |
+| `yfm.duelists.count()`, `.get(id)`, `.find(name)` | the duelists of this run, a mod's among them, below |
+| `yfm.files.read(name)` | the whole of a file in the mod's folder, as text; `nil` without one. Nothing can be written there: `yfm.save` is for that |
+| `yfm.disc.read(path, offset, size)` | bytes of a file on the player's disc (`"DATA/MODEL.MRG"`), up to 1 MiB at a time and fewer at its end; `nil` past it or with no such file. `string.unpack` takes them apart |
 | `yfm.game` | the game's own functions and variables, for a mod that asks for them, below |
 | `yfm.random([low[, high]])` | the mods' random sequence, the one C mods get and a save state carries |
 
@@ -3766,6 +3770,8 @@ end)
 | `yfm.draw.load(file)` | a PNG of the mod's folder: the picture, its width and its height |
 | `yfm.draw.picture(picture, x, y[, w, h[, alpha]])` | draws it, in `overlay()` only: at its own size, or stretched to `w` x `h`; `alpha` 0 to 255 |
 | `yfm.draw.clip(x, y, w, h)` | what is drawn next stays inside; `clip()` ends it |
+| `yfm.draw.text_px(x, middle, text, px[, color[, alpha]])`, `.text_width_px(text, px)` | text at any size, in the window's pixels (4 to 512), `alpha` 0 to 255; and how wide it is |
+| `yfm.draw.area()` | where the game's picture is in the window: `x`, `y`, `w`, `h`, and how many of the game's pixels it is across (320, or 426 widened), to put something over a point of it |
 | `yfm.sound.load(file)` | a WAV or Ogg Vorbis file of the mod's folder: the sound |
 | `yfm.sound.play(sound[, volume[, pan]])` | plays it once, `volume` 0 to 255 and `pan` -128 (left) to 128 (right): whether it does. One still playing starts again |
 | `yfm.draw.free(picture)`, `yfm.sound.free(sound)` | lets go of one that is not needed any more |
@@ -3792,7 +3798,10 @@ function overlay()
 end
 ```
 
-- `yfm.duel()` is `nil` when no duel is on, else `turn` (the side whose turn it is), `field` (the field's number, 0 for none)
+- `yfm.duelists.get(id)` is a duelist: `id`, `name`, `base` (the disc's one it is made from, itself for one of those), and `wins`
+  and `losses` against them in the save being played. `nil` when there is none.
+- `yfm.duel()` is `nil` when no duel is on, else `turn` (the side whose turn it is), `opponent` (the duelist's number, `nil` against
+  a second player), `field` (the field's number, 0 for none)
   and `sides`: `sides[0]` the player and `sides[1]` the opponent, as in the events. A side has `life`, `deck` (the cards
   left to draw), and `hand`, `monsters` and `spells`, whose places are 1 to 5 (an event's `zone`); an empty place is `nil`.
 - A card there has `id`, `face_down` and `used` (this turn). In the hand and among the monsters it has `attack` and `defense`
@@ -3805,6 +3814,32 @@ end
 These are copies: a change to them changes nothing in the game. They hold everything, the opponent's hand and the face-down
 cards too, as for a C mod: a script that shows them to the player looks at `face_down` first. The cards are built after the
 scripts are read, so at a script's top level and in `init()` these end it with an error: read them in `frame()` or an event.
+
+### Acting on the duel
+
+```lua
+-- Each time the opponent's turn begins, their first monster loses 200 ATK and they lose 100 LP.
+yfm.on("turn", function(e)
+    if e.side ~= 1 then return end
+    if yfm.duel().sides[1].monsters[1] then yfm.act.boost(1, 1, -200, 0) end
+    yfm.act.damage(1, 100)
+end)
+```
+
+| | |
+|---|---|
+| `yfm.act.heal(side, amount)` | life points up, to what the duel began with, as the recovery cards do |
+| `yfm.act.damage(side, amount)` | life points down, as the damage cards do; `"damage"` handlers hear of it, its `kind` `"effect"` |
+| `yfm.act.boost(side, zone, attack[, defense])` | the monster in that zone (1 to 5) goes up, or down below 0, for as long as it stays, as an equip does; without `defense` both by the same |
+| `yfm.act.destroy(side, zone)` | that monster is destroyed; its `destroyed` effects count |
+| `yfm.act.magic(side, card)` | what a magic card of the disc does, as that side would play it: those a monster's `magic` effect may name ([Monster effects](more-cards.md#monster-effects)) |
+| `yfm.act.field(side, field)` | changes the field: 1 to 6 the game's, or a mod's own |
+
+`side` is 0 for the player and 1 for the opponent. Nothing changes inside the call: what is asked for waits until the
+field has settled, after the monsters' own effects, then is done and shown by the game one at a time, while the duel waits. So
+`yfm.duel()` still gives the old values just after. The call returns `true` when it is taken and `false` when it is not: no
+duel, no monster there, or 16 waiting already. A monster that is gone by then is passed over. What waits is in a save
+state. A wrong argument ends the script, as everywhere.
 
 ### Reaching into the game
 

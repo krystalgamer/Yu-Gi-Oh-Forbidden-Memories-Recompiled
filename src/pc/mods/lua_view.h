@@ -22,15 +22,30 @@ typedef struct MemoriesLuaDuelSide {
 } MemoriesLuaDuelSide;
 
 typedef struct MemoriesLuaDuel {
-    int turn, field;
+    int turn, field, opponent; /* a duelist's number, 0 for a second player */
     MemoriesLuaDuelSide sides[2]; /* the player's, the opponent's */
 } MemoriesLuaDuel;
+
+typedef struct MemoriesLuaDuelist {
+    char name[96];
+    int base, wins, losses; /* `base` the disc's one it is made from */
+} MemoriesLuaDuelist;
+
+/* What a script may do to a duel (yfm.act); `side` whose it is, or whose life; `place` 0 to 4 in the monster zones. */
+enum { MEMORIES_ACT_HEAL, MEMORIES_ACT_DAMAGE, MEMORIES_ACT_BOOST, MEMORIES_ACT_DESTROY, MEMORIES_ACT_MAGIC, MEMORIES_ACT_FIELD };
+typedef struct MemoriesLuaAct {
+    int what, side, place, number, defense; /* the amount, the ATK, the card or the field; a boost's DEF */
+} MemoriesLuaAct;
 
 typedef struct MemoriesLuaView {
     int (*card_count)(void);
     int (*card)(int id, MemoriesLuaCard *out);  /* 0: there is no such card */
     int (*card_find)(const char *name);         /* -1: none */
     int (*duel)(MemoriesLuaDuel *out);          /* 0: no duel is on */
+    int (*duelist_count)(void);
+    int (*duelist)(int id, MemoriesLuaDuelist *out); /* 0: there is no such duelist */
+    int (*duelist_find)(const char *name);           /* below 1: none */
+    int (*act)(const MemoriesLuaAct *act);      /* 1 taken, 0 not now, -1 no such card or field */
 } MemoriesLuaView;
 
 /* NULL until the cards are there (they are built after the scripts are read); mods.c. */

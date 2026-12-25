@@ -6575,6 +6575,14 @@ static void *script_open_data(void *context, const char *relative, const char *m
 {
     return host_open_data(HOST(context), relative, mode);
 }
+static void *script_open_asset(void *context, const char *relative) { return host_open_asset(HOST(context), relative); }
+static int script_disc_file(void *context, const char *path, unsigned *size)
+{
+    int sector = -1;
+    (void)context;
+    return Memories_DiscFileInfo(path, &sector, size) ? -1 : sector;
+}
+static int script_disc_read(void *context, int sector, int sectors, void *out) { return host_disc_read(HOST(context), sector, sectors, out); }
 static int script_close_data(void *context, void *file) { (void)context; return fclose(file); }
 static size_t script_read_data(void *context, void *file, void *out, size_t size)
 {
@@ -6596,6 +6604,15 @@ static void script_draw_text(void *context, int x, int middle, const char *text,
 {
     host_draw_text(HOST(context), x, middle, text, (uint32_t)rgb, scale);
 }
+static void script_area(void *context, int *x, int *y, int *w, int *h, int *game_width)
+{
+    host_overlay_picture(HOST(context), x, y, w, h, game_width);
+}
+static void script_draw_text_px(void *context, int x, int middle, const char *text, unsigned long rgb, int px, unsigned alpha)
+{
+    host_draw_text_px(HOST(context), x, middle, text, (uint32_t)rgb, px, alpha);
+}
+static int script_text_width_px(void *context, const char *text, int px) { return host_text_width_px(HOST(context), text, px); }
 static int script_text_width(void *context, const char *text, int scale)
 {
     return host_text_width(HOST(context), text, scale);
@@ -6877,8 +6894,10 @@ static void lua_start_script(int i)
         .context = &mod->host, .mod_id = mod->id, .mod_directory = mod->directory, .log = script_log,
         .log_enabled = script_log_enabled, .setting = script_setting, .set_setting = script_set_setting,
         .open_data = script_open_data, .close_data = script_close_data, .read_data = script_read_data,
+        .open_asset = script_open_asset, .disc_file = script_disc_file, .disc_read = script_disc_read,
         .write_data = script_write_data, .pad = script_pad, .rand = script_rand,
         .overlay_size = script_overlay_size, .draw_text = script_draw_text, .text_width = script_text_width,
+        .area = script_area, .draw_text_px = script_draw_text_px, .text_width_px = script_text_width_px,
         .fill = script_fill, .subscribe = script_subscribe, .view = &lua_view,
         .picture_load = script_picture_load, .picture_draw = script_picture_draw, .picture_free = script_picture_free,
         .menu_item = script_menu_item, .option = script_option,
