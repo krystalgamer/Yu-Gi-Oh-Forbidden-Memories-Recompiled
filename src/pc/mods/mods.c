@@ -6670,6 +6670,18 @@ static void script_picture_free(void *context, int picture)
     } /* no memory for the note: the pixels stay, rather than go while they may still be drawn */
     script_pictures[picture - 1].pixels = NULL;
 }
+static const char *script_menu_item(void *context, int item) { return host_menu_item(HOST(context), item); }
+static const char *script_option(void *context, int mod, int option)
+{
+    return mod == (int)(owner(HOST(context)) - mods) ? Json_String(Json_Member(Mods_Option(mod, option), "key"), NULL) : NULL;
+}
+static int script_pointer(void *context, int *x, int *y, unsigned *buttons) { return host_pointer(HOST(context), x, y, buttons); }
+static void script_mouse(void *context, int *dx, int *dy, unsigned *buttons) { host_mouse(HOST(context), dx, dy, buttons); }
+static void script_mouse_capture(void *context, int mode) { host_capture_mouse(HOST(context), mode); }
+static int script_wheel(void *context) { return host_wheel(HOST(context)); }
+static void script_wheel_take(void *context, int on) { host_take_wheel(HOST(context), on); }
+static void script_typing(void *context, int on) { host_text_capture(HOST(context), on); }
+static int script_key(void *context) { return host_text_key(HOST(context)); }
 static void script_clip(void *context, int x, int y, int w, int h) { host_clip(HOST(context), x, y, w, h); }
 
 static int script_sound_load(void *context, const char *file, char *why, size_t why_size)
@@ -6807,6 +6819,9 @@ static void lua_close_script(int i)
 {
     LuaGame_Close(mods[i].lua);
     script_media_free(i);
+    release_mouse(i); /* what it had taken of the player's goes back */
+    release_wheel(i);
+    release_text(i);
     Mods_UnsubscribeWith(i, script_save);
     for (int k = 0; k < SCRIPT_HANDLERS; k++) {
         if (!script_handlers[k].token || script_handlers[k].mod != i) continue;
@@ -6866,6 +6881,9 @@ static void lua_start_script(int i)
         .overlay_size = script_overlay_size, .draw_text = script_draw_text, .text_width = script_text_width,
         .fill = script_fill, .subscribe = script_subscribe, .view = &lua_view,
         .picture_load = script_picture_load, .picture_draw = script_picture_draw, .picture_free = script_picture_free,
+        .menu_item = script_menu_item, .option = script_option,
+        .pointer = script_pointer, .mouse = script_mouse, .mouse_capture = script_mouse_capture, .wheel = script_wheel,
+        .wheel_take = script_wheel_take, .typing = script_typing, .key = script_key,
         .clip = script_clip, .sound_load = script_sound_load, .sound_play = script_sound_play, .sound_free = script_sound_free,
     };
     size_t limit;

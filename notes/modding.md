@@ -1554,6 +1554,134 @@ or a label. Turning widescreen on or off with the menu up moves the items
 at once; the logo, copyright and PUSH START BUTTON, when the title opens
 next.
 
+## The title's menus
+
+The two menus on the title -- the first, after PUSH START BUTTON (NEW GAME,
+LOAD, 2P DUEL, TRADE, OPTION), and the second, once a game is loaded
+(CAMPAIGN to SAVE) -- take a `"menu"` object: buttons of the mod's own, the
+game's entries changed, the order of both, and a background of their own.
+
+```json
+"menu": {
+    "background": {"image": "art/menu.png", "shade": false, "dim": 0},
+    "entries": {"trade": {"hide": true},
+                "options": {"label": "SETTINGS"},
+                "new_game": {"image": "art/new.png", "selected_image": "art/new-on.png"}},
+    "buttons": [
+        {"id": "credits", "label": "CREDITS", "notice": {"title": "Credits", "text": "Made by me."}},
+        {"id": "gallery", "image": "art/gallery.png", "selected_image": "art/gallery-on.png",
+         "action": "event", "value": 1},
+        {"id": "quick", "menu": "second", "label": "QUICK DUEL", "action": "free_duel"}
+    ],
+    "order": {"first": ["new_game", "load", "credits", "gallery", "duel", "options"]}
+}
+```
+
+| Key | Meaning |
+|---|---|
+| `buttons` | buttons the mod adds, at most 16 in all: each an `id` of its own (letters, digits, `_`, `-`), `menu` `first` (the default) or `second`, and the item keys below. A button is known to others as `"<mod id>:<id>"`: a later mod changes or hides one with that as its `id` |
+| `entries` | the game's entries by name, as the title's `entries`, with the item keys below |
+| `order` | the items top to bottom, as the cursor goes: `{"first": [...], "second": [...]}`, or a list alone for the first. A name is an entry's, a button's id (the mod's own) or `"<mod id>:<id>"`; the items it leaves out follow in the game's order, then the buttons as the mods made them. A later mod's list replaces an earlier one's |
+| `spacing` | how far apart the items stand at their size 100 (retail 32; the same as the title's `spacing`) |
+| `scale` | every item's size in percent, 25 to 400, but those with a `scale` of their own (100 as the game has it) |
+| `background` | the background while a menu is up, as the title's `background` (`image`, `picture`, `shade`, `tint`, `color`, `dim`); what it leaves out is the title's |
+
+Each item -- button or entry -- may have:
+
+| Key | Meaning |
+|---|---|
+| `label` | its words, drawn on a frame in the entries' own look: dark in an olive rim, and red and orange with green letters while the cursor is on it. At most 31 letters, in the serif the card names are set in (Times; the system's sans without it) |
+| `image`, `selected_image` | a PNG drawn instead, and another while the cursor is on it. Without `selected_image` the one picture is drawn darker while the cursor is elsewhere. Sized as the title's pictures are: `width` and `height`, one of them and the PNG's shape, or the PNG's own size divided by the smallest whole number that brings it to 32 rows or fewer -- so a picture drawn at 4 times the entries' 28 rows comes out their size. At most 256 x 64 |
+| `action` | what choosing it does: an entry's name (what that entry does), `back`, `notice`, `quit`, `debug_menu`, `event`, `none` or `tower`. An entry does its own unless given one; a button without one does nothing, or shows its `notice` |
+| `notice` | the words of a `notice` action's box: text, or `{"title", "text"}` |
+| `value` | a number handed to a code mod with `event` |
+| `hide`, `x`, `y`, `tint` | as the title's entries: left out, moved from the middle (160), its middle's place, its colors multiplied |
+| `wide_x`, `wide_y` | its `x` and `y` in widescreen, [above](#widescreen) |
+| `scale` | its size in percent, 25 to 400, about its middle: the menu's `scale` without one. Words, frame and the cursor's look alike; a picture at that much of its size above |
+
+The actions:
+
+| Action | What it does |
+|---|---|
+| `new_game`, `options` | leaves the title for that, from either menu |
+| `load`, `duel`, `trade` | the game's own dialog for it, in the first menu only |
+| `campaign`, `free_duel`, `build_deck`, `library`, `password`, `save` | need a game loaded: in the second menu only |
+| `back` | the first menu back to PUSH START BUTTON (a buzz when the title has none), the second back to the first, as Circle does |
+| `notice` | a box over the picture with the item's `notice` and OK |
+| `quit` | asks, then quits the game |
+| `debug_menu` | the game's own debug menu |
+| `event` | nothing but a code mod's `MEMORIES_EVENT_MENU` (below); a buzz when no mod takes it |
+| `none` | a buzz |
+| `tower` | the [tower](tower-mode.md) of the mod that has one, in the second menu only; dimmed and a buzz while its `unlock` does not hold. The tower's mod gets a button for it of its own, `"<mod>:tower"` |
+
+An action a menu cannot take -- `campaign` in the first, say -- is noted
+beside the mod and does nothing. The items drawn by the port (the ones
+with a `label` or an `image`) slide in and out as the game's entries do,
+from alternate sides, leaving the same afterimages; the game's own entries
+are the game's sprites still, and a texture pack of `sheets/menu` changes
+their words. Places are in the game's 320 x 240, as on the title. The shown
+items stand `spacing` apart around the middle of the retail menu, closer
+together when they would not fit between y 16 and 204; a `y` of the mod's
+own stands. Each takes room as its size: two items' middles are `spacing`
+times the half of each one's `scale` apart (32 between two at 100, 48
+between two at 150, 40 between one at 100 and one at 150), so bigger
+buttons push the others apart rather than run into them -- until the menu
+would not fit, when all stand closer alike: kept between y 2 and 218 as
+the game's 28-row entries are, the top one's middle half of 28 rows at
+its size below y 2 (16 at 100) and the bottom one's as far above 218.
+Fresh from PUSH START BUTTON the first menu opens on its top row; back
+from a screen a choice opened, on the item it was chosen from.
+
+A label's frame is made once as a PNG four times its size (more for one
+drawn bigger: four times its size drawn), under the user directory's
+`cache/menu-labels/`, and like an `image` is drawn at the console's
+resolution as the game's own kind of texture and above it (View > Internal
+2x, 4x) from the PNG itself. A `scale` other than 100 draws an item at
+that size: a picture or a label made at it (at most 256 x 64 texels at the
+console's resolution, stretched past that), and an entry of the game's own
+by the port from the game's sprites -- the one it has while the cursor is
+on it too -- each stretched about the entry's middle, with its afterimages.
+A `scale` out of 25 to 400 is noted beside the mod and left out. The items' pictures share the
+VRAM the title's pictures leave: about a dozen items with two pictures
+each, more when the title has no background or logo picture of the mod's
+own; one that finds no room is noted beside the mod.
+
+### Widescreen
+
+With View > Aspect at 16:9 the picture is 4/3 as wide: 54 of the game's
+pixels more on either side of its 320, from x -54 to 374. By default the
+title and its menus stay the game's 4:3 between black sides. A mod that
+wants the room says so:
+
+```json
+"title": {"background": {"wide": true}},
+"menu": {
+    "background": {"image": "art/menu.png", "wide_image": "art/menu-wide.png"},
+    "buttons": [{"id": "credits", "label": "CREDITS", "x": 0, "wide_x": 150}]
+}
+```
+
+- **`wide`** on a `background` fills the sides: the game's hieroglyph wall
+  tiles on into them, and the shade, the solid color and the menu's
+  dimming widen with it. A 4:3 `image` is never stretched: it stays in the
+  middle with the background's `color` (or black) beside it.
+- **`wide_image`** is the background's picture for widescreen, drawn over
+  the whole 428 x 240 (draw it at 1712 x 960, four times that); giving one
+  turns `wide` on. The menus' background without one of its own uses the
+  title's, unless it has a 4:3 `image` of its own.
+- **`wide_x`, `wide_y`** are a second place, used instead of `x` and `y`
+  while widescreen is on: on the menus' items (an offset from the middle and
+  a middle, as `x` and `y` are), the logo, copyright and PUSH START BUTTON,
+  and the `text` lines. What is left out keeps its 4:3 place (an item
+  without `wide_y` its stacked one), so a mod can move only what it wants.
+
+Items drawn by the port (a `label` or an `image`) can go right into the
+sides. The game's own entries are sprites, which the widened picture clips
+to the middle 320, so move an entry into the sides by giving it a picture
+or a label. Turning widescreen on or off with the menu up moves the items
+at once; the logo, copyright and PUSH START BUTTON, when the title opens
+next.
+
 A code mod takes a choice with `MEMORIES_EVENT_MENU` (API 9, [the API 3
 guide](mod-api-3.md)): `a` the item (0 to 10 the entries, as
 `MainMenuSelection`; 11 on the buttons, `host->menu_item(host, a)` names
@@ -3532,6 +3660,7 @@ reaches the host only through `yfm`:
 | `yfm.setting(key[, default])`, `yfm.set_setting(key, n)` | the mod's settings, as `host->setting` |
 | `yfm.save.read(name)`, `yfm.save.write(name, text)` | a file in the mod's own `mod-data/<id>/` folder, as `host->open_data` allows |
 | `yfm.input.pad([port])` | the buttons held, `host->pad` |
+| `yfm.input.pointer()`, `.mouse()`, `.wheel()`, `.key()` | the mouse and the keyboard, below |
 | `yfm.draw.size()`, `.text(x, middle, text[, color[, scale]])`, `.text_width(text[, scale])`, `.fill(x, y, w, h[, color[, alpha]])` | the overlay, as `host->overlay_size` and friends (only inside `overlay()`) |
 | `yfm.on(event, fn[, priority])`, `yfm.after(event, fn[, priority])` | take part in the game's rules, below |
 | `yfm.state` | a table the script keeps in save states, below |
@@ -3582,8 +3711,12 @@ end)
 | `"monster"` | `card`, `side`, `zone` (1 to 5, `nil` elsewhere), `what`: `"summon"`, `"flip"`, `"draw"`, `"combat"`, `"destroyed"`, `"destroy_opponent"` | `false`: its own effects are skipped this time | |
 | `"drop"` | `pool` *: 1 (S/A-POW), 2 (B/C/D) or 3 (S/A-TEC), once for each card a won duel gives | a card's number, to give that one | `card` |
 | `"turn"` | `side`, whose turn begins; the first turn too | nothing | |
+| `"menu"` | `item`: the name of the title's item that was chosen, `nil` for one without, `menu` (0 the first, 1 the second), `value`, the item's own | `false`: its action is not done; or a choice's number, for the title to leave with | |
+| `"scene"` | `choice` *: where the title is left for, `from` | nothing: the title is gone by then, so to stay in it answer `"menu"` | |
+| `"option"` | `key`, `value`: a setting of this mod's that the player changed | only with `yfm.after` | |
+| `"saved"`, `"loaded"` | `slot`, `token`: a number of that save's own, for files kept beside it | only with `yfm.after` | |
 
-All but the last two are the C mods' events too ([API 3 guide](mod-api-3.md)) and take turns with them: the highest `priority` (0 if none is
+All but `"drop"` and `"turn"` are the C mods' events too ([API 3 guide](mod-api-3.md)) and take turns with them: the highest `priority` (0 if none is
 given) first, and the first that returns an outcome has the last word. `"fusion"` is also asked when nothing is fused, as
 the CPU looks for one: answer in `yfm.on`, count in `yfm.after`. `e` is the same table at the next call: copy out of it
 what is to be kept. A handler has a callback's budget; one that fails ends the script, and what it was asked about goes on
@@ -3591,6 +3724,27 @@ as if it had not been.
 
 `examples/mods/lua-rules` is `gameplay-rules`, the C example beside it, as a script. `examples/mods/lua-reward-pool` is the
 Reward Pool Selector mod that comes with the game, 35 lines of C, in four of Lua.
+
+### Buttons of the title, the mouse and the keyboard
+
+A button that the mod's `menu` adds ([The title's menus](#the-titles-menus)) with the action `"event"` does what the script says:
+
+```lua
+yfm.on("menu", function(e)
+    if e.item == "my-mod:gallery" then open = true return false end
+end)
+```
+
+| | |
+|---|---|
+| `yfm.input.pointer()` | `x`, `y` in the game's picture (320 by 240; in widescreen `x` goes from -53 to 372) and the buttons held as bits (1 left, 2 right, 4 middle); `nil` when the mouse is not on it |
+| `yfm.input.mouse()` | how far it moved since the last call, right and down, in the window's pixels, and the buttons |
+| `yfm.input.capture(mode)` | 1 holds the mouse in the window and takes Escape, 2 takes Escape alone, 0 gives them back; an Escape is 256 in the buttons of `mouse()`, once |
+| `yfm.input.wheel(true)`, `yfm.input.wheel()` | takes the wheel (`false` gives it back); the notches since the last call, up positive |
+| `yfm.input.typing(true)`, `yfm.input.key()` | takes the keyboard (`false` gives it back); the next key typed: a character, `"backspace"`, `"enter"`, `"escape"`, or `nil` |
+
+One mod at a time has the mouse, the wheel or the keyboard. What a script took goes back to the player when it ends, with
+an error too, or its mod is turned off.
 
 ### Pictures and sounds of the mod's own
 

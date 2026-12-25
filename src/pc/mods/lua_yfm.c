@@ -229,7 +229,7 @@ static int yfm_random_seed(lua_State *L)
 /* The gameplay events a script may take part in (notes/modding.md), with the names of their numbers a, b and c, the one
  * it may edit first where there is one, and what an answer is. INPUT is no script's: it can come from an interrupt,
  * where nothing may be allocated. */
-enum { ANSWER_LIFE, ANSWER_CARD, ANSWER_YES_NO, ANSWER_CANCEL, ANSWER_NONE };
+enum { ANSWER_LIFE, ANSWER_CARD, ANSWER_YES_NO, ANSWER_CANCEL, ANSWER_CHOICE, ANSWER_NONE };
 static const struct {
     const char *name;
     unsigned event;
@@ -246,6 +246,11 @@ static const struct {
     {"monster", MEMORIES_EVENT_MONSTER, {"card", NULL, NULL}, -1, ANSWER_CANCEL, NULL},
     {"drop", MODS_EVENT_DROP, {"pool", NULL, NULL}, 0, ANSWER_CARD, "card"},
     {"turn", MODS_EVENT_TURN, {"side", NULL, NULL}, -1, ANSWER_NONE, NULL},
+    {"scene", MEMORIES_EVENT_SCENE, {"choice", "from", NULL}, 0, ANSWER_NONE, NULL},
+    {"menu", MEMORIES_EVENT_MENU, {NULL, "menu", NULL}, -1, ANSWER_CHOICE, NULL},
+    {"option", MEMORIES_EVENT_SETTINGS, {NULL, NULL, NULL}, -1, ANSWER_NONE, NULL},
+    {"saved", MEMORIES_EVENT_SLOT_SAVE, {"slot", "token", NULL}, -1, ANSWER_NONE, NULL},
+    {"loaded", MEMORIES_EVENT_SLOT_LOAD, {"slot", "token", NULL}, -1, ANSWER_NONE, NULL},
 };
 #define EVENTS ((int)(sizeof(events) / sizeof(events[0])))
 #define EVENT_KEY "yfm.events" /* the registry's: a table for each, used again at every call */
@@ -278,7 +283,7 @@ static void number_field(lua_State *L, const char *name, int value)
 }
 
 /* The event's table, on the stack, with its fields as they are now. */
-static void push_event(lua_State *L, int which, const MemoriesModEvent *event)
+static void push_event(lua_State *L, const MemoriesLuaHost *host, int which, const MemoriesModEvent *event)
 {
     lua_getfield(L, LUA_REGISTRYINDEX, EVENT_KEY);
     if (lua_rawgeti(L, -1, which + 1) != LUA_TTABLE) {
@@ -298,6 +303,11 @@ static void push_event(lua_State *L, int which, const MemoriesModEvent *event)
         lua_pushstring(L, event->c ? "effect" : "battle");
         lua_setfield(L, -2, "kind");
         number_field(L, "life", event->result); /* before: what there is; after: what is left */
+    } else if (event->type == MEMORIES_EVENT_MENU || event->type == MEMORIES_EVENT_SETTINGS) {
+        const int menu = event->type == MEMORIES_EVENT_MENU;
+        lua_pushstring(L, menu ? host->menu_item(host->context, event->a) : host->option(host->context, event->a, event->b));
+        lua_setfield(L, -2, menu ? "item" : "key");
+        number_field(L, "value", event->c);
     } else if (event->type == MEMORIES_EVENT_MONSTER) {
         const int zone = event->b % 15 - 4; /* 1 to 5 in the monster zones */
         number_field(L, "side", event->b / 15);
@@ -318,6 +328,7 @@ static void push_event(lua_State *L, int which, const MemoriesModEvent *event)
 typedef struct {
     int handler;
     MemoriesModEvent *event;
+    const MemoriesLuaHost *host;
 } EventCall;
 
 static int answered(lua_State *L, int answer, int *result)
@@ -332,10 +343,11 @@ static int answered(lua_State *L, int answer, int *result)
         if (!no) return luaL_error(L, "this handler returns false, to leave it out, or nothing");
         return 1;
     case ANSWER_NONE:
-        return luaL_error(L, "nothing is asked of this handler: it returns nothing");
+        return luaL_error(L, "nothing is asked of this handler: it returns nothing"); /* a scene left out is the debug menu */
     case ANSWER_CARD:
+    case ANSWER_CHOICE:
         if (no) {
-            *result = 0;
+            *result = answer == ANSWER_CARD ? 0 : -1; /* the title stays */
             return 1;
         }
         break;
@@ -344,6 +356,7 @@ static int answered(lua_State *L, int answer, int *result)
     }
     if (!lua_isinteger(L, -1) || lua_tointeger(L, -1) < 0 || lua_tointeger(L, -1) > 65535)
         return luaL_error(L, answer == ANSWER_CARD ? "this handler returns a card's number, false or nothing" :
+                             answer == ANSWER_CHOICE ? "a \"menu\" handler returns a choice's number, false or nothing" :
                                                      "a \"damage\" handler returns the life points left, or nothing");
     *result = (int)lua_tointeger(L, -1);
     return 1;
@@ -357,7 +370,8 @@ static int call_handler(lua_State *L)
     int which, edited, handled = 0;
     for (which = 0; which < EVENTS && events[which].event != event.type; which++) {}
     if (which == EVENTS) return 0;
-    push_event(L, which, &event);
+    if (event.type == MEMORIES_EVENT_SETTINGS && !call->host->option(call->host->context, event.a, event.b)) return 0; /* another mod's */
+    push_event(L, call->host, which, &event);
     lua_rawgeti(L, LUA_REGISTRYINDEX, call->handler);
     lua_pushvalue(L, 2);
     lua_call(L, 1, 1);
@@ -379,7 +393,7 @@ static int call_handler(lua_State *L)
 
 int MemoriesLuaYfm_Event(MemoriesLua *lua, int handler, void *event)
 {
-    EventCall call = {handler, event};
+    EventCall call = {handler, event, MemoriesLua_Host(lua)};
     int which;
     for (which = 0; which < EVENTS && events[which].event != call.event->type; which++) {}
     return MemoriesLua_Run(lua, call_handler, &call, which < EVENTS ? events[which].name : "event", MEMORIES_LUA_CALLBACK_BUDGET);
@@ -713,7 +727,80 @@ static const luaL_Reg save_functions[] = {
     {NULL, NULL}
 };
 
+/* yfm.input.pointer(): where the mouse points in the game's picture and its buttons as bits, nil when it does not. */
+static int yfm_pointer(lua_State *L)
+{
+    const MemoriesLuaHost *host = host_of(L);
+    int x = 0, y = 0;
+    unsigned buttons = 0;
+    if (!host || !host->pointer || !host->pointer(host->context, &x, &y, &buttons)) return 0;
+    lua_pushinteger(L, x);
+    lua_pushinteger(L, y);
+    lua_pushinteger(L, buttons);
+    return 3;
+}
+
+/* yfm.input.mouse(): how far it moved since the last call, right and down, and its buttons as bits. */
+static int yfm_mouse(lua_State *L)
+{
+    const MemoriesLuaHost *host = host_of(L);
+    int dx = 0, dy = 0;
+    unsigned buttons = 0;
+    if (host && host->mouse) host->mouse(host->context, &dx, &dy, &buttons);
+    lua_pushinteger(L, dx);
+    lua_pushinteger(L, dy);
+    lua_pushinteger(L, buttons);
+    return 3;
+}
+
+static int yfm_capture(lua_State *L)
+{
+    const MemoriesLuaHost *host = host_of(L);
+    const lua_Integer mode = luaL_checkinteger(L, 1);
+    luaL_argcheck(L, mode >= 0 && mode <= 2, 1, "0 gives the mouse back, 1 takes it, 2 takes Escape alone");
+    if (host && host->mouse_capture) host->mouse_capture(host->context, (int)mode);
+    return 0;
+}
+
+/* yfm.input.wheel([on]): with an argument takes the wheel or gives it back; without one the notches since the last call. */
+static int yfm_wheel(lua_State *L)
+{
+    const MemoriesLuaHost *host = host_of(L);
+    if (!lua_isnone(L, 1)) {
+        luaL_checktype(L, 1, LUA_TBOOLEAN);
+        if (host && host->wheel_take) host->wheel_take(host->context, lua_toboolean(L, 1));
+        return 0;
+    }
+    lua_pushinteger(L, host && host->wheel ? host->wheel(host->context) : 0);
+    return 1;
+}
+
+/* yfm.input.typing(on): the keyboard is the script's to write with; yfm.input.key(): the next key typed, nil for none. */
+static int yfm_typing(lua_State *L)
+{
+    const MemoriesLuaHost *host = host_of(L);
+    luaL_checktype(L, 1, LUA_TBOOLEAN);
+    if (host && host->typing) host->typing(host->context, lua_toboolean(L, 1));
+    return 0;
+}
+static int yfm_key(lua_State *L)
+{
+    const MemoriesLuaHost *host = host_of(L);
+    const int key = host && host->key ? host->key(host->context) : 0;
+    const char letter = (char)key;
+    if (!key) lua_pushnil(L);
+    else if (key >= 32 && key <= 126) lua_pushlstring(L, &letter, 1);
+    else lua_pushstring(L, key == MEMORIES_KEY_BACKSPACE ? "backspace" : key == MEMORIES_KEY_ENTER ? "enter" : "escape");
+    return 1;
+}
+
 static const luaL_Reg input_functions[] = {
+    {"capture", yfm_capture},
+    {"key", yfm_key},
+    {"mouse", yfm_mouse},
+    {"pointer", yfm_pointer},
+    {"typing", yfm_typing},
+    {"wheel", yfm_wheel},
     {"pad", yfm_pad},
     {NULL, NULL}
 };
