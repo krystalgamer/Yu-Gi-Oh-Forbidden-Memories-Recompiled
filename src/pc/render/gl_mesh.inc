@@ -15,7 +15,11 @@
 static void scissor_words(int x1, int y1, int x2, int y2, int origin_x, int origin_y); /* below, with the replay */
 
 static const char *mesh_vertex_source =
+#ifdef __APPLE__
+    "#version 150\n"
+#else
     "#version 130\n"
+#endif
     "in vec4 position;\n"
     "in vec2 texcoord;\n"
     "in vec4 color;\n"
@@ -34,7 +38,11 @@ static const char *mesh_vertex_source =
 /* Pixel art magnified (mode 2): each texel a block, blended only in the pixel across its edge, where the
  * derivative of the texel position says how many texels a pixel covers; minified, plain filtering. */
 static const char *mesh_fragment_source =
+#ifdef __APPLE__
+    "#version 150\n"
+#else
     "#version 130\n"
+#endif
     "uniform sampler2D image;\n"
     "uniform int mode;\n"
     "uniform vec2 swirl;\n"
@@ -168,6 +176,20 @@ static GLuint mesh_texture(unsigned image)
     gl_GenerateMipmap(GL_TEXTURE_2D);
     mesh_generations[image] = generation;
     return mesh_names[image];
+}
+
+/* The textures of images freed since (GlMesh_ImageFree) go: no draw of theirs would come to do it. */
+static void mesh_sweep(void)
+{
+    unsigned i;
+    for (i = 1; i < GlMesh_ImageCount() && i < MESH_IMAGES; i++) {
+        int w, h;
+        unsigned generation;
+        if (mesh_names[i] && !GlMesh_ImagePixels(i, &w, &h, &generation)) {
+            glDeleteTextures(1, &mesh_names[i]);
+            mesh_names[i] = 0;
+        }
+    }
 }
 
 /* One packet's triangles into the picture (target < 0) or a widescreen target,

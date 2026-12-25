@@ -978,6 +978,7 @@ static int tex_xbr_now;    /* tex_xbr as this replay set it */
 FETCH_SWAPPED(DECLARE)
 #undef DECLARE
 static GLint uf_op, uf_scale, uf_picture_size, uf_tex_xbr, uf_capture, uf_units[8];
+static GLint uf_burn_box, uf_burn_par;
 
 static void make_fetch_program(int xbr)
 {
@@ -1004,6 +1005,8 @@ static void make_fetch_program(int xbr)
     uf_picture_size = gl_GetUniformLocation(made, "picture_size");
     uf_tex_xbr = gl_GetUniformLocation(made, "tex_xbr");
     uf_capture = gl_GetUniformLocation(made, "capture");
+    uf_burn_box = gl_GetUniformLocation(made, "burn_box");
+    uf_burn_par = gl_GetUniformLocation(made, "burn_par");
     for (i = 0; i < 8; i++) uf_units[i] = gl_GetUniformLocation(made, units[i]);
 }
 
@@ -1408,20 +1411,20 @@ static void find_precise(Vertex *vertex, const uint32_t *word)
     /* The words are read in order, so the vertex sought is mostly the one
      * after the last found: a search over the batch's list only otherwise. */
     if (batch_precise_next <= batch_precise_count &&
-        (batch_precise_next == 0 || batch_precise[batch_precise_next - 1].index < index)) {
+        (batch_precise_next == 0 || PGXP_VERTEX_WORD(batch_precise[batch_precise_next - 1]) < index)) {
         low = batch_precise_next;
-        while (low < batch_precise_count && batch_precise[low].index < index) low++;
+        while (low < batch_precise_count && PGXP_VERTEX_WORD(batch_precise[low]) < index) low++;
         high = low;
     }
     while (low < high) {
         size_t middle = (low + high) / 2;
-        if (batch_precise[middle].index < index) low = middle + 1;
+        if (PGXP_VERTEX_WORD(batch_precise[middle]) < index) low = middle + 1;
         else high = middle;
     }
-    batch_precise_next = low < batch_precise_count && batch_precise[low].index == index ? low + 1 : low;
-    if (low < batch_precise_count && batch_precise[low].index == index && batch_precise[low].w > 0) {
+    batch_precise_next = low < batch_precise_count && PGXP_VERTEX_WORD(batch_precise[low]) == index ? low + 1 : low;
+    if (low < batch_precise_count && PGXP_VERTEX_WORD(batch_precise[low]) == index && batch_precise[low].w > 0) {
         vertex->precise = 1;
-        vertex->kept = (int)batch_precise[low].kept;
+        vertex->kept = (batch_precise[low].index & PGXP_VERTEX_KEPT) != 0;
         vertex->fx = batch_precise[low].x + (float)state.offset_x;
         vertex->fy = batch_precise[low].y + (float)state.offset_y;
         vertex->q = 1.0f / batch_precise[low].w;
@@ -2253,6 +2256,7 @@ static int wide_target(void)
 static void gp0(const uint32_t *words, size_t count)
 {
     size_t at = 0;
+    mesh_sweep();
     while (at < count) {
         uint32_t word = words[at], command = word >> 24;
         size_t used = 1;
@@ -3208,6 +3212,12 @@ static void flush_runs(void)
     if (burn_count && u_burn_box >= 0) {
         gl_Uniform4fv(u_burn_box, 16, &burn_box[0][0]);
         gl_Uniform2fv(u_burn_par, 16, &burn_par[0][0]);
+    }
+    if (burn_count && flush_fetching && uf_burn_box >= 0) { /* the other program's own copy */
+        gl_UseProgram(fetch_program);
+        gl_Uniform4fv(uf_burn_box, 16, &burn_box[0][0]);
+        gl_Uniform2fv(uf_burn_par, 16, &burn_par[0][0]);
+        gl_UseProgram(program);
     }
     fetch_flushes += flush_fetching;
     glEnable(GL_SCISSOR_TEST);

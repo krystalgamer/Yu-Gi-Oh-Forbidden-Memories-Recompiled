@@ -29,10 +29,12 @@ extern int Pgxp_Active;
 /* A frame word that is a projected vertex: where it is in the frame, and
  * its precise screen position and depth. */
 typedef struct PgxpVertex {
-    uint32_t index;
+    uint32_t index; /* the word's place in the frame; PGXP_VERTEX_KEPT too for the big card's own vertex
+                     * (Pgxp_CardBegin), whose whole texel footprint is drawn */
     float x, y, w;
-    uint32_t kept; /* 1: the big card's own vertex (Pgxp_CardBegin), whose whole texel footprint is drawn */
 } PgxpVertex;
+#define PGXP_VERTEX_KEPT 0x80000000u
+#define PGXP_VERTEX_WORD(vertex) ((vertex).index & ~PGXP_VERTEX_KEPT)
 
 void Pgxp_Project(uint32_t word, double x, double y, double w);
 /* Returns 0 when the word is no vertex projected this frame or the last,

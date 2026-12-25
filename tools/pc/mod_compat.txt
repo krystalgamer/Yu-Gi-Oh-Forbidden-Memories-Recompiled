@@ -1878,12 +1878,3 @@ accept v0.2.0 record DuelSideLifePoints limits to 65535: the same halfwords, uns
 accept v0.3.0 variable D_8009B1A4 limits to 65535: the same halfwords, unsigned
 accept v0.3.0 record AiActiveCard limits to 65535: the same halfwords, unsigned
 accept v0.3.0 record DuelSideLifePoints limits to 65535: the same halfwords, unsigned
-# The big card at exact places (setting card_precise): a PgxpVertex gained
-# `kept` at its end, 1 for a vertex of the card's own scope (Pgxp_CardBegin).
-# The port fills the vertices itself (libgpu.c's frame list) and only its own
-# drawing reads them (gl_picture.c, soft_gpu.c); the one other reader is a
-# SoftGpuRecorder's precise callback, and only the port's OpenGL picture
-# installs a recorder: no released mod calls SoftGpu_SetRecorder.
-accept v0.1.2 record PgxpVertex grew by kept at its end (the card's scope)
-accept v0.2.0 record PgxpVertex grew by kept at its end (the card's scope)
-accept v0.3.0 record PgxpVertex grew by kept at its end (the card's scope)

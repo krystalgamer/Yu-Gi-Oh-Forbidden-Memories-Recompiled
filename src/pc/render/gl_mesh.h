@@ -81,6 +81,6 @@ void GlMesh_ImageFree(unsigned image);
 /* The image's data (NULL if it holds none) for the replay; `generation` changes
  * whenever its pixels do. */
 const uint8_t *GlMesh_ImagePixels(unsigned image, int *width, int *height, unsigned *generation);
-/* Handles freed since the last call, for the replay to delete their textures. */
+/* One past the highest handle handed out: how far the replay looks for freed images whose textures are to go. */
 unsigned GlMesh_ImageCount(void);
 #endif

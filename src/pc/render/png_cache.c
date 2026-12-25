@@ -5,6 +5,7 @@
 #include "png_cache.h"
 #include <png.h>
 #include <pthread.h>
+#include "pc/compat/signal.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -99,7 +100,7 @@ static void *png_worker(void *unused)
 const uint32_t *PngCache_Get(const char *path, int *w, int *h, int *pending)
 {
     int i, slot = -1;
-    if (!path || !*path) return NULL;
+    if (!path || !*path || strlen(path) >= sizeof(png_kept[0].path)) return NULL; /* cut, it would never be found again */
     png_clock++;
     pthread_mutex_lock(&png_lock);
     for (i = 0; i < PNG_KEPT; i++)
@@ -118,9 +119,10 @@ const uint32_t *PngCache_Get(const char *path, int *w, int *h, int *pending)
             slot = i;
             break;
         }
-        if (png_kept[i].state != 1 && (slot < 0 || png_kept[i].used < png_kept[slot].used)) slot = i;
+        if (slot < 0 || png_kept[i].used < png_kept[slot].used) slot = i;
     }
-    if (slot < 0) { /* all being decoded */
+    /* Only the oldest goes (the pixels of the others are promised still); while it is being decoded, none does. */
+    if (png_kept[slot].state == 1) {
         pthread_mutex_unlock(&png_lock);
         *pending = 1;
         return NULL;
@@ -132,7 +134,12 @@ const uint32_t *PngCache_Get(const char *path, int *w, int *h, int *pending)
     png_kept[slot].state = 1;
     if (!png_started) {
         pthread_t thread;
+        sigset_t all, previous;
+        /* The timer signal is the game's interrupt and must stay on the main thread (texture_pack.c). */
+        sigfillset(&all);
+        pthread_sigmask(SIG_BLOCK, &all, &previous);
         png_started = pthread_create(&thread, NULL, png_worker, NULL) == 0;
+        pthread_sigmask(SIG_SETMASK, &previous, NULL);
         if (png_started) pthread_detach(thread);
     }
     pthread_cond_signal(&png_wake);

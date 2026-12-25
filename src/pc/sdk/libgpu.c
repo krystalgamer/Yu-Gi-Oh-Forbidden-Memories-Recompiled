@@ -619,7 +619,7 @@ static void snap_seams(void)
     for (pass = 0; pass < 2; pass++) {
         for (i = 0; i < pending_precise; i++) {
             PgxpVertex *vertex = &frame_precise[i];
-            uint32_t word = frame_words[vertex->index];
+            uint32_t word = frame_words[PGXP_VERTEX_WORD(*vertex)];
             unsigned at = (word * 2654435761u) >> 15; /* 17 bits: SEAM_TABLE */
             while (table[at].stamp == stamp && table[at].word != word) at = (at + 1) & (SEAM_TABLE - 1);
             if (!pass) {
@@ -685,12 +685,11 @@ void DrawOTag(u32 *list)
             } else {
                 continue;
             }
-            vertex->kept = at == 2;
             if (!positions && at != 2) {
                 vertex->x = (float)(int16_t)(frame_words[i] & 0xffffu);
                 vertex->y = (float)(int16_t)(frame_words[i] >> 16);
             }
-            vertex->index = (uint32_t)i;
+            vertex->index = (uint32_t)i | (at == 2 ? PGXP_VERTEX_KEPT : 0);
             pending_precise++;
         }
         if (positions) snap_seams();
