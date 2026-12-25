@@ -31,6 +31,7 @@
 #include "pc/cards/card_layout.h"
 #include "pc/cards/card_layout_art.h"
 #include "pc/cards/card_foil.h"
+#include "card_precise.h"
 #include "pc/cards/cards.h"
 #include "pc/platform/platform.h"
 #include "pc/text/hd_text.h"
@@ -370,6 +371,25 @@ static void CardLayout_DrawFoil(s32 finish, s32 x, s32 y, s32 w, s32 h, s32 art_
  * unchanged) and clamped to a byte -- a filter over whatever the card's own
  * fade tint (win->field_0C) already is, not a replacement for it, the same
  * way the GPU's own vertex-color multiply works. */
+#ifdef MEMORIES_PC
+/* A piece of the card submitted while the card is projected (turning, or scaled: the mode's 0xF0000) is drawn from the packet, whose colour was set once from the card's own
+ * tint (win->rgb), not from the piece's sprite: a layout's tint of a part (a manga style's black title, the colour of its digits and stars) was lost then and the part came out
+ * as the picture's own ink (a white title on a turning card, on the mulligan's scaled cards). The piece's colour is put in the packet first. Unprojected pieces take it from the sprite
+ * already. Without a layout the two are the same word. */
+static void CardSubmit(SpritePrim *prm, POLY_FT4 *packet, GsOT *ot, s32 mode, DisplayObjectPacketOrigin *origin)
+{
+    if (((u32)mode >> 16) == 0xF) {
+        packet->r0 = (u8)prm->rgb.word;
+        packet->g0 = (u8)(prm->rgb.word >> 8);
+        packet->b0 = (u8)(prm->rgb.word >> 16);
+    }
+    DisplayObject_SubmitPacket(prm, packet, ot, mode, origin);
+}
+#define CARD_SUBMIT(prm, packet, ot, mode, origin) CardSubmit(prm, packet, ot, mode, origin)
+#else
+#define CARD_SUBMIT(prm, packet, ot, mode, origin) DisplayObject_SubmitPacket(prm, packet, ot, mode, origin)
+#endif
+
 static u32 CardLayout_Tint(u32 rgb, s32 r, s32 g, s32 b)
 {
     s32 tr = (s32)(u8)rgb * r / 0x80;
@@ -541,7 +561,11 @@ void CardPreview_HandleResourceTransfer(FileTransferDescriptor *object, s32 mode
 #define CARD_PREVIEW_PANEL_DEF_Y 0xAB
 #endif
 
+#ifdef MEMORIES_PC
+static void card_preview_draw(DisplayObject *obj, GsOT *ordering_table) {
+#else
 void CardPreview_DrawDetailPanel(DisplayObject *obj, GsOT *ordering_table) {
+#endif
     u8 buf1[5];
     u8 buf2[5];
     DisplayObjectPacketOrigin *origin;
@@ -629,6 +653,9 @@ void CardPreview_DrawDetailPanel(DisplayObject *obj, GsOT *ordering_table) {
             ) <= 0) {
             return;
         }
+#ifdef MEMORIES_PC
+        CardPrecise_Begin(win, (struct ProjectionOut *)origin);
+#endif
         arg = (((s16)win->ot_depth - 1) & 0xFFFF) | 0xF0000;
         /* r0, g0, b0 and code in one store; the SDK's POLY_FT4 has no word member. */
         *(u32 *)&packet->r0 = win->rgb.word;
@@ -654,7 +681,7 @@ void CardPreview_DrawDetailPanel(DisplayObject *obj, GsOT *ordering_table) {
             PRM->uv.b.lo = picture.u;
             PRM->uv.b.hi = picture.v;
             PRM->tpage = picture.tpage;
-            DisplayObject_SubmitPacket(PRM, packet, ordering_table, arg, origin);
+            CARD_SUBMIT(PRM, packet, ordering_table, arg, origin);
             return;
         }
     }
@@ -704,7 +731,7 @@ void CardPreview_DrawDetailPanel(DisplayObject *obj, GsOT *ordering_table) {
         }
     } else if (art_layout.visible)
 #endif
-    DisplayObject_SubmitPacket(
+    CARD_SUBMIT(
         PRM, packet, ordering_table, arg, origin);
 
     packet->code |= 2;
@@ -740,7 +767,7 @@ void CardPreview_DrawDetailPanel(DisplayObject *obj, GsOT *ordering_table) {
     PRM->rgb.c.r = packet->r0 = obj->rgb.c.r * 3u >> 2;
     PRM->rgb.c.g = packet->g0 = obj->rgb.c.g * 3u >> 2;
     PRM->rgb.c.b = packet->b0 = obj->rgb.c.b * 3u >> 2;
-    DisplayObject_SubmitPacket(
+    CARD_SUBMIT(
         PRM, packet, ordering_table, arg, origin);
     packet->r0 = obj->rgb.c.r;
     packet->g0 = obj->rgb.c.g;
@@ -748,7 +775,7 @@ void CardPreview_DrawDetailPanel(DisplayObject *obj, GsOT *ordering_table) {
     PRM->rgb.word = win->rgb.word;
     PRM->attribute = (PRM->attribute & 0x8FFFFFFF) | 0x60000000;
 #else
-    DisplayObject_SubmitPacket(
+    CARD_SUBMIT(
         PRM, packet, ordering_table, arg, origin);
 #endif
 #ifdef MEMORIES_PC
@@ -791,7 +818,7 @@ void CardPreview_DrawDetailPanel(DisplayObject *obj, GsOT *ordering_table) {
                                                         atk_label_layout.b), origin)) ||
              (CardLayout_FullBleed() && CardLayout_GameLabel(0))))
 #endif
-        DisplayObject_SubmitPacket(
+        CARD_SUBMIT(
             PRM, packet, ordering_table, arg, origin);
         PRM->cxcy.h.cy = white;
 #ifdef VERSION_EUROPE
@@ -812,7 +839,7 @@ void CardPreview_DrawDetailPanel(DisplayObject *obj, GsOT *ordering_table) {
                                                         def_label_layout.b), origin)) ||
              (CardLayout_FullBleed() && CardLayout_GameLabel(1))))
 #endif
-        DisplayObject_SubmitPacket(
+        CARD_SUBMIT(
             PRM, packet, ordering_table, arg, origin);
         PRM->cxcy.h.cy = white;
 
@@ -916,7 +943,7 @@ void CardPreview_DrawDetailPanel(DisplayObject *obj, GsOT *ordering_table) {
             }
             for (i = digits - 1; i >= 0; i--) {
                 PRM->uv.b.lo = buf1[i] * 6 + 0x10;
-                DisplayObject_SubmitPacket(PRM, packet, ordering_table, arg, origin);
+                CARD_SUBMIT(PRM, packet, ordering_table, arg, origin);
                 PRM->xy.h.x = PRM->xy.h.x + step;
             }
             }
@@ -939,7 +966,7 @@ void CardPreview_DrawDetailPanel(DisplayObject *obj, GsOT *ordering_table) {
             }
             for (i = digits - 1; i >= 0; i--) {
                 PRM->uv.b.lo = buf2[i] * 6 + 0x10;
-                DisplayObject_SubmitPacket(PRM, packet, ordering_table, arg, origin);
+                CARD_SUBMIT(PRM, packet, ordering_table, arg, origin);
                 PRM->xy.h.x = PRM->xy.h.x + step;
             }
             }
@@ -971,7 +998,7 @@ void CardPreview_DrawDetailPanel(DisplayObject *obj, GsOT *ordering_table) {
         i = 3;
         do {
             PRM->uv.b.lo = buf1[i] * 6 + 0x10;
-            DisplayObject_SubmitPacket(
+            CARD_SUBMIT(
                 PRM, packet, ordering_table, arg, origin);
             PRM->xy.h.x = PRM->xy.h.x + 6;
             i--;
@@ -986,7 +1013,7 @@ void CardPreview_DrawDetailPanel(DisplayObject *obj, GsOT *ordering_table) {
         i = 3;
         do {
             PRM->uv.b.lo = buf2[i] * 6 + 0x10;
-            DisplayObject_SubmitPacket(
+            CARD_SUBMIT(
                 PRM, packet, ordering_table, arg, origin);
             PRM->xy.h.x = PRM->xy.h.x + 6;
             i--;
@@ -1027,7 +1054,7 @@ void CardPreview_DrawDetailPanel(DisplayObject *obj, GsOT *ordering_table) {
 #endif
             i = 0;
             do {
-                DisplayObject_SubmitPacket(
+                CARD_SUBMIT(
                     PRM, packet, ordering_table, arg, origin);
                 PRM->xy.h.x = PRM->xy.h.x - 9;
                 i++;
@@ -1051,7 +1078,7 @@ void CardPreview_DrawDetailPanel(DisplayObject *obj, GsOT *ordering_table) {
                                       ordering_table, arg, win->rgb.word, origin, &type_label_visible) &&
             type_label_visible)
 #endif
-        DisplayObject_SubmitPacket(
+        CARD_SUBMIT(
             PRM, packet, ordering_table, arg, origin);
     }
 
@@ -1108,7 +1135,7 @@ void CardPreview_DrawDetailPanel(DisplayObject *obj, GsOT *ordering_table) {
                            attr_layout.w, attr_layout.h, ordering_table, arg, origin, 0, 0, 0, 0);
     } else if (attr_layout.visible)
 #endif
-    DisplayObject_SubmitPacket(
+    CARD_SUBMIT(
         PRM, packet, ordering_table, arg, origin);
 #ifdef MEMORIES_PC
     if (art_deferred) {
@@ -1150,6 +1177,15 @@ void CardPreview_DrawDetailPanel(DisplayObject *obj, GsOT *ordering_table) {
     }
 #endif
 }
+
+#ifdef MEMORIES_PC
+/* The card's exact-place scope (card_precise.h) ends here, whichever return
+ * the drawing took. */
+void CardPreview_DrawDetailPanel(DisplayObject *obj, GsOT *ordering_table) {
+    card_preview_draw(obj, ordering_table);
+    Pgxp_CardEnd();
+}
+#endif
 
 #include "display_object.h"
 

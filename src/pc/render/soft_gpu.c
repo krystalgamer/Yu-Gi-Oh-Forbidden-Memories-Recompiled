@@ -2,6 +2,7 @@
 #include "pc/guest/translated_runtime.h"
 #endif
 #include "soft_gpu.h"
+#include "gl_mesh.h"
 #include "texture_dump.h"
 #include <stddef.h>
 #include <stdio.h>
@@ -1485,6 +1486,7 @@ int SoftGpu_SetScale(int wanted)
 }
 
 int SoftGpu_Scale(void) { return scale; }
+int SoftGpu_Recording(void) { return recorder && scale > 1; }
 
 /* The software picture is drawn with the words: settled with them. */
 const uint32_t *SoftGpu_Picture(void)
@@ -2552,6 +2554,41 @@ static int picture_only_clut(int clut_x, int clut_y)
 /* SoftGpu_PictureOnlyFrame */
 static int picture_only_frame;
 
+static SoftGpuFadeRegion fade_regions[12];
+static int fade_region_count;
+
+void SoftGpu_SetFadeRegions(const SoftGpuFadeRegion *regions, int count)
+{
+    int i;
+    fade_region_count = count < 0 ? 0 : count > 12 ? 12 : count;
+    for (i = 0; i < fade_region_count; i++) fade_regions[i] = regions[i];
+}
+
+int SoftGpu_RegionFade(int x, int y)
+{
+    int i, fade = 0;
+    for (i = 0; i < fade_region_count; i++)
+        if (x >= fade_regions[i].x0 && x <= fade_regions[i].x1 && y >= fade_regions[i].y0 && y <= fade_regions[i].y1 && fade_regions[i].amount > fade) fade = fade_regions[i].amount;
+    return fade;
+}
+
+int SoftGpu_RegionFadeFlat(int x, int y)
+{
+    int i, fade = 0;
+    for (i = 0; i < fade_region_count; i++)
+        if (!fade_regions[i].dissolve && x >= fade_regions[i].x0 && x <= fade_regions[i].x1 && y >= fade_regions[i].y0 && y <= fade_regions[i].y1 && fade_regions[i].amount > fade) fade = fade_regions[i].amount;
+    return fade;
+}
+
+const SoftGpuFadeRegion *SoftGpu_RegionDissolve(int x, int y)
+{
+    int i;
+    const SoftGpuFadeRegion *best = NULL;
+    for (i = 0; i < fade_region_count; i++)
+        if (fade_regions[i].dissolve && x >= fade_regions[i].x0 && x <= fade_regions[i].x1 && y >= fade_regions[i].y0 && y <= fade_regions[i].y1 && (!best || fade_regions[i].amount > best->amount)) best = &fade_regions[i];
+    return best;
+}
+
 void SoftGpu_PictureOnlyFrame(int on) { picture_only_frame = on; }
 
 static int picture_only_screen(void)
@@ -2615,6 +2652,17 @@ static size_t polygon(const uint32_t *words, size_t count)
     }
     /* Only a primitive sampling a bank can fade: retail never names one. */
     fade = textured && texture_source != vram ? SoftGpu_FadeOf((uint32_t)fade) : 0;
+    if (fade_region_count && textured && texture_source != vram) {   /* a card burning away takes the art on it with it */
+        int x0 = v[0].x, x1 = v[0].x, y0 = v[0].y, y1 = v[0].y, extra;
+        for (i = 1; i < vertices; i++) {
+            if (v[i].x < x0) x0 = v[i].x;
+            if (v[i].x > x1) x1 = v[i].x;
+            if (v[i].y < y0) y0 = v[i].y;
+            if (v[i].y > y1) y1 = v[i].y;
+        }
+        extra = SoftGpu_RegionFade((x0 + x1) / 2 - gpu.offset_x, (y0 + y1) / 2 - gpu.offset_y);
+        if (extra > fade) fade = extra;
+    }
     /* What a primitive does as it comes is done as it came, not again when
      * it is rastered later (the deferred raster's `hold`). */
     shadow_on = replaying ? replay_shadow /* as it came (settle_area) */
@@ -2897,7 +2945,10 @@ size_t SoftGpu_Gp0(const uint32_t *words, size_t count)
     while (at < count) {
         uint32_t word = words[at], command = word >> 24;
         size_t used = 1;
-        if (command >= 0x20 && command < 0x80) {
+        if (command == 0x00 && GlMesh_DataWords(word)) {
+            /* A mesh of the port's own (gl_mesh.h): the OpenGL picture draws it; here it is skipped, data and all. */
+            used = count - at >= 1 + GlMesh_DataWords(word) ? 1 + GlMesh_DataWords(word) : 0;
+        } else if (command >= 0x20 && command < 0x80) {
             size_t (*draw)(const uint32_t *, size_t) = command < 0x40 ? polygon : command < 0x60 ? lines : rectangle;
             WideTarget *wt = NULL;
             used = draw(words + at, count - at);

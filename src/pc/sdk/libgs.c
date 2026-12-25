@@ -10,6 +10,7 @@
 #include "pc/guest/image.h"
 #include "pc/debug/crash.h"
 #include "pc/compat/pgxp.h"
+#include "pc/render/gl_mesh.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <stddef.h>
@@ -432,6 +433,36 @@ void GsSortPoly(void *pp, GsOT *table, unsigned short pri)
     /* PGXP (pgxp.h): the vertices the game stored into the primitive, moved
      * by the offset, are this packet's (the 3D duel cards). */
     Pgxp_AddPrimMoved(packet, (s16)GsORGOFSX, (s16)GsORGOFSY);
+}
+
+/* A mesh of the port's own (pc/render/gl_mesh.h) into the table at `pri`: a marker word and its data, up to
+ * GL_MESH_MAX_VERTICES vertices (a triangle list) of one image. The positions are the screen's, as a game
+ * primitive's are given to GsSort*: the draw buffer's offset is added here as they add it. Returns 0 when it does
+ * not fit a packet. */
+int GsSortMesh(GsOT *table, unsigned short pri, unsigned image, unsigned flags, const GlMeshVertex *vertices,
+               unsigned count)
+{
+    u32 *ot = (u32 *)table;
+    u32 *packet = (u32 *)(uintptr_t)gGraphics_pPacketWorkCursor;
+    unsigned i, words;
+    if (!count || count > GL_MESH_MAX_VERTICES) return 0;
+    words = GL_MESH_HEADER_WORDS + count * GL_MESH_VERTEX_WORDS;
+    packet[1] = GL_MESH_MARK | words;
+    packet[2] = image;
+    packet[3] = count;
+    packet[4] = flags;
+    for (i = 0; i < count; i++) {
+        u32 *at = packet + 5 + i * GL_MESH_VERTEX_WORDS;
+        float x = vertices[i].x + (float)(s16)GsORGOFSX, y = vertices[i].y + (float)(s16)GsORGOFSY;
+        memcpy(at + 0, &x, 4);
+        memcpy(at + 1, &y, 4);
+        memcpy(at + 2, &vertices[i].depth, 4);
+        memcpy(at + 3, &vertices[i].u, 4);
+        memcpy(at + 4, &vertices[i].v, 4);
+        at[5] = vertices[i].color;
+    }
+    gGraphics_pPacketWorkCursor = (u32)(uintptr_t)make_packet(packet, ot, pri, 1 + words);
+    return 1;
 }
 
 /* Unscaled sprite as a textured quad so either axis can be mirrored. Mirrored

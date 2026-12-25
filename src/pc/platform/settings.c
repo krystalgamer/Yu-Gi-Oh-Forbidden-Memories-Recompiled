@@ -50,6 +50,11 @@ static const SettingInfo info[SET_COUNT] = {
     /* Audio > Campaign music in Free Duel: a duel from the Free Duel grid plays
      * the song the opponent's campaign duel does (free_duel/campaign_music.c). */
     [SET_CAMPAIGN_DUEL_MUSIC] = {"campaign_duel_music", NULL, "MEMORIES_CAMPAIGN_DUEL_MUSIC", NULL, 0, 0, 1},
+    /* 1: the game's big card (CardPreview_CreateResourceObjects: the inspect view, and what a mod
+     * draws with it) keeps the exact sub-pixel places of its pieces when it is
+     * scaled, instead of the console's whole pixels (pgxp.h, libgpu.c). Only
+     * the OpenGL picture at 2x and up draws them; nothing differs at full size. */
+    [SET_CARD_PRECISE] = {"card_precise", NULL, "MEMORIES_CARD_PRECISE", NULL, 1, 0, 1},
     /* Help > updates (update_check.h): look for a newer release at start
      * (on unless the player turns it off: it only tells, never installs)
      * and count pre-releases as newer. */

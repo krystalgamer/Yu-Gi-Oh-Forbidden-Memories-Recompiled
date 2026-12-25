@@ -191,6 +191,21 @@ static inline int SoftGpu_FadeOf(uint32_t half)
 {
     return (half & SOFT_GPU_FADE) ? (int)(half & 0xff) : 0;
 }
+/* A mod's attack: a card burning away takes the art or the model stood on it with it. The picture's rectangles (screen units, as a GTE result, before the
+ * drawing offset), each with an amount of fade (0 to 255): a banked textured polygon whose middle is in one fades by at least that. Set every tick; none clears them. */
+typedef struct {
+    int x0, y0, x1, y1, amount;
+    /* dissolve (OpenGL picture only; the CPU picture fades by `amount`): the art burns away per pixel as the card does, from the bottom up, over the card's own rectangle (cx0..cy1, same units),
+     * `amount`/255 how far, `seed` 0..1 the card's number (the grains match the card's). Zero for a plain fade: the callers clear the struct first. */
+    int dissolve, cx0, cy0, cx1, cy1;
+    float seed;
+} SoftGpuFadeRegion;
+void SoftGpu_SetFadeRegions(const SoftGpuFadeRegion *regions, int count);
+/* The extra fade for a polygon whose middle is at (x, y) (before the drawing offset). */
+int SoftGpu_RegionFade(int x, int y);
+/* The same without the dissolving regions (the OpenGL picture does those per pixel), and the dissolving region (the furthest gone) over (x, y), or NULL. */
+int SoftGpu_RegionFadeFlat(int x, int y);
+const SoftGpuFadeRegion *SoftGpu_RegionDissolve(int x, int y);
 /* Widescreen: full-screen drawing areas get a companion buffer 4/3 as wide
  * (see soft_gpu.c). Turning it off frees them. */
 void SoftGpu_SetWidescreen(int on);
@@ -258,6 +273,9 @@ void SoftGpu_PictureOnlyClut(int clut_x, int clut_y);
  * (libgpu.c, from Mods_PictureOnlyFrame). */
 void SoftGpu_PictureOnlyFrame(int on);
 int SoftGpu_Scale(void);
+/* Whether a recorder is drawing a scaled picture (the OpenGL one): what a mesh
+ * (gl_mesh.h) needs, as the software picture draws none. */
+int SoftGpu_Recording(void);
 /* The picture: SOFT_GPU_WIDTH * scale words per row, 0x00RRGGBB. */
 const uint32_t *SoftGpu_Picture(void);
 /* Redraw the picture from VRAM (after a state load). */

@@ -56,7 +56,7 @@ RAW_READERS = {
         "before calling; the raw pointer is only compared",
     ("src/pc/text/hd_text.c", "HdText_Cell"): SETTLES,
     ("src/pc/text/hd_text.c", "HdText_TitleUploaded"): SETTLES,
-    ("src/pc/text/hd_text.c", "HdText_TitleCard"): SETTLES,
+    ("src/pc/text/hd_text.c", "title_place"): SETTLES,
     ("src/pc/text/hd_text.c", "HdText_NameBox"): SETTLES,
     ("src/pc/text/hd_text.c", "HdText_FieldWord"): SETTLES,
     ("src/pc/text/hd_text.c", "HdText_Hud"): SETTLES,

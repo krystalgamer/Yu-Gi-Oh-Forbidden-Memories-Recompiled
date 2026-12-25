@@ -60,6 +60,10 @@ SOFT_GPU = "src/pc/render/soft_gpu.c"
 HOST_HEAP_UNITS = {
     "src/pc/render/texture_pack.c",
     "src/pc/render/gl_picture.c",
+    # The pictures card drawing loads: png_cache.c allocates on a worker thread, which may run while a state is
+    # saved or loaded, and neither's pixels belong in a state or in the guest's memory.
+    "src/pc/render/png_cache.c",
+    "src/pc/render/gl_mesh.c",
     "src/pc/mods/json.c",
     "src/pc/mods/overlap.c",
     "src/pc/cards/fusion_table.c",

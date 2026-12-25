@@ -183,6 +183,9 @@ int TexturePack_EntryFor(int page_x, int page_y, int depth, int clut_x, int clut
 int TexturePack_EntryHead(int entry);
 int TexturePack_EntryImage(int entry, const unsigned char **rgba, int *width, int *height, int *crop_left,
                            int *crop_width, int *rows, int *texels_per_word);
+/* The picture of the pack's file `name` (the last base name that matches: "card-001.png", a card's art at 4x): 1 with its RGBA pixels in `*rgba` (width x height, straight
+ * alpha; kept until the entries change), 0 when there is such a file but it is not read yet (it is asked for: ask again in a frame or two), -1 when no pack has one. */
+int TexturePack_ImageByFile(const char *name, const unsigned char **rgba, int *width, int *height);
 unsigned TexturePack_Generation(void);
 unsigned TexturePack_MapGeneration(void);
 const uint16_t *TexturePack_EntryMap(void);
