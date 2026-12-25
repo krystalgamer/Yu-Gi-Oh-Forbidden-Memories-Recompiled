@@ -36,16 +36,19 @@ void Log_Printf(int channel, const char *format, ...) { (void)channel; (void)for
 unsigned short Platform_Pad(int port) { (void)port; return 0; }
 int Symbols_Add(const SymbolsEntry *entries, size_t count) { (void)entries; (void)count; return 0; }
 #ifndef MODS_REAL_DISC
+#define TEST_LBA 9000
 int Memories_DiscReadSectors(int lba, int sectors, void *out)
 {
-    (void)lba;
     memset(out, 0, (size_t)sectors * 2048);
+    if (lba >= TEST_LBA && lba < TEST_LBA + 3)
+        for (int i = 0; i < sectors * 2048; i++) ((unsigned char *)out)[i] = (unsigned char)(i + (lba - TEST_LBA) * 2048 + (i + (lba - TEST_LBA) * 2048) / 2048);
     return sectors;
 }
 int Memories_DiscSectorCount(void) { return 10000; }
 int Memories_DiscOriginalFileInfo(const char *path, int *lba, unsigned *size)
 {
     int xa = !strcmp(path, "\\DATA\\MASTER.XA;1"), model = !strcmp(path, "\\DATA\\MODEL.MRG;1");
+    if (!strcmp(path, "\\DATA\\TEST.MRG;1")) return *lba = TEST_LBA, *size = 5000, 0; /* bytes counting up (lua_mods_test.c) */
     if (!xa && !model && strcmp(path, "\\DATA\\CARD.MRG;1")) return -1;
     if (lba) *lba = xa ? XA_LBA : model ? MODEL_LBA : CARD_LBA;
     if (size) *size = xa ? XA_SIZE : model ? MODEL_SIZE : CARD_SIZE;

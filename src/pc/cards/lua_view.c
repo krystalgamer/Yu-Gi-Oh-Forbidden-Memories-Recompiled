@@ -3,14 +3,19 @@
 #include "pc/mods/lua_game.h"
 #include "cards.h"
 #include "fields.h"
+#include "monster_effects_duel.h"
+#include "pc/free_duel/duelists.h"
 #include "game/card_constants.h"
 #include "game/duel_card.h"
 #include "game/duel_card_layout.h"
 #include "game/duel_scene.h"
+#include <stdio.h>
 #include <string.h>
 
 extern unsigned char gMain_bActiveModeState, gMain_bModeRunnerStep;
 extern u8 gDuel_abCardLevelAttr[];
+extern u16 gDuel_awPlayerDeck[];
+extern s8 gDuel_bOpponentID;
 
 static int card_count(void)
 {
@@ -57,6 +62,7 @@ static int read_duel(MemoriesLuaDuel *out)
     int side, place;
     if ((gMain_bActiveModeState & 31) != 3 || gMain_bModeRunnerStep != 0x81) return 0;
     out->turn = gDuel_bActiveSide & 1;
+    out->opponent = gDuel_bOpponentID > 0 ? gDuel_bOpponentID : 0;
     out->field = Fields_Active() > 0 ? Fields_Active() : gDuel_bTerrain; /* a mod's field lies over a retail one */
     for (side = 0; side < DUEL_SIDE_COUNT; side++) {
         const DuelSideState *state = &gDuel_aSideStates[side];
@@ -73,12 +79,46 @@ static int read_duel(MemoriesLuaDuel *out)
     return 1;
 }
 
+/* The first is Free Duel's Deck Build entry: no duelist to a script. */
+static int duelist_count(void) { return Duelists_Count() - 1; }
+static int read_duelist(int id, MemoriesLuaDuelist *out)
+{
+    const unsigned short *record;
+    if (id < 1 || !Duelists_Valid(id)) return 0;
+    record = Duelists_RecordSlot(gDuel_awPlayerDeck, id); /* the save's state begins with the deck */
+    snprintf(out->name, sizeof(out->name), "%s", Duelists_Name(id));
+    out->base = Duelists_BaseId(id);
+    out->wins = record[0], out->losses = record[1];
+    return 1;
+}
+
+/* Through the monster effects' queue: made when the field has settled, with the game's own show of it. */
+static int do_act(const MemoriesLuaAct *act)
+{
+    static const unsigned char actions[] = {MONSTER_DO_HEAL, MONSTER_DO_DAMAGE, MONSTER_DO_BOOST, MONSTER_DO_DESTROY,
+                                            MONSTER_DO_MAGIC, MONSTER_DO_CHANGE_FIELD};
+    MemoriesLuaDuel now;
+    int record = act->side * DUEL_CARD_SIDE_RECORD_COUNT, card = 0;
+    if (act->what == MEMORIES_ACT_MAGIC && (act->number > CARD_COUNT || !MonsterEffect_MagicUsable(act->number))) return -1;
+    if (act->what == MEMORIES_ACT_FIELD && !Fields_Declared(act->number)) return -1;
+    memset(&now, 0, sizeof(now));
+    if (!read_duel(&now)) return 0;
+    if (act->what == MEMORIES_ACT_MAGIC || act->what == MEMORIES_ACT_FIELD) {
+        card = act->number;
+    } else if (act->what == MEMORIES_ACT_BOOST || act->what == MEMORIES_ACT_DESTROY) {
+        card = now.sides[act->side].monsters[act->place].id;
+        if (!card) return 0;
+        record += HAND_SIZE + act->place;
+    }
+    return MonsterEffects_Act(actions[act->what], record, card, act->number, act->defense);
+}
+
 int Memories_InTick(void); /* libetc.c */
 static int script_ready(void) { return !Memories_InTick(); }
 
 void MemoriesLuaView_Install(void)
 {
-    static const MemoriesLuaView view = {card_count, read_card, Cards_Named, read_duel};
+    static const MemoriesLuaView view = {card_count, read_card, Cards_Named, read_duel, duelist_count, read_duelist, Duelists_Named, do_act};
     MemoriesLuaView_Set(&view);
     LuaGame_SetReady(script_ready);
 }

@@ -11,12 +11,18 @@
 #include "pc/audio/replace.h"
 
 static char drawn_text[128];
+static int drawn_at[3];
 static void text_drawn(MenuCanvas *canvas, int x, int middle, const char *text, uint32_t rgb, int scale)
 {
-    (void)x; (void)middle; (void)rgb; (void)scale;
+    (void)rgb;
+    drawn_at[0] = x, drawn_at[1] = middle, drawn_at[2] = scale;
     if (canvas->width > 0 && canvas->height > 0) snprintf(drawn_text, sizeof(drawn_text), "%s", text);
 }
-static int text_measured(const char *text, int scale) { return (int)strlen(text) * 6 * scale; }
+static int text_measured(const char *text, int scale)
+{
+    for (int px = 4; px <= 32; px++) if (scale == MENU_TEXT_PX(px)) return (int)strlen(text) * px / 2;
+    return (int)strlen(text) * 6 * scale;
+}
 
 /* What gameplay-rules does (examples/mods), said in C: the script beside it must give the same. */
 static int rules_percent, rules_fusion;
@@ -376,6 +382,25 @@ static int decode_sound(const unsigned char *data, size_t size, struct AudioClip
     clip->count = 3;
     return clip->frames ? 0 : -1;
 }
+static void one_overlay(void);
+/* Text at a size of its own, blended, and the place of the game's picture. */
+static void script_area(void)
+{
+    const int mod = find("events");
+    Mods_SetPicture(4, 5, 40, 30, 320);
+    script("assert(select('#', yfm.draw.area()) == 5 and yfm.draw.area() == 0 and yfm.draw.text_width_px('ab', 20) == 0)\n"
+           "function overlay() local d = yfm.draw local x, y, w, h, across = d.area()\n"
+           "  assert(x == 4 and y == 5 and w == 40 and h == 30 and across == 320)\n"
+           "  assert(d.text_width_px('abc', 20) ~= d.text_width_px('abc', 10))\n"
+           "  assert(not pcall(d.text_px, 1, 2, 'x'))\n"
+           "  d.text_px(3, 20, 'hidden', 20, 0xFF0000, 0) d.text_px(7, 21, 'sized', 20, 0xFF0000) end");
+    drawn_text[0] = 0;
+    one_overlay();
+    if (Mods_Failed(mod)) fprintf(stderr, "%s\n", Mods_Status(mod));
+    assert(!Mods_Failed(mod) && !strcmp(drawn_text, "sized") && drawn_at[2] == MENU_TEXT_PX(20));
+    Mods_SetPicture(0, 0, 0, 0, 0);
+    Mods_SetEnabled(mod, 0);
+}
 /* A sink draws what the overlays listed once they are back: a picture let go of meanwhile has to be there still. */
 static const uint32_t *gone;
 static int images_sunk, images_gone;
@@ -608,9 +633,68 @@ static int view_duel(MemoriesLuaDuel *out)
     out->sides[1].spells[0] = (MemoriesLuaDuelCard){.id = 3, .attack = 9, .used = 1};
     return 1;
 }
+static int view_duelists(void) { return 2; }
+static int view_duelist(int id, MemoriesLuaDuelist *out)
+{
+    if (id < 1 || id > 2) return 0;
+    strcpy(out->name, id == 1 ? "Simon Muran" : "Mine");
+    out->base = 1, out->wins = 3 * id, out->losses = id;
+    return 1;
+}
+static int view_duelist_find(const char *name) { return strcmp(name, "Mine") ? -1 : 2; }
+/* yfm.files, yfm.duelists, yfm.disc: read, and only read. */
+static void script_files(void)
+{
+    const int mod = find("events");
+    write_text("mods/events/data.txt", "a\nb");
+    write_text("mods/plain/other.txt", "not its own");
+    script("yfm.on('damage', function()\n"
+           "  assert(yfm.files.read('data.txt') == 'a\\nb' and yfm.files.read('none.txt') == nil and yfm.files.read('../plain/other.txt') == nil)\n"
+           "  assert(yfm.files.write == nil and yfm.save.read('data.txt') == nil)\n"
+           "  local d = yfm.duelists local m = d.get(2)\n"
+           "  assert(d.count() == 2 and d.find('Mine') == 2 and d.find('none') == nil and d.get(0) == nil and d.get(3) == nil)\n"
+           "  assert(m.id == 2 and m.name == 'Mine' and m.base == 1 and m.wins == 6 and m.losses == 2)\n"
+           "  local r = yfm.disc.read\n"
+           "  assert(r('DATA/TEST.MRG', 0, 3) == string.char(0, 1, 2) and r('DATA/TEST.MRG', 2047, 2) == string.char(255, 1))\n"
+           "  assert(#r('DATA/TEST.MRG', 0, 1048576) == 5000 and #r('DATA/TEST.MRG', 4990, 100) == 10 and r('DATA/TEST.MRG', 5000, 1) == nil)\n"
+           "  assert(r('DATA/NONE.MRG', 0, 1) == nil)\n"
+           "  assert(not pcall(r, 'DATA/TEST.MRG', -1, 1) and not pcall(r, 'DATA/TEST.MRG', 0, 0) and not pcall(r, 'DATA/TEST.MRG', 0, 1048577))\n"
+           "end)");
+    Mods_DamageLife(1, 8000, 1, 0);
+    if (Mods_Failed(mod)) fprintf(stderr, "%s\n", Mods_Status(mod));
+    assert(!Mods_Failed(mod));
+    Mods_SetEnabled(mod, 0);
+}
+static char acts[400];
+static int view_act(const MemoriesLuaAct *act)
+{
+    const size_t at = strlen(acts);
+    if (act->what == MEMORIES_ACT_MAGIC && act->number != 337) return -1;
+    if (act->what == MEMORIES_ACT_FIELD && act->number > 6) return -1;
+    snprintf(acts + at, sizeof(acts) - at, "%d:%d:%d:%d:%d ", act->what, act->side, act->place, act->number, act->defense);
+    return act->side == 0 || act->what != MEMORIES_ACT_DESTROY;
+}
+static void script_acts(void)
+{
+    const int mod = find("events");
+    acts[0] = 0;
+    script("yfm.on('damage', function()\n"
+           "  local a = yfm.act\n"
+           "  assert(a.heal(0, 1) == true and a.damage(1, 65535) and a.boost(0, 5, 300) and a.boost(1, 1, -200, 0))\n"
+           "  assert(a.destroy(0, 2) and a.destroy(1, 3) == false and a.magic(1, 337) and a.field(0, 6))\n"
+           "  for _, bad in ipairs{{a.heal, 2, 1}, {a.heal, 0, 0}, {a.heal, 0, 65536}, {a.damage, 0, -1}, {a.boost, 0, 6, 1}, {a.boost, 0, 0, 1},\n"
+           "    {a.boost, 0, 1}, {a.boost, 0, 1, 65536}, {a.destroy, 0}, {a.magic, 0, 336}, {a.field, 0, 7}, {a.heal, 0, 1.5}} do assert(not pcall(table.unpack(bad))) end\n"
+           "  local ok, why = pcall(a.magic, 0, 336) assert(why:find('card 336 is no magic card', 1, true))\n"
+           "  ok, why = pcall(a.heal, 0, 0) assert(why:find('argument 2 is 1 to 65535', 1, true))\n"
+           "end)");
+    Mods_DamageLife(1, 8000, 1, 0);
+    if (Mods_Failed(mod)) fprintf(stderr, "%s\n", Mods_Status(mod));
+    assert(!Mods_Failed(mod) && !strcmp(acts, "0:0:0:1:0 1:1:0:65535:0 2:0:4:300:300 2:1:0:-200:0 3:0:1:0:0 3:1:2:0:0 4:1:0:337:0 5:0:0:6:0 "));
+    Mods_SetEnabled(mod, 0);
+}
 static void script_reads(void)
 {
-    static const MemoriesLuaView view = {view_count, view_card, view_find, view_duel};
+    static const MemoriesLuaView view = {view_count, view_card, view_find, view_duel, view_duelists, view_duelist, view_duelist_find, view_act};
     const int mod = find("events");
     /* Before the cards are there a script is told so, and may look without ending. */
     script("yfm.cards.count()");
@@ -646,6 +730,10 @@ static void script_reads(void)
     assert(!Mods_Failed(mod));
     MemoriesLuaView_Set(NULL);
     Mods_SetEnabled(mod, 0);
+    MemoriesLuaView_Set(&view);
+    script_acts();
+    script_files();
+    MemoriesLuaView_Set(NULL);
 }
 
 int main(void)
@@ -748,6 +836,7 @@ int main(void)
     script_media();
     script_menus();
     script_input();
+    script_area();
     Mods_Shutdown();
     printf("lua mods: ok\n");
     return 0;

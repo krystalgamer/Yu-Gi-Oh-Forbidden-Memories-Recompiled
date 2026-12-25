@@ -70,6 +70,15 @@ typedef struct MemoriesLuaHost {
     /* The name of a title menu's item, and of the option `option` of mod `mod` when that is this one; NULL else. */
     const char *(*menu_item)(void *context, int item);
     const char *(*option)(void *context, int mod, int option);
+    /* As host->overlay_picture, draw_text_px and text_width_px. */
+    void (*area)(void *context, int *x, int *y, int *w, int *h, int *game_width);
+    void (*draw_text_px)(void *context, int x, int middle, const char *text, unsigned long rgb, int px, unsigned alpha);
+    int (*text_width_px)(void *context, const char *text, int px);
+    /* A file of the mod's own folder, read as those of open_data are; and the disc's: a file's first sector, -1 for none, and its
+     * bytes; and sectors, as many as were read. */
+    void *(*open_asset)(void *context, const char *relative);
+    int (*disc_file)(void *context, const char *path, unsigned *size);
+    int (*disc_read)(void *context, int sector, int sectors, void *out);
     /* The mouse, its wheel and typed keys, as host->mouse and friends (modapi.h). */
     int (*pointer)(void *context, int *x, int *y, unsigned *buttons);
     void (*mouse)(void *context, int *dx, int *dy, unsigned *buttons);
