@@ -1,11 +1,15 @@
 /* The mods' packet area (memory.h): where it is once a mod asked for it
  * (src/pc/mods, packet_area), and the frame's share of it handed out so far.
  * Its own unit, linked wherever the GPU's walker is (build_config.py's
- * common files). Only the fixed-address builds map it, and resolve its
- * addresses (guest/resolve.c); the translated ones never have one. */
+ * common files). The fixed-address builds map it where the guest has it (guest/resolve.c resolves its addresses); the
+ * translated ones anywhere, registered at that address. */
 #include "memory.h"
 #include "memory_map.h"
 #include "pc/compat/mman.h"
+#ifdef MEMORIES_TRANSLATED
+#include "pc/guest/translated_runtime.h"
+#endif
+#include <string.h>
 
 uint8_t *Memories_ModPacketBase;
 uint32_t Memories_ModPacketPhysical, Memories_ModPacketSize;
@@ -19,30 +23,60 @@ void Memories_SetModPackets(void *base, uint32_t physical, uint32_t size)
     used = 0;
 }
 
-int Memories_MapModPackets(uint32_t physical)
+/* `size` bytes for guest `address`: where the host has them, NULL when they cannot be had there. */
+static void *map(uint32_t address, uint32_t size)
 {
 #ifdef MEMORIES_TRANSLATED
-    (void)physical;
-    return 0; /* guest memory is not host memory there */
+    /* A region with no flag: guest accesses reach it, and a state does not take it whole (state_subsystems.c has its used part). */
+    void *host = mmap(NULL, size, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
+    if (host == MAP_FAILED) return NULL;
+    if (!GuestRuntime_RegisterData(host, size, address)) return host;
+    munmap(host, size);
+    return NULL;
 #else
-    void *wanted = (void *)(uintptr_t)(MEMORIES_GUEST_RAM + physical), *got;
-    if (Memories_ModPacketBase) return physical == Memories_ModPacketPhysical;
-    got = Memories_MapFixed(wanted, MEMORIES_MOD_PACKETS_SIZE, PROT_READ | PROT_WRITE,
-                            MAP_FIXED_NOREPLACE | MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
-    if (got != wanted) return 0;
-    Memories_SetModPackets(got, physical, MEMORIES_MOD_PACKETS_SIZE);
-    return 1;
+    void *wanted = (void *)(uintptr_t)address;
+    void *got = Memories_MapFixed(wanted, size, PROT_READ | PROT_WRITE, MAP_FIXED_NOREPLACE | MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
+    return got == wanted ? got : NULL;
 #endif
+}
+
+int Memories_MapModPackets(void)
+{
+    uint32_t size, physical;
+    if (Memories_ModPacketBase) return 1;
+    for (size = MEMORIES_MOD_PACKETS_SIZE; size >= MEMORIES_MOD_PACKETS_STEP; size -= MEMORIES_MOD_PACKETS_STEP) {
+        for (physical = MEMORIES_MOD_PACKETS_FIRST; physical + size <= MEMORIES_MOD_PACKETS_LAST; physical += MEMORIES_MOD_PACKETS_STEP) {
+            void *base = map(MEMORIES_GUEST_RAM + physical, size);
+            if (!base) continue;
+            Memories_SetModPackets(base, physical, size);
+            return 1;
+        }
+    }
+    return 0;
+}
+
+int Memories_RestoreModPackets(uint32_t physical, const void *bytes, uint32_t size)
+{
+    if (!Memories_MapModPackets() || physical < Memories_ModPacketPhysical ||
+        physical - Memories_ModPacketPhysical > Memories_ModPacketSize ||
+        size > Memories_ModPacketSize - (physical - Memories_ModPacketPhysical)) return 0;
+    used = physical - Memories_ModPacketPhysical;
+    memcpy(Memories_ModPacketBase + used, bytes, size);
+    used += size;
+    return 1;
 }
 
 void *Memories_TakeModPackets(size_t bytes)
 {
-    uint8_t *at;
+    uint32_t at = Memories_ModPacketPhysical + used;
     bytes = (bytes + 3u) & ~(size_t)3u;
     if (!Memories_ModPacketBase || !bytes || bytes > Memories_ModPacketSize - used) return NULL;
-    at = Memories_ModPacketBase + used;
     used += (uint32_t)bytes;
-    return at;
+#ifndef MEMORIES_TRANSLATED
+    if (Memories_ModPacketBase != (uint8_t *)(uintptr_t)(MEMORIES_GUEST_RAM + Memories_ModPacketPhysical))
+        return Memories_ModPacketBase + (at - Memories_ModPacketPhysical); /* a test's own */
+#endif
+    return (void *)(uintptr_t)(MEMORIES_GUEST_RAM + at);
 }
 
 void Memories_ModPacketsFrame(void)

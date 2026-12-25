@@ -93,6 +93,14 @@ int main(void)
         CHECK(Memories_TakeModPackets(sizeof(area)) == NULL);
         Memories_ModPacketsFrame();
         CHECK(Memories_TakeModPackets(sizeof(area)) == area);
+        /* A state's part of it, back at the same addresses or not at all. */
+        CHECK(Memories_RestoreModPackets(0x00800020u, "abcdefgh", 8) == 1);
+        CHECK(!memcmp(area + 0x20, "abcdefgh", 8) && Memories_ModPacketsUsed() == 0x28);
+        CHECK(Memories_TakeModPackets(4) == area + 0x28);
+        CHECK(!Memories_RestoreModPackets(0x007ffff0u, "abcdefgh", 8));
+        CHECK(!Memories_RestoreModPackets(0x008000fcu, "abcdefgh", 8));
+        CHECK(!Memories_RestoreModPackets(0x00900000u, "abcdefgh", 8));
+        CHECK(Memories_ModPacketsUsed() == 0x2c);
         Memories_SetModPackets(NULL, 0, 0);
         CHECK(Memories_GpuCollect(&memory, 0x480, out, 16, 8, &count) == MEMORIES_GPU_ADDRESS);
     }

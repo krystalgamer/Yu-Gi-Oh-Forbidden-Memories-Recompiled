@@ -163,7 +163,8 @@ typedef struct {
     int script_game;             /* "script_game": it reaches the game's own functions and variables (yfm.game) */
     unsigned char *script_state; /* its yfm.state as a save state has it, then as it was declared; NULL: it has none */
     int sounds;                  /* its code added sounds of its own (host->sound_add) */
-    unsigned hud_hidden;         /* MEMORIES_HUD_* parts it hides (host->hide_hud) */
+    unsigned hud_hidden;
+    int packets_refused; /* said once (host_packet_area) */         /* MEMORIES_HUD_* parts it hides (host->hide_hud) */
 } Mod;
 
 /* One stretch of the disc a mod replaces, and one run of patched bytes
@@ -534,34 +535,30 @@ static void *host_map_fixed(const MemoriesModHost *host, uintptr_t address, size
     return got == MAP_FAILED ? NULL : got;
 }
 
-/* The mods' packet area (API 22, src/pc/memory.h): mapped on the first ask,
- * at the first 1 MiB of physical 8..16 MiB that is free, at its guest
- * (direct, KSEG0) address so a packet's own pointer and its link agree. */
+/* The mods' packet area (API 22, src/pc/memory.h), mapped on the first ask: a packet's own pointer and its link agree there. A
+ * mod that is refused is named, once: what it draws then goes into the game's buffer, which a big model runs past. */
 static void *host_packet_area(const MemoriesModHost *host, size_t bytes)
 {
-#ifdef MEMORIES_TRANSLATED
-    (void)host;
-    (void)bytes;
-    return NULL; /* guest memory is not host memory there */
-#else
     static int tried;
-    if (!owner(host)) return NULL;
+    Mod *mod = owner(host);
+    void *area;
+    if (!mod) return NULL;
     if (!tried) {
-        uint32_t physical;
         tried = 1;
-        for (physical = MEMORIES_MOD_PACKETS_FIRST; !Memories_ModPacketBase && physical < MEMORIES_MOD_PACKETS_LAST;
-             physical += MEMORIES_MOD_PACKETS_SIZE) {
-            if (Memories_MapModPackets(physical)) {
-                LOG(LOG_MODS, "packet area for mods at physical 0x%x, %u KiB", (unsigned)physical,
-                    (unsigned)(MEMORIES_MOD_PACKETS_SIZE / 1024));
-            }
-        }
-        if (!Memories_ModPacketBase) {
+        if (Memories_MapModPackets()) {
+            LOG(LOG_MODS, "packet area for mods at physical 0x%x, %u KiB", (unsigned)Memories_ModPacketPhysical,
+                (unsigned)(Memories_ModPacketSize / 1024));
+        } else {
             fprintf(stderr, "memories-pc: mods: no room for the mods' packet area: they use the game's\n");
         }
     }
-    return Memories_TakeModPackets(bytes);
-#endif
+    area = Memories_TakeModPackets(bytes);
+    if (!area && bytes && Memories_ModPacketBase && !mod->packets_refused) {
+        mod->packets_refused = 1;
+        Mods_Note(mod->id, "asked for %u KiB of polygons in a frame that has %u KiB left", (unsigned)(bytes / 1024),
+                  (unsigned)((Memories_ModPacketSize - Memories_ModPacketsUsed()) / 1024));
+    }
+    return area;
 }
 
 static int (*card_resolver)(const char *);

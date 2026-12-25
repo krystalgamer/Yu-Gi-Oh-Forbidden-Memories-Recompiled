@@ -28,8 +28,9 @@
 #include "pc/platform/settings.h"
 
 #define IMAGE ((MemoriesMemory *)(uintptr_t)MEMORIES_GUEST_RAM) /* unused token */
-#define MAX_FRAME_WORDS 0x80000u
-#define MAX_CHAIN_HOPS 0x100000u
+/* Room for the game's packets and all of the mods' area (memory.h): past either the game would end. Untouched pages cost nothing. */
+#define MAX_FRAME_WORDS (0x80000u + MEMORIES_MOD_PACKETS_SIZE / 4)
+#define MAX_CHAIN_HOPS (0x100000u + MEMORIES_MOD_PACKETS_SIZE / 4)
 
 static DRAWENV draw_env;
 static DISPENV disp_env;
