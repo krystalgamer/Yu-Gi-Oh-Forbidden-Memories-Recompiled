@@ -4066,7 +4066,10 @@ offsets are in `src/game`. The same script runs on every system. This is **exper
 
 `examples/mods/lua-hand-camera` is the Hand camera mod that comes with the game, in C, as a script. `examples/mods/lua-ai-hard-mode`
 is AI Hard Mode, 1,500 lines of C: it decides the same (`tests/pc/ai_hard_lua_test.c`), and shows how a long job is spread
-over frames, with a coroutine and `yfm.left()`.
+over frames, with a coroutine and `yfm.left()`. `examples/mods/lua-yamyi-mods` is the
+Yamyi Mods, 2,300 lines of C, in 700: it draws a box with the game's own font and primitives, puts pictures and palettes in
+its video memory, keeps a file that the player edits, and shows a table over the Library, the same pixels as the C mod's. It
+needs version 3 of the script API.
 
 ### What a script remembers in a save state
 
