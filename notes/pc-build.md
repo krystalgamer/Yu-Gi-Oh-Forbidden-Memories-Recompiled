@@ -3171,7 +3171,8 @@ GP0 batch, every transfer, `SoftGpuRecorder` in `soft_gpu.h`) and the
 record is replayed at present into a framebuffer: VRAM is an integer
 texture the fragment shader decodes (4, 8 and 16 bits per texel through
 the palette) as the software GPU samples it, a mod's texture banks are an
-array texture uploaded when a replay finds them changed, and a pack's
+array texture uploaded where a replay finds them changed ("Texture banks on
+the GPU" below), and a pack's
 images are textures of their own with the pack's word-to-entry maps beside
 them. Opaque pixels and blending modes 0, 1 and 3 share one draw (the
 color comes out pre-multiplied, the destination's factor in alpha); mode
@@ -3180,6 +3181,20 @@ What a primitive draws is not sampled by a later one of the same frame
 (the game never renders to a texture); across frames VRAM is uploaded
 whole after each replay. A duel with 3D Monsters replays in 1.5-2.5 ms a
 frame at 2x and 2.5-4 ms at 4x on the development machine.
+
+**Texture banks on the GPU** (`sync_banks`, `src/pc/render/bank_marks.h`).
+Mods write a bank through a plain pointer, so only comparing it with a copy
+tells whether it changed. Each flush compares only what its primitives
+sample: per triangle, the rows and 64-word columns its texel bounds reach in
+its page (wrapped at 256 texels, then through the texture window) and its
+palette row. HD text marks its 256 palette words, texture xBR the whole page
+(it reads neighbours). The box around what changed goes up; a layer never
+uploaded (first use, a lost context, the array made again with more layers)
+goes up whole. What no primitive samples may stay old in the copy and in the
+texture, which hold the same words, until one does. `MEMORIES_TRACE=frames`
+logs the bytes compared and uploaded. `pc_bank_marks` checks it against the
+shader's own reads over random primitives; a new way to sample a bank in the
+fragment shader needs its words marked in `mark_banks`.
 
 A run of consecutive uploads in a record (`apply_loads`; a 3D battle sends
 some 235 of them, models and palettes, as it starts, up to 68 in one replay)

@@ -28,6 +28,7 @@
  * (MEMORIES_GL_PICTURE=0 selects it on the same build). */
 #include "pc/compat/fs.h"
 #include "gl_picture.h"
+#include "bank_marks.h"
 #include "soft_gpu.h"
 #include "texture_pack.h"
 #include "pc/cards/card_layout.h"
@@ -238,6 +239,8 @@ static const SoftGpuRecorder recorder = {record_gp0, record_load, record_move, r
  * changed (sync_pack), as counts: the log turns them into bytes. */
 static struct {
     unsigned resolves, blits, copies, quads, draws, vram_uploads, map_uploads, patches;
+    unsigned flushes; /* that drew something, and the banks' bytes they compared and uploaded */
+    size_t bank_compared, bank_uploaded;
     double resolve_px, blit_px, copy_px, quad_px;
 } stats;
 static int scale;                 /* of the picture in the framebuffer, 0 before the first resync */
@@ -266,14 +269,16 @@ static GLuint program, buffer, vertex_array;
 static GLint u_picture_size, u_window, u_op, u_pass, u_scale, u_copy_offset, u_vram, u_scratch, u_banks;
 static GLint u_tex_xbr;
 /* The texture banks (soft_gpu.h) a primitive can sample instead of VRAM:
- * layers 0..14 of an array texture for banks 1..15, each uploaded again when
- * a replay finds it changed since the copy kept here (a mod writes a bank
- * directly, so nothing announces the change). The texture has 15 layers until
- * a bank past 15 is sampled, then all 31 (a megabyte each). */
+ * layers 0..14 of an array texture for banks 1..15. A layer holds the words
+ * of the copy kept here: a mod writes a bank directly, so nothing announces a
+ * change, and each flush compares what its primitives sample of the bank with
+ * the copy (sync_banks) and uploads what changed. What no primitive of the
+ * flush samples may be older in both. The texture has 15 layers until a bank
+ * past 15 is sampled, then all 31 (a megabyte each). */
 static GLuint banks_texture;
 static int bank_layers;
 static uint16_t *bank_copy[SOFT_GPU_BANKS];
-static int bank_used[SOFT_GPU_BANKS];
+static BankMarks bank_marks[SOFT_GPU_BANKS]; /* what the flush samples of each */
 /* The texture pack (texture_pack.h): its maps as integer textures,
  * uploaded again when they change, and its images as textures, made as
  * primitives need them, dropped when the entries change. */
@@ -1631,7 +1636,6 @@ static void set_page(uint32_t value, int polygon)
      * (soft_gpu.h); one never made is VRAM. */
     int bank = (int)((value >> 11) & 15) | (polygon ? (int)((value >> 10) & 1) << 4 : 0);
     state.bank = bank && SoftGpu_BankPixels(bank) ? bank : 0;
-    if (state.bank) bank_used[state.bank] = 1;
     state.page_x = (value & 0xf) * 64;
     state.page_y = ((value >> 4) & 1) * 256;
     state.blend = (value >> 5) & 3;
@@ -2377,13 +2381,45 @@ static void bind_attributes(void)
     gl_VertexAttribIPointer(6, 4, GL_UNSIGNED_SHORT, sizeof(GlVertex), &base->bounds[0]);
 }
 
-/* The banks this flush samples, uploaded where they changed. */
+/* What the runs sample of each bank (bank_marks), a triangle at a time: every
+ * program that reads a bank reads it through texel_word, or HD text's palette
+ * row, of the triangle's flat attributes. */
+static int mark_banks(void)
+{
+    size_t r, t;
+    int top = 0;
+    for (r = 0; r < run_count; r++) {
+        const Run *run = &runs[r];
+        for (t = run->first; t < run->first + run->count; t += 3) {
+            const GlVertex *v = &vertices[t];
+            BankSample s;
+            if (!v->bank || !(v->flags & 4)) continue;
+            s.page_x = v->page_x;
+            s.page_y = v->page_y;
+            s.clut_x = v->clut_x;
+            s.clut_y = v->clut_y;
+            s.depth = v->depth;
+            s.first_u = v->bounds[0];
+            s.first_v = v->bounds[1];
+            s.last_u = v->bounds[2];
+            s.last_v = v->bounds[3];
+            memcpy(s.window, run->window, sizeof(s.window));
+            s.palette_only = (v->flags & 16) != 0;
+            /* xBR reads up to a texel past the bounds, and with
+             * anti-aliasing anywhere in the page (SoftGpu_SetCopyReach). */
+            s.whole_page = tex_xbr_now != 0;
+            BankMarks_Add(&bank_marks[v->bank], &s);
+            if (v->bank > top) top = v->bank;
+        }
+    }
+    return top;
+}
+
+/* The banks this flush samples, uploaded where what it samples changed. */
 static void sync_banks(void)
 {
-    int bank, top = 0;
-    for (bank = 1; bank < SOFT_GPU_BANKS; bank++) {
-        if (bank_used[bank] && SoftGpu_BankPixels(bank)) top = bank;
-    }
+    const size_t whole = sizeof(uint16_t) * SOFT_GPU_WIDTH * SOFT_GPU_HEIGHT;
+    int bank, top = mark_banks();
     if (banks_texture && top > bank_layers) {
         /* Made again with every layer; the banks go up again as they are sampled. */
         glDeleteTextures(1, &banks_texture);
@@ -2393,13 +2429,15 @@ static void sync_banks(void)
             bank_copy[bank] = NULL;
         }
     }
-    for (bank = 1; bank < SOFT_GPU_BANKS; bank++) {
-        const uint16_t *pixels;
-        int fresh;
-        if (!bank_used[bank]) continue;
-        bank_used[bank] = 0;
-        pixels = SoftGpu_BankPixels(bank);
-        if (!pixels) continue;
+    for (bank = 1; bank <= top; bank++) {
+        const uint16_t *pixels = SoftGpu_BankPixels(bank);
+        int box[4] = {0, 0, SOFT_GPU_WIDTH, SOFT_GPU_HEIGHT}, changed = 1;
+        if (!bank_marks[bank].any) continue;
+        if (pixels && bank_copy[bank]) {
+            changed = BankMarks_Sync(&bank_marks[bank], bank_copy[bank], pixels, box, &stats.bank_compared);
+        }
+        memset(&bank_marks[bank], 0, sizeof(bank_marks[bank]));
+        if (!pixels || !changed) continue;
         if (!banks_texture) {
             bank_layers = top > 15 ? SOFT_GPU_BANKS - 1 : 15;
             glGenTextures(1, &banks_texture);
@@ -2411,19 +2449,21 @@ static void sync_banks(void)
                           GL_RED_INTEGER, GL_UNSIGNED_SHORT, NULL);
             gl_ActiveTexture(GL_TEXTURE0);
         }
-        fresh = !bank_copy[bank];   /* a layer never uploaded goes up whatever the copy's bytes */
-        if (fresh) bank_copy[bank] = malloc(sizeof(uint16_t) * SOFT_GPU_WIDTH * SOFT_GPU_HEIGHT);
-        if (!fresh && bank_copy[bank] && !memcmp(bank_copy[bank], pixels, sizeof(uint16_t) * SOFT_GPU_WIDTH * SOFT_GPU_HEIGHT)) {
-            continue;
-        }
-        if (bank_copy[bank]) memcpy(bank_copy[bank], pixels, sizeof(uint16_t) * SOFT_GPU_WIDTH * SOFT_GPU_HEIGHT);
+        /* A layer never uploaded goes up whole (every flush, when there is
+         * no memory for its copy). The layer takes the copy's words, so the
+         * two hold the same. */
+        if (!bank_copy[bank] && (bank_copy[bank] = malloc(whole))) memcpy(bank_copy[bank], pixels, whole);
+        if (bank_copy[bank]) pixels = bank_copy[bank];
         gl_ActiveTexture(GL_TEXTURE2);
         glBindTexture(GL_TEXTURE_2D_ARRAY, banks_texture);
         glPixelStorei(GL_UNPACK_ALIGNMENT, 2);
-        gl_TexSubImage3D(GL_TEXTURE_2D_ARRAY, 0, 0, 0, bank - 1, SOFT_GPU_WIDTH, SOFT_GPU_HEIGHT, 1, GL_RED_INTEGER,
-                         GL_UNSIGNED_SHORT, pixels);
+        glPixelStorei(GL_UNPACK_ROW_LENGTH, SOFT_GPU_WIDTH);
+        gl_TexSubImage3D(GL_TEXTURE_2D_ARRAY, 0, box[0], box[1], bank - 1, box[2], box[3], 1, GL_RED_INTEGER,
+                         GL_UNSIGNED_SHORT, pixels + (size_t)box[1] * SOFT_GPU_WIDTH + box[0]);
+        glPixelStorei(GL_UNPACK_ROW_LENGTH, 0);
         glPixelStorei(GL_UNPACK_ALIGNMENT, 4);
         gl_ActiveTexture(GL_TEXTURE0);
+        stats.bank_uploaded += (size_t)box[2] * box[3] * sizeof(uint16_t);
     }
 }
 
@@ -3202,6 +3242,7 @@ static void flush_runs(void)
     group_runs();
     flush_fetching = fetch_join(); /* before lean_mark, which takes the runs by index */
     for (i = 0; i < run_count && !pack_drawn; i++) pack_drawn = runs[i].pack > 0;
+    stats.flushes++;
     sync_banks();
     sync_pack();
     if (hd_text || hd_hud || field_word || opponent_name) sync_glyphs();
@@ -3830,10 +3871,10 @@ int GlPicture_Replay(void)
             /* VRAM is 1024 x 512 16-bit words; the maps 16 and 32 bits a word. */
             LOG(LOG_FRAMES,
                 "OpenGL picture uploads per replay: VRAM %.2f MB, texture pack maps %.2f MB (%u in 120), "
-                "%u deferred raster patches in 120",
+                "%u deferred raster patches in 120; texture banks compared %.3f MB, uploaded %.3f MB, in %.1f flushes",
                 stats.vram_uploads * (SOFT_GPU_WIDTH * SOFT_GPU_HEIGHT * 2.0) / 120e6,
                 stats.map_uploads * (SOFT_GPU_WIDTH * SOFT_GPU_HEIGHT * 6.0) / 120e6, stats.map_uploads,
-                stats.patches);
+                stats.patches, stats.bank_compared / 120e6, stats.bank_uploaded / 120e6, stats.flushes / 120.0);
             memset(&stats, 0, sizeof(stats));
             replays = total_us = 0;
         }
