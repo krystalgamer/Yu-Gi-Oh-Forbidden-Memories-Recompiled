@@ -195,7 +195,8 @@ checked as well, when it starts.
 | 32 | the release after v0.3.0 | a card's `finish`, a foil shimmer over the card in its big view ([The manifest](more-cards.md#the-manifest)) |
 | 33 | the release after v0.3.0 | a frame style's own font for the card's name: `title`'s `font` and `font_size` ([Card layout](#card-layout-repositioning-or-hiding-the-big-card-display)) |
 | 34 | the release after v0.3.0 | monster effects `battle_immunity` and `piercing`, and a face-up effect's `conditions` ([monster effects](monster-effects.md)) |
-| 36 | the release after v0.3.0 | `text_capture(host, 2)`: text only, the keys that are not text stay the game's; and the [duel seams](#the-duels-seams-taking-over-how-a-duel-is-shown-api-36), the places a mod can take over how a duel is shown, with what they use (`Cards_ArtFile`, `CardLayout_Spec`, `FusionHelper_Step`) |
+| 36 | the release after v0.3.0 | for a code mod, the [link between two devices](#the-link-between-two-devices-api-36); nothing in mod.json |
+| 37 | the release after v0.3.0 | `text_capture(host, 2)`: text only, the keys that are not text stay the game's; and the [duel seams](#the-duels-seams-taking-over-how-a-duel-is-shown-api-37), the places a mod can take over how a duel is shown, with what they use (`Cards_ArtFile`, `CardLayout_Spec`, `FusionHelper_Step`) |
 
 The FM Editor writes `min_api` on save as the lowest one of these that has
 everything the mod uses, never lowering one written higher, and its Mod
@@ -3021,7 +3022,7 @@ leads to the one before. Removing a mod in the Mods window takes its hooks
 out at once, and a function nobody hooks is the game's again, byte for
 byte. `hook` returns 0 for anything that is not a game function (the port's
 own code, the C library, a function of another mod), except the
-[duel seams](#the-duels-seams-taking-over-how-a-duel-is-shown-api-36), which are
+[duel seams](#the-duels-seams-taking-over-how-a-duel-is-shown-api-37), which are
 port functions built to be hooked. `host->unhook` removes
 one hook, and `host->symbol("name")` looks a name up at run time, for a mod
 that can do without it.
@@ -3114,7 +3115,7 @@ next frame. A mod that draws a lot can ask for room of its own instead:
   Ask again every frame: the area is free again once the frame's list has
   been drawn (`DrawOTag`).
 
-### The duel's seams: taking over how a duel is shown (API 36)
+### The duel's seams: taking over how a duel is shown (API 37)
 
 A hook (above) replaces a whole game function, and most of what a duel shows
 happens inside a few very large step functions (`duel_scene.c`), where there is
@@ -3124,14 +3125,14 @@ a magic or trap card, a fusion is shown, and two rules. Each one is in
 [`src/pc/duel_view/duel_seams.c`](../src/pc/duel_view/duel_seams.c), does nothing
 or gives the answer the game would have (its default is in the table below), and
 the game plays exactly as before while no mod hooks it. A mod hooks them as it
-hooks any function, finding each by name, so a game without them (before API 36)
+hooks any function, finding each by name, so a game without them (before API 37)
 gives NULL and the mod can do without or refuse to load:
 
 ```c
 static void *orig_active;   /* static: the host keeps it up to date */
 static int my_attack_active(void) { return my_animation_running(); }
 
-void *seam = host->api >= 36 ? host->symbol(host, "AttackAnim_Active") : NULL;
+void *seam = host->api >= 37 ? host->symbol(host, "AttackAnim_Active") : NULL;
 if (seam) host->hook(host, seam, (void *)my_attack_active, &orig_active);
 ```
 
@@ -4050,6 +4051,52 @@ gives the 16 BGR555 entries instead, for code that puts them somewhere itself.
 
 The ramps are made as the game starts, from the disc's white ramp, so turning
 a mod with `palette_ramps` on or off, or changing them, takes a restart.
+
+## The link between two devices (API 36)
+
+Mod API 36 gives a mod one TCP link to another copy of the game, for a mod that
+plays together over a network (a shared duel, a co-op mode). XNan made it for a
+two-player mod. The game does the sockets; the mod says what is sent, and when.
+
+`host->link_open(host, as_host, address, port)` starts it and returns 0, or -1
+when it cannot. It does not block:
+
+- as host (`as_host` 1), the game listens on `port` (0 picks any free port;
+  `link_port` tells which) and one guest may join;
+- as guest (`as_host` 0), the game joins the host at `address`, a numeric IPv4
+  address, and `port`. After 8 seconds without an answer the link is closed.
+
+Both sides must run the same mod in the same version (`id` and `version` of
+`mod.json`); another is refused. The link is the mod's that opened it: another
+mod's calls find it closed, and its `link_open` gives -1 meanwhile.
+
+| `link_state` | |
+|---|---|
+| 0 `LINK_CLOSED` | not open, or over; `link_why` says why |
+| 1 `LINK_WAITING` | nobody has joined yet, or the host has not let this side in yet |
+| 2 `LINK_CONNECTED` | |
+| 3 `LINK_LOST` | nothing was heard for 5 seconds, or the connection broke; the game makes it again |
+
+A phone loses its connection easily: the Wi-Fi drops, the player answers a call.
+The game then dials again for a minute. **No message is lost or doubled by it**:
+each side keeps what the other has not said it got, and sends that again. So a
+mod can go on through `LINK_LOST`, and best says on the screen that it waits.
+After the minute the link is closed. A game that was closed and started again
+cannot come back into the session; the mod opens a new link.
+
+Messages are whole: `link_send(host, data, size)` returns 0 when the message is
+taken, -1 when it is not (then send it again later), and each
+`link_recv(host, buffer, size)` returns the length of one whole message, or 0
+when there is none yet. A message is up to 4096 bytes (`LINK_MAX_MESSAGE`).
+Up to 256 KiB wait for a side that does not read. `link_close` ends the link and
+tells the other side.
+
+A replay does not hold what the other side said: a recording ends when a link
+opens, and `link_open` gives -1 while a replay plays. A save state does not hold
+the link either: a mod that lets its player load one has to tell the other side.
+
+There is no encryption and no authentication: the link is for a trusted network,
+or a private one over a VPN.
 
 ## Old header paths still work
 

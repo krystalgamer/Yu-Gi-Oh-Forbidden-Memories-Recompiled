@@ -215,6 +215,7 @@ static int region_count;
 #include "saved_text.inc"
 #include "pc/free_duel/face_entry.h"
 #include "mod_budget.h"
+#include "link.h"
 typedef struct {
     int mod;
     char *name;
@@ -1190,6 +1191,75 @@ static void host_draw_text_px(const MemoriesModHost *host, int x, int middle, co
 static int host_text_width_px(const MemoriesModHost *host, const char *text, int px)
 {
     return owner(host) && overlay.width && text ? overlay.width(text, text_px(px)) : 0;
+}
+
+/* link_open and the rest (API 36): the one link between two copies of the game
+ * (link.c). It is the mod's that opened it, until it is closed. */
+static Link *the_link;
+static int link_mod = -1;
+
+static Link *link_of(const MemoriesModHost *host)
+{
+    Mod *mod = owner(host);
+    return the_link && mod && link_mod == (int)(mod - mods) ? the_link : NULL;
+}
+
+static int host_link_open(const MemoriesModHost *host, int as_host, const char *address, unsigned port)
+{
+    Mod *mod = owner(host);
+    /* A replay plays what was recorded: nobody is at the other end. */
+    if (!mod || Mods_ReplayHeld()) return -1;
+    if (!link_of(host) && the_link && Link_State(the_link) != LINK_CLOSED) return -1;
+    if (!the_link && !(the_link = Link_New(NULL))) return -1;
+    link_mod = (int)(mod - mods);
+    return Link_Open(the_link, as_host, address, port, mod->id, Mods_Metadata(link_mod, "version"));
+}
+
+static int host_link_state(const MemoriesModHost *host)
+{
+    Link *own = link_of(host);
+    if (!own) return LINK_CLOSED;
+    Link_Poll(own);
+    return Link_State(own);
+}
+
+static unsigned host_link_port(const MemoriesModHost *host)
+{
+    return link_of(host) ? Link_Port(the_link) : 0;
+}
+
+static int host_link_send(const MemoriesModHost *host, const void *data, size_t size)
+{
+    Link *own = link_of(host);
+    const int taken = own ? Link_Send(own, data, size) : -1;
+    if (own) Link_Poll(own); /* it goes now, not with the next frame */
+    return taken;
+}
+
+static int host_link_recv(const MemoriesModHost *host, void *buffer, size_t size)
+{
+    Link *own = link_of(host);
+    if (!own) return 0;
+    Link_Poll(own);
+    return Link_Recv(own, buffer, size);
+}
+
+static void host_link_close(const MemoriesModHost *host)
+{
+    if (link_of(host)) Link_Close(the_link);
+}
+
+static int host_link_why(const MemoriesModHost *host, char *out, size_t size)
+{
+    return snprintf(out, out ? size : 0, "%s", link_of(host) ? Link_Why(the_link) : "");
+}
+
+int Mods_LinkPoll(void)
+{
+    if (!the_link || Link_State(the_link) == LINK_CLOSED) return 0;
+    if (!mods[link_mod].active) Link_Close(the_link);
+    else Link_Poll(the_link);
+    return Link_State(the_link) != LINK_CLOSED;
 }
 
 /* x / 255 for x up to 255 * 255, without the division: the overlay is
@@ -2544,6 +2614,13 @@ static void fill_host(Mod *mod)
     mod->host.text_key = host_text_key;
     mod->host.draw_text_px = host_draw_text_px;
     mod->host.text_width_px = host_text_width_px;
+    mod->host.link_open = host_link_open;
+    mod->host.link_state = host_link_state;
+    mod->host.link_port = host_link_port;
+    mod->host.link_send = host_link_send;
+    mod->host.link_recv = host_link_recv;
+    mod->host.link_close = host_link_close;
+    mod->host.link_why = host_link_why;
     mod->host.api = MEMORIES_MOD_API;
     mod->host.id = mod->id;
     mod->host.directory = mod->directory;
@@ -6337,6 +6414,8 @@ void Mods_Shutdown(void)
      * frame and reset hooks stop: the process is on its way out, and a hook
      * may free what the callbacks use. The caller stops the clock first. */
     shut_down = 1;
+    Link_Free(the_link);
+    the_link = NULL;
     for (i = 0; i < mod_count; i++) {
         Mods_ClearHooks(i);
         ModelRows_Clear(i);

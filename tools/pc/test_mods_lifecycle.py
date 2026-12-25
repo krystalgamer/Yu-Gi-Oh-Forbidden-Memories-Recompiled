@@ -24,7 +24,7 @@ from build_config import LUA_SOURCES
 
 ROOT = Path(__file__).resolve().parents[2]
 OUT = ROOT / "tmp/pc/mods-lifecycle"
-SOURCES = ["src/pc/compat/fs.c", "tests/pc/mods_lifecycle_test.c", "src/pc/platform/loading.c", "src/pc/mods/mods.c", "src/pc/mods/mod_budget.c", "src/pc/mods/events.c", "src/pc/mods/hooks.c",
+SOURCES = ["src/pc/compat/fs.c", "tests/pc/mods_lifecycle_test.c", "src/pc/platform/loading.c", "src/pc/mods/mods.c", "src/pc/mods/link.c", "src/pc/mods/mod_budget.c", "src/pc/mods/events.c", "src/pc/mods/hooks.c",
            "src/pc/mods/manager.c", "src/pc/mods/overlap.c", "src/pc/mods/mod_libc.c", "src/pc/mods/object_loader.c", "src/pc/guest/branch_thunks.c", "src/pc/mod_packets.c",
            "src/pc/mods/json.c", "src/pc/platform/settings.c", "src/pc/platform/paths.c", "src/pc/mods/model_rows.c",
            "src/pc/guest/sha256.c"] + sorted(LUA_SOURCES)
@@ -89,7 +89,7 @@ def main():
                 if wide else []
             compile_cmd = ["x86_64-w64-mingw32-clang" if wide else "i686-w64-mingw32-clang", *flags,
                            "-I" + os.path.join(deps, "include"), *SOURCES, "-static", *below_4gb,
-                           "-L" + os.path.join(deps, "lib"), "-lpng", "-lzs", "-lshell32", "-lole32", "-lwinpthread", "-o",
+                           "-L" + os.path.join(deps, "lib"), "-lpng", "-lzs", "-lshell32", "-lole32", "-lws2_32", "-lwinpthread", "-o",
                            str(program)]
             launch = [str(program)]
             if sys.platform != "win32":

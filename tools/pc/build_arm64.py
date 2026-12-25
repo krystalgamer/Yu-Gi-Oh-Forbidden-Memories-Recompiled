@@ -33,6 +33,7 @@ from build_config import (
     TARGETS,
     game_sources,
     native_sources,
+    pointer_checked,
 )
 from direct_overlay_bridges import ENTRIES as DIRECT_OVERLAY_ENTRIES
 import model_gate_port
@@ -99,6 +100,8 @@ HOST_HEAP_UNITS = {
     "src/pc/debug/recorder.c",
     "src/pc/debug/replay_file.c",
     "src/pc/mods/import.c",
+    # A mod's link to another game: a state loaded meanwhile must not take back what the other side was told.
+    "src/pc/mods/link.c",
     # Everything the thread of card_art_cache.c reaches: it runs while the game saves
     # and loads states, so no block of its may be a region. art.c decodes, resamples
     # and quantizes there; libpng and zlib are native libraries, not translated.
@@ -252,6 +255,7 @@ def compile_sources(jobs, ordinary, path_for, cc, flags, game_extra, args):
             ("-O2" if args.optimize and source in ordinary and flag == "-O0" else flag)
             for flag in flags
         ]
+        emit_flags = pointer_checked(source, emit_flags)
         command = [
             cc,
             *emit_flags,

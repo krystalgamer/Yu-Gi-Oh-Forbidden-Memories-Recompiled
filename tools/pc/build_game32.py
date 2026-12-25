@@ -56,7 +56,7 @@ package_android.py) with the SDK's build tools; notes/pc-build.md, "Android"."""
 import argparse, concurrent.futures, csv, filecmp, glob, hashlib, json, os, pathlib, re, shutil, struct, subprocess, sys
 import build_process
 from build_config import (BACKENDS, GATED_MODULES, LUA_NAME, MODULE_CONFIG, MODULES, SOURCE_ADDRESSED_MODULES,
-                          TARGETS, NOT_LENT_TO_MODS, game_sources, native_sources, newest_input)
+                          TARGETS, NOT_LENT_TO_MODS, game_sources, native_sources, newest_input, pointer_checked)
 import model_gate
 import model_gate_port
 import pe_layout
@@ -1419,8 +1419,11 @@ def main():
     native_newest = max(NEWEST_HEADER, flags_changed(f"{options.build}/native-flags.txt", NATIVE_CFLAGS))
     # A unit's object is stale when anything it includes is newer, not only
     # a header: slot B's wrappers include slot A's C (build_config.newest_input).
-    jobs = [(s, obj(s), CFLAGS, renames_file, max(NEWEST_HEADER, newest_input(s))) for s in game]
-    jobs += [(s, obj(s), NATIVE_CFLAGS, None, max(native_newest, newest_input(s))) for s in NATIVE]
+    # The 64-bit builds on clang 21 refuse the port's pointer mix-ups, as the
+    # Windows one does by its compiler's default (build_config.pointer_checked).
+    checked = pointer_checked if LINUX_X64 or A64 else lambda source, flags: flags
+    jobs = [(s, obj(s), checked(s, CFLAGS), renames_file, max(NEWEST_HEADER, newest_input(s))) for s in game]
+    jobs += [(s, obj(s), checked(s, NATIVE_CFLAGS), None, max(native_newest, newest_input(s))) for s in NATIVE]
     with concurrent.futures.ThreadPoolExecutor(os.cpu_count()) as pool:
         list(pool.map(compile_unit, jobs))
 
