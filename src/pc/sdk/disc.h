@@ -19,6 +19,10 @@ int Memories_DiscReadSectors(int lba, int sectors, void *out);
  * one (TextureDump_Delivered, which on the translated game first searches
  * every registered region for the buffer). */
 int Memories_DiscReadSectorsUntracked(int lba, int sectors, void *out);
+/* The same from the disc image itself: no mod's "data" over it. `lba` is the
+ * disc's own (Memories_DiscOriginalFileInfo). What an editor compares a mod
+ * with, the mod being on. */
+int Memories_DiscReadOriginal(int lba, int sectors, void *out);
 /* The first sector of a file, by its retail path ("\\DATA\\MODEL.MRG;1"),
  * or -1. */
 int Memories_DiscFileStart(const char *path);

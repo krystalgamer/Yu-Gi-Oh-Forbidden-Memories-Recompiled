@@ -135,6 +135,7 @@ typedef struct {
 } TowerStory;
 
 typedef struct {
+    int index;                        /* its place in the mod's "floors", from 0: one that cannot be fought is left out */
     int duelist;                      /* the opponent's id */
     int terrain;                      /* 1-6 (Forest ... Yami), 0 none, as Free Duel has it */
     int deck_given;                   /* the opponent plays `deck`, not one dealt from its pool */
@@ -202,6 +203,17 @@ int Tower_EmptyCharacter(int id);
 void Tower_MakeArt(TowerConfig *config);
 /* Every active mod's, in load order; once, from Cards_Build. */
 void Tower_Build(void);
+/* After an editor's Save, in the running game: whether it can take the tower as the mods' files have it now, 1, or 0 with
+ * why. A tower that comes, goes, or has another name, label or list of pictures waits for the next start. */
+int Tower_RefreshCheck(char *why, size_t size);
+/* Takes it, with no note written twice and the pictures the start made; nothing when Tower_RefreshCheck says no. */
+void Tower_Refresh(void);
+/* Whether the mods' files say something else of their towers than the running one was read from. */
+int Tower_Changed(void);
+/* The same two for the editor (tower_screen.c): a story or a floor's duel under way is of the tower as it was, so a
+ * changed one waits too; and the box of the tower's screen is made again. */
+int Tower_ScreenCanRefresh(char *why, size_t size);
+void Tower_ScreenRefresh(void);
 /* The tower this run has, or NULL. */
 const TowerConfig *Tower_Config(void);
 /* The mod whose tower it is, or NULL: its button is "<mod>:tower" (title_config.c). */
@@ -266,6 +278,10 @@ int Tower_Refuses(int rule, int a, int b, int result);
 /* Duel_InitSideStates: the floor's starting LP for `side` (0 the player),
  * or `usual`. */
 int Tower_StartingLifePoints(int side, int usual);
+/* What the tower's screen says a floor's duel starts with, as the duel takes
+ * it (duel_scene.c): `picked`, the player's Cheats > Starting LP (0 for
+ * none), else the floor's own, else `usual`, a mod's "limits" or 8000. */
+int Tower_FloorLifePoints(const TowerFloor *floor, int side, int picked, int usual);
 /* Duel_ShuffleDeck: the floor's deck for the opponent; 0 when it has none. */
 int Tower_OpponentDeck(unsigned short cards[TOWER_DECK]);
 
@@ -287,6 +303,9 @@ int Tower_OpensDuelist(int duelist);
  * the tower never keeps a floor past the checkpoint. */
 void Tower_Bank(const TowerConfig *config, TowerProgress *progress);
 
+/* The floor the tower's screen is on, for the in-game editor: "<mod>:<its place in the mod's floors, from 1>", or NULL
+ * while that screen is not up. */
+const char *Tower_OnScreen(void);
 /* In the tower: its screen, a story, or one of its floors' duels. */
 int Tower_Active(void);
 /* Game > Card drops in a tower duel: the tower's "drops", else `wanted`. */

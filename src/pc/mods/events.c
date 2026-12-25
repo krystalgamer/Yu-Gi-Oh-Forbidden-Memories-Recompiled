@@ -9,7 +9,9 @@
 typedef struct {
     int owner, token, priority;
     unsigned event;
-    MemoriesModCallback callback;
+    MemoriesModCallback callback; /* or, NULL, the next with its context */
+    ModsContextCallback with;
+    void *context;
 } Hook;
 typedef struct {
     void *data;
@@ -19,8 +21,10 @@ typedef struct {
 /* Input can arrive from VBlank: dispatch must never allocate. Distinct event
  * kinds have separate snapshots; same-kind recursion is explicitly bypassed. */
 #define HOOK_LIMIT 4096
-static Hook hooks[HOOK_LIMIT], snapshots[MEMORIES_EVENT_COUNT][HOOK_LIMIT];
+static Hook hooks[HOOK_LIMIT], snapshots[MODS_EVENT_COUNT][HOOK_LIMIT];
 static int count, serial;
+static unsigned generation;
+unsigned Mods_EventsGeneration(void) { return generation; }
 static volatile int mutating;
 static State states[MODS_MAX];
 static unsigned dispatching;
@@ -28,11 +32,12 @@ static unsigned dispatching;
 static struct { int owner; char name[64]; void *pointer; } provided[PROVIDED_MAX];
 static int provided_count;
 
-int Mods_Subscribe(int owner, unsigned event, int priority, MemoriesModCallback callback)
+static int subscribe(int owner, unsigned event, int priority, MemoriesModCallback callback, ModsContextCallback with,
+                     void *context)
 {
     int i;
     Hook hook;
-    if (owner < 0 || owner >= Mods_Count() || !callback || event >= MEMORIES_EVENT_COUNT || serial == 0x7fffffff)
+    if (owner < 0 || owner >= Mods_Count() || (!callback && !with) || event >= MODS_EVENT_COUNT || serial == 0x7fffffff)
         return 0;
     if (count == HOOK_LIMIT)
         return 0;
@@ -41,14 +46,26 @@ int Mods_Subscribe(int owner, unsigned event, int priority, MemoriesModCallback 
     hook.event = event;
     hook.priority = priority;
     hook.callback = callback;
+    hook.with = with;
+    hook.context = context;
     hook.token = ++serial;
     for (i = count; i > 0 && hooks[i - 1].priority < priority; i--)
         hooks[i] = hooks[i - 1];
     hooks[i] = hook;
     count++;
+    generation++;
     __asm__ volatile("" ::: "memory");
     mutating = 0;
     return hook.token;
+}
+int Mods_Subscribe(int owner, unsigned event, int priority, MemoriesModCallback callback)
+{
+    if (event >= MEMORIES_EVENT_COUNT) return 0; /* a script's only (events.h) */
+    return subscribe(owner, event, priority, callback, NULL, NULL);
+}
+int Mods_SubscribeWith(int owner, unsigned event, int priority, ModsContextCallback callback, void *context)
+{
+    return subscribe(owner, event, priority, NULL, callback, context);
 }
 void Mods_Unsubscribe(int owner, int token)
 {
@@ -56,6 +73,7 @@ void Mods_Unsubscribe(int owner, int token)
     for (i = 0; i < count; i++)
         if (hooks[i].owner == owner && hooks[i].token == token) {
             mutating = 1;
+            generation++;
             memmove(hooks + i, hooks + i + 1, (size_t)(--count - i) * sizeof(*hooks));
             __asm__ volatile("" ::: "memory");
             mutating = 0;
@@ -114,6 +132,20 @@ int Mods_RegisterState(int owner, void *data, size_t size, unsigned version)
     states[owner].version = version;
     return 1;
 }
+int Mods_HasState(int owner)
+{
+    return owner >= 0 && owner < MODS_MAX && states[owner].data != NULL;
+}
+void Mods_DropState(int owner, const void *data)
+{
+    if (data && states[owner].data == data) memset(&states[owner], 0, sizeof(states[owner]));
+}
+void Mods_UnsubscribeWith(int owner, ModsContextCallback callback)
+{
+    int i;
+    for (i = count - 1; i >= 0; i--)
+        if (hooks[i].owner == owner && hooks[i].with == callback) Mods_Unsubscribe(owner, hooks[i].token);
+}
 void Mods_VisitState(void (*visit)(int, void *, size_t, unsigned, void *), void *context)
 {
     int i;
@@ -121,13 +153,21 @@ void Mods_VisitState(void (*visit)(int, void *, size_t, unsigned, void *), void 
         if (Mods_Active(i) && states[i].data)
             visit(i, states[i].data, states[i].size, states[i].version, context);
 }
+static int asking;
+void Mods_Asking(int on) { asking = on; }
+
 void Mods_Dispatch(MemoriesModEvent *event)
 {
     Hook *snapshot;
     int i, n = count;
     unsigned bit;
-    if (!event || event->type >= MEMORIES_EVENT_COUNT || !n || mutating)
+    if (event && event->type == MEMORIES_EVENT_SETTINGS)
+        generation++; /* a mod may answer otherwise with its option changed */
+    if (!event || event->type >= MODS_EVENT_COUNT || !n || mutating)
         return;
+    if (asking && event->phase == MEMORIES_AFTER &&
+        (event->type == MEMORIES_EVENT_FUSION || event->type == MEMORIES_EVENT_EQUIP))
+        return; /* nothing was done: a question has no after */
     bit = 1u << event->type;
     if (dispatching & bit)
         return; /* Calling the original from a replacement cannot recurse. */
@@ -143,7 +183,8 @@ void Mods_Dispatch(MemoriesModEvent *event)
                     break;
             if (j == count)
                 continue;
-            snapshot[i].callback(event);
+            if (snapshot[i].callback) snapshot[i].callback(event);
+            else snapshot[i].with(snapshot[i].context, event);
             event->type = before.type;
             event->phase = before.phase;
             if (before.phase == MEMORIES_AFTER)
@@ -158,6 +199,24 @@ int Mods_Notify(unsigned type, int a, int b, int c)
     MemoriesModEvent event = {type, MEMORIES_BEFORE, a, b, c, 0, 0};
     Mods_Dispatch(&event);
     return event.handled;
+}
+
+int Mods_RollDrop(int pool, int (*roll)(int), int (*valid)(int))
+{
+    MemoriesModEvent event = {MODS_EVENT_DROP, MEMORIES_BEFORE, pool + 1, 0, 0, 0, 0};
+    Mods_Dispatch(&event);
+    if (event.a < 1 || event.a > 3) event.a = pool + 1;
+    if (!event.handled || !valid(event.result)) event.result = roll(event.a - 1);
+    event.phase = MEMORIES_AFTER;
+    Mods_Dispatch(&event);
+    return event.result;
+}
+void Mods_TurnBegan(int side)
+{
+    MemoriesModEvent event = {MODS_EVENT_TURN, MEMORIES_BEFORE, side, 0, 0, 0, 0};
+    Mods_Dispatch(&event);
+    event.phase = MEMORIES_AFTER;
+    Mods_Dispatch(&event);
 }
 
 int Mods_DamageLife(int side, int life, int damage, int kind)

@@ -138,6 +138,7 @@ void Tables_Build(void) {}
 long Tables_Limit(const char *name) { (void)name; return -1; }
 int Tables_StatCapEither(void) { return 9999; }
 int Text_Overridden(int id) { (void)id; return 0; }
+void Text_SortCards(void) {}
 const unsigned char *Text_Resolve(int id, const unsigned char *retail) { (void)id; return retail; }
 void TextureDump_Written(const void *destination, unsigned bytes) { (void)destination; (void)bytes; }
 int TexturePack_AddMade(const void *pixels, int words, int rows, int bpp, const void *clut, int clut_entries,

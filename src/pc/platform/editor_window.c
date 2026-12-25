@@ -14,14 +14,33 @@
 #define WHITE 0xffffffffu
 #define GREY 0xff9aa3b2u
 #define ACCENT 0x356dd0u
-/* The scripts are the program's own: their budgets only end an endless loop. */
-#define CALL_BUDGET 5000000L
+/* The scripts are the program's own: their budgets only end an endless loop. A script that is ended takes the work not
+ * saved with it, so the budget is more than six times what tests/pc/editor_screens_test.lua lets a screen cost. */
+#define CALL_BUDGET 20000000L
 #define MEMORY_LIMIT ((size_t)64 << 20)
 
 static MemoriesLua *lua;
 static EditorUi ui;
 static char directory[1024], problem[512];
 static int width, height, redraw;
+
+/* The file chooser's functions (EditorWindow_SetPicturePicker), and the one
+ * choice awaited. Its card and mod are kept here, apart from ui, so that an
+ * answer arriving after the editor closed is taken and dropped, not fetched. */
+static struct {
+    int (*pick)(char *why, size_t why_size);
+    int (*picked)(char *path, size_t size, char *why, size_t why_size);
+    int (*fetch)(const char *mod_directory, const char *stem, const char *path, char *relative,
+                 size_t relative_size, char *why, size_t why_size);
+    int (*drop)(const char *mod_directory, const char *relative);
+} picture;
+/* The one choice awaited, copied: the stem of its pictures, the card's number or its key (a card a mod
+ * adds), and the mod open when it was asked. */
+static struct {
+    int open, card, opening;
+    char stem[96], key[81], mod[sizeof(ui.mod)];
+} choice;
+static int openings; /* how many times the editor opened: an answer is only the last one's */
 
 static void log_line(void *context, const char *text)
 {
@@ -45,6 +64,37 @@ static void failed(void)
     redraw = 1;
 }
 
+/* yfm.ui.choose_picture (editor_ui.c): the chooser opens for this mod, and
+ * its answer comes back in EditorWindow_Tick, on this thread. 1 when it was
+ * opened, 0 with why. `context` is the EditorUi. */
+static int choose(void *context, const char *stem, int card, const char *key, char *why, size_t why_size)
+{
+    EditorUi *open = context;
+    if (choice.open) {
+        snprintf(why, why_size, "a file is being chosen already");
+        return 0;
+    }
+    if (!picture.pick) {
+        snprintf(why, why_size, "no file chooser here");
+        return 0;
+    }
+    choice.card = card;
+    snprintf(choice.stem, sizeof(choice.stem), "%s", stem ? stem : "");
+    snprintf(choice.key, sizeof(choice.key), "%s", key ? key : "");
+    choice.opening = openings;
+    snprintf(choice.mod, sizeof(choice.mod), "%s", open->mod);
+    choice.open = 1;
+    if (picture.pick(why, why_size) == 0) return 1;
+    choice.open = 0;
+    return 0;
+}
+
+/* yfm.ui.drop_picture (editor_ui.c): a picture this run copied is taken back. */
+static int picture_drop(const char *mod_directory, const char *relative)
+{
+    return picture.drop ? picture.drop(mod_directory, relative) : 0;
+}
+
 void EditorWindow_Close(void)
 {
     MemoriesLua_Free(lua);
@@ -58,8 +108,11 @@ void EditorWindow_Init(void)
     MemoriesLuaHost host = {0};
     EditorWindow_Close();
     redraw = 1;
+    openings++; /* an answer to the one before is dropped */
     Paths_Program(directory, sizeof(directory), "editor");
     ui.directory = directory;
+    ui.choose = choose;
+    ui.drop = picture_drop;
     host.mod_directory = directory;
     host.log = log_line;
     host.log_enabled = log_enabled;
@@ -254,6 +307,64 @@ int EditorWindow_Event(const MenuEvent *event)
 
 int EditorWindow_Redraws(void) { return redraw; }
 
+void EditorWindow_SetPicturePicker(int (*pick)(char *why, size_t why_size),
+                                   int (*picked)(char *path, size_t size, char *why, size_t why_size),
+                                   int (*fetch)(const char *mod_directory, const char *stem, const char *path,
+                                                char *relative, size_t relative_size, char *why, size_t why_size),
+                                   int (*drop)(const char *mod_directory, const char *relative))
+{
+    picture.pick = pick;
+    picture.picked = picked;
+    picture.fetch = fetch;
+    picture.drop = drop;
+}
+
+/* A choice's answer: the card as it was given (its number, or its key for a card a mod adds). */
+typedef struct {
+    int card, chosen;
+    char key[81], path[1024], why[256];
+} PictureAnswer;
+
+/* The choice's answer as the scripts read an event (editor/widgets.lua): `card` the number, or the key. */
+static int push_picture(lua_State *L, void *context)
+{
+    const PictureAnswer *answer = context;
+    lua_newtable(L);
+    set_string(L, "type", "picture");
+    if (answer->key[0]) set_string(L, "card", answer->key);
+    else set_integer(L, "card", answer->card);
+    if (answer->chosen) set_string(L, "path", answer->path);
+    else set_string(L, "why", answer->why);
+    return 1;
+}
+
+int EditorWindow_Tick(void)
+{
+    static PictureAnswer answer;
+    static char chosen[2048]; /* a path, or on a phone a content:// URI */
+    int state;
+    if (!choice.open || !picture.picked) return 0;
+    memset(&answer, 0, sizeof(answer)); /* no word of the last one's */
+    state = picture.picked(chosen, sizeof(chosen), answer.why, sizeof(answer.why));
+    if (state == 0) return 0; /* the chooser is still open */
+    choice.open = 0;
+    if (state == -1) return 0; /* none chosen */
+    if (choice.opening != openings || !ui.folder[0] || strcmp(choice.mod, ui.mod) != 0) {
+        /* Asked by an editor that was closed, or for another mod: nothing is copied, and no one is told. */
+        LOG(LOG_MODS, "editor: a picture chosen for %s is dropped: that mod is not open any more", choice.mod);
+        return 0;
+    }
+    answer.card = choice.card;
+    snprintf(answer.key, sizeof(answer.key), "%s", choice.key);
+    answer.chosen = state == 1 && picture.fetch &&
+                    picture.fetch(ui.folder, choice.stem, chosen, answer.path, sizeof(answer.path), answer.why,
+                                  sizeof(answer.why));
+    if (!answer.chosen && !answer.why[0]) snprintf(answer.why, sizeof(answer.why), "the picture was not taken");
+    redraw = 1;
+    ask("event", push_picture, &answer, 0);
+    return 1;
+}
+
 static int push_place(lua_State *L, void *context)
 {
     const int *place = context;
@@ -286,6 +397,30 @@ void EditorWindow_Drag(int x, int y, int dy)
 }
 
 int EditorWindow_TextFocus(void) { return ask("text_focus", NULL, NULL, 0) != 0; }
+
+/* The field with the focus, as a number (0: none): panel_after starts the keyboard again only when it changes. */
+int EditorWindow_TextField(void) { return ask("text_field", NULL, NULL, 0); }
+
+/* The system took the on-screen keyboard away (Panel_KeyboardHidden, sdl.c): the editor's event of it, as the event
+ * scripts read them (editor/main.lua: the focused field is left as one Escape leaves it). 1 when it changed the
+ * editor's state. */
+static int push_keyboard(lua_State *L, void *context)
+{
+    (void)context;
+    lua_newtable(L);
+    set_string(L, "type", "keyboard");
+    lua_pushboolean(L, 0);
+    lua_setfield(L, -2, "shown");
+    return 1;
+}
+
+int EditorWindow_KeyboardHidden(void)
+{
+    if (!working()) return 0;
+    int changed = ask("event", push_keyboard, NULL, 0) != 0;
+    if (changed) redraw = 1;
+    return changed;
+}
 
 int EditorWindow_RequestClose(void)
 {

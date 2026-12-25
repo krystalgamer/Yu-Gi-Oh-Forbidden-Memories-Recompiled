@@ -12,6 +12,44 @@ on the remaining cards while the card can still be made. From two picks on,
 a **Result** line under it shows what going ahead now gives. Equal results
 use fewer cards, then DEF, then leftmost pick order.
 
+**Onto the field.** The hand may also be played onto a monster of the
+player's own field: placement puts that monster in work slot 0 and the picks
+after it in their order (`duel_scene.c`, the confirm that fills
+`gDisplayObject_apWorkSlots`), so it is the first material. For each monster
+zone (row 2 of the side's block of `gDuel_abFieldGridCardRecordIndices`,
+whose bytes are the record of each zone's card) the helper runs `Fusion_PlanOnto`,
+whose lines start with that monster and whose slots are the hand's alone.
+Only lines with no failed step count: a failed pair of monsters keeps the
+incoming card, which would cost the monster on the field. The best such line
+is always shown under the hand's, `Field (blue): <card> ATK DEF onto
+<monster>`, whichever gives more ATK, since the strongest is not always the
+play that makes sense (an equip onto the field next to a fusion in the hand).
+Each line has its own badges and colour: the same small dark badges, the
+hand's (`Hand:`) numbered in white, the field's (`Fusion_TowardOnto`) in light
+blue just under them, green or red from the first pick, since one pick onto the
+monster is already a fusion. `Result in hand` and `Result onto
+<monster>` show what the picks make in each place.
+
+**What goes with the card being chosen.** The card being chosen is what the
+picks make so far, or with no pick the card under the hand's cursor
+(`hand_cursor_slot` of the side's hand record, which is played alone if
+confirmed). Every other hand card that does something after it
+(`Fusion_Fits`: a fusion, or an equip either way round) gets a thin glow
+just outside its picture that breathes slowly, as the 3D Monsters mod's
+field glow does (90 frames a breath, never fully off, `Platform_VBlankCount`):
+its light yellow for a fusion, light green for an equip. The monsters of the
+field that the same cards go onto with no failed step (`Fusion_PlanOnto`'s
+own line for them) are named in the panel, `Fits onto: <monster>, ...`, in
+the same yellow, leaving out the monster the field's line already names. The
+field is drawn in 3D behind the hand, mostly hidden by it, so the panel
+names them instead. The panel shows at most four rows (`FUSION_HELPER_ROWS`:
+the hand's line, the field's, and what the picks make in each place), and
+"Fits onto" comes last, only while there is room: more rows would shrink the
+font until the panel covers the FIELD box. The glow and "Fits onto" have a
+cache of their own, under the search's answer and the cursor, so a move of
+the cursor redoes them alone and not every `Fusion_Plan` and
+`Fusion_PlanOnto`.
+
 The helper follows the human-controlled hand, including the second player in
 local two-player duels. It hides during other phases, card inspection and
 quit dialogs. It searches all ordered subsets of the five hand slots; two
@@ -47,7 +85,7 @@ for a five-card hand. Two things keep it cheap with a big mod:
 - The mods' equip rules are indexed by equip card (`Tables_Equip`). A
   question reads only that card's rules, and none for a card that is not an
   equip. Before, it read every rule.
-- The answer is kept while what the search reads is the same (`update` in
+- The answer is kept while what the search reads is the same (`look` in
   `fusion_helper.c`): the hand's cards and the picks, the ATK and DEF caps,
   the field and its terrain bonuses (every card type, a mod's too), the
   tower floor's rules, and the mods' tables (`Tables_Generation`). It used to run three searches for every frame shown,
@@ -61,11 +99,37 @@ each) and a monster:
 - with both: about 145.
 With the helper off the hand ran at about 105 frames a second.
 
-Previewing must not emit gameplay events, consume random numbers or modify
-the duel. If an applied code mod subscribes to fusion/equip events or hooks
-the corresponding lookups, placement or stat/terrain calculation, the helper
-shows **preview unavailable for custom rule code**. It cannot safely predict
-arbitrary stateful code. Data/table/card mods need no extra integration.
+Looking at the hand must not change the duel. With no code mod on the rules
+the search reads the tables and no mod is asked. When one subscribes to the
+`FUSION` or `EQUIP` event, or hooks `Duel_CheckFusion` or `Duel_CheckEquip`,
+the search asks these two functions, as the duel does when a card is placed,
+so the helper shows what that mod makes or forbids. A hook on
+`CardRules_Fusion` or `CardRules_Equip`, where both ways lead, is asked too.
+The CPU's search (`ai_script.c`) and AI Hard Mode's ask them the same way.
+While the helper asks:
+
+- an event's "before" callbacks answer and its "after" ones are not called
+  (`Mods_Asking`): nothing was fused;
+- the random numbers an answer draws, the game's and the mods' own, are put
+  back.
+
+What it cannot put back is a mod's own memory. **A mod must only answer in a
+"before" callback or such a hook, and count in "after"**: the CPU's search asks
+hundreds of times for one hand. The answers are kept until the hand, the
+picks, the field, or the mods' hooks, subscriptions or options change.
+
+With a hook on `Duel_CalcCardStats` the ATK and DEF shown, and by which the
+best card is chosen, are the mod's: the hand's first card lends its record for
+the question, with the card asked about in it, and has it back as it was. The
+answer is the card's in the hand: what a mod gives it only on the field is not
+predicted, as the game's own effects are not.
+
+Only a hook on `DuelScene_UpdateCardPlacement`, the whole screen that places a
+card, is no question the helper can ask. With one it shows its answer and adds
+whose code may change it: **Twin-headed Thunder Dragon ATK 2800 DEF 2100 (Some
+Mod may change it)**, or after **No fusions in hand**. Up to v0.3.1-preview.4
+the helper turned itself off for any of these. Data/table/card mods need no
+extra integration.
 
 This ports the in-duel assistant concept and pick-order behaviour from the
 static recomp's `psx_fusion_assist.c` / `psx_fusion_overlay.c`. The standalone

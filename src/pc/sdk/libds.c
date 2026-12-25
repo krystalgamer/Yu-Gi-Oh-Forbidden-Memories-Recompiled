@@ -648,6 +648,17 @@ static int read_sectors(int lba, int sectors, void *out, int delivered)
 int Memories_DiscReadSectors(int lba, int sectors, void *out) { return read_sectors(lba, sectors, out, 1); }
 int Memories_DiscReadSectorsUntracked(int lba, int sectors, void *out) { return read_sectors(lba, sectors, out, 0); }
 
+int Memories_DiscReadOriginal(int lba, int sectors, void *out)
+{
+    u8 raw[RAW_SECTOR];
+    int i;
+    if (!out || lba < 0 || sectors <= 0 || lba > INT32_MAX - sectors || (size_t)sectors > SIZE_MAX / 2048) return 0;
+    if (disc < 0) DsInit();
+    for (i = 0; i < sectors && read_physical(lba + i, raw); i++)
+        memcpy((u8 *)out + (size_t)i * 2048, raw + USER_DATA, 2048);
+    return i;
+}
+
 int Memories_DiscFileInfo(const char *path, int *lba, unsigned *size)
 {
     DslFILE file;

@@ -34,6 +34,10 @@ struct JsonValue;
 /* Read every applied mod's "guardian_stars"; once. The accessors below
  * call it themselves. */
 void Stars_Build(void);
+/* The in-game editor's Save: the mods' stars as they are now (Mods_LiveManifest),
+ * the icons made again as they are drawn. Before Cards_Refresh, as a card may
+ * name a star. */
+void Stars_Refresh(void);
 /* One manifest's "guardian_stars", for the tests; and back to the disc's. */
 void Stars_Add(const char *mod, const struct JsonValue *manifest);
 void Stars_AddFrom(const char *mod, const char *directory, const struct JsonValue *manifest);
@@ -88,6 +92,8 @@ int Stars_Value(const struct JsonValue *value);
 /* [none, X] to [X, none]: 1 when it swapped. */
 int Stars_Normalize(int *first, int *second);
 void Stars_NoteNoStar(void);
+/* for cards.c's refresh, which works the flag out again from the cards */
+void Stars_SetNoStar(int used);
 int Stars_NoStarUsed(void);
 /* The same two for card `card_id` summoned now by the side whose turn it
  * is, against the duel's records (stars_duel.c). */

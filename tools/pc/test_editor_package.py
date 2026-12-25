@@ -14,7 +14,7 @@ import tarfile
 import tempfile
 import zipfile
 
-TABS = ["Cards", "Art", "Fusions", "Equips", "Rituals", "Duelists", "UI", "Starter decks", "Map",
+TABS = ["Cards", "Art", "Variants", "Fusions", "Equips", "Rituals", "Duelists", "UI", "Starter decks", "Map",
         "Values", "Guardian Stars", "Packs", "Tower", "Mod info", "Conflicts"]
 # The picture formats the shipped editor reads (fm_editor/images.py, Pillow).
 PICTURE_FORMATS = [".png", ".jpg", ".jpeg", ".bmp", ".webp", ".gif"]

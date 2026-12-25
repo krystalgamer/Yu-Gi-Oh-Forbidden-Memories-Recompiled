@@ -812,14 +812,16 @@ class TowerTab(Tab):
         self.vars["label"].set(str(written.get("label", "")))
         self.vars["music"].set("" if written.get("music") is None else str(written["music"]))
         unlock = written.get("unlock")
+        # The game reads these words in any case: shown as another, the next change would write that one.
+        word = str(unlock).lower()
         self.vars["unlock"].set("conditions" if isinstance(unlock, dict) else
-                                unlock if unlock in ("always", "after_ending") else "always")
+                                word if word in ("always", "after_ending") else "always")
         conditions = unlock if isinstance(unlock, dict) else {}
         for key in ("beat", "wins", "story", "card", "copies"):
             self.vars["unlock." + key].set("" if conditions.get(key) is None else str(conditions[key]))
         self.vars["unlock.after_ending"].set(conditions.get("after_ending") is True)
-        self.vars["on_lose"].set(written.get("on_lose") if written.get("on_lose") in ("checkpoint", "restart")
-                                 else "checkpoint")
+        lose = str(written.get("on_lose")).lower()
+        self.vars["on_lose"].set(lose if lose in ("checkpoint", "restart") else "checkpoint")
         scene = written.get("scene")
         number = tower.scene_number(scene) if scene is not None else None
         self.vars["scene"].set("" if scene is None else tower.scene_label(number) if number is not None else str(scene))
@@ -855,7 +857,7 @@ class TowerTab(Tab):
         if written is not None and self.top_shown == self._form(self.TOP_FIELDS, self.TOP_TEXTS):
             # The tower's own fields untouched: only the floors can change.
             out = tower.copy(written)
-            if "floors" in out or self.floors:
+            if isinstance(out.get("floors"), list) or self.floors:
                 out["floors"] = [tower.copy(f) for f in self.floors]
             return out
         out = {}

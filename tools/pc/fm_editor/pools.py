@@ -74,11 +74,26 @@ def edit_for(retail: dict, edited: dict, deck: bool = False):
     # Often less is needed: a card taken out or put in, the rest scaled as
     # the port scales them. Start from those, and list whatever still differs.
     listed = {cid: w for cid, w in changed.items() if not w or not retail.get(cid)}
-    both = sorted(edited[cid] / retail[cid] for cid in retail if edited.get(cid) and retail[cid])
-    if both:
-        ratio = both[len(both) // 2]        # how much most cards, the unlisted ones, were scaled
+    # The cards left alone were all scaled by one ratio, their share rounded
+    # down or up: the ratio most cards agree on is that one, and the cards it
+    # does not explain are the changed ones.
+    ends = []                    # for each such card, its share e lies in weight*r-1 .. weight*r+1
+    for cid, w in retail.items():
+        if edited.get(cid) and w:
+            ends += [((edited[cid] - 1) / w, 1), ((edited[cid] + 1) / w, -1)]
+    ends.sort()                  # at the same ratio one closes before the next opens
+    depth, most, ratio = 0, 0, None
+    for i, (edge, step) in enumerate(ends):
+        depth += step
+        if depth > most:
+            most, ratio = depth, (edge + ends[i + 1][0]) / 2
+    if ratio:                    # the middle of where the most overlap
         listed.update({cid: edited[cid] for cid in changed
-                       if edited.get(cid) and retail.get(cid) and abs(edited[cid] - retail[cid] * ratio) > 1.5})
+                       if edited.get(cid) and retail.get(cid) and abs(edited[cid] - retail[cid] * ratio) >= 1})
+    if not listed and edited:
+        # Scaling alone would do, but an edit that lists no card is none to the
+        # game (tables.c read_pool): one is listed.
+        listed[min(edited)] = edited[min(edited)]
     for _ in range(8):
         if len(listed) >= len(best[0]):
             break
@@ -89,4 +104,15 @@ def edit_for(retail: dict, edited: dict, deck: bool = False):
         result = result or {}
         wrong = {cid for cid in set(result) | set(edited) if result.get(cid, 0) != edited.get(cid, 0)}
         listed.update({cid: edited.get(cid, 0) for cid in wrong})
+    # A card the scaling brings out right by itself is not the author's: the
+    # edit goes without it. Every key typed in the weight field comes here, so
+    # only for a short edit.
+    if not best[1] and len(best[0]) <= 64:
+        for cid in sorted(best[0]):
+            if len(best[0]) == 1:     # an edit that lists no card is none to the game
+                break
+            fewer = dict(best[0])
+            fewer.pop(cid, None)
+            if apply_edit(retail, fewer, False, deck) == edited:
+                best = fewer, False
     return best

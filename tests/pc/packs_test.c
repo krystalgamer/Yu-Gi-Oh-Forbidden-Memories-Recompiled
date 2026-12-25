@@ -67,6 +67,7 @@ int Mods_Active(int mod) { (void)mod; return 0; }
 const char *Mods_Id(int mod) { (void)mod; return "test"; }
 const char *Mods_Directory(int mod) { (void)mod; return "."; }
 const JsonValue *Mods_Manifest(int mod) { (void)mod; return NULL; }
+const JsonValue *Mods_LiveManifest(int mod) { (void)mod; return NULL; }
 
 /* --- the harness -------------------------------------------------------------- */
 
@@ -748,6 +749,64 @@ static void golden(void)
     Json_Free(fixture);
 }
 
+/* A Save of the in-game editor changes the packs with a player's progress in memory (PackShop_Refresh): it goes through
+ * the file's form, so each pack keeps its own numbers whatever its place, and a pack that is gone keeps them for later. */
+#define REFRESHED(id, name) "{\"id\":\"" id "\",\"name\":\"" name "\",\"price\":10,\"count\":1," \
+    "\"tiers\":{\"common\":{\"cards\":[1]},\"rare\":{\"cards\":[2]}},\"pity\":{\"rare\":9}}"
+static PacksProgress refreshed;
+static void refresh_with(const char *text)
+{
+    FILE *file = scratch_file();
+    Packs_WriteProgress(file, &refreshed);
+    fresh();
+    add("mod", text);
+    Packs_Finish();
+    rewind(file);
+    Packs_ReadProgress(file, &refreshed);
+    fclose(file);
+}
+
+static int numbers(const char *identity, unsigned bought, unsigned opened, unsigned pity, int used)
+{
+    const int at = Packs_Find(identity);
+    const PackProgress *mine = &refreshed.packs[at < 0 ? 0 : at];
+    return at >= 0 && mine->bought == bought && mine->opened == opened && mine->pity[1] == pity && mine->used == used;
+}
+
+static void test_refresh_progress(void)
+{
+    static const char first[] = "{\"packs\":[" REFRESHED("a", "Alpha") "," REFRESHED("b", "Beta") "," REFRESHED("c", "Gamma") "]}";
+    static const char second[] = "{\"packs\":[" REFRESHED("c", "Gamma") "," REFRESHED("a", "Another name") ","
+                                 REFRESHED("d", "Delta") "]}";
+    size_t size;
+    int turn;
+    fresh();
+    add("mod", first);
+    Packs_Finish();
+    Packs_ForgetProgress(&refreshed);
+    refreshed.starchips_spent = 110;
+    refreshed.packs_opened = 7;
+    refreshed.packs[0] = (PackProgress){.bought = 2, .opened = 1, .pity = {0, 3}, .used = 1};
+    refreshed.packs[1] = (PackProgress){.bought = 4, .opened = 2, .pity = {0, 1}, .used = 1};
+    refreshed.packs[2] = (PackProgress){.bought = 5, .opened = 4, .pity = {0, 2}};
+    CHECK(numbers("mod:a", 2, 1, 3, 1) && numbers("mod:b", 4, 2, 1, 1) && numbers("mod:c", 5, 4, 2, 0));
+    for (turn = 0; turn < 3; turn++) {
+        refresh_with(second); /* moved, named anew, one gone, one new */
+        CHECK(Packs_Find("mod:c") == 0 && Packs_Find("mod:a") == 1 && Packs_Find("mod:b") < 0);
+        CHECK(numbers("mod:a", 2, 1, 3, 1) && numbers("mod:c", 5, 4, 2, 0) && numbers("mod:d", 0, 0, 0, 0));
+        CHECK(strstr(Packs_ForeignLines(&size), "mod:b") != NULL);
+        refresh_with(second); /* the same again changes nothing */
+        CHECK(numbers("mod:a", 2, 1, 3, 1) && numbers("mod:c", 5, 4, 2, 0) && numbers("mod:d", 0, 0, 0, 0));
+        refresh_with(first);
+        CHECK(numbers("mod:a", 2, 1, 3, 1) && numbers("mod:b", 4, 2, 1, 1) && numbers("mod:c", 5, 4, 2, 0));
+        CHECK(!*Packs_ForeignLines(&size) && refreshed.starchips_spent == 110 && refreshed.packs_opened == 7);
+    }
+    refresh_with("{}"); /* every pack gone, and back */
+    CHECK(Packs_Count() == 0);
+    refresh_with(first);
+    CHECK(numbers("mod:a", 2, 1, 3, 1) && numbers("mod:b", 4, 2, 1, 1) && numbers("mod:c", 5, 4, 2, 0));
+}
+
 int main(void)
 {
     test_minimal();
@@ -762,6 +821,7 @@ int main(void)
     test_unlock_and_stock();
     test_progress_file();
     test_file_and_signature();
+    test_refresh_progress();
     golden();
     Packs_Clear();
     while (document_count) Json_Free(documents[--document_count]);

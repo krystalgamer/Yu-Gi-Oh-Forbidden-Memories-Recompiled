@@ -34,6 +34,8 @@ void Platform_Screenshot(int window_image) { shot = window_image; }
 int Platform_ClockRate(void) { return rate; }
 void Platform_SetClockRate(int percent) { rate = percent; }
 void Platform_StepFrame(void) { stepped++; }
+static int edited;
+void Platform_EditCard(void) { edited++; }
 int Platform_StateSlot(void) { return slot; }
 void Platform_SetStateSlot(int value) { slot = value; }
 int Spu_Muted(void) { return muted; }
@@ -105,6 +107,8 @@ int main(void)
     notice_answer(0, &quit);
     assert(quit);
     settings[SET_CONFIRM_QUIT] = 0;
+    run(CTRL_HOST_EDIT_CARD);
+    assert(edited == 1);
     run(CTRL_HOST_SLOT_3);
     run(CTRL_HOST_SAVE_STATE);
     assert(slot == 3 && state_what == 1 && state_slot == 3 && !broke);

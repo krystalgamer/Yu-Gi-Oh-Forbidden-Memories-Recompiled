@@ -35,6 +35,10 @@ unsigned CardPassword_ResolvePrice(int id);
  * the disc's cards. */
 int CardPassword_DiscTable(void);
 void CardPassword_SetDiscEntry(int id, unsigned price, unsigned password);
+/* The disc's own password (packed BCD, CARD_PASSWORD_NONE for none) and price of card `id`, as its
+ * table has them, whatever mods this run has: 1, or 0 when the disc's table is not there (the
+ * password is then none and the price the default). */
+int CardPassword_DiscValues(int id, unsigned *password, unsigned *price);
 
 /* Text_Resolve's question: the composed line for CARD_PASSWORD_TEXT_ID. */
 const unsigned char *CardPassword_Text(int id);

@@ -31,7 +31,7 @@ import test_card_drops as drops
 OUT = drops.ROOT / "tmp/pc/card-drops-mod-smoke"
 MENU_AT = 700          # the title: Game opened by a click, the window saved
 GAME_MENU = (200, 13)  # the bar's Game at the menu's scale 1 (menu.c layout_bar)
-CARD_DROPS_ROW = (280, 183)  # its Card drops row, open
+CARD_DROPS_ROW = (280, 209)  # its Card drops row, open
 
 
 def mods(folder, manifests):

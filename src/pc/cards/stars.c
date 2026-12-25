@@ -402,8 +402,26 @@ void Stars_Build(void)
     built = 1;
     for (i = 0; i < Mods_LoadedCount(); i++) {
         int mod = Mods_Loaded(i);
-        if (Mods_Active(mod)) Stars_AddFrom(Mods_Id(mod), Mods_Directory(mod), Mods_Manifest(mod));
+        if (Mods_Active(mod)) Stars_AddFrom(Mods_Id(mod), Mods_Directory(mod), Mods_LiveManifest(mod));
     }
+}
+
+void Stars_Refresh(void)
+{
+    static unsigned char *before[IDS];
+    const int kept = no_star;   /* the cards', which cards.c's refresh works out */
+    int i;
+    if (!built) return;
+    /* A text box may be typing a name out: the old ones stay until the next Save. */
+    for (i = 0; i < IDS; i++) {
+        Memories_LowFree(before[i]);
+        before[i] = stars[i].compiled;
+        stars[i].compiled = NULL;
+    }
+    Stars_Clear();
+    no_star = kept;
+    built = 0;
+    Stars_Build();
 }
 
 /* --- what the game asks ------------------------------------------------ */
@@ -471,6 +489,11 @@ int Stars_Normalize(int *first, int *second)
 void Stars_NoteNoStar(void)
 {
     no_star = 1;
+}
+
+void Stars_SetNoStar(int used)
+{
+    no_star = used != 0;
 }
 
 int Stars_NoStarUsed(void)

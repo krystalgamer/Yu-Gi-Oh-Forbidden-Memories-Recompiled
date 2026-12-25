@@ -192,6 +192,7 @@ int Cards_MonsterEffectsEx(int card, const MonsterEffectEx **effects_ex)
     return s_test_effect_count;
 }
 
+#define PHASE_STARTUP_TEST 1
 #define PHASE_HAND 4
 #define PHASE_FIELD 5
 #define PHASE_BATTLE 9
@@ -2039,8 +2040,66 @@ static void test_fighting_effects(void)
     puts("test_fighting_effects: PASSED");
 }
 
+/* What scripts ask of the duel (MonsterEffects_Act): in order, one at a time, once the field has settled. (Life is not here: its
+ * splash is in the disc's own tables.) */
+static void put_monster(int record, int card)
+{
+    gDuel_aCardRecords[record].card_id = (s16)card;
+    gDuel_aCardRecords[record].status.f.flags = DUEL_CARD_FLAG_OCCUPIED;
+}
+static void run_acts(int frames)
+{
+    while (frames--) MonsterEffects_Update();
+}
+static void test_scripts_acts(void)
+{
+    int i;
+    reset_test_duel();
+    memset(&gMonsterEffects, 0, sizeof(gMonsterEffects));
+    gDuel_bActiveSide = 0;
+    gDuel_aSideStates[0].life_points.unsigned_value = gDuel_aSideStates[1].life_points.unsigned_value = 8000;
+    memset(gDuel_aCardRecords, 0, sizeof(gDuel_aCardRecords));
+    /* A duel's opening drops the last one's; its first turn's, asked as it ends, are made at the first look. */
+    gDuel_wSceneStateFlags = PHASE_STARTUP_TEST;
+    assert(MonsterEffects_Act(MONSTER_DO_BOOST, 5, 10, 100, 100));
+    run_acts(1);
+    assert(!gMonsterEffects.act_count);
+    put_monster(5, 10), put_monster(21, 20), put_monster(6, 30);
+    assert(MonsterEffects_Act(MONSTER_DO_BOOST, 5, 10, 700, -100));
+    assert(MonsterEffects_Act(MONSTER_DO_BOOST, 6, 31, 50, 50)); /* another card is there by then */
+    assert(MonsterEffects_Act(MONSTER_DO_DESTROY, 21, 20, 0, 0));
+    assert(MonsterEffects_Act(MONSTER_DO_DESTROY, 6, 30, 0, 0));
+    assert(MonsterEffects_Act(MONSTER_DO_MAGIC, 15, 337, 0, 0));
+    gDuel_wSceneStateFlags = PHASE_HAND | DUEL_SCENE_FLAG_INITIALIZED; /* not settled */
+    run_acts(50);
+    assert(gMonsterEffects.act_count == 5 && !gDuel_aCardRecords[5].stat_modifier);
+    gDuel_wSceneStateFlags = PHASE_HAND;
+    run_acts(1);
+    assert(gDuel_aCardRecords[5].stat_modifier == 700 && gDuel_aCardRecords[5].stat_modifier + gDuel_aCardRecords[5].defense_modifier == -100);
+    assert(gMonsterEffects.ready && gMonsterEffects.act_count == 4 && gMonsterEffects.pause);
+    while (gMonsterEffects.act_count == 4) run_acts(1);
+    assert(!gDuel_aCardRecords[6].stat_modifier && gMonsterEffects.act_count == 2);
+    assert(gMonsterEffects.running && gMonsterEffects.destroy_mask == 1u << 21 && gDuel_bActiveSide == 0); /* across from side 0 */
+    assert(MonsterEffects_RemovalTakes(21) && !MonsterEffects_RemovalTakes(20));
+    while (gMonsterEffects.act_count == 2) run_acts(1);
+    assert(gMonsterEffects.destroy_mask == 1u << 6 && gDuel_bActiveSide == 1); /* the turn is lent */
+    while (gMonsterEffects.act_count == 1) run_acts(1);
+    assert(gMonsterEffects.magic_card == 337 && gDuel_bActiveSide == 1 && !gMonsterEffects.destroy_mask);
+    run_acts(5);
+    assert(!gMonsterEffects.running && gDuel_bActiveSide == 0); /* and given back */
+    /* No more than there is room for, and none once a side is out. */
+    for (i = 0; i < MONSTER_ACTS_MAX; i++) assert(MonsterEffects_Act(MONSTER_DO_BOOST, 5, 10, 1, 1));
+    assert(!MonsterEffects_Act(MONSTER_DO_BOOST, 5, 10, 1, 1));
+    gDuel_aSideStates[1].life_points.unsigned_value = 0;
+    run_acts(1);
+    assert(!gMonsterEffects.act_count && gDuel_aCardRecords[5].stat_modifier == 700);
+    puts("scripts' acts: passed");
+}
+
 int main(void)
 {
+    test_scripts_acts();
+    memset(&gMonsterEffects, 0, sizeof(gMonsterEffects));
     test_fighting_effects();
     test_attacker_vs_defender();
     test_first_second_third_attacked_sequence();

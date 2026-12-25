@@ -8,7 +8,8 @@
  * pair records: a byte of how many pairs (0: 0x1FF - the next byte), and
  * 5-byte groups of two pairs, each a 10-bit partner and a 10-bit result. */
 #define DISC_FUSION_WA_PATH "\\DATA\\WA_MRG.MRG;1"
-#define DISC_FUSION_SECTOR 5811 /* (0xB63000 + 0x24800) / 2048 */
+/* 5903: the fusion table's place in terrain 0's duel package of WA_MRG.MRG. */
+#define DISC_FUSION_SECTOR ((0xB63000 + 0x24800) / 2048)
 #define DISC_FUSION_SECTORS 32  /* 0x10000 bytes */
 /* A rule is three ints: the lower card, the higher, and what it makes. The
  * most rules kept: every pair of the disc's cards is 722 * 721 / 2 = 260,281,

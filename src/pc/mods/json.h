@@ -69,4 +69,9 @@ const char *Json_String(const JsonValue *value, const char *fallback);
 long Json_Number(const JsonValue *value, long fallback);
 int Json_Bool(const JsonValue *value, int fallback);
 
+/* A value and everything under it, folded into `hash` (FNV-1a over its type,
+ * name, text and number); the mods' signature (manager.c) and the editor's
+ * reread (mods.c) both ask it. */
+unsigned Json_Hash(unsigned hash, const JsonValue *value);
+
 #endif

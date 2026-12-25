@@ -102,11 +102,23 @@ void Log_Printf(LogChannel channel, const char *format, ...)
     fputc('\n', stderr);
     va_end(arguments);
 }
-int Mods_LoadedCount(void) { return 0; }
+/* The mods the pools test refreshes from: two documents that may change
+ * under the game's feet; nothing is loaded until the test sets them. */
+static JsonDocument *pool_documents[2];
+static int pool_mods;
+
+int Mods_LoadedCount(void) { return pool_mods; }
 int Mods_Loaded(int index) { return index; }
-int Mods_Active(int mod) { return mod >= 0; }
-const char *Mods_Id(int mod) { (void)mod; return ""; }
-const JsonValue *Mods_Manifest(int mod) { (void)mod; return NULL; }
+int Mods_Active(int mod) { (void)mod; return 1; }
+const char *Mods_Id(int mod) { return mod == 1 ? "b" : "a"; }
+const JsonValue *Mods_Manifest(int mod)
+{
+    return mod >= 0 && mod < pool_mods ? Json_Root(pool_documents[mod]) : NULL;
+}
+const JsonValue *Mods_LiveManifest(int index)
+{
+    return index >= 0 && index < pool_mods ? Json_Root(pool_documents[index]) : NULL;
+}
 /* The duelist list is duelists_stubs.c: no duelist mod, the disc's forty,
  * which is what these cases are written against. */
 
@@ -216,6 +228,179 @@ static int every_rule(int equip, int monster)
         if (!best || rule->order > best->order || (rule->order == best->order && rule->kind >= best->kind)) best = rule;
     }
     return best ? best->allow : -1;
+}
+
+/* A made-up manifest for the pools: fusions, drops and decks, so that a
+ * refresh has something of each to keep.  The dice are a multiply-add, so
+ * a failure says the same next time. */
+static unsigned pool_seed;
+static unsigned pool_rnd(unsigned below)
+{
+    pool_seed = pool_seed * 1103515245u + 12345u;
+    return below ? (pool_seed >> 8) % below : 0;
+}
+
+static void pool_add(char *out, size_t size, size_t *used, const char *format, ...)
+{
+    va_list arguments;
+    int written;
+    if (*used + 1 >= size) return;
+    va_start(arguments, format);
+    written = vsnprintf(out + *used, size - *used, format, arguments);
+    va_end(arguments);
+    if (written > 0 && (size_t)written < size - *used) *used += (size_t)written;
+    else *used = size - 1;
+}
+
+static void pool_text(char *out, size_t size)
+{
+    static const char *const opponents[] = {"all", "2", "7", "15"};
+    static const char *const pools[] = {"pow", "bcd", "tec"};
+    static const char *const cards[] = {"10", "11", "723", "5", "nobody"}; /* the last one is a note of the reader's */
+    static const unsigned weights[] = {0, 1, 500, 2048};
+    size_t used = 0;
+    int first, i, j, k;
+
+    pool_add(out, size, &used, "{\"fusions\":[{\"with\":[1,2],\"result\":3}],\"drops\":{");
+    first = 1;
+    for (i = 0; i < 4; i++) {
+        if (pool_rnd(2) == 0) continue;
+        pool_add(out, size, &used, "%s\"%s\":{", first ? "" : ",", opponents[i]);
+        first = 0;
+        {
+            int first_pool = 1;
+            for (j = 0; j < 3; j++) {
+                int first_card = 1;
+                if (pool_rnd(2) == 0) continue;
+                pool_add(out, size, &used, "%s\"%s\":{", first_pool ? "" : ",", pools[j]);
+                first_pool = 0;
+                if (pool_rnd(4) == 0) {
+                    pool_add(out, size, &used, "\"replace\":true");
+                    first_card = 0;
+                }
+                for (k = 0; k < 5; k++) {
+                    if (pool_rnd(2) == 0) continue;
+                    pool_add(out, size, &used, "%s\"%s\":%u", first_card ? "" : ",", cards[k],
+                             weights[pool_rnd(4)]);
+                    first_card = 0;
+                }
+                pool_add(out, size, &used, "}");
+            }
+        }
+        pool_add(out, size, &used, "}");
+    }
+    pool_add(out, size, &used, "},\"decks\":{");
+    first = 1;
+    for (i = 0; i < 4; i++) {
+        if (pool_rnd(2) == 0) continue;
+        pool_add(out, size, &used, "%s\"%s\":{", first ? "" : ",", opponents[i]);
+        first = 0;
+        if (pool_rnd(5) == 0) {
+            pool_add(out, size, &used, "\"fixed\":true,\"11\":40");
+        } else {
+            int first_card = 1;
+            for (k = 0; k < 5; k++) {
+                if (pool_rnd(2) == 0) continue;
+                pool_add(out, size, &used, "%s\"%s\":%u", first_card ? "" : ",", cards[k],
+                         weights[pool_rnd(4)]);
+                first_card = 0;
+            }
+        }
+        pool_add(out, size, &used, "}");
+    }
+    pool_add(out, size, &used, "}}");
+}
+
+/* Every duelist's four pools and fixed deck, as the game would answer. The first is asked for last again: what is kept
+ * of the last answer (caches in tables.c) is then what the next call of this asks for first. */
+static size_t pool_dump(unsigned short *out, const unsigned short *retail)
+{
+    size_t at = 0;
+    int turn, which_pool, id;
+
+    for (turn = 0; turn <= 39; turn++) {
+        const int duelist = 1 + turn % 39;
+        for (which_pool = 0; which_pool < TABLES_POOL_COUNT; which_pool++) {
+            const unsigned short *weights = Tables_PoolFor(duelist, which_pool, retail);
+            out[at++] = weights ? 1 : 0;
+            if (!weights) continue;
+            for (id = 0; id <= gCard_nCount; id++) out[at++] = weights[id];
+        }
+        {
+            unsigned short deck[TABLES_DECK_SIZE] = {0};
+            int fixed = Tables_FixedDeck(duelist, deck);
+            out[at++] = fixed ? 1 : 0;
+            for (id = 0; id < TABLES_DECK_SIZE; id++) out[at++] = deck[id];
+        }
+    }
+    return at;
+}
+
+/* A refresh reads the mods' pools where they stand now, and does nothing
+ * else: the tables the game already read stay as they are.  The pools it
+ * leaves are the ones a load from nothing would have left. */
+static void pools_refreshed(const unsigned short *retail)
+{
+    size_t size = 40 * ((size_t)TABLES_POOL_COUNT * ((size_t)gCard_nCount + 2) + 1 + TABLES_DECK_SIZE);
+    unsigned short *a = malloc(size * sizeof(*a));
+    unsigned short *b = malloc(size * sizeof(*b));
+    char texts[2][2][4096];
+    int r, which;
+
+    assert(a && b);
+    for (r = 0; r < 400; r++) {
+        JsonDocument *parsed[2][2];
+        size_t count_a, count_b;
+        int rows, noted_before;
+
+        for (which = 0; which < 2; which++) {
+            char error[128];
+            pool_text(texts[which][0], sizeof(texts[which][0]));
+            pool_text(texts[which][1], sizeof(texts[which][1]));
+            parsed[which][0] = Json_Parse(texts[which][0], error, sizeof(error));
+            if (!parsed[which][0]) fprintf(stderr, "%s\n", error);
+            assert(parsed[which][0]);
+            parsed[which][1] = Json_Parse(texts[which][1], error, sizeof(error));
+            if (!parsed[which][1]) fprintf(stderr, "%s\n", error);
+            assert(parsed[which][1]);
+        }
+        /* Refreshed in place: the pools are the new documents', and nothing
+         * of the tables already applied is disturbed, nor said twice. */
+        Tables_Clear();
+        Tables_AddFrom("a", NULL, Json_Root(parsed[0][0]));
+        Tables_AddFrom("b", NULL, Json_Root(parsed[1][0]));
+        rows = FusionTable_Count();
+        pool_documents[0] = parsed[0][1];
+        pool_documents[1] = parsed[1][1];
+        pool_mods = 2;
+        pool_dump(b, retail);
+        noted_before = notes;
+        Tables_RefreshPools();
+        assert(notes == noted_before);
+        assert(FusionTable_Count() == rows);
+        count_a = pool_dump(a, retail);
+        Tables_RefreshPools();
+        count_b = pool_dump(b, retail);
+        assert(count_a == count_b && !memcmp(a, b, count_a * sizeof(*a)));
+        /* The same documents read from nothing leave the same pools. */
+        pool_mods = 0;
+        Tables_Clear();
+        Tables_AddFrom("a", NULL, Json_Root(parsed[0][1]));
+        Tables_AddFrom("b", NULL, Json_Root(parsed[1][1]));
+        count_b = pool_dump(b, retail);
+        if (count_b != count_a || memcmp(a, b, count_a * sizeof(*a))) {
+            fprintf(stderr, "round %d\nfirst a: %s\nfirst b: %s\nsecond a: %s\nsecond b: %s\n",
+                    r, texts[0][0], texts[1][0], texts[0][1], texts[1][1]);
+            abort();
+        }
+        Tables_Clear();
+        for (which = 0; which < 2; which++) {
+            Json_Free(parsed[which][0]);
+            Json_Free(parsed[which][1]);
+        }
+    }
+    free(a);
+    free(b);
 }
 
 int main(void)
@@ -676,6 +861,47 @@ int main(void)
         assert(notes == 1);
     }
 
+    /* An editor's Save reads "passwords" again: what the documents say no more is the disc's again, and a start's notes
+     * are not said twice. */
+    {
+        static const char *const texts[2][2] = {
+            {"{\"passwords\": {\"3\": {\"password\": \"00000003\", \"starchips\": 30}, \"4\": {\"starchips\": 40}}}",
+             "{\"passwords\": {\"3\": {\"starchips\": 33}}}"},
+            {"{\"passwords\": {\"3\": {\"starchips\": 31}, \"5\": {\"starchips\": 50}, \"Nobody\": {\"starchips\": 1}}}",
+             "{}"}};
+        JsonDocument *read[2][2];
+        unsigned price, password;
+        int save, mod;
+        char error[128];
+        for (save = 0; save < 2; save++)
+            for (mod = 0; mod < 2; mod++) assert((read[save][mod] = Json_Parse(texts[save][mod], error, sizeof(error))));
+        Tables_Clear();
+        for (mod = 0; mod < 2; mod++) Tables_AddFrom(Mods_Id(mod), NULL, Json_Root(read[0][mod]));
+        price = 70, password = 0x76184692u;
+        assert(Tables_PasswordShop(3, &price, &password) && price == 33 && password == 0x00000003u);
+        price = 70, password = 0x76184692u;
+        assert(Tables_PasswordShop(4, &price, &password) && price == 40 && password == 0x76184692u);
+        pool_documents[0] = read[1][0], pool_documents[1] = read[1][1];
+        pool_mods = 2;
+        notes = 0;
+        Tables_RefreshPasswords();
+        assert(notes == 0);                    /* Nobody was said at the start */
+        price = 70, password = 0x76184692u;
+        assert(Tables_PasswordShop(3, &price, &password) && price == 31 && password == 0x76184692u);
+        price = 70, password = 0x76184692u;
+        assert(!Tables_PasswordShop(4, &price, &password) && price == 70 && password == 0x76184692u);
+        assert(Tables_PasswordShop(5, &price, &password) && price == 50);
+        /* The later mod's price wins, as at a start. */
+        pool_documents[0] = read[0][0], pool_documents[1] = read[0][1];
+        Tables_RefreshPasswords();
+        price = 70, password = 0x76184692u;
+        assert(Tables_PasswordShop(3, &price, &password) && price == 33 && password == 0x00000003u);
+        pool_mods = 0;
+        Tables_Clear();
+        for (save = 0; save < 2; save++)
+            for (mod = 0; mod < 2; mod++) Json_Free(read[save][mod]);
+    }
+
     /* A price of 0 is a free card, by "starchips" or a percent of 0; a
      * bad "all" is noted once and counts no entries. */
     Tables_Clear();
@@ -908,5 +1134,6 @@ int main(void)
     puts("tables: ok");
     refused_fusions();
     decks_from_file(retail);
+    pools_refreshed(retail);
     return 0;
 }

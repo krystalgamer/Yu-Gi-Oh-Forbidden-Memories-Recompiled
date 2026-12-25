@@ -125,9 +125,16 @@ end
 -- The shortest edit (listed weights, replace) that turns the retail pool into the edited one in the port, or
 -- nil when they are the same. Changed cards alone do it when the edited pool adds up to 2048; if that does
 -- not come out exact, the whole pool is written with "replace".
-function Pools.edit_for(retail, edited, deck)
+-- `touched` ({card = true}, may be nil) are the cards the author edited: an edit of just those is theirs, and is the
+-- answer when it comes out exact. Others can do it as well or shorter, but would name cards nobody touched.
+function Pools.edit_for(retail, edited, deck, touched)
     edited = without_zeros(edited)
     if Pools.same(edited, without_zeros(retail)) then return nil end
+    local theirs = {}
+    for cid in pairs(touched or {}) do
+        if (edited[cid] or 0) ~= 0 or (retail[cid] or 0) ~= 0 then theirs[cid] = edited[cid] or 0 end
+    end
+    if next(theirs) ~= nil and Pools.same(Pools.apply(retail, theirs, false, deck), edited) then return theirs, false end
     local best, best_replace = copy(edited), true
     local changed = {}
     for _, cid in ipairs(keys(retail)) do
@@ -145,18 +152,34 @@ function Pools.edit_for(retail, edited, deck)
     for cid, weight in pairs(changed) do
         if weight == 0 or (retail[cid] or 0) == 0 then listed[cid] = weight end
     end
-    local both = {}
+    -- The cards left alone were all scaled by one ratio, their share rounded down or up: the ratio most cards agree
+    -- on is that one, and the cards it does not explain are the changed ones.
+    local ends = {}
     for cid, weight in pairs(retail) do
-        if edited[cid] and weight ~= 0 then both[#both + 1] = edited[cid] / weight end
-    end
-    table.sort(both)
-    if #both > 0 then
-        local ratio = both[#both // 2 + 1]    -- how much most cards, the unlisted ones, were scaled
-        for cid in pairs(changed) do
-            if edited[cid] and retail[cid] and math.abs(edited[cid] - retail[cid] * ratio) > 1.5 then
-                listed[cid] = edited[cid]
-            end
+        if edited[cid] and weight ~= 0 then
+            ends[#ends + 1] = {at = (edited[cid] - 1) / weight, step = 1}
+            ends[#ends + 1] = {at = (edited[cid] + 1) / weight, step = -1}
         end
+    end
+    table.sort(ends, function(a, b)
+        if a.at ~= b.at then return a.at < b.at end
+        return a.step < b.step
+    end)
+    local open, most, ratio = 0, 0, nil
+    for i, each in ipairs(ends) do
+        open = open + each.step
+        if open > most then most, ratio = open, (each.at + ends[i + 1].at) / 2 end
+    end
+    for cid in pairs(changed) do
+        if ratio and edited[cid] and (retail[cid] or 0) ~= 0 and math.abs(edited[cid] - retail[cid] * ratio) >= 1 then
+            listed[cid] = edited[cid]
+        end
+    end
+    if next(listed) == nil then
+        -- Scaling alone would do, but an edit that lists no card is none to the game (tables.c read_pool): one is listed.
+        local first
+        for cid in pairs(edited) do if not first or cid < first then first = cid end end
+        if first then listed[first] = edited[first] end
     end
     for _ = 1, 8 do
         if count(listed) >= count(best) then break end
@@ -171,6 +194,18 @@ function Pools.edit_for(retail, edited, deck)
         end
         for _, cid in ipairs(keys(edited)) do
             if (result[cid] or 0) ~= edited[cid] then listed[cid] = edited[cid] end
+        end
+    end
+    -- A card the scaling brings out right by itself is not the author's: the edit goes without it. Every key typed in
+    -- the weight field comes here, so only for a short edit.
+    if not best_replace and count(best) <= 64 then
+        local ids = keys(best)
+        table.sort(ids)
+        for _, cid in ipairs(ids) do
+            if count(best) == 1 then break end    -- an edit that lists no card is none to the game
+            local fewer = copy(best)
+            fewer[cid] = nil
+            if Pools.same(Pools.apply(retail, fewer, false, deck), edited) then best = fewer end
         end
     end
     return best, best_replace

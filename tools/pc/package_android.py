@@ -25,7 +25,7 @@ assets/build/files/ with their list in build/files.txt
 (src/pc/platform/android.c unpacks them).
 
 Output: <build>/memories-<abi>.apk. notes/pc-build.md, "Android"."""
-import glob, os, re, shutil, subprocess, sys, zipfile
+import glob, hashlib, os, re, shutil, subprocess, sys, zipfile
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import build_android_deps
@@ -481,6 +481,14 @@ def package(build, abi, library, game, assets):
     shutil.rmtree(work, ignore_errors=True)
     os.makedirs(os.path.join(work, "classes"))
     os.makedirs(os.path.join(work, "dex"))
+    # What android.c compares to know whether the app has these files already.
+    stamp = hashlib.sha256()
+    for name, path in sorted(assets.items()):
+        with open(path, "rb") as handle:
+            stamp.update(f"{name} {os.path.getsize(path)}\n".encode() + handle.read())
+    assets = {**assets, "build/stamp": os.path.join(work, "stamp")}
+    with open(assets["build/stamp"], "w", encoding="utf-8", newline="\n") as handle:
+        handle.write(stamp.hexdigest() + "\n")
     # SDL's Java shell, from the SDL release libSDL3.so was built from, and
     # the game's own (JAVA): the activity that restarts it (Restart.java), the
     # first run's document picker (DiscPicker.java), "Open with" for a mod's

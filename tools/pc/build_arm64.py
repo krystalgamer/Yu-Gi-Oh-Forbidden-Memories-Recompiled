@@ -46,6 +46,7 @@ from guest_build import (
 )
 from llvm_guest import TranslationError, inspect, normalize, toolchain, translate
 from native_call_marshalling import emit_native_calls
+import script_functions
 
 SOFT_GPU = "src/pc/render/soft_gpu.c"
 # Renderer caches and decoded PNGs never enter 32-bit guest storage.
@@ -1056,6 +1057,11 @@ def main():
 
     if compile_sources(jobs, ordinary, path_for, cc, flags, game_extra, args):
         return 1
+    # What scripts are told of the game's functions (yfm.game) has to be what this build gives them.
+    wrong = script_functions.changed(build / "raw")
+    if wrong:
+        raise SystemExit("src/pc/mods/script_functions.inc is out of date: run tools/pc/script_functions.py "
+                         f"{build / 'raw'}\n  " + "\n  ".join(wrong))
     print(
         f"Emitted {len(jobs)} units ({len(ordinary)} ordinary runtime helpers)",
         flush=True,

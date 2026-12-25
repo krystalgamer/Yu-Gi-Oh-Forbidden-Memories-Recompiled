@@ -11,6 +11,7 @@
  * duelist with its own deck is a "duelists" entry and a "decks" entry for it.
  */
 #include "duelists.h"
+#include "face_entry.h"
 #include "busts.h"
 #include "pc/tower/tower.h"
 #include "game/card_constants.h"
@@ -24,11 +25,13 @@
 #include "pc/platform/loading.h"
 #include "pc/compat/fs.h"
 #include "pc/cards/art.h"
+#include "pc/cards/card_art_cache.h"
 #include "pc/render/texture_pack.h"
 #include "pc/text/glyphs.h"
 #include "pc/guest/low_memory.h"
 #include <ctype.h>
 #include <dirent.h>
+#include <limits.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -55,12 +58,14 @@ typedef struct {
     int bust;                      /* its "bust" (busts.h), -1 none */
     unsigned char replace_bust;    /* "replace_bust": the campaign shows its bust too */
     char *art;                     /* the PNG it was made from, for the scaled picture */
+    uint64_t art_key;              /* that file as it was read (ArtCache_FileKey), 0 unknown */
     /* "ranks": how a duel against it is scored, five threshold/change pairs
      * per rule over what its block holds. Given to the tables once the
      * duelist has an id (tables.h). */
     short ranks[TABLES_RANK_RULE_COUNT * TABLES_RANK_STEPS * 2];
     unsigned char rank_given[TABLES_RANK_RULE_COUNT];
     unsigned char *glyphs;         /* the name in the game's codes, or NULL */
+    unsigned char keyed;           /* it has an id of its own, not its place */
     /* "unlock" (duelists.h). The duelist and the card are kept as they were
      * written and looked up when they are tested: either may belong to a mod
      * that loads after this one, and the card list is not built yet when a
@@ -82,6 +87,8 @@ typedef struct {
     int replace;                   /* a stock duelist to take over, or -1 */
     const char *mod;               /* whose entry it is, for a note */
     int index;                     /* its place in that mod's list, for a note */
+    unsigned char listed;          /* from the manifest's own list, which may be read again live */
+    unsigned char face_only;       /* listed, and nothing but a stock duelist's face (is_face_entry) */
     unsigned char used;            /* this record stands for a duelist */
 } Duelist;
 
@@ -105,6 +112,15 @@ static int pending_count, pending_room;
 
 /* The list is made once, from the mods applied; Duelists_Clear undoes that. */
 static int built;
+
+/* Where the last entry that replaces a stock duelist with more than a face
+ * stands: its mod's place in the load order, and its own in that mod's list
+ * (a file of its own is read after the list). An entry after it wins. */
+static struct {
+    unsigned char used;
+    int load, index;
+} whole[DUELISTS_RETAIL_COUNT];
+static int portraits_again;        /* faces changed: the Free Duel screen draws its page again */
 
 /* The record standing for a duelist: a mod's, or none. */
 static Duelist *entry_at(int duelist)
@@ -171,6 +187,16 @@ const char *Duelists_Identity(int duelist)
 {
     const Duelist *one = duelist < DUELISTS_RETAIL_COUNT ? NULL : entry_at(duelist);
     return one ? one->identity : NULL;
+}
+
+/* The "<mod>:<id>" of a duelist a mod adds, the spelling the editor lists it by (added_row), copied into
+ * out: 1, or 0 for one of the disc's, an entry that has no id of its own but its place, or no duelist. */
+int Duelists_OwnIdentity(int duelist, char *out, size_t size)
+{
+    const Duelist *one = duelist >= DUELISTS_RETAIL_COUNT ? entry_at(duelist) : NULL;
+    if (!one || !one->keyed) return 0;
+    snprintf(out, size, "%s", one->identity);
+    return 1;
 }
 
 int Duelists_Find(const char *identity)
@@ -717,6 +743,73 @@ static int taken_identity(const char *identity)
     return 0;
 }
 
+/* A duelist with nothing of its own yet. */
+static void blank(Duelist *one, int base, int target, const char *mod, int index)
+{
+    memset(one, 0, sizeof *one);
+    one->base = base;
+    one->story = -1;
+    one->tower = -1;
+    one->sight = -1;               /* the base's, until "ai" says otherwise */
+    one->replace = target;
+    one->slot = -1;
+    one->bust = -1;
+    one->mod = mod;
+    one->index = index;
+    one->used = 1;
+}
+
+/* Its own face, over its base's: "portraits/<id>.png" beside the manifest, or
+ * the path "portrait" names. A PNG of any size: the middle of it is taken at
+ * the portrait's shape and reduced to the 64 colors the console's slot holds,
+ * and the file itself is kept for the scaled picture to draw at its own size
+ * (duelists.h). One file, both pictures. The one it has stays when it is
+ * still that file, unchanged. 1 when it has another now, or none. */
+static int read_portrait(Duelist *one, const char *mod_directory, const JsonValue *entry, const char *key)
+{
+    const char *art = Json_String(Json_Member(entry, "portrait"), NULL);
+    char path[1024], why[256];
+    unsigned char *record;
+    uint64_t art_key;
+    int have = 0, had = one->portrait != NULL;
+    if (art && !Paths_Contained(art)) {
+        Mods_Note(one->mod, "duelists[%d]: portrait %s is not a path inside the mod", one->index, art);
+    } else if (art) {
+        have = snprintf(path, sizeof path, "%s/%s", mod_directory, art) < (int)sizeof path;
+    } else if (key) {
+        /* Quietly, since most entries have no picture of their own: only a
+         * file that is there is a portrait. */
+        if (snprintf(path, sizeof path, "%s/portraits/%s.png", mod_directory, key) < (int)sizeof path) {
+            FILE *file = fopen(path, "rb");
+            if (file) {
+                fclose(file);
+                have = 1;
+            }
+        }
+    }
+    art_key = have ? ArtCache_FileKey(path) : 0;
+    if (have && had && art_key && art_key == one->art_key && one->art && !strcmp(one->art, path)) return 0;
+    free(one->portrait);
+    free(one->art);
+    one->portrait = NULL;
+    one->art = NULL;
+    one->art_key = 0;
+    if (!have) return had;
+    record = malloc(PORTRAIT_RECORD);
+    if (!record) {
+        Mods_Note(one->mod, "duelists[%d]: out of memory for its portrait", one->index);
+    } else if (!CardArt_PortraitFromImage(path, record, why, sizeof why)) {
+        Mods_Note(one->mod, "duelists[%d]: %s", one->index, why);
+        free(record);
+    } else {
+        one->portrait = record;
+        one->art_key = art_key;
+        one->art = malloc(strlen(path) + 1);
+        if (one->art) strcpy(one->art, path);
+    }
+    return had || one->portrait;
+}
+
 /* One duelist: an object as "duelists" holds them, or as a file of its own
  * in "duelists/" holds one. `named` is the identity the file's own name
  * gives it, NULL when the entry names itself. `index` is for the notes. */
@@ -761,17 +854,7 @@ static void read_one_duelist(const char *mod, const char *mod_directory, const J
         return;
     }
 
-    memset(&one, 0, sizeof one);
-    one.base = base;
-    one.story = -1;
-    one.tower = -1;
-    one.sight = -1;                /* the base's, until "ai" says otherwise */
-    one.replace = target;
-    one.slot = -1;
-    one.bust = -1;
-    one.mod = mod;
-    one.index = index;
-    one.used = 1;
+    blank(&one, base, target, mod, index);
     /* "slot" asks for an id of its own: which page the grid shows it on
      * and where. Meaningless for a replacement, which has the stock
      * duelist's place. */
@@ -929,43 +1012,7 @@ static void read_one_duelist(const char *mod, const char *mod_directory, const J
         for (field = 0; field < DUELIST_AI_FIELDS; field++)
             if (one.ai_given[field]) one.has_ai = 1;
     }
-    {   /* Its own face, over its base's: "portraits/<id>.png" beside the
-         * manifest, or the path "portrait" names. A PNG of any size: the
-         * middle of it is taken at the portrait's shape and reduced to
-         * the 64 colors the console's slot holds, and the file itself is
-         * kept for the scaled picture to draw at its own size
-         * (duelists.h). One file, both pictures. */
-        const char *art = Json_String(Json_Member(entry, "portrait"), NULL);
-        char path[1024], why[256];
-        int have = 0;
-        if (art && !Paths_Contained(art)) {
-            Mods_Note(mod, "duelists[%d]: portrait %s is not a path inside the mod", index, art);
-        } else if (art) {
-            have = snprintf(path, sizeof path, "%s/%s", mod_directory, art) < (int)sizeof path;
-        } else if (key) {
-            /* Quietly, since most entries have no picture of their own:
-             * only a file that is there is a portrait. */
-            if (snprintf(path, sizeof path, "%s/portraits/%s.png", mod_directory, key) < (int)sizeof path) {
-                FILE *file = fopen(path, "rb");
-                if (file) {
-                    fclose(file);
-                    have = 1;
-                }
-            }
-        }
-        if (have) {
-            unsigned char *record = malloc(PORTRAIT_RECORD);
-            if (!record) Mods_Note(mod, "duelists[%d]: out of memory for its portrait", index);
-            else if (!CardArt_PortraitFromImage(path, record, why, sizeof why)) {
-                Mods_Note(mod, "duelists[%d]: %s", index, why);
-                free(record);
-            } else {
-                one.portrait = record;
-                one.art = malloc(strlen(path) + 1);
-                if (one.art) strcpy(one.art, path);
-            }
-        }
-    }
+    read_portrait(&one, mod_directory, entry, key);
     {   /* Its own large character (busts.h), over its base's campaign one;
          * "replace_bust" puts it in the campaign too, for a disc duelist
          * a "replace" entry takes over. */
@@ -986,6 +1033,7 @@ static void read_one_duelist(const char *mod, const char *mod_directory, const J
     }
     /* An entry without an id of its own is identified by its place, which
      * moves when the list is edited; saves are the reason to give one. */
+    one.keyed = key != NULL;
     if (key) snprintf(one.identity, sizeof one.identity, "%s:%s", mod, key);
     else snprintf(one.identity, sizeof one.identity, "%s:#%d", mod, index);
     if (taken_identity(one.identity)) {
@@ -1116,7 +1164,12 @@ static void read_duelists(const char *mod, const char *mod_directory, const Json
         return;
     }
     for (index = 0, entry = Json_At(list, 0); entry; entry = Json_Next(entry), index++) {
+        const int before = pending_count;
         read_one_duelist(mod, mod_directory, entry, index, NULL);
+        if (pending_count > before && !document) {
+            pending[before].listed = 1;
+            pending[before].face_only = (unsigned char)Duelists_FaceEntry(entry);
+        }
     }
     /* Names and portraits are copied into the list, so the document goes. */
     Json_Free(document);
@@ -1226,6 +1279,13 @@ static void place_pending(void)
     for (i = 0; i < pending_count; i++) {
         Duelist *one = &pending[i];
         if (one->replace < 0) continue;
+        if (!one->face_only) {
+            int load = 0;
+            while (load < Mods_LoadedCount() && strcmp(Mods_Id(Mods_Loaded(load)), one->mod)) load++;
+            whole[one->replace].used = 1;
+            whole[one->replace].load = load;   /* the player's own folder: past every mod */
+            whole[one->replace].index = one->listed ? one->index : INT_MAX;
+        }
         if (replaced[one->replace].used) {
             Mods_Note(one->mod, "duelists[%d]: %s was already replaced; this one has it instead",
                       one->index, Tables_DuelistNames[one->replace]);
@@ -1285,6 +1345,107 @@ static void place_pending(void)
         }
 }
 
+/* A stock duelist named as a build reads "replace", when no mod's duelist is
+ * placed yet: by its number or the disc's name. 0 for none. */
+static int stock_named(const char *text)
+{
+    int id;
+    if (strspn(text, "0123456789") == strlen(text)) return (id = atoi(text)) < DUELISTS_RETAIL_COUNT ? id : 0;
+    for (id = 0; id < DUELISTS_RETAIL_COUNT; id++)
+        if (same_letters(text, Tables_DuelistNames[id])) return id;
+    return 0;
+}
+
+/* The entry of the mods' lists, as they are now, that gives `duelist` its
+ * face: the last one, as in a build. NULL for none, or when an entry with
+ * more than a face stands after it. */
+static const JsonValue *live_face(int duelist, int *mod_out, int *index_out)
+{
+    const JsonValue *found = NULL, *entry;
+    int i, index;
+    for (i = 0; i < Mods_LoadedCount(); i++) {
+        const int mod = Mods_Loaded(i);
+        const JsonValue *list = Mods_Active(mod) ? Json_Member(Mods_LiveManifest(mod), "duelists") : NULL;
+        if (!list || Json_TypeOf(list) != JSON_ARRAY) continue;
+        for (index = 0, entry = Json_At(list, 0); entry; entry = Json_Next(entry), index++) {
+            if (!Duelists_FaceEntry(entry) ||
+                stock_named(Json_String(Json_Member(entry, "replace"), "0")) != duelist)
+                continue;
+            if (whole[duelist].used && (i < whole[duelist].load ||
+                                        (i == whole[duelist].load && index < whole[duelist].index)))
+                continue;
+            found = entry;
+            *mod_out = mod;
+            *index_out = index;
+        }
+    }
+    return found;
+}
+
+int Duelists_PortraitsCheck(char *why, size_t size)
+{
+    int duelist, mod, index;
+    for (duelist = 1; built && duelist < DUELISTS_RETAIL_COUNT; duelist++) {
+        /* What the losing entry said is gone since the build. */
+        if (!whole[duelist].used || !live_face(duelist, &mod, &index) == !replaced[duelist].face_only) continue;
+        snprintf(why, size, "another entry replaces %s too", Tables_DuelistNames[duelist]);
+        return 0;
+    }
+    return 1;
+}
+
+/* The face of a duelist whose entry is read again. */
+static void face_again(Duelist *one, int mod, const JsonValue *entry)
+{
+    if (!read_portrait(one, Mods_Directory(mod), entry, Json_String(Json_Member(entry, "id"), NULL))) return;
+    register_art(one);
+    portraits_again = 1;
+}
+
+void Duelists_PortraitsRefresh(void)
+{
+    int i, at, duelist, mod = 0, index = 0;
+    const JsonValue *entry;
+    if (!built) return;
+    for (duelist = 1; duelist < DUELISTS_RETAIL_COUNT; duelist++) {
+        Duelist *one = &replaced[duelist];
+        entry = live_face(duelist, &mod, &index);
+        if (!entry && !one->face_only) continue;
+        if (!entry) {
+            if (one->portrait) portraits_again = 1;
+            release(one);
+            memset(one, 0, sizeof *one);
+            continue;
+        }
+        if (!one->used) blank(one, duelist, duelist, Mods_Id(mod), index);
+        one->listed = one->face_only = 1;
+        one->mod = Mods_Id(mod);
+        one->index = index;
+        snprintf(one->identity, sizeof one->identity, "%s:#%d", one->mod, index);
+        face_again(one, mod, entry);
+    }
+    for (i = 0; i < Mods_LoadedCount(); i++) {
+        const JsonValue *list;
+        mod = Mods_Loaded(i);
+        list = Mods_Active(mod) ? Json_Member(Mods_LiveManifest(mod), "duelists") : NULL;
+        if (!list || Json_TypeOf(list) != JSON_ARRAY) continue;
+        for (index = 0, entry = Json_At(list, 0); entry; entry = Json_Next(entry), index++) {
+            for (at = 0; at < DUELISTS_RETAIL_COUNT + added_top; at++) {
+                Duelist *one = entry_at(at);
+                if (one && one->listed && !one->face_only && one->index == index && !strcmp(one->mod, Mods_Id(mod)))
+                    face_again(one, mod, entry);
+            }
+        }
+    }
+}
+
+int Duelists_PortraitsAgain(void)
+{
+    const int again = portraits_again;
+    portraits_again = 0;
+    return again;
+}
+
 void Duelists_Clear(void)
 {
     int i;
@@ -1297,6 +1458,8 @@ void Duelists_Clear(void)
     added_top = added_room = 0;
     for (i = 0; i < DUELISTS_RETAIL_COUNT; i++) release(&replaced[i]);
     memset(replaced, 0, sizeof replaced);
+    memset(whole, 0, sizeof whole);
+    portraits_again = 0;
     Busts_Clear();
 }
 

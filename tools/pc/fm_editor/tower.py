@@ -541,6 +541,12 @@ class _Named:
         return self.named(text)
 
 
+def _floors(tower) -> list:
+    """The floors as written; none when "floors" is no list, as the game has it."""
+    floors = tower.get("floors")
+    return floors if isinstance(floors, list) else []
+
+
 def check(tower, duelist_named, card_named, bust_of=None, own=None) -> list:
     """What the game would note of a "tower" (tower_config.c): [(level,
     where, message)]. An error is something it leaves out (a floor, a deck,
@@ -579,7 +585,7 @@ def check(tower, duelist_named, card_named, bust_of=None, own=None) -> list:
             add("warning", "tower.music", "is a song id, 0x000 to 0xFFF; the Free Duel screen's is played")
     unlock = tower.get("unlock")
     if isinstance(unlock, str):
-        if unlock not in ("always", "after_ending"):
+        if unlock.lower() not in ("always", "after_ending"):
             add("error", "tower.unlock", "is \"always\", \"after_ending\" or an object of conditions; "
                                          "the tower stays locked")
     elif isinstance(unlock, dict):
@@ -595,11 +601,11 @@ def check(tower, duelist_named, card_named, bust_of=None, own=None) -> list:
             add("warning", "tower.unlock.beat", f"names no duelist ({unlock['beat']!r}); the tower stays locked")
         if "card" in unlock and not card_named(unlock["card"]):
             add("warning", "tower.unlock.card", f"names no card ({unlock['card']!r}); the tower stays locked")
-    elif unlock is not None:
+    elif "unlock" in tower:  # a null too
         add("error", "tower.unlock", "is \"always\", \"after_ending\" or an object of conditions; the tower stays locked")
-    if tower.get("on_lose") not in (None, "checkpoint", "restart"):
+    if "on_lose" in tower and str(tower["on_lose"]).lower() not in ("checkpoint", "restart"):
         add("warning", "tower.on_lose", "is \"checkpoint\" or \"restart\"; checkpoint it is")
-    if tower.get("on_leave") is not None and str(tower["on_leave"]).lower() not in ON_LEAVE:
+    if "on_leave" in tower and str(tower["on_leave"]).lower() not in ON_LEAVE:
         add("warning", "tower.on_leave", "is \"resume\", \"checkpoint\" or \"restart\"; resume it is")
     drops = tower.get("drops")
     if drops is not None and str(drops).lower() != "player" and \
@@ -616,7 +622,7 @@ def check(tower, duelist_named, card_named, bust_of=None, own=None) -> list:
         _check_story(tower.get(key), f"tower.{key}", duelist_named, add)
     pictures = set()
     stories = [tower.get(key) for key in ("intro", "ending", "lose")]
-    stories += [f.get(key) for f in tower.get("floors") or [] if isinstance(f, dict) for key in ("before", "after")]
+    stories += [f.get(key) for f in _floors(tower) if isinstance(f, dict) for key in ("before", "after")]
     if isinstance(tower.get("scene"), str) and _is_png(tower["scene"]):
         pictures.add(("scene", tower["scene"]))
     for story in stories:
@@ -795,7 +801,7 @@ def bust_casts(tower, is_duelist) -> list:
     if not isinstance(tower, dict):
         return []
     stories = [(tower.get(key), None) for key in ("intro", "ending", "lose")]
-    for floor in tower.get("floors") or []:
+    for floor in _floors(tower):
         if isinstance(floor, dict):
             stories += [(floor.get("before"), floor.get("duelist")), (floor.get("after"), floor.get("duelist"))]
     out = []

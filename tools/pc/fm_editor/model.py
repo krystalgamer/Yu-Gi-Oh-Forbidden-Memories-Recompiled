@@ -124,6 +124,8 @@ class AddedCard:
     drops: bool = True
     opponents: bool = False
     extra: dict = field(default_factory=dict)
+    # A variant of a card the mod itself adds: that card. `base` stays the disc's card it all comes from.
+    of: int = 0
 
 
 @dataclass
@@ -203,7 +205,8 @@ class Project:
         # The active card-type registry.  Retail names remain available to
         # readers as aliases; type_names holds the spelling a manifest writes.
         self.type_names = list(TYPE_NAMES) + [None] * (TYPE_LIMIT - len(TYPE_NAMES))
-        self.kept = {"fusions": [], "equips": [], "rituals": []}   # rules naming cards it cannot place
+        # rules naming cards it cannot place, and variants of another mod's card
+        self.kept = {"fusions": [], "equips": [], "rituals": [], "cards": []}
         self.kept_pools = {}            # (duelist or "all", pool) -> {name: weight} it cannot place
         self.fixed = {}                 # key as written -> fixed_decks.FixedDeck ("fixed": true), in order
         self.starter = []               # StarterDeck: the decks a new game may be dealt
@@ -387,6 +390,9 @@ class Project:
         """Take an added card out, and every rule that names it."""
         if cid not in self.added:
             raise ValueError("only a card the mod adds can be removed")
+        # Its variants go with it: a variant of a card that is not there is a card nothing gives.
+        for other in [c for c, added in self.added.items() if added.of == cid]:
+            self.remove_card(other)
         table = self.other.get("passwords")
         if isinstance(table, dict):
             for key in list(table):
@@ -447,8 +453,9 @@ class Project:
         mod has it; its notes stay, as they are the modder's."""
         self.equip_bonus.pop(cid, None)
         if cid in self.added:
-            self.cards[cid] = self.cards[self.added[cid].base].copy(id=cid)
-            self.added[cid].extra.pop("tags", None)     # its base's again
+            added = self.added[cid]
+            self.cards[cid] = self.cards[added.of or added.base].copy(id=cid)
+            added.extra.pop("tags", None)     # its base's again
             self.passwords.pop(cid, None)
             if self.starchip_rule(cid, own_only=True) is not None:
                 self.set_starchips(cid, None)
@@ -914,3 +921,10 @@ class Project:
 
     def clone(self) -> "Project":
         return copy.deepcopy(self)
+
+
+def replaced(project, name):
+    """A picture of the mod (frames/..., ui/...) that was replaced or taken out: it is deleted from the
+    folder when the mod is saved, if the manifest names it no more (manifest.save_mod)."""
+    if isinstance(name, str) and name.startswith(("frames/", "ui/")):
+        project.__dict__.setdefault("replaced_files", set()).add(name)

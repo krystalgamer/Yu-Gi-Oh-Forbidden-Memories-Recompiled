@@ -167,6 +167,12 @@ int Tower_StartingLifePoints(int side, int usual)
     return floor->life_points[side];
 }
 
+int Tower_FloorLifePoints(const TowerFloor *floor, int side, int picked, int usual)
+{
+    if (picked) return picked;
+    return floor->life_points[side] ? floor->life_points[side] : usual;
+}
+
 int Tower_OpponentDeck(unsigned short cards[TOWER_DECK])
 {
     const TowerFloor *floor = fought();

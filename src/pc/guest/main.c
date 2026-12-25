@@ -20,6 +20,7 @@
 #include "pc/platform/update_check.h"
 #include "pc/cards/cards.h"
 #include "pc/text/entry_layout.h"
+#include "pc/mods/lua_view.h"
 #include "pc/text/language.h"
 #include "pc/text/text.h"
 #include <stdio.h>
@@ -324,6 +325,7 @@ int main(int argc, char **argv)
     Loading_Step("Text and fonts", 0, 0);
     Text_Build();   /* the mods' translations and fonts, which the cards' names may use */
     Cards_Build();
+    MemoriesLuaView_Install(); /* the scripts may read them now */
     /* A mod that went off in place left what it added (its cards): a recording from boot of this start
      * could not be played back, so it is not made. */
     if (Mods_RefusedInPlace()) Recorder_ModsRefusedInPlace();

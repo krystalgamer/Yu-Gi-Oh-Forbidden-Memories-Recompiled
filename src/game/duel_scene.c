@@ -3308,6 +3308,9 @@ void DuelScene_UpdateStartup(void)
     case 5:
         Duel_ClearHandSlots();
         gDuel_bPendingDrawCount = HAND_SIZE;
+#ifdef MEMORIES_PC
+        Mods_TurnBegan(gDuel_bActiveSide); /* the first turn, whose hand is dealt here */
+#endif
         gDuel_wSceneStateFlags = 3;
         gDuel_abSelectionSides[gDuel_bActiveSide].records->hand = gDuelHand_aSlots;
         break;
@@ -3341,6 +3344,9 @@ void DuelScene_UpdateDrawPhase(void) {
 
     if ((gDuel_wSceneStateFlags & DUEL_SCENE_FLAG_INITIALIZED) == 0) {
         gDuel_wSceneStateFlags |= DUEL_SCENE_FLAG_INITIALIZED;
+#ifdef MEMORIES_PC
+        Mods_TurnBegan(gDuel_bActiveSide); /* every turn after the first (DuelScene_UpdateStartup) */
+#endif
         gDuel_pLifePointsPanel->field_40.clut.x =
             (gDuel_bActiveSide << 4) | DUEL_PHASE_FIELD_40_BASE;
         Duel_ClearHandSlots();

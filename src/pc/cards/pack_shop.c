@@ -192,6 +192,14 @@ static int on_screen(void)
     return PackShop_Available() && (gMain_bActiveModeState & 0x1F) == PASSWORD_MODE;
 }
 
+const char *PackShop_OnScreen(void)
+{
+    const Pack *pack;
+    if (!on_screen() || !s.open) return NULL;
+    pack = Packs_At(s.pack);
+    return pack ? pack->identity : NULL;
+}
+
 static u32 running_code(void)
 {
     u32 code;
@@ -313,6 +321,7 @@ static int support_card(void)
 static unsigned char *name_codes[PACKS_MAX], *description_codes[PACKS_MAX], *shop_codes[PACK_SHOPS_MAX];
 static unsigned char *art_records[PACKS_MAX], *plates[PACKS_MAX];
 static int art_built;
+static int list_again; /* the packs changed under the list (PackShop_Refresh) */
 
 /* UTF-8 into the game's codes: glyph 0 is the space; a letter the game and
  * the mods' fonts lack is left out. Ends in FF. */
@@ -567,6 +576,21 @@ static void build_art(void)
             else free(plate);
         }
     }
+}
+
+/* The packs are others now: what is made of each by its place, its texts in the game's codes and its pictures, is made
+ * again when it is shown. The old ones stay in memory: the screen, or a card being read, may use them still
+ * (Cards_OverrideArt). */
+static void forget_made(void)
+{
+    memset(name_codes, 0, sizeof(name_codes));
+    memset(description_codes, 0, sizeof(description_codes));
+    memset(shop_codes, 0, sizeof(shop_codes));
+    memset(pictures, 0, sizeof(pictures));
+    memset(art_records, 0, sizeof(art_records));
+    memset(plates, 0, sizeof(plates));
+    art_built = 0;
+    picture_rearm = picture_resident = -1;
 }
 
 /* --- composing the game's text --------------------------------------------------- */
@@ -1773,6 +1797,15 @@ static void update_list(void)
 {
     const u16 pressed = gInput_awPadPressed[0], repeat = gInput_awPadRepeat[0];
     if (card_busy()) return;
+    if (list_again) {
+        list_again = 0;
+        /* On the pack that was shown if the shop still has it, else the first there is; with none, out of the packs. */
+        if (!list_open()) {
+            if (rules()->password == PACK_SHOP_PACKS_ONLY) quit_screen();
+            else leave_to_digits();
+        }
+        return;
+    }
     if (repeat & PAD_DIRECTION_HORIZONTAL_MASK) {
         int next = next_listed(s.shop, s.pack, (repeat & PAD_DIRECTION_RIGHT) ? 1 : -1);
         if (next >= 0 && next != s.pack) {
@@ -2175,6 +2208,51 @@ static void foreign_state(MemoriesState *state)
         free(read);
     }
     Packs_SetForeignLines(NULL, 0);
+}
+
+int PackShop_CanRefresh(char *why, size_t size)
+{
+    if (!s.open || (gPassword_wShopState & 0x1F) == STATE_LIST) return 1;
+    snprintf(why, size, "a pack is being opened");
+    return 0;
+}
+
+/* The player's progress is by the packs' places in the list, and the list is another one after this: it goes through the
+ * file's form (Packs_WriteProgress), which is by their identities and keeps the lines of a pack that is gone. The file is
+ * whole before anything changes, and is read back by the same handle. */
+void PackShop_Refresh(void)
+{
+    char pack[PACK_IDENTITY_MAX] = "", shop[PACK_KEY_MAX] = "", path[1024];
+    FILE *file = NULL;
+    int i;
+    if (Paths_UserDir() && snprintf(path, sizeof(path), "%s/packs-refresh.tmp", Paths_UserDir()) < (int)sizeof(path))
+        file = fopen(path, "w+");
+    if (file) Packs_WriteProgress(file, &s.progress);
+    if (!file || fflush(file) || ferror(file)) {
+        fprintf(stderr, "memories-pc: the card packs stay as they were until the next start: no room to keep the "
+                        "player's progress meanwhile\n");
+        if (file) {
+            fclose(file);
+            remove(path);
+        }
+        return;
+    }
+    if (s.open && Packs_At(s.pack)) snprintf(pack, sizeof(pack), "%s", Packs_At(s.pack)->identity);
+    if (s.open && s.shop >= 0 && s.shop < rules()->shop_count) snprintf(shop, sizeof(shop), "%s", rules()->shops[s.shop].id);
+    Packs_Refresh();
+    Mods_SetPackSignature(Packs_Signature());
+    rewind(file);
+    Packs_ReadProgress(file, &s.progress);
+    fclose(file);
+    remove(path);
+    forget_made();
+    if (!s.open) return;
+    s.shop = s.pack = 0;
+    for (i = 0; i < rules()->shop_count; i++)
+        if (!strcmp(rules()->shops[i].id, shop)) s.shop = i;
+    for (i = 0; i < Packs_Count(); i++)
+        if (!strcmp(Packs_At(i)->identity, pack)) s.pack = i;
+    list_again = 1; /* shown by the game itself, in its next frame */
 }
 
 void PackShop_State(MemoriesState *state)

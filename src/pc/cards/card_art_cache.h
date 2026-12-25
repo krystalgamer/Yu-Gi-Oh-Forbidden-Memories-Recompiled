@@ -17,6 +17,8 @@
  * card the game reads takes the oldest file's place. After a write that fails the thread
  * stops for the run; records are still made when the game reads them. */
 
+#include <stdint.h>
+
 #define ART_CACHE_PICTURE 1
 #define ART_CACHE_THUMBNAIL 2
 
@@ -24,9 +26,15 @@
  * entries name it. A handle, or 0 for no room. `mod`, which outlives this, and
  * `index` name the entry in a note if a PNG proves bad when it is read. `see_through`
  * is the entry's "art_transparent": the record is made with art.h's SeeThrough calls,
- * and is another record (another file) than the same PNGs' without. Before
- * ArtCache_Start only. */
+ * and is another record (another file) than the same PNGs' without. After
+ * ArtCache_Start (the in-game editor's Save) there is room for 1024 more, from the
+ * game's thread only. A PNG painted over at its path is another one. */
 int ArtCache_Add(const char *mod, int index, const char *art, const char *thumbnail, int see_through);
+/* The handle of the entry with these PNGs as they are now, 0 when there is none. */
+int ArtCache_Find(const char *art, const char *thumbnail, int see_through);
+/* What tells a file from another, or from itself before it was written again: its path,
+ * size and times. 0 when it is not there. */
+uint64_t ArtCache_FileKey(const char *path);
 /* The record, whole, until the next call on this thread; NULL if none of it could be
  * made. *parts says which of it is real, and is -1 when that is not known yet: in an
  * interrupt (ArtCache_Start) a record not in memory is not looked for. From the game's

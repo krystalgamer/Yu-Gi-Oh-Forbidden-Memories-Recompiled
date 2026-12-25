@@ -794,6 +794,11 @@
 ** without modifying the main part of the file.
 */
 
+/* The port's: the same script does the same in every run, as a replay needs. Lua draws both of these from the clock and
+ * from addresses: the first gives the order pairs() goes through text keys, the second how table.sort leaves equals. */
+#define luai_makeseed(L)	((void)(L), 0x59464DU)
+#define l_randomizePivot()	0U
+
 
 
 

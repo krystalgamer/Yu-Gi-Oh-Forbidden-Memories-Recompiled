@@ -57,7 +57,16 @@ void Memories_SetDrawStats(unsigned words, unsigned us)
     frame_stats.draw_us = us;
 }
 
+static int in_tick;
+int Memories_InTick(void) { return in_tick; }
+static void tick(uint64_t game_now, uint64_t real_now);
 static void run_tick(uint64_t game_now, uint64_t real_now)
+{
+    in_tick++;
+    tick(game_now, real_now);
+    in_tick--;
+}
+static void tick(uint64_t game_now, uint64_t real_now)
 {
     int budget = 8; /* after a stall, catch up a little and drop the rest */
     Memories_DiscService(game_now);

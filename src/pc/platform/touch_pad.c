@@ -28,7 +28,7 @@ static const uint16_t bits_of[TOUCH_BUTTONS] = {
     [TOUCH_L2] = 0x0100, [TOUCH_R2] = 0x0200, [TOUCH_L1] = 0x0400, [TOUCH_R1] = 0x0800,
     [TOUCH_SELECT] = 0x0001, [TOUCH_START] = 0x0008};
 
-static int mode, style, touched, blocked, width, height, top;
+static int mode, style, touched, blocked, card_button, width, height, top;
 static float density; /* window pixels per dp, 0 unknown (TouchPad_SetDensity) */
 static int rects[TOUCH_BUTTONS][4]; /* all 0: not in this style */
 /* A button's width, and how far from their middles the D-pad and the face
@@ -36,7 +36,7 @@ static int rects[TOUCH_BUTTONS][4]; /* all 0: not in this style */
 static int unit, reach, dpad_x, dpad_y, face_x, face_y, dpad_size, face_size;
 static Finger fingers[FINGERS];
 static uint16_t held, tapped, presses;
-/* MENU, STATES and SPEED (TOUCH_MENU on): held now, and taps not yet taken. */
+/* MENU, STATES, SPEED and CARD (TOUCH_MENU on): held now, and taps not yet taken. */
 #define TOP_ROW(button) ((button) >= TOUCH_MENU)
 static int row_down[TOUCH_BUTTONS], row_taps[TOUCH_BUTTONS];
 
@@ -133,8 +133,9 @@ static int button_size(void)
 
 /* Game: the D-pad and the face buttons sit in the middle of the left and
  * right sides (where the 4:3 picture leaves black bars on a phone), the
- * shoulders above them, SELECT and START below; MENU under L2/L1, the
- * D-pad's reach (two buttons from its middle) starting below MENU's. */
+ * shoulders above them, SELECT and START below; MENU under L2/L1, and CARD
+ * (the EDIT word) right of MENU on its row when SetCardButton asks for it;
+ * the D-pad's reach (two buttons from its middle) starting below MENU's. */
 static void lay_out_game(int s)
 {
     int m = s * 35 / 100, bottom, menu_y;
@@ -146,6 +147,8 @@ static void lay_out_game(int s)
     menu_y = top + m / 2 + s + m / 2;
     if (dpad_y - 2 * s < menu_y + s) dpad_y = face_y = menu_y + 3 * s;
     place(TOUCH_MENU, m, menu_y + s / 4, s * 4 / 3, s / 2);
+    if (card_button)
+        place(TOUCH_CARD, m + s * 5 / 3, menu_y + s / 4, s * 4 / 3, s / 2);
     place(TOUCH_UP, dpad_x - s / 2, dpad_y - s * 3 / 2, s, s);
     place(TOUCH_DOWN, dpad_x - s / 2, dpad_y + s / 2, s, s);
     place(TOUCH_LEFT, dpad_x - s * 3 / 2, dpad_y - s / 2, s, s);
@@ -169,8 +172,10 @@ static void lay_out_game(int s)
  * and the face buttons in the bottom right, each a ring 3.2 buttons across
  * (which is all it takes a touch in) with its buttons a button from its
  * middle; MENU, STATES and SPEED in a row in the middle of the top edge,
- * about half a button tall. The buttons are never so big that the columns
- * reach the rings below them (6.4 buttons tall in all). */
+ * about half a button tall; and CARD (the EDIT word) with them, last, when
+ * SetCardButton asks for it and the four fit between the columns, else on
+ * a line of its own below the row. The buttons are never so big that the
+ * columns reach the rings below them (6.4 buttons tall in all). */
 #define COLUMN_W(s) ((s) * 8 / 5)
 #define TALL_H(s) ((s) * 4 / 5)
 #define SHORT_H(s) ((s) * 5 / 8)
@@ -179,7 +184,7 @@ static void lay_out_game(int s)
 #define ROW_H(s) ((s) * 11 / 20)
 static void lay_out_simple(int s)
 {
-    int m, y, row_x, row_w[3], i;
+    int m, y, row_x, row_w[3], i, card_w, four;
     if (s * 64 / 10 > height - top) s = (height - top) * 10 / 64;
     if (s < 1) s = 1;
     m = s * 35 / 100;
@@ -205,13 +210,27 @@ static void lay_out_simple(int s)
     place(TOUCH_CROSS, face_x - s / 2, face_y + s / 2, s, s);
     place(TOUCH_SQUARE, face_x - s * 3 / 2, face_y - s / 2, s, s);
     place(TOUCH_CIRCLE, face_x + s / 2, face_y - s / 2, s, s);
-    /* MENU and STATES hold an icon, SPEED an icon and "x4". */
+    /* MENU and STATES hold an icon, SPEED an icon and "x4"; CARD a word. */
     row_w[0] = row_w[1] = s * 19 / 20;
     row_w[2] = s * 6 / 5;
-    row_x = width / 2 - (row_w[0] + row_w[1] + row_w[2] + 2 * (s / 10)) / 2;
-    for (i = 0; i < 3; i++) {
-        place((TouchButton)(TOUCH_MENU + i), row_x, top, row_w[i], ROW_H(s));
-        row_x += row_w[i] + s / 10;
+    card_w = s * 19 / 20;
+    four = row_w[0] + row_w[1] + row_w[2] + card_w + 3 * (s / 10);
+    if (card_button && width / 2 + four / 2 <= width - m - COLUMN_W(s) - s / 5) {
+        /* The four fit between the columns: one row, CARD last. */
+        row_x = width / 2 - four / 2;
+        for (i = 0; i < 3; i++) {
+            place((TouchButton)(TOUCH_MENU + i), row_x, top, row_w[i], ROW_H(s));
+            row_x += row_w[i] + s / 10;
+        }
+        place(TOUCH_CARD, row_x, top, card_w, ROW_H(s));
+    } else {
+        row_x = width / 2 - (row_w[0] + row_w[1] + row_w[2] + 2 * (s / 10)) / 2;
+        for (i = 0; i < 3; i++) {
+            place((TouchButton)(TOUCH_MENU + i), row_x, top, row_w[i], ROW_H(s));
+            row_x += row_w[i] + s / 10;
+        }
+        if (card_button) /* too narrow for the four: CARD centred below the row */
+            place(TOUCH_CARD, width / 2 - card_w / 2, top + ROW_H(s) + s / 2, card_w, ROW_H(s));
     }
 }
 
@@ -543,6 +562,19 @@ int TouchPad_Block(int wanted)
     return was != TouchPad_Shown();
 }
 
+/* Whether the EDIT button shows (Game > Edit a card by clicking it). 1 when
+ * what is shown changed. */
+int TouchPad_SetCardButton(int wanted)
+{
+    wanted = !!wanted;
+    if (wanted == card_button) return 0;
+    card_button = wanted;
+    release_all();
+    row_taps[TOUCH_CARD] = 0;
+    lay_out();
+    return TouchPad_Shown();
+}
+
 static int take(TouchButton button)
 {
     int taps = row_taps[button];
@@ -553,6 +585,7 @@ static int take(TouchButton button)
 int TouchPad_TakeMenu(void) { return take(TOUCH_MENU); }
 int TouchPad_TakeStates(void) { return take(TOUCH_STATES); }
 int TouchPad_TakeSpeed(void) { return take(TOUCH_SPEED); }
+int TouchPad_TakeCard(void) { return take(TOUCH_CARD); }
 
 /* The inner edges of the D-pad's and the face buttons' reach and of the
  * buttons at the sides; Simple's top row, in the middle, is left to
@@ -578,10 +611,16 @@ int TouchPad_FreeSpan(int *left, int *right)
 
 int TouchPad_TopRowBottom(void)
 {
-    int grow = unit * 15 / 100, h = rects[TOUCH_MENU][3];
+    int grow = unit * 15 / 100, h = rects[TOUCH_MENU][3], bottom;
     if (!TouchPad_Shown() || style != TOUCH_STYLE_SIMPLE) return 0;
     if (laid_by_player() && rects[TOUCH_MENU][1] > top + (height - top) / 4) return 0; /* the player took it off the top */
-    return rects[TOUCH_MENU][1] + h + (h < unit ? (unit - h) / 2 : 0) + grow; /* in_button's reach */
+    bottom = rects[TOUCH_MENU][1] + h + (h < unit ? (unit - h) / 2 : 0) + grow; /* in_button's reach */
+    /* CARD on a line below the row reaches further down. */
+    if (rects[TOUCH_CARD][2] && rects[TOUCH_CARD][1] > rects[TOUCH_MENU][1]) {
+        int ch = rects[TOUCH_CARD][3], card = rects[TOUCH_CARD][1] + ch + (ch < unit ? (unit - ch) / 2 : 0) + grow;
+        if (card > bottom) bottom = card;
+    }
+    return bottom;
 }
 
 int TouchPad_OtherInput(void)

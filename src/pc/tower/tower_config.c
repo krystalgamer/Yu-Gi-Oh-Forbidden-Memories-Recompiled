@@ -18,6 +18,10 @@
 #include <stdlib.h>
 #include <string.h>
 
+/* Set while an editor's Save has the towers read again: a start wrote those notes already. */
+static int quiet;
+#define Mods_Note(...) (quiet ? (void)0 : (Mods_Note)(__VA_ARGS__))
+
 static TowerConfig config;
 static int defined;
 static const char *reading_directory;   /* the mod's folder while its tower is read */
@@ -818,6 +822,7 @@ static int read_floor(const char *mod, int index, const JsonValue *value, TowerF
     char where[64], at[96];
     const JsonValue *part;
     memset(floor, 0, sizeof(*floor));
+    floor->index = index;
     snprintf(where, sizeof(where), "tower floors[%d]", index);
     if (Json_TypeOf(value) != JSON_OBJECT) {
         Mods_Note(mod, "%s: a floor is an object ({\"duelist\": \"Seto\", ...}); left out", where);
@@ -1026,6 +1031,9 @@ void Tower_Read(const char *mod, const char *directory, const JsonValue *manifes
     defined = 1;
 }
 
+static unsigned files_hash(void);
+static unsigned read_hash; /* files_hash when the running tower was read */
+
 void Tower_Build(void)
 {
     int i;
@@ -1035,6 +1043,85 @@ void Tower_Build(void)
         if (Mods_Active(mod)) Tower_Read(Mods_Id(mod), Mods_Directory(mod), Mods_Manifest(mod));
     }
     if (defined) Tower_MakeArt(&config);
+    read_hash = files_hash();
+}
+
+/* The active mods' towers as their files say now, read as a start reads them but for the pictures, which are not made:
+ * into `now`, and whether there is one. The running tower stays as it is. */
+static int read_now(TowerConfig *now)
+{
+    static TowerConfig running;
+    const int had = defined;
+    int i, found;
+    running = config;
+    memset(&config, 0, sizeof(config));
+    defined = 0;
+    quiet = 1;
+    for (i = 0; i < Mods_LoadedCount(); i++) {
+        int mod = Mods_Loaded(i);
+        if (Mods_Active(mod)) Tower_Read(Mods_Id(mod), Mods_Directory(mod), Mods_LiveManifest(mod));
+    }
+    quiet = 0;
+    *now = config;
+    found = defined;
+    config = running;
+    defined = had;
+    return found;
+}
+
+/* Why the running game cannot take the tower `now`, or NULL when it can. */
+static const char *not_now(const TowerConfig *now, int found)
+{
+    int i;
+    if (found != defined) return "a tower comes or goes with the title's menu";
+    if (!found) return NULL;
+    /* The climb a save has is of this mod and this name (Tower_Identity). */
+    if (strcmp(now->mod, config.mod) || strcmp(now->name, config.name)) return "the tower has another name";
+    if (strcmp(now->label, config.label)) return "the tower's button has another label";
+    for (i = 0; i < now->art_count && i < config.art_count; i++)
+        if (now->arts[i].kind != config.arts[i].kind || strcmp(now->arts[i].path, config.arts[i].path)) break;
+    if (i < now->art_count || i < config.art_count) return "the tower has other pictures";
+    return NULL;
+}
+
+/* Of what the mods' files say of their towers now. */
+static unsigned files_hash(void)
+{
+    unsigned hash = 2166136261u;
+    int i;
+    for (i = 0; i < Mods_LoadedCount(); i++) {
+        const JsonValue *tower = Mods_Active(Mods_Loaded(i)) ? Json_Member(Mods_LiveManifest(Mods_Loaded(i)), "tower") : NULL;
+        hash = (hash ^ (tower ? Json_Hash(2166136261u, tower) : 0)) * 16777619u;
+    }
+    return hash;
+}
+
+int Tower_Changed(void) { return files_hash() != read_hash; }
+
+int Tower_RefreshCheck(char *why, size_t size)
+{
+    static TowerConfig now;
+    const char *reason = not_now(&now, read_now(&now));
+    free_tower_lines(&now);
+    if (reason) snprintf(why, size, "%s", reason);
+    return !reason;
+}
+
+void Tower_Refresh(void)
+{
+    static TowerConfig now;
+    const int found = read_now(&now);
+    int i;
+    if (!found || not_now(&now, found)) {
+        free_tower_lines(&now);
+        return;
+    }
+    /* The pictures the start made go over: they are the same files. */
+    for (i = 0; i < now.art_count; i++) now.arts[i] = config.arts[i];
+    config.art_count = 0;
+    free_tower_lines(&config);
+    config = now;
+    read_hash = files_hash();
 }
 
 /* --- progress ---------------------------------------------------------------- */

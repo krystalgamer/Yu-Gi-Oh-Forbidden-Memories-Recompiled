@@ -16,13 +16,18 @@
 #include <stdio.h>
 #include <string.h>
 
+/* 5898 is where the game's equip table has on the American disc, WA_MRG.MRG
+ * offset 0xB85000 (0xB63000 + 0x22000). A wrong number here passed every test,
+ * for they make their own disc from the same name. */
+_Static_assert(DISC_EQUIP_SECTOR == 5898, "the equip table's sector on the American disc");
+
 /* WA_MRG is a file from FAKE_LBA on; the equip block of terrain 0 starts at
  * DISC_EQUIP_SECTOR of it. */
 #define FAKE_LBA 1000
 static unsigned char block[DISC_EQUIP_SECTORS * 2048];
 static int disc_ok = 1, reads;
 
-int Memories_DiscFileInfo(const char *path, int *lba, unsigned *size)
+int Memories_DiscOriginalFileInfo(const char *path, int *lba, unsigned *size)
 {
     assert(strcmp(path, DISC_EQUIP_WA_PATH) == 0);
     if (!disc_ok) return -1;
@@ -31,7 +36,7 @@ int Memories_DiscFileInfo(const char *path, int *lba, unsigned *size)
     return 0;
 }
 
-int Memories_DiscReadSectors(int lba, int sectors, void *out)
+int Memories_DiscReadOriginal(int lba, int sectors, void *out)
 {
     assert(lba == FAKE_LBA + DISC_EQUIP_SECTOR && sectors == DISC_EQUIP_SECTORS);
     memcpy(out, block, sizeof(block));

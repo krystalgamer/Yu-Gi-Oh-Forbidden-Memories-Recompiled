@@ -11,6 +11,11 @@
 #include <stdlib.h>
 #include <string.h>
 
+static int mute_notes;
+#define UI_NOTE(...) do { if (!mute_notes) Mods_Note(__VA_ARGS__); } while (0)
+
+void UiConfig_MuteNotes(int mute) { mute_notes = mute; }
+
 const char *const UiConfig_ElementNames[UI_ELEMENTS] = {"lp_opponent", "lp_player",   "field",
                                                          "card_bar",    "hand_cursor", "field_cursor"};
 const char *const UiConfig_PartNames[UI_PARTS] = {"name", "atk", "def", "type", "stars", "kind"};
@@ -108,7 +113,7 @@ static void color_member(const char *mod, const char *name, const JsonValue *obj
     long color;
     if (!value) return;
     color = read_color(value);
-    if (color < 0) Mods_Note(mod, "ui: duel %s \"%s\" is a color, \"#RRGGBB\"", name, key);
+    if (color < 0) UI_NOTE(mod, "ui: duel %s \"%s\" is a color, \"#RRGGBB\"", name, key);
     else *out = (uint32_t)color;
 }
 
@@ -121,7 +126,7 @@ static void int_member(const char *mod, const char *name, const JsonValue *objec
     if (!value) return;
     number = Json_Number(value, (long)low - 1);
     if (Json_TypeOf(value) != JSON_NUMBER || number < low || number > high) {
-        Mods_Note(mod, "ui: duel %s \"%s\" is a whole number from %d to %d", name, key, low, high);
+        UI_NOTE(mod, "ui: duel %s \"%s\" is a whole number from %d to %d", name, key, low, high);
         return;
     }
     *out = (int)number;
@@ -176,7 +181,7 @@ static void fit(const char *mod, int which)
     if (!slide_reach[which]) return;
     most = UiConfig_ScaleMax(which, picture, image->width, image->height);
     if (element->scale > most) {
-        Mods_Note(mod, "ui: duel %s at %d%% would not leave the screen with the game's; drawn at %d%%",
+        UI_NOTE(mod, "ui: duel %s at %d%% would not leave the screen with the game's; drawn at %d%%",
                   UiConfig_ElementNames[which], element->scale, most);
         element->scale = most;
     }
@@ -188,7 +193,7 @@ static void fit(const char *mod, int which)
     /* As tall as before for its new width. */
     if (image->height && !(image->height = image->height * fitted / width)) image->height = 1;
     image->width = fitted;
-    Mods_Note(mod, "ui: duel %s \"image\" is too wide to leave the screen with the game's; drawn %d wide",
+    UI_NOTE(mod, "ui: duel %s \"image\" is too wide to leave the screen with the game's; drawn %d wide",
               UiConfig_ElementNames[which], image->width);
 }
 
@@ -204,7 +209,7 @@ static void read_part(const char *mod, int which, const JsonValue *object)
     int x0, x1, y0, y1;
     snprintf(name, sizeof(name), "card_bar %s", UiConfig_PartNames[which]);
     if (Json_TypeOf(object) != JSON_OBJECT) {
-        Mods_Note(mod, "ui: duel %s is an object ({\"x\": -180, \"tint\": \"#FFE040\"})", name);
+        UI_NOTE(mod, "ui: duel %s is an object ({\"x\": -180, \"tint\": \"#FFE040\"})", name);
         return;
     }
     part->set = 1;
@@ -216,9 +221,9 @@ static void read_part(const char *mod, int which, const JsonValue *object)
         for (k = 0; k < sizeof(known) / sizeof(known[0]); k++) {
             if (!strcmp(key, known[k])) break;
         }
-        if (k == sizeof(known) / sizeof(known[0])) Mods_Note(mod, "ui: unknown key \"%s\" in duel %s", key, name);
+        if (k == sizeof(known) / sizeof(known[0])) UI_NOTE(mod, "ui: unknown key \"%s\" in duel %s", key, name);
         else if (!strcmp(key, "spacing") && which != UI_PART_NAME)
-            Mods_Note(mod, "ui: duel %s has no \"spacing\" (the name's letters have)", name);
+            UI_NOTE(mod, "ui: duel %s has no \"spacing\" (the name's letters have)", name);
     }
     if (which == UI_PART_NAME)
         int_member(mod, name, object, "spacing", UI_SPACING_MIN, UI_SPACING_MAX, &part->spacing);
@@ -230,7 +235,7 @@ static void read_part(const char *mod, int which, const JsonValue *object)
     if (part->x < x0 || part->x > x1 || part->y < y0 || part->y > y1) {
         part->x = part->x < x0 ? x0 : part->x > x1 ? x1 : part->x;
         part->y = part->y < y0 ? y0 : part->y > y1 ? y1 : part->y;
-        Mods_Note(mod, "ui: duel %s would leave the bar; moved by %d, %d instead", name, part->x, part->y);
+        UI_NOTE(mod, "ui: duel %s would leave the bar; moved by %d, %d instead", name, part->x, part->y);
     }
 }
 
@@ -251,7 +256,7 @@ static void read_element(const char *mod, const char *directory, int which, cons
     const char *name = UiConfig_ElementNames[which];
     const JsonValue *value, *member;
     if (Json_TypeOf(part) != JSON_OBJECT) {
-        Mods_Note(mod, "ui: duel \"%s\" is an object ({\"x\": -40, \"tint\": \"#80C0FF\"})", name);
+        UI_NOTE(mod, "ui: duel \"%s\" is an object ({\"x\": -40, \"tint\": \"#80C0FF\"})", name);
         return;
     }
     element->set = 1;
@@ -266,15 +271,15 @@ static void read_element(const char *mod, const char *directory, int which, cons
         if (k == sizeof(known) / sizeof(known[0]) && which == UI_CARD_BAR && part_named(key) >= 0) {
             read_part(mod, part_named(key), member);
         } else if (k == sizeof(known) / sizeof(known[0])) {
-            Mods_Note(mod, "ui: unknown key \"%s\" in duel %s", key, name);
+            UI_NOTE(mod, "ui: unknown key \"%s\" in duel %s", key, name);
         } else if (!takes[which] && (!strcmp(key, "x") || !strcmp(key, "y") || !strcmp(key, "scale"))) {
-            Mods_Note(mod, "ui: duel %s stays where the game has it (the hand's cards slide with it); \"%s\" is left "
+            UI_NOTE(mod, "ui: duel %s stays where the game has it (the hand's cards slide with it); \"%s\" is left "
                            "out (its \"name\", \"atk\", \"def\", \"type\", \"stars\" and \"kind\" move)", name, key);
         } else if (!(takes[which] & TAKES_X) && !strcmp(key, "x")) {
-            Mods_Note(mod, "ui: duel %s is slid off the screen sideways by the game, so it keeps its place across; "
+            UI_NOTE(mod, "ui: duel %s is slid off the screen sideways by the game, so it keeps its place across; "
                            "\"x\" is left out (\"y\" moves it)", name);
         } else if (!(takes[which] & TAKES_LABEL) && (!strcmp(key, "label") || !strcmp(key, "digits"))) {
-            Mods_Note(mod, "ui: duel %s has no \"%s\"", name, key);
+            UI_NOTE(mod, "ui: duel %s has no \"%s\"", name, key);
         }
     }
     if (takes[which] & TAKES_X) int_member(mod, name, part, "x", -400, 400, &element->x);
@@ -289,7 +294,7 @@ static void read_element(const char *mod, const char *directory, int which, cons
             element->image.file[0] = 0;   /* "" or null: the game's own again */
         } else if (!Paths_Contained(file) || snprintf(element->image.file, sizeof(element->image.file), "%s/%s",
                                                       directory, file) >= (int)sizeof(element->image.file)) {
-            Mods_Note(mod, "ui: duel %s \"image\": %s is outside the mod", name, file);
+            UI_NOTE(mod, "ui: duel %s \"image\": %s is outside the mod", name, file);
             element->image.file[0] = 0;
         }
     }
@@ -299,9 +304,9 @@ static void read_element(const char *mod, const char *directory, int which, cons
         color_member(mod, name, part, "digits", &element->digits);
         if ((value = Json_Member(part, "label"))) {
             const char *label = Json_String(value, NULL);
-            if (!label) Mods_Note(mod, "ui: duel %s \"label\" is text", name);
+            if (!label) UI_NOTE(mod, "ui: duel %s \"label\" is text", name);
             else if (strlen(label) >= sizeof(element->label))
-                Mods_Note(mod, "ui: duel %s \"label\" is longer than %d letters", name, UI_LABEL - 1);
+                UI_NOTE(mod, "ui: duel %s \"label\" is longer than %d letters", name, UI_LABEL - 1);
             snprintf(element->label, sizeof(element->label), "%s", label ? label : "");
         }
     }
@@ -313,15 +318,15 @@ void UiConfig_Read(const char *mod, const char *directory, const JsonValue *mani
     const JsonValue *ui = Json_Member(manifest, "ui"), *duel, *member;
     if (!ui) return;
     if (Json_TypeOf(ui) != JSON_OBJECT) {
-        Mods_Note(mod, "\"ui\" is an object (notes/modding.md, \"The duel's pictures\")");
+        UI_NOTE(mod, "\"ui\" is an object (notes/modding.md, \"The duel's pictures\")");
         return;
     }
     for (member = Json_At(ui, 0); member; member = Json_Next(member)) {
-        if (strcmp(Json_Name(member), "duel")) Mods_Note(mod, "ui: unknown key \"%s\" (\"duel\")", Json_Name(member));
+        if (strcmp(Json_Name(member), "duel")) UI_NOTE(mod, "ui: unknown key \"%s\" (\"duel\")", Json_Name(member));
     }
     if (!(duel = Json_Member(ui, "duel"))) return;
     if (Json_TypeOf(duel) != JSON_OBJECT) {
-        Mods_Note(mod, "ui: \"duel\" is an object of the duel's pictures by name (\"lp_player\": {\"x\": -200})");
+        UI_NOTE(mod, "ui: \"duel\" is an object of the duel's pictures by name (\"lp_player\": {\"x\": -200})");
         return;
     }
     for (member = Json_At(duel, 0); member; member = Json_Next(member)) {
@@ -330,7 +335,7 @@ void UiConfig_Read(const char *mod, const char *directory, const JsonValue *mani
             if (!strcmp(Json_Name(member), UiConfig_ElementNames[i])) break;
         }
         if (i == UI_ELEMENTS) {
-            Mods_Note(mod, "ui: no duel picture \"%s\" (lp_opponent, lp_player, field, card_bar, hand_cursor, "
+            UI_NOTE(mod, "ui: no duel picture \"%s\" (lp_opponent, lp_player, field, card_bar, hand_cursor, "
                            "field_cursor)", Json_Name(member));
             continue;
         }
@@ -349,7 +354,7 @@ const UiConfig *UiConfig_Load(void)
     defaults();
     for (i = 0; i < Mods_LoadedCount(); i++) {
         int mod = Mods_Loaded(i);
-        if (Mods_Active(mod)) UiConfig_Read(Mods_Id(mod), Mods_Directory(mod), Mods_Manifest(mod));
+        if (Mods_Active(mod)) UiConfig_Read(Mods_Id(mod), Mods_Directory(mod), Mods_LiveManifest(mod));
     }
     return &config;
 }

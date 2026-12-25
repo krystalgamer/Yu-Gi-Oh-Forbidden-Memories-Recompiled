@@ -15,13 +15,18 @@
 #include <stdio.h>
 #include <string.h>
 
+/* 5903 is where the game's fusion table has on the American disc, WA_MRG.MRG
+ * offset 0xB87800. A wrong number here passed every test, for they make their
+ * own disc from the same name. */
+_Static_assert(DISC_FUSION_SECTOR == 5903, "the fusion table's sector on the American disc");
+
 /* WA_MRG is a file from FAKE_LBA on; the fusion block of terrain 0 starts at
  * DISC_FUSION_SECTOR of it. */
 #define FAKE_LBA 1000
 static unsigned char block[DISC_FUSION_SECTORS * 2048];
 static int disc_ok = 1, reads;
 
-int Memories_DiscFileInfo(const char *path, int *lba, unsigned *size)
+int Memories_DiscOriginalFileInfo(const char *path, int *lba, unsigned *size)
 {
     assert(strcmp(path, DISC_FUSION_WA_PATH) == 0);
     if (!disc_ok) return -1;
@@ -30,7 +35,7 @@ int Memories_DiscFileInfo(const char *path, int *lba, unsigned *size)
     return 0;
 }
 
-int Memories_DiscReadSectors(int lba, int sectors, void *out)
+int Memories_DiscReadOriginal(int lba, int sectors, void *out)
 {
     assert(lba == FAKE_LBA + DISC_FUSION_SECTOR && sectors == DISC_FUSION_SECTORS);
     memcpy(out, block, sizeof(block));

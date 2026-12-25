@@ -61,6 +61,12 @@ int Panel_Key(const MenuEvent *event, int control_key, int repeat, int modifiers
 int Panel_Tick(void);
 /* A field of the panel takes typing now: show the on-screen keyboard. */
 int Panel_TextFocus(void);
+/* The field of the editor with the focus, as a number (0: none): the backend starts the keyboard again only when it
+ * changes. */
+int Panel_TextField(void);
+/* The system took the on-screen keyboard away by itself (a phone's Back): the editor drops the focus as one Escape
+ * does. 1 when the panel must be drawn again. */
+int Panel_KeyboardHidden(void);
 /* The pointer's last release was a tap or a click, not the end of a drag
  * (a tap on the focused field shows the on-screen keyboard again). */
 int Panel_Tapped(void);

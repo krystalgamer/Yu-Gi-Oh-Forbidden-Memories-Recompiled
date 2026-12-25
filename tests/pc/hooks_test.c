@@ -59,6 +59,7 @@ int main(void)
 {
     unsigned char entry[ENTRY];
     int first, second, third;
+    unsigned generation;
 #if defined(__aarch64__)
     const char *anon = getenv("MEMORIES_TEST_ANON_TEXT");
     int want_anonymous = anon && *anon && strcmp(anon, "0");
@@ -81,13 +82,17 @@ int main(void)
     CHECK(second && second != first);
     CHECK(call_add(2, 3) == 110);        /* the later hook runs first */
 
+    generation = Hooks_Generation();
     active[0] = 0; Hooks_Relink();        /* mod 0 removed: its hook steps aside */
+    CHECK(Hooks_Generation() != generation);   /* what was kept from the function is old */
     CHECK(call_add(2, 3) == 105);
     CHECK(((AddFunction)first_original)(2, 3) == 5);
     active[0] = 1; Hooks_Relink();
     CHECK(call_add(2, 3) == 110);
 
+    generation = Hooks_Generation();
     Hooks_Remove(1, second);
+    CHECK(Hooks_Generation() != generation);
     CHECK(call_add(2, 3) == 10);
     Hooks_Clear(0);
     CHECK(call_add(2, 3) == 5);

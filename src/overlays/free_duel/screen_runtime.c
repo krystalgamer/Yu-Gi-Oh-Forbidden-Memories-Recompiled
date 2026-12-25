@@ -746,6 +746,8 @@ void FreeDuel_UpdateScreen(void)
     }
 
 #ifdef MEMORIES_PC
+    /* The in-game editor changed a face: the page is drawn again. */
+    if (Duelists_PortraitsAgain()) FreeDuel_ShowPage(gFreeDuel_nPage);
     /* L1 and R1 turn the page. The screen reads only the pad's directions,
      * Cancel and Confirm, so the shoulder buttons are free here, and they
      * already mean "by a page" on the Library's grid. */

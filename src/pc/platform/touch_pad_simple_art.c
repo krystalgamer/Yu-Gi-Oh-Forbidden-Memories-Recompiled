@@ -11,7 +11,7 @@
 /* The words in the frames, in the game text's font (overlay_text.h). */
 static const char *const labels[TOUCH_BUTTONS] = {
     [TOUCH_L1] = "L1", [TOUCH_L2] = "L2", [TOUCH_R1] = "R1", [TOUCH_R2] = "R2",
-    [TOUCH_SELECT] = "SELECT", [TOUCH_START] = "START"};
+    [TOUCH_SELECT] = "SELECT", [TOUCH_START] = "START", [TOUCH_CARD] = "EDIT"};
 
 /* One grey scale: dark fills, a light edge and light marks and words, all
  * of them drawn whole into a layer and laid over the picture at the

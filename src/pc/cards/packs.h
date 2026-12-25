@@ -182,6 +182,8 @@ struct JsonValue;
 void Packs_Add(const char *mod, const char *directory, const struct JsonValue *manifest);
 void Packs_Finish(void);
 void Packs_Clear(void);
+/* Rebuild from Mods_LiveManifest with notes muted; Packs_Clear frees foreign, so save progress first. */
+void Packs_Refresh(void);
 
 int Packs_Count(void);
 /* In the list's order ("order", then as declared). NULL past the end. */

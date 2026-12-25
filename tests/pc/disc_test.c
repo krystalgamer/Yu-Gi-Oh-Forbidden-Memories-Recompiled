@@ -387,6 +387,16 @@ int main(int argc, char **argv)
         assert(!memcmp(alias, got + i * 2048, 2048));
     }
     assert(Memories_DiscReadSectors(23, 1, alias) == 1 && alias[0] == 0xCD && alias[1] == 23);
+    {
+        /* The image itself, with every one of these mods on: each byte of a sector is its number. */
+        static unsigned char own[4 * 2048];
+        int same = 1;
+        assert(Memories_DiscReadOriginal(20, 4, own) == 4);
+        for (size_t i = 0; i < sizeof(own); i++) same &= own[i] == 20 + i / 2048;
+        assert(same);
+        assert(Memories_DiscReadOriginal(39, 2, own) == 1 && Memories_DiscReadOriginal(lba, 1, own) == 0); /* past its end */
+        assert(Memories_DiscReadOriginal(-1, 1, own) == 0 && Memories_DiscReadOriginal(INT32_MAX, 2, own) == 0);
+    }
     assert(got[6144] != 0xCD); /* raw crossing never becomes an expanded-tail patch */
     assert(Memories_DiscReadSectors(lba + 5, 1, alias) == 0); /* unused reservation */
     assert(Memories_DiscReadSectors(lba + 6, 1, alias) == 0); /* guard */

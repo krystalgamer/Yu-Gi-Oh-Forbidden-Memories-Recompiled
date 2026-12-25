@@ -78,6 +78,19 @@ int main(void)
     assert(CardPassword_DiscTable() && reads == 1);
     assert(Cards_Password(1) == BLUE_EYES_PASSWORD && Cards_PasswordPrice(1) == 1000);
     assert(Cards_Password(723) == 0x12345678);
+    /* The disc's own values: what a mod of this run changes is not in them, and a card the table
+     * has none for gets none and the default price. */
+    {
+        unsigned password, price;
+        assert(CardPassword_DiscValues(1, &password, &price) && password == BLUE_EYES_PASSWORD && price == 1000);
+        assert(CardPassword_DiscValues(58, &password, &price) && password == BLUE_EYES_PASSWORD);
+        has_own[58] = 0; has_override[58] = 0;
+        assert(CardPassword_DiscValues(58, &password, &price) && password == BLUE_EYES_PASSWORD &&
+               price == 1000);
+        assert(!CardPassword_DiscValues(0, &password, &price) && password == CARD_PASSWORD_NONE &&
+               price == CARD_PASSWORD_DEFAULT_PRICE);
+        assert(!CardPassword_DiscValues(725, &password, &price));
+    }
     puts("password data: ok");
     return 0;
 }

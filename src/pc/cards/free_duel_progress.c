@@ -29,6 +29,7 @@ extern unsigned short gDuel_awPlayerDeck[];
  * duelist list, which a mod's "duelists" takes past the disc's forty. */
 typedef struct {
     int count, card_count; /* card_count: gCard_nCount they were worked out for */
+    unsigned tables;       /* and Tables_Generation: an editor's Save changes the pools */
     unsigned short *ids;
 } Pool;
 static Pool *pools;
@@ -72,7 +73,7 @@ static int work_out(int duelist)
     const int base = Duelists_BaseId(duelist);
     Pool *mine = pool_for(duelist);
     if (!mine || base < 1 || base > DUELISTS) return 0;
-    if (mine->ids && mine->card_count == gCard_nCount) return 1;
+    if (mine->ids && mine->card_count == gCard_nCount && mine->tables == Tables_Generation()) return 1;
     /* Every row first: a disc that cannot be read leaves nothing to free. */
     for (pool = 0; pool < DROP_POOLS; pool++) {
         if (!DiscPools_Row(base, DISC_POOL_POW + pool)) return 0;
@@ -101,6 +102,7 @@ static int work_out(int duelist)
     free(seen);
     mine->count = n;
     mine->card_count = gCard_nCount;
+    mine->tables = Tables_Generation();
     return 1;
 }
 

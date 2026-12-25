@@ -80,6 +80,7 @@ typedef enum {
     SET_AUDIO_REVERB,           /* the SPU's reverb (src/pc/audio/spu_reverb.h) */
     SET_SKIP_INTRO,             /* the intro movie is not played (title_screen.c) */
     SET_CAMPAIGN_DUEL_MUSIC,    /* a Free Duel plays the opponent's campaign song (free_duel/campaign_music.h) */
+    SET_CARD_CLICK_EDIT,        /* a click on the big card opens the editor on it (cards_on_screen.h) */
     SET_COUNT
 } SettingId;
 

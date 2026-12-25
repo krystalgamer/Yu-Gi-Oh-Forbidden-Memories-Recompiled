@@ -44,6 +44,16 @@ extern unsigned char gCard_abPairPending[2][CARD_TABLE_ID_END];
 /* At startup, once the mods are applied: the retail tables from the game's
  * executable, then every applied mod's cards. */
 void Cards_Build(void);
+/* Asks whether Cards_Refresh would take the mods' cards as they are on disk
+ * now, changing nothing; the editor asks it before it stops a recording. */
+int Cards_RefreshCheck(char *why, size_t why_size);
+/* Re-runs the card reader after an editor Save so that the cards' numbers, names,
+ * texts and pictures are a fresh start's, without repeating notes. Refuses if
+ * anything else changed. Caller rereads the mods'
+ * cards first with Mods_RereadCards. */
+int Cards_Refresh(char *why, size_t why_size);
+/* How many times it did: part of the key of whatever keeps an answer worked out from the cards' numbers (fusion_helper.c). */
+unsigned Cards_Refreshes(void);
 const char *Cards_Identity(int id);
 int Cards_FindIdentity(const char *identity);
 int Cards_ModelId(int id);
@@ -233,6 +243,7 @@ int Cards_NameUtf8(int id, char *out, size_t size);
 typedef struct CardDiscFacts { int attack, defense, level, type, attribute, star1, star2; } CardDiscFacts;
 int Cards_DiscFacts(int id, CardDiscFacts *out);
 int Cards_DiscNameUtf8(int id, char *out, size_t size);
+int Cards_DiscDescriptionUtf8(int id, char *out, size_t size);
 
 /* A card's own text (glyph codes, 0xFE between lines, 0xFF at the end), or
  * NULL when it has its base's. */
@@ -289,6 +300,9 @@ int Cards_ArtOverridden(void);
 int Cards_ArtOverrideFired(void);
 /* Whether the card's name plate is a picture a mod gave ("title"). */
 int Cards_HasTitlePicture(int id);
+/* Whether the last Cards_Refresh gave the card another picture, its own or its base's:
+ * what the game drew of it is made again (cards_on_screen.c). */
+int Cards_PictureChanged(int id);
 void Cards_PatchThumbnail(int id, unsigned char *block);
 
 /* "field_art" (notes/more-cards.md): a card's picture for its cutout on the

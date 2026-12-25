@@ -524,6 +524,15 @@ void FieldArt_DrawFrame(void)
     if (!duel_field_up()) {
         return;
     }
+    {
+        /* The in-game editor may have given a card another picture since. */
+        static unsigned refreshes;
+        const unsigned now = Cards_Refreshes();
+        if (now != refreshes) {
+            refreshes = now;
+            FieldArt_Reset();
+        }
+    }
     frame++;
 
     /* The projection the duel draws its own field with, exactly as

@@ -135,9 +135,12 @@ def build_cards(project: Project) -> list:
     for cid in sorted(project.added):
         added = project.added[cid]
         card = project.cards[cid]
-        base = project.cards[added.base]
-        entry = {"copy": added.base, "id": added.key}
-        fields = {"name": card.name}
+        base = project.cards[added.of or added.base]
+        entry = {"copy": f"{project.info.id}:{project.added[added.of].key}" if added.of else added.base,
+                 "id": added.key}
+        # A variant still named as its base keeps the base's own name and plate in the game (the retail
+        # lettering, and a translation's name): an entry with a "name" would set it in Times instead.
+        fields = {} if "variant_permille" in added.extra and card.name == base.name else {"name": card.name}
         fields.update(_card_fields(card, base, project=project))     # what is left out is the base's, as the port has it
         if not card.is_monster() and card.type != base.type:
             effect = project.retail.cards.get(project.effect_of(cid))
@@ -157,7 +160,7 @@ def build_cards(project: Project) -> list:
         if project.notes.get(cid):
             entry["notes"] = project.notes[cid]
         entries.append(entry)
-    return entries
+    return entries + project.kept["cards"]
 
 
 def build_fusions(project: Project) -> list:
@@ -900,19 +903,40 @@ def _default_stars(project: Project, card, entry: dict, was_monster: bool, model
         card.star1, card.star2 = STAR_NAMES.index("Sun"), STAR_NAMES.index("Moon")
 
 
+def _mod_target(entry) -> list:
+    """A variant of a card a mod added: its "copy" is "mod-id:key" (or "mod-id:key:1"), here as the two names.
+    [] for every other entry."""
+    if not isinstance(entry, dict) or "replace" in entry or "variant_permille" not in entry:
+        return []
+    value = entry.get("copy")
+    parts = value.split(":") if isinstance(value, str) else []
+    return parts[:2] if len(parts) == 2 or len(parts) == 3 and parts[2] == "1" else []
+
+
 def read_cards(project: Project, entries, messages: list):
     if entries is None:
         return
     if not isinstance(entries, list):
         messages.append("\"cards\" is not an array; left out")
         return
-    for index, entry in enumerate(entries):
+    # Variants of added cards are read after every other entry, as the game makes them: the card one names may
+    # come later in the file.
+    for index, entry in sorted(enumerate(entries), key=lambda pair: bool(_mod_target(pair[1]))):
         where = f"cards[{index}]"
         if not isinstance(entry, dict):
             messages.append(f"{where} is not an object; left out")
             continue
         is_replace = "replace" in entry
-        base = _base_id(project, entry.get("replace") if is_replace else entry.get("copy"))
+        of, names = 0, _mod_target(entry)
+        if names:
+            if names[0] == project.info.id:
+                of = next((cid for cid, added in project.added.items() if added.key == names[1]), 0)
+            if not of or "variant_permille" in project.added[of].extra:
+                messages.append(f"{where}: its \"copy\" is a card this mod does not add; kept as written")
+                project.kept["cards"].append(entry)
+                continue
+        base = project.added[of].base if of else \
+            _base_id(project, entry.get("replace") if is_replace else entry.get("copy"))
         if not 1 <= base <= CARD_COUNT:
             messages.append(f"{where}: \"{'replace' if is_replace else 'copy'}\" must name a card of the disc, 1 to 722")
             continue
@@ -944,9 +968,12 @@ def read_cards(project: Project, entries, messages: list):
             messages.append(f"{where}: duplicate card identity {key}; left out")
             continue
         cid = project.add_card(base, key)
+        if of:      # a variant of the mod's own card starts as that card
+            project.cards[cid] = project.cards[of].copy(id=cid)
+            project.added[cid].of = of
         # A copy with no name of its own shows its base's name from the disc,
         # not the name a "replace" gave the base (cards.c Cards_NameCodes).
-        project.cards[cid].name = project.retail.cards[base].name
+        project.cards[cid].name = project.cards[of].name if of else project.retail.cards[base].name
         effect_id = project.resolve(entry.get("effect"))
         if not effect_id or effect_id > CARD_COUNT:
             effect_id = project.effect_of(base)
@@ -1582,6 +1609,33 @@ def is_game_folder(folder: Path) -> bool:
             for p in folder.glob("*") if p.is_file())
 
 
+def _names(value) -> set:
+    if isinstance(value, str):
+        return {value}
+    if isinstance(value, dict):
+        return set().union(*map(_names, value.values())) if value else set()
+    if isinstance(value, list):
+        return set().union(*map(_names, value)) if value else set()
+    return set()
+
+
+def _sweep_replaced(project: Project, folder: Path, manifest: dict):
+    stale = project.__dict__.pop("replaced_files", set())
+    if not stale:
+        return
+    named = _names(manifest)
+    for name in stale:
+        if name in named:
+            continue
+        project.files.pop(name, None)
+        target = (folder / name)
+        try:
+            if target.is_file() and folder.resolve() in target.resolve().parents:
+                target.unlink()
+        except OSError:
+            pass
+
+
 def save_mod(project: Project, folder, manifest: dict = None, copy_source: bool = True) -> Path:
     """Write the mod folder: mod.json, and when it is a new place, the files
     of the folder the mod was opened from (art, text, textures...).
@@ -1622,4 +1676,5 @@ def save_mod(project: Project, folder, manifest: dict = None, copy_source: bool 
         out.write(dumps(manifest))
     temporary.replace(path)
     project.source_dir = folder
+    _sweep_replaced(project, folder, manifest)
     return path

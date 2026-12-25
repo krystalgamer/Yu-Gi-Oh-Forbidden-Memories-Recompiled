@@ -5,6 +5,7 @@
 #include "translated_state_symbols.h"
 #include "translated_state_memory.h"
 #include "translated_runtime.h"
+#include "low_memory.h"
 #include "state_io.h"
 #include <stdio.h>
 #include <stdlib.h>
@@ -417,13 +418,28 @@ size_t Memories_NativeMemoryUncarried(MemoriesNativeMemoryState *pending, uintpt
             missing += Memories_NativeSymbolsScan(pending->payload[i], pending->saved[i].length, old_image, 0, 1);
     return missing;
 }
+/* The low memory region (low_memory.h): the mods' names and texts. */
+static int low_memory(const SavedRegion *saved)
+{
+#ifdef MEMORIES_LOW_MEMORY
+    return (saved->flags & MEMORIES_REGION_MAPPING) && saved->guest == MEMORIES_LOW_MEMORY_BASE;
+#else
+    (void)saved;
+    return 0;
+#endif
+}
 /* Copy only guest game globals and managed heap payloads. Subsystems keep
- * explicit serializers; OS objects in native globals are never copied. */
+ * explicit serializers; OS objects in native globals are never copied. The low
+ * memory region stays this run's: what points into it is the port's (a card's
+ * name, the region's own list of free blocks), is not in the state either, and
+ * a run that changed a card's name (the in-game editor) laid the region out in
+ * another way. A text box that was reading there has its letters in the state
+ * (text_state.h). */
 void Memories_NativeMemoryRestorePayloads(MemoriesNativeMemoryState *pending,
                                          uintptr_t old_image, uintptr_t new_image, size_t old_size)
 {
     for (unsigned i = 0; i < pending->count; ++i) {
-        if (!pending->payload[i]) continue;
+        if (!pending->payload[i] || low_memory(&pending->saved[i])) continue;
         void *host = (void *)pending->current[i];
         memcpy(host, pending->payload[i], pending->saved[i].length);
         Memories_NativeMemoryRelocate(pending, host, pending->saved[i].length, old_image, new_image, old_size, 0);

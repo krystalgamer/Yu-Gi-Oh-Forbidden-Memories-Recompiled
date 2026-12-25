@@ -454,7 +454,7 @@ checkpoint regained that way.
 
 **`cheats`: false.** While the player is in the tower: Game > Cheats >
 Starting LP and Show CPU's hand do not apply (the duel begins at the floor's
-LP or 8000, the CPU's hand stays face down), Give cards, Unlock all Free Duel
+LP, the mods' or 8000, the CPU's hand stays face down), Give cards, Unlock all Free Duel
 CPU duelists and Set StarChips are refused with a notice, and so are, during
 a floor's duel, Debug > Jump to, back to the title and Game > Restart game
 (which would leave it without its loss; from the tower's own screen a jump is

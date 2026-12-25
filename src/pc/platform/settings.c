@@ -74,6 +74,8 @@ static const SettingInfo info[SET_COUNT] = {
     [SET_JP_BUTTONS] = {"jp_buttons", NULL, "MEMORIES_JP_BUTTONS", NULL, 0, 0, 1},
     /* 1: Up and Down in the card viewer show the list's next card (src/pc/cards/card_browse.h). */
     [SET_CARD_BROWSE] = {"card_browse", NULL, "MEMORIES_CARD_BROWSE", NULL, 0, 0, 1},
+    /* 1: a click or a tap on the card viewer's or the Library's big card, or on a card of the hand, opens the editor on it (sdl.c card_click). */
+    [SET_CARD_CLICK_EDIT] = {"card_click_edit", NULL, "MEMORIES_CARD_CLICK_EDIT", NULL, 0, 0, 1},
     /* 1: every way out (Esc, File > Exit, closing the window) asks first
      * (quit_prompt.c). */
     [SET_CONFIRM_QUIT] = {"confirm_quit", NULL, "MEMORIES_CONFIRM_QUIT", NULL, 1, 0, 1},

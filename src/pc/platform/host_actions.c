@@ -76,6 +76,7 @@ static void press(int action, int *quit)
         Recorder_DeckSlots(); /* a recording holds it for its next safe point; a play ignores it */
         break;
     case CTRL_HOST_RECORD_REPLAY: HostActions_ToggleRecording(); break;
+    case CTRL_HOST_EDIT_CARD: Platform_EditCard(); break;
     default: break;
     }
 }

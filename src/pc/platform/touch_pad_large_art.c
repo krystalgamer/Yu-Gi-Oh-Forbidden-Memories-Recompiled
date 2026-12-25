@@ -293,7 +293,7 @@ static void start(void)
     for (i = 0; i < n; i++) line(&start_word[i], 0, 0, 1.4f, 1, WHITE);
 }
 
-/* SELECT and MENU, letter by letter, each 8 x 12 as the text font's. */
+/* SELECT, MENU and EDIT, letter by letter, each 8 x 12 as the text font's. */
 static const struct { char letter; int lines; Line line[3]; } alphabet[] = {
     {'S', 1, {{12, {6.2f, 3.0f, 5.4f, 2.1f, 2.8f, 2.1f, 1.9f, 3.0f, 1.9f, 4.2f, 2.9f, 5.2f, 5.2f, 5.9f, 6.2f, 6.9f, 6.2f,
                     7.9f, 5.2f, 8.9f, 2.6f, 8.9f, 1.8f, 8.0f}}}},
@@ -303,7 +303,9 @@ static const struct { char letter; int lines; Line line[3]; } alphabet[] = {
     {'T', 2, {{2, {1.8f, 2.0f, 6.2f, 2.0f}}, {2, {4.0f, 2.0f, 4.0f, 9.0f}}}},
     {'M', 1, {{5, {1.5f, 9.0f, 1.5f, 2.0f, 4.0f, 7.0f, 6.5f, 2.0f, 6.5f, 9.0f}}}},
     {'N', 1, {{4, {1.8f, 9.0f, 1.8f, 2.0f, 6.2f, 9.0f, 6.2f, 2.0f}}}},
-    {'U', 1, {{6, {1.8f, 2.0f, 1.8f, 7.9f, 2.9f, 8.9f, 5.1f, 8.9f, 6.2f, 7.9f, 6.2f, 2.0f}}}}};
+    {'U', 1, {{6, {1.8f, 2.0f, 1.8f, 7.9f, 2.9f, 8.9f, 5.1f, 8.9f, 6.2f, 7.9f, 6.2f, 2.0f}}}},
+    {'D', 1, {{7, {1.9f, 2.0f, 1.9f, 9.0f, 4.6f, 9.0f, 6.2f, 7.4f, 6.2f, 3.6f, 4.6f, 2.0f, 1.9f, 2.0f}}}},
+    {'I', 1, {{2, {4.0f, 2.0f, 4.0f, 9.0f}}}}};
 
 static int begin(DiscArt *out, int width, int height, int scale)
 {

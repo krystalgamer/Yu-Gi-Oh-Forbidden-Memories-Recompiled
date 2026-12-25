@@ -33,6 +33,7 @@ void GuestRuntime_ForbidHeapOnThisThread(int forbid); /* translated_alloc.c */
 #define MOST_MB 1048576ull
 #define WRITES 8 /* records the game's thread made, on their way to the disk */
 #define AHEAD 80 /* a duel's two decks */
+#define LATER 1024 /* pictures a run may add after ArtCache_Start: the in-game editor's Saves */
 #define TMP_KEPT 3600 /* seconds another process's write may take before scan calls it a leftover */
 
 enum { TO_DO, TAKEN_BY_WORKER, TAKEN_BY_GAME, FINISHED };
@@ -96,6 +97,7 @@ static int last_seen; /* a handle; atomic */
 static Stored *stored;
 static size_t stored_first, stored_count, stored_room;
 static int cursor, cursor_seen, filling = 1;
+static int matched; /* the entries whose file the folder may have had before they came: next_work looks for them */
 
 static uint64_t mix(uint64_t hash, const void *data, size_t size)
 {
@@ -163,6 +165,7 @@ static int *table_place(uint64_t key)
 static int grow_table(void)
 {
     unsigned size = table_size ? table_size * 2 : 4096;
+    if (started) return 0; /* the worker reads it */
     int *old = table;
     table = calloc(size, sizeof(*table));
     if (!table) {
@@ -175,20 +178,39 @@ static int grow_table(void)
     return 1;
 }
 
-int ArtCache_Add(const char *mod, int index, const char *art, const char *thumbnail, int see_through)
+static uint64_t entry_key(const char *art, const char *thumbnail, int see_through, unsigned char *no_disk)
 {
-    unsigned char no_disk = 0, flag = 1;
-    uint64_t key = mix_file(mix_file(14695981039346656037ull, art, &no_disk), thumbnail, &no_disk);
+    unsigned char flag = 1;
+    uint64_t key = mix_file(mix_file(14695981039346656037ull, art, no_disk), thumbnail, no_disk);
+    /* The same PNGs made with their see-through parts are another record, and another file. */
+    return see_through ? mix(key, &flag, 1) : key;
+}
+
+uint64_t ArtCache_FileKey(const char *path)
+{
+    unsigned char no_stamp = 0;
+    const uint64_t key = mix_file(14695981039346656037ull, path, &no_stamp);
+    return no_stamp ? 0 : key ? key : 1;
+}
+
+int ArtCache_Find(const char *art, const char *thumbnail, int see_through)
+{
+    unsigned char no_disk = 0;
+    const uint64_t key = entry_key(art, thumbnail, see_through, &no_disk);
+    return table && !no_disk ? *table_place(key) : 0; /* the table is this thread's to change, so it reads it with no lock */
+}
+
+/* An entry of that key, new unless there is one; under `lock` once the worker runs. */
+static int add(uint64_t key, const char *mod, int index, const char *art, const char *thumbnail, int see_through, int no_disk)
+{
     Entry *entry;
     int *place;
-    /* The same PNGs made with their see-through parts are another record, and another file. */
-    if (see_through) key = mix(key, &flag, 1);
-    if (started) return 0; /* the worker reads the list */
     if ((unsigned)(count + 1) * 2 > table_size && !grow_table()) return 0;
     place = table_place(key);
     if (*place) return *place;
     if (count == room) {
         int wanted = room ? room * 2 : 256;
+        if (started) return 0; /* the worker holds entries of it */
         Entry *bigger = realloc(entries, (size_t)wanted * sizeof(*bigger));
         if (!bigger) return 0;
         entries = bigger;
@@ -206,11 +228,39 @@ int ArtCache_Add(const char *mod, int index, const char *art, const char *thumbn
     }
     entry->mod = mod;
     entry->index = index;
-    entry->no_disk = no_disk;
+    entry->no_disk = no_disk != 0;
     entry->see_through = see_through != 0;
     entry->slot = -1;
     *place = ++count;
     return count;
+}
+
+int ArtCache_Add(const char *mod, int index, const char *art, const char *thumbnail, int see_through)
+{
+    unsigned char no_disk = 0;
+    const uint64_t key = entry_key(art, thumbnail, see_through, &no_disk);
+    int handle;
+    if (!started) return add(key, mod, index, art, thumbnail, see_through, no_disk);
+    if (interrupted && interrupted()) return 0;
+    pthread_mutex_lock(&lock);
+    handle = add(key, mod, index, art, thumbnail, see_through, no_disk);
+    if (handle && worker_running) {
+        worker_idle = 0; /* it has something to do: ArtCache_Settled */
+        pthread_cond_signal(&wake);
+    }
+    pthread_mutex_unlock(&lock);
+    return handle;
+}
+
+/* The room ArtCache_Add has once the worker runs: neither the entries nor the table move from then on. */
+static void keep_room(void)
+{
+    const int wanted = count + LATER;
+    Entry *bigger = realloc(entries, (size_t)wanted * sizeof(*bigger));
+    if (!bigger) return; /* room for fewer, or none: ArtCache_Add says 0 */
+    entries = bigger;
+    room = wanted;
+    while ((unsigned)(wanted + 1) * 2 > table_size && grow_table()) {}
 }
 
 static int name_of(uint64_t key, char *path, size_t size)
@@ -518,7 +568,9 @@ static int scan(void)
             remove(path);
             continue;
         }
+        pthread_mutex_lock(&lock);
         if (table) handle = *table_place(key);
+        pthread_mutex_unlock(&lock);
         store(key, (int64_t)info.st_mtime, handle);
         if (handle) entries[handle - 1].on_disk = 1;
     }
@@ -570,6 +622,16 @@ static int worth_making(const Entry *entry)
 static int next_work(int *asked)
 {
     int seen, i;
+    /* One that came after the folder was looked through: a run before this may have left its file. */
+    for (; matched < count; matched++) {
+        size_t at;
+        for (at = stored_first; at < stored_count; at++) {
+            if (stored[at].key != entries[matched].key) continue;
+            stored[at].handle = matched + 1;
+            entries[matched].on_disk = 1;
+            break;
+        }
+    }
     *asked = 1;
     while (ahead_count) {
         int handle = ahead[--ahead_count];
@@ -736,6 +798,8 @@ void ArtCache_Start(const char *folder, unsigned build, int (*in_interrupt)(void
     sigset_t all, previous;
 #endif
     interrupted = in_interrupt;
+    keep_room();
+    matched = count;
     started = 1;
     if (!folder[0] || snprintf(directory, sizeof(directory), "%s", folder) >= (int)sizeof(directory)) {
         directory[0] = 0;

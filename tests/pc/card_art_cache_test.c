@@ -659,6 +659,90 @@ static void decks_first(void)
     assert(first == 0);
 }
 
+/* --- added while the thread runs (the in-game editor's Save) ------------- */
+
+/* A picture that came after the start is one like the rest: made once, kept, in the folder; the same PNG is the same
+ * picture and one painted over is another. */
+static void added_later(void)
+{
+    static int handles[20];
+    int parts = 0, late, again, painted;
+    const unsigned char *record;
+    char path[160];
+    add_many(0, 20, 'A', handles);
+    ArtCache_Start(cache, BUILD, NULL);
+    put_once("p90.png", "L");
+    late = add(90, "p90.png", NULL);
+    assert(late == 21 && add(90, "p90.png", NULL) == late && add(3, "p3.png", NULL) == handles[3]);
+    snprintf(path, sizeof(path), "%s/p90.png", root);
+    assert(ArtCache_Find(path, NULL, 0) == late && !ArtCache_Find(path, NULL, 1) && !ArtCache_Find(NULL, path, 0));
+    record = ArtCache_Record(late, &parts);
+    assert(record && record[0] == 'L' && parts == 3);
+    settle();
+    assert(files_in(NULL) == 21);
+    wait_ms(20); /* another time of change */
+    put("p90.png", "M");
+    assert(!ArtCache_Find(path, NULL, 0));
+    painted = add(90, "p90.png", NULL);
+    assert(painted == 22);
+    settle();
+    assert(files_in(NULL) == 22);
+    record = ArtCache_Record(painted, &parts);
+    assert(record && record[0] == 'M');
+    again = __atomic_load_n(&made, __ATOMIC_SEQ_CST);
+    assert(again == 22);
+}
+
+/* The next run: the file the last one left is found though its picture came after the folder was looked through. */
+static void later_from_disk(void)
+{
+    static int handles[20];
+    int parts = 0, late;
+    const unsigned char *record;
+    add_many(0, 20, 'A', handles);
+    ArtCache_Start(cache, BUILD, NULL);
+    settle();
+    late = add(90, "p90.png", NULL);
+    settle();
+    record = ArtCache_Record(late, &parts);
+    assert(record && record[0] == 'M' && parts == 3);
+    settle();
+    assert(__atomic_load_n(&made, __ATOMIC_SEQ_CST) == 0 && files_in(NULL) == 22);
+}
+
+/* 1024 more and no further, with the thread at work all along; the last one is as good as the first. */
+static void room_for_later(void)
+{
+    static int handles[1024];
+    int parts = 0, first;
+    const unsigned char *record;
+    add_many(5000, 3, 'A', handles);
+    ArtCache_Start(cache, BUILD, NULL);
+    add_many(0, 1024, 'B', handles);
+    put("p2000.png", "C");
+    assert(!add(2000, "p2000.png", NULL));
+    assert(handles[1023] == 1027 && add(0, "p0.png", NULL) == handles[0]);
+    record = ArtCache_Record(handles[1023], &parts);
+    assert(record && record[0] == 'B');
+    record = ArtCache_Record(handles[0], &parts);
+    assert(record && record[0] == 'B');
+    first = ArtCache_FirstSight(handles[1023]);
+    assert(first && !ArtCache_FirstSight(handles[1023]));
+}
+
+/* No picture at the start, so no thread: the first ones are made when they are asked for. */
+static void first_later(void)
+{
+    int parts = 0, handle;
+    const unsigned char *record;
+    ArtCache_Start(cache, BUILD, NULL);
+    put("p1.png", "A");
+    handle = add(1, "p1.png", NULL);
+    assert(handle == 1);
+    record = ArtCache_Record(handle, &parts);
+    assert(record && record[0] == 'A' && parts == 3);
+}
+
 /* --- in an interrupt ----------------------------------------------------- */
 
 static volatile int in_tick;
@@ -763,6 +847,13 @@ int main(void)
     run(game_makes_many);
     clear();
     run(decks_first);
+    clear();
+    run(added_later);
+    run(later_from_disk);
+    clear();
+    run(room_for_later);
+    clear();
+    run(first_later);
     clear();
     run(interrupted);
 
