@@ -1,5 +1,6 @@
 #ifndef MEMORIES_PC_FREE_DUEL_DUELISTS_H
 #define MEMORIES_PC_FREE_DUEL_DUELISTS_H
+#include <stddef.h>
 /* More duelists than the disc has (notes/more-duelists.md).
  *
  * A mod's "duelists" adds opponents after the retail thirty-nine. Each new
@@ -55,6 +56,9 @@ const char *Duelists_Name(int duelist);
 /* "mod-id:key", stable across runs and load orders, for what a save keeps of
  * a duelist. NULL for the retail ones, which their id identifies. */
 const char *Duelists_Identity(int duelist);
+/* The same of a duelist a mod adds and gave an id, copied into out: 1, or 0 for one of the disc's, an entry
+ * named by its place alone, or no duelist. */
+int Duelists_OwnIdentity(int duelist, char *out, size_t size);
 /* The id an identity has this run, or -1. */
 int Duelists_Find(const char *identity);
 /* The duelist a mod names in a manifest or a filename, or -1: an id, a name
@@ -157,6 +161,15 @@ void Duelists_Frame(void);
  * So a portrait is as sharp as the file is, and nothing more is asked of the
  * mod. */
 const unsigned char *Duelists_Portrait(int duelist);
+/* The in-game editor's Save: the faces of the mods' lists as they are now
+ * (Mods_LiveManifest). Only a "portrait" may have changed, or an entry that is
+ * nothing but a face (face_entry.h: "replace", with or without a "portrait")
+ * have come or gone; mods.c refuses the rest. Check says why not
+ * when another entry replaces the same duelist. Again is 1 once after a face
+ * changed: the Free Duel screen draws its page again. */
+int Duelists_PortraitsCheck(char *why, size_t size);
+void Duelists_PortraitsRefresh(void);
+int Duelists_PortraitsAgain(void);
 /* A duelist's own large character, its "bust" (busts.h): the bust's number,
  * -1 for none (the campaign's character of its base, if any, then).
  * "replace_bust": true on a "replace" entry makes it the campaign's too:

@@ -225,6 +225,9 @@ static RitualRule *rituals;
 static int ritual_count, ritual_room;
 static PoolEdit *edits;
 static int edit_count, edit_room;
+/* Set while Tables_RefreshPools or Tables_RefreshPasswords reads its tables again: a start wrote those notes already. */
+static int pools_refreshing;
+#define POOL_NOTE(...) do { if (!pools_refreshing) Mods_Note(__VA_ARGS__); } while (0)
 typedef struct {
     const char *mod;
     int duelist;                       /* an added duelist's id outgrows a byte */
@@ -1130,7 +1133,7 @@ static void read_pool(const char *mod, const char *where, int duelist, int pool,
     PoolEdit edit;
     int i, n = 0, first, last;
     if (Json_TypeOf(cards) != JSON_OBJECT) {
-        Mods_Note(mod, "%s: a pool is an object of cards and their weights", where);
+        POOL_NOTE(mod, "%s: a pool is an object of cards and their weights", where);
         return;
     }
     memset(&edit, 0, sizeof(edit));
@@ -1154,12 +1157,12 @@ static void read_pool(const char *mod, const char *where, int duelist, int pool,
         snprintf(at, sizeof(at), "%s \"%s\"", where, name);
         id = Cards_Named(name);
         if (id <= 0) {
-            Mods_Note(mod, "%s: no such card", at);
+            POOL_NOTE(mod, "%s: no such card", at);
             continue;
         }
         weight = Json_Number(member, -1);
         if (Json_TypeOf(member) != JSON_NUMBER || weight < 0) {
-            Mods_Note(mod, "%s: a weight is a whole number, 0 or more", at);
+            POOL_NOTE(mod, "%s: a weight is a whole number, 0 or more", at);
             continue;
         }
         edit.cards[n] = (unsigned short)id;
@@ -1203,7 +1206,7 @@ static void read_fixed_deck(const char *mod, const char *where, int duelist, con
     FixedDeck deck;
     int i, n = 0, dealt = 0, total = 0, first, last;
     if (Json_TypeOf(cards) != JSON_OBJECT) {
-        Mods_Note(mod, "%s: a deck is an object of cards and their copies", where);
+        POOL_NOTE(mod, "%s: a deck is an object of cards and their copies", where);
         return;
     }
     list = calloc((size_t)Json_Count(cards) + 1, sizeof(*list));
@@ -1218,12 +1221,12 @@ static void read_fixed_deck(const char *mod, const char *where, int duelist, con
         snprintf(at, sizeof(at), "%s \"%s\"", where, name);
         id = Cards_Named(name);
         if (id <= 0) {
-            Mods_Note(mod, "%s: no such card", at);
+            POOL_NOTE(mod, "%s: no such card", at);
             continue;
         }
         copies = Json_Number(member, -1);
         if (Json_TypeOf(member) != JSON_NUMBER || copies < 0 || copies > DECK_SIZE) {
-            Mods_Note(mod, "%s: a fixed deck gives each card its copies, 0 to %d", at, DECK_SIZE);
+            POOL_NOTE(mod, "%s: a fixed deck gives each card its copies, 0 to %d", at, DECK_SIZE);
             continue;
         }
         total += (int)copies;
@@ -1232,7 +1235,7 @@ static void read_fixed_deck(const char *mod, const char *where, int duelist, con
         list[n++].copies = (int)copies;
     }
     if (total != DECK_SIZE) {
-        Mods_Note(mod, "%s: a fixed deck is %d cards, and this one has %d; left out", where, DECK_SIZE, total);
+        POOL_NOTE(mod, "%s: a fixed deck is %d cards, and this one has %d; left out", where, DECK_SIZE, total);
         free(list);
         return;
     }
@@ -1298,7 +1301,7 @@ static void read_deck_entry(const char *mod, const char *where, int duelist, con
     const JsonValue *fixed = Json_Member(entry, "fixed");
     if (fixed && Json_TypeOf(fixed) != JSON_BOOL && Json_TypeOf(fixed) != JSON_NUMBER) {
         /* "true" in quotes: neither deck is what the mod meant. */
-        Mods_Note(mod, "%s: \"fixed\" is true or false, without quotes; left out", where);
+        POOL_NOTE(mod, "%s: \"fixed\" is true or false, without quotes; left out", where);
         return;
     }
     if (Json_Bool(fixed, 0)) read_fixed_deck(mod, where, duelist, entry);
@@ -1312,7 +1315,7 @@ static void read_pool_table(const char *mod, const JsonValue *table, int decks)
     int i, j;
     char where[128];
     if (table && Json_TypeOf(table) != JSON_OBJECT) {
-        Mods_Note(mod, "\"%s\" is an object of opponents", decks ? "decks" : "drops");
+        POOL_NOTE(mod, "\"%s\" is an object of opponents", decks ? "decks" : "drops");
         return;
     }
     for (i = 0; i < Json_Count(table); i++) {
@@ -1320,7 +1323,7 @@ static void read_pool_table(const char *mod, const JsonValue *table, int decks)
         const char *name = Json_Name(entry);
         int duelist = same_letters(name, "all") ? -1 : Duelists_Named(name);
         if (duelist == -1 && !same_letters(name, "all")) {
-            Mods_Note(mod, "%s: no opponent \"%s\"", decks ? "decks" : "drops", name);
+            POOL_NOTE(mod, "%s: no opponent \"%s\"", decks ? "decks" : "drops", name);
             continue;
         }
         if (decks) {
@@ -1329,7 +1332,7 @@ static void read_pool_table(const char *mod, const JsonValue *table, int decks)
             continue;
         }
         if (Json_TypeOf(entry) != JSON_OBJECT) {
-            Mods_Note(mod, "drops \"%s\": an object of pools (pow, bcd, tec)", name);
+            POOL_NOTE(mod, "drops \"%s\": an object of pools (pow, bcd, tec)", name);
             continue;
         }
         for (j = 0; j < Json_Count(entry); j++) {
@@ -1337,7 +1340,7 @@ static void read_pool_table(const char *mod, const JsonValue *table, int decks)
             int which = pool_named(Json_Name(pool));
             snprintf(where, sizeof(where), "drops \"%s\" \"%s\"", name, Json_Name(pool));
             if (which < 0) {
-                Mods_Note(mod, "%s: the pools are pow, bcd and tec", where);
+                POOL_NOTE(mod, "%s: the pools are pow, bcd and tec", where);
                 continue;
             }
             read_pool(mod, where, duelist, which, pool);
@@ -1368,21 +1371,21 @@ static void read_pools(const char *mod, const JsonValue *table, int decks)
         const char *relative = Json_String(table, NULL);
         char path[1024], error[256];
         if (!pool_directory) {
-            Mods_Note(mod, "\"%s\": a file cannot be read from here", key);
+            POOL_NOTE(mod, "\"%s\": a file cannot be read from here", key);
             return;
         }
         if (!relative || !Paths_Contained(relative)) {
-            Mods_Note(mod, "\"%s\": %s is not a path inside the mod", key,
+            POOL_NOTE(mod, "\"%s\": %s is not a path inside the mod", key,
                       relative ? relative : "(nothing)");
             return;
         }
         if (snprintf(path, sizeof path, "%s/%s", pool_directory, relative) >= (int)sizeof path) {
-            Mods_Note(mod, "\"%s\": %s is too long a path", key, relative);
+            POOL_NOTE(mod, "\"%s\": %s is too long a path", key, relative);
             return;
         }
         document = Json_ParseFile(path, error, sizeof error);
         if (!document) {
-            Mods_Note(mod, "\"%s\": %s: %s", key, relative, error);
+            POOL_NOTE(mod, "\"%s\": %s: %s", key, relative, error);
             return;
         }
         table = Json_Root(document);
@@ -1441,7 +1444,7 @@ static void read_pool_folder(const char *mod, const char *directory, int decks)
         const JsonValue *root;
         char identity[192];
         int duelist;
-        Loading_Step(decks ? "Duelist decks" : "Duelist drops", (unsigned)i, (unsigned)count);
+        if (!pools_refreshing) Loading_Step(decks ? "Duelist decks" : "Duelist drops", (unsigned)i, (unsigned)count);
         /* The file's name is the id the mod's own duelists/<id>.json gave it,
          * so the four folders are keyed alike; failing that, a name as any
          * other entry names an opponent, which is how a stock duelist or
@@ -1451,13 +1454,13 @@ static void read_pool_folder(const char *mod, const char *directory, int decks)
                       : -1;
         if (duelist < 0) duelist = same_letters(names[i].name, "all") ? -1 : Duelists_Named(names[i].name);
         if (duelist == -1 && !same_letters(names[i].name, "all")) {
-            Mods_Note(mod, "%s/%s.json: no opponent of that name", key, names[i].name);
+            POOL_NOTE(mod, "%s/%s.json: no opponent of that name", key, names[i].name);
             continue;
         }
         if (snprintf(file, sizeof file, "%s/%s.json", path, names[i].name) >= (int)sizeof file) continue;
         document = Json_ParseFile(file, error, sizeof error);
         if (!document) {
-            Mods_Note(mod, "%s/%s.json: %s", key, names[i].name, error);
+            POOL_NOTE(mod, "%s/%s.json: %s", key, names[i].name, error);
             continue;
         }
         root = Json_Root(document);
@@ -1465,14 +1468,14 @@ static void read_pool_folder(const char *mod, const char *directory, int decks)
         if (decks) {
             read_deck_entry(mod, where, duelist, root);
         } else if (Json_TypeOf(root) != JSON_OBJECT) {
-            Mods_Note(mod, "%s: an object of pools (pow, bcd, tec)", where);
+            POOL_NOTE(mod, "%s: an object of pools (pow, bcd, tec)", where);
         } else {
             for (j = 0; j < Json_Count(root); j++) {
                 const JsonValue *pool = Json_At(root, j);
                 const int which = pool_named(Json_Name(pool));
                 char at[224];
                 snprintf(at, sizeof at, "%s \"%s\"", where, Json_Name(pool));
-                if (which < 0) Mods_Note(mod, "%s: the pools are pow, bcd and tec", at);
+                if (which < 0) POOL_NOTE(mod, "%s: the pools are pow, bcd and tec", at);
                 else read_pool(mod, at, duelist, which, pool);
             }
         }
@@ -2327,14 +2330,14 @@ static void read_shop_entry(const char *mod, const char *where, const JsonValue 
             out->set |= SHOP_PASSWORD;
             out->own = read == 2;
         } else {
-            Mods_Note(mod, "%s: \"password\" is up to 8 digits (\"00000001\"), \"card number\", or \"\" for none", where);
+            POOL_NOTE(mod, "%s: \"password\" is up to 8 digits (\"00000001\"), \"card number\", or \"\" for none", where);
         }
     }
-    if (starchips && percent) Mods_Note(mod, "%s: \"starchips\" and \"starchips_percent\" both; \"starchips\" used", where);
+    if (starchips && percent) POOL_NOTE(mod, "%s: \"starchips\" and \"starchips_percent\" both; \"starchips\" used", where);
     if (starchips) {
         n = Json_Number(starchips, -1);
         if (Json_TypeOf(starchips) != JSON_NUMBER || n < 0 || n > STARCHIP_MAX) {
-            Mods_Note(mod, "%s: \"starchips\" is a whole number, 0 to %ld", where, STARCHIP_MAX);
+            POOL_NOTE(mod, "%s: \"starchips\" is a whole number, 0 to %ld", where, STARCHIP_MAX);
         } else {
             out->price = (unsigned)n;
             out->set |= SHOP_PRICE;
@@ -2342,7 +2345,7 @@ static void read_shop_entry(const char *mod, const char *where, const JsonValue 
     } else if (percent) {
         n = Json_Number(percent, -1);
         if (Json_TypeOf(percent) != JSON_NUMBER || n < 0 || n > 1000) {
-            Mods_Note(mod, "%s: \"starchips_percent\" is a whole number, 0 to 1000", where);
+            POOL_NOTE(mod, "%s: \"starchips_percent\" is a whole number, 0 to 1000", where);
         } else {
             out->price = (unsigned)n;
             out->set |= SHOP_PERCENT;
@@ -2374,7 +2377,7 @@ static void read_passwords(const char *mod, const JsonValue *table)
     ShopEntry shop;
     if (!table) return;
     if (Json_TypeOf(table) != JSON_OBJECT) {
-        Mods_Note(mod, "\"passwords\" is an object: {\"Blue-eyes White Dragon\": {\"password\": \"00000001\", "
+        POOL_NOTE(mod, "\"passwords\" is an object: {\"Blue-eyes White Dragon\": {\"password\": \"00000001\", "
                   "\"starchips\": 100}}");
         return;
     }
@@ -2386,7 +2389,7 @@ static void read_passwords(const char *mod, const JsonValue *table)
             if (all != (pass == 0)) continue;
             snprintf(where, sizeof(where), "passwords \"%s\"", name);
             if (Json_TypeOf(entry) != JSON_OBJECT) {
-                Mods_Note(mod, "%s: an entry is {\"password\": \"00000001\", \"starchips\": 100}", where);
+                POOL_NOTE(mod, "%s: an entry is {\"password\": \"00000001\", \"starchips\": 100}", where);
                 continue;
             }
             if (all) {
@@ -2398,7 +2401,7 @@ static void read_passwords(const char *mod, const JsonValue *table)
             }
             id = Cards_Named(name);
             if (id <= 0) {
-                Mods_Note(mod, "%s: no card by that name or number", where);
+                POOL_NOTE(mod, "%s: no card by that name or number", where);
                 continue;
             }
             read_shop_entry(mod, where, entry, &shop);
@@ -2564,26 +2567,38 @@ void Tables_Add(const char *mod, const JsonValue *manifest)
 
 unsigned Tables_Generation(void) { return tables_generation; }
 
-void Tables_Clear(void)
+/* The opponents' pools as the disc has them. */
+static void clear_pools(void)
 {
     int i;
-    tables_generation++;
-    /* Edits of "all" share their lists: free each list once. */
+    /* Edits of "all" share their lists, one after another: free each list once. */
     for (i = 0; i < edit_count; i++) {
-        int shared = 0, j;
-        for (j = 0; j < i && !shared; j++) shared = edits[j].cards == edits[i].cards;
-        if (!shared) {
-            free(edits[i].cards);
-            free(edits[i].weights);
-        }
+        if (i && edits[i - 1].cards == edits[i].cards) continue;
+        free(edits[i].cards);
+        free(edits[i].weights);
     }
-    FusionTable_Clear();
-    equip_count = ritual_count = edit_count = fixed_count = bonus_count = 0;
-    equip_changes++;
-    overflow_starchips = chest_limit = 0;
+    edit_count = fixed_count = 0;
+    if (edited) memset(edited, 0, (size_t)edited_room * TABLES_POOL_COUNT);
+    forget_pools();
+}
+
+/* Every card's password and price as the disc has them. */
+static void clear_passwords(void)
+{
     memset(shop_set, 0, sizeof(shop_set));
     memset(shop_from, 0, sizeof(shop_from));
     shop_count = 0;
+}
+
+void Tables_Clear(void)
+{
+    tables_generation++;
+    clear_pools();
+    FusionTable_Clear();
+    equip_count = ritual_count = bonus_count = 0;
+    equip_changes++;
+    overflow_starchips = chest_limit = 0;
+    clear_passwords();
     equip_default = 0;
     equip_default_set = 0;
     memset(limit_stat, 0, sizeof(limit_stat));
@@ -2600,9 +2615,7 @@ void Tables_Clear(void)
     if (removed_results) memset(removed_results, 0, (size_t)removed_room);
     removed_all = 0;
     removal_count = fusion_span_count = 0;
-    if (edited) memset(edited, 0, (size_t)edited_room * TABLES_POOL_COUNT);
     if (rank_given) memset(rank_given, 0, (size_t)rank_room * TABLES_RANK_RULE_COUNT);
-    forget_pools();
 }
 
 void Tables_Build(void)
@@ -2665,4 +2678,41 @@ void Tables_Build(void)
     free(removal_log);
     removal_log = NULL;
     removal_count = removal_room = fusion_span_count = 0;
+}
+
+void Tables_RefreshPools(void)
+{
+    int i;
+    pools_refreshing = 1;
+    clear_pools();
+    /* In a start's order (Tables_AddFrom, then the player's folders), which settles what two mods say of one opponent. */
+    for (i = 0; i < Mods_LoadedCount(); i++) {
+        const int mod = Mods_Loaded(i);
+        if (!Mods_Active(mod)) continue;
+        pool_directory = Mods_Directory(mod);
+        read_pools(Mods_Id(mod), Json_Member(Mods_LiveManifest(mod), "drops"), 0);
+        read_pools(Mods_Id(mod), Json_Member(Mods_LiveManifest(mod), "decks"), 1);
+        read_pool_folder(Mods_Id(mod), Mods_Directory(mod), 0);
+        read_pool_folder(Mods_Id(mod), Mods_Directory(mod), 1);
+        pool_directory = NULL;
+    }
+    if (Paths_UserDir()) {
+        read_pool_folder("user", Paths_UserDir(), 0);
+        read_pool_folder("user", Paths_UserDir(), 1);
+    }
+    tables_generation++;
+    pools_refreshing = 0;
+}
+
+void Tables_RefreshPasswords(void)
+{
+    int i;
+    pools_refreshing = 1;
+    clear_passwords();
+    /* In a start's order: the later mod's price wins. */
+    for (i = 0; i < Mods_LoadedCount(); i++) {
+        const int mod = Mods_Loaded(i);
+        if (Mods_Active(mod)) read_passwords(Mods_Id(mod), Json_Member(Mods_LiveManifest(mod), "passwords"));
+    }
+    pools_refreshing = 0;
 }

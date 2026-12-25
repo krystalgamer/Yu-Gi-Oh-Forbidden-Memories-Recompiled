@@ -341,6 +341,34 @@ s32 Password_LookupCardID(void)
 #endif
 }
 
+#ifdef MEMORIES_PC
+static void stage_price(void)
+{
+    gText_StagedValues[0].pair.lo = Cards_PasswordPrice(gPassword_wCardId);
+    gText_StagedValues[0].pair.hi = gPassword_wCardId;
+}
+
+/* The box that asks EXCHANGE or QUIT. */
+static void ask_exchange(void)
+{
+    /* A mod's chest with no room for another copy: EXCHANGE is red and only
+       QUIT answers, as when the starchips fall short, so neither the price
+       nor the password goes on a copy the chest would not keep. */
+    const int closed = gLibrary_dwStarchips < Cards_PasswordPrice(gPassword_wCardId) || Duel_ChestFull(gPassword_wCardId);
+    Password_CreateMessageBox(closed ? 228 : 227, 0);
+}
+
+/* After an editor's Save the card may cost another price: the question is
+   made again with it, and the state stays, so its answer counts as before.
+   The box that says the password was used (without 0x4000) asks nothing. */
+void Password_AskAgain(void)
+{
+    if ((gPassword_wShopState & 0x1F) != 2 || (gPassword_wShopState & 0xC000) != 0xC000) return;
+    stage_price();
+    ask_exchange();
+}
+#endif
+
 void Password_UpdateShopScreen(void)
 {
     DisplayObject *cursor;
@@ -470,13 +498,13 @@ void Password_UpdateShopScreen(void)
         if ((flags2 & 0x8000) == 0) {
             gPassword_wShopState = flags2 | 0x8000;
 #ifdef MEMORIES_PC
-            gText_StagedValues[0].pair.lo = Cards_PasswordPrice(gPassword_wCardId);
+            stage_price();
 #else
             /* The shared staging buffer is raw bytes; this screen loads the
                price table into it. */
             gText_StagedValues[0].pair.lo = gFile_StagingBuffer.shop_cards[gPassword_wCardId].price;
-#endif
             gText_StagedValues[0].pair.hi = gPassword_wCardId;
+#endif
 #ifdef MEMORIES_PC
             if (gPassword_wCardId <= CARD_COUNT &&
                 Campaign_TestStoryFlag(
@@ -488,20 +516,14 @@ void Password_UpdateShopScreen(void)
                 return;
             }
 #ifdef MEMORIES_PC
-            if (gLibrary_dwStarchips < Cards_PasswordPrice(gPassword_wCardId)
-                /* A mod's chest with no room for another copy: EXCHANGE
-                   is red and only QUIT answers, as when the starchips
-                   fall short, so neither the price nor the password
-                   goes on a copy the chest would not keep. */
-                || Duel_ChestFull(gPassword_wCardId)
-            ) {
+            ask_exchange();
 #else
             if (gLibrary_dwStarchips < gFile_StagingBuffer.shop_cards[gPassword_wCardId].price) {
-#endif
                 Password_CreateMessageBox(228, 0);
             } else {
                 Password_CreateMessageBox(227, 0);
             }
+#endif
             gPassword_wShopState |= 0x4000;
             return;
         }

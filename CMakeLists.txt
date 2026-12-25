@@ -253,6 +253,20 @@ if(BUILD_TESTING)
             target_link_options(memories_draw_full_hand_test PRIVATE -fsanitize=address,undefined)
         endif()
         add_test(NAME pc_draw_full_hand COMMAND memories_draw_full_hand_test)
+        # A text box that is typing, in a save state (text_state.c).
+        add_executable(memories_text_state_test tests/pc/text_state_test.c src/pc/text/text_state.c)
+        target_include_directories(memories_text_state_test PRIVATE src)
+        target_compile_definitions(memories_text_state_test PRIVATE MEMORIES_PC)
+        target_compile_options(memories_text_state_test PRIVATE -m32 -Wall -Wextra ${MEMORIES_GAME_HEADER_WARNINGS})
+        target_link_options(memories_text_state_test PRIVATE -m32)
+        if(WIN32)
+            target_compile_options(memories_text_state_test PRIVATE -mno-ms-bitfields)
+        endif()
+        if(MEMORIES_SANITIZERS)
+            target_compile_options(memories_text_state_test PRIVATE -fsanitize=address,undefined -fno-omit-frame-pointer)
+            target_link_options(memories_text_state_test PRIVATE -fsanitize=address,undefined)
+        endif()
+        add_test(NAME pc_text_state COMMAND memories_text_state_test)
     endif()
     add_executable(memories_deck_draft_test tests/pc/deck_draft_test.c)
     target_include_directories(memories_deck_draft_test PRIVATE src)
@@ -763,7 +777,7 @@ if(BUILD_TESTING)
     file(GLOB MEMORIES_LUA_LIBRARY src/pc/third_party/lua/*.c)
     set_source_files_properties(${MEMORIES_LUA_LIBRARY} PROPERTIES COMPILE_OPTIONS "-w") # its warnings are not ours
     add_library(memories_lua OBJECT ${MEMORIES_LUA_LIBRARY} src/pc/mods/lua_runtime.c src/pc/mods/lua_sandbox.c
-        src/pc/mods/lua_yfm.c)
+        src/pc/mods/lua_yfm.c src/pc/mods/lua_game.c)
     target_include_directories(memories_lua PRIVATE src)
     # mod_libc.c lends mods the indirect-branch thunks (src/pc/guest/branch_thunks.c).
     add_executable(memories_mods_test tests/pc/mods_test.c $<TARGET_OBJECTS:memories_lua> src/pc/platform/loading.c src/pc/mods/mods.c src/pc/mods/mod_budget.c src/pc/mods/events.c src/pc/mods/hooks.c src/pc/mods/manager.c src/pc/mods/overlap.c src/pc/mods/mod_libc.c
@@ -787,6 +801,11 @@ if(BUILD_TESTING)
     target_include_directories(memories_mods_signature_test PRIVATE src)
     target_link_libraries(memories_mods_signature_test PRIVATE m Threads::Threads PNG::PNG)
     add_test(NAME pc_mods_signature COMMAND memories_mods_signature_test)
+    # The campaign map's patches of a Save in the in-game editor, against a fresh start.
+    add_executable(memories_mods_map_live_test tests/pc/mods_map_live_test.c ${MOD_TEST_SOURCES})
+    target_include_directories(memories_mods_map_live_test PRIVATE src)
+    target_link_libraries(memories_mods_map_live_test PRIVATE m Threads::Threads PNG::PNG)
+    add_test(NAME pc_mods_map_live COMMAND memories_mods_map_live_test)
     # A replay's mod set (mods.h, Mods_ReplayBegin): from boot and from a start state.
     add_executable(memories_mods_replay_test tests/pc/mods_replay_test.c ${MOD_TEST_SOURCES})
     target_include_directories(memories_mods_replay_test PRIVATE src)
@@ -812,15 +831,20 @@ if(BUILD_TESTING)
         editor/widgets.lua WORKING_DIRECTORY ${CMAKE_SOURCE_DIR})
     add_test(NAME pc_editor_project COMMAND memories_lua_script_test tests/pc/editor_project_test.lua
         editor/project.lua editor/names.lua editor/pools.lua editor/fusions.lua editor/equips.lua
-        tests/pc/editor_random_test.lua WORKING_DIRECTORY ${CMAKE_SOURCE_DIR})
+        tests/pc/editor_random_test.lua tests/pc/editor_ritual_random_test.lua tests/pc/editor_duelist_random_test.lua WORKING_DIRECTORY ${CMAKE_SOURCE_DIR})
+    add_test(NAME pc_editor_monster_effects COMMAND memories_lua_script_test tests/pc/editor_monster_effects_test.lua
+        editor/monster_effects.lua editor/names.lua WORKING_DIRECTORY ${CMAKE_SOURCE_DIR})
     add_test(NAME pc_editor_screens COMMAND memories_lua_script_test tests/pc/editor_screens_test.lua editor/
         WORKING_DIRECTORY ${CMAKE_SOURCE_DIR})
     add_test(NAME pc_editor_pools COMMAND memories_lua_script_test tests/pc/editor_pools_test.lua editor/pools.lua
         WORKING_DIRECTORY ${CMAKE_SOURCE_DIR})
+    add_test(NAME pc_editor_added COMMAND memories_lua_script_test tests/pc/editor_added_test.lua
+        editor/added_cards.lua editor/names.lua WORKING_DIRECTORY ${CMAKE_SOURCE_DIR})
     # The editor's Save end to end: its Lua project through the real C writer (editor_data.c, mod_project.c).
     add_executable(memories_editor_save_test tests/pc/editor_save_test.c src/pc/platform/editor_data.c
         src/pc/mods/mod_project.c src/pc/mods/json_write.c src/pc/mods/json.c src/pc/platform/paths.c
-        src/pc/cards/disc_fusions.c src/pc/cards/disc_equips.c ${MEMORIES_LUA_LIBRARY})
+        src/pc/cards/disc_fusions.c src/pc/cards/disc_equips.c src/pc/cards/disc_rituals.c src/pc/cards/disc_map.c
+        ${MEMORIES_LUA_LIBRARY})
     target_include_directories(memories_editor_save_test PRIVATE src)
     target_compile_definitions(memories_editor_save_test PRIVATE _POSIX_C_SOURCE=200809L)
     target_link_libraries(memories_editor_save_test PRIVATE m)
@@ -835,6 +859,41 @@ if(BUILD_TESTING)
     add_test(NAME pc_editor_save COMMAND memories_editor_save_test editor/ WORKING_DIRECTORY ${CMAKE_SOURCE_DIR})
     set_tests_properties(pc_editor_save PROPERTIES
         ENVIRONMENT "MEMORIES_USER_DIR=${CMAKE_BINARY_DIR}/editor-save-user")
+    # yfm.ui (editor_ui.c) on a canvas of its own: the menu, the disc and the card art stubbed.
+    add_executable(memories_editor_ui_test tests/pc/editor_ui_test.c src/pc/platform/editor_ui.c
+        src/pc/cards/card_picture.c src/pc/platform/paths.c ${MEMORIES_LUA_LIBRARY})
+    target_include_directories(memories_editor_ui_test PRIVATE src)
+    target_compile_definitions(memories_editor_ui_test PRIVATE _POSIX_C_SOURCE=200809L)
+    target_link_libraries(memories_editor_ui_test PRIVATE m)
+    if(WIN32)
+        target_link_libraries(memories_editor_ui_test PRIVATE memories_pc_fs)
+    endif()
+    if(NOT MSVC)
+        target_compile_options(memories_editor_ui_test PRIVATE -Wall -Wextra -Wpedantic -Werror)
+    endif()
+    add_test(NAME pc_editor_ui COMMAND memories_editor_ui_test WORKING_DIRECTORY ${CMAKE_SOURCE_DIR})
+    set_tests_properties(pc_editor_ui PROPERTIES ENVIRONMENT "MEMORIES_USER_DIR=${CMAKE_BINARY_DIR}/editor-ui-user")
+    # The Drops and Decks tabs of stock opponents, end to end: a random script (300 seeded mod.json files,
+    # edited, saved through the real writer, read back) on the same stand-in game.
+    add_executable(memories_editor_pools_save_test tests/pc/editor_pools_save_test.c src/pc/platform/editor_data.c
+        src/pc/mods/mod_project.c src/pc/mods/json_write.c src/pc/mods/json.c src/pc/platform/paths.c
+        src/pc/cards/disc_fusions.c src/pc/cards/disc_equips.c src/pc/cards/disc_rituals.c src/pc/cards/disc_map.c
+        ${MEMORIES_LUA_LIBRARY})
+    target_include_directories(memories_editor_pools_save_test PRIVATE src)
+    target_compile_definitions(memories_editor_pools_save_test PRIVATE _POSIX_C_SOURCE=200809L)
+    target_link_libraries(memories_editor_pools_save_test PRIVATE m)
+    if(WIN32)
+        target_link_libraries(memories_editor_pools_save_test PRIVATE memories_pc_fs)
+    endif()
+    if(NOT MSVC)
+        set_source_files_properties(src/pc/platform/editor_data.c PROPERTIES COMPILE_OPTIONS "-w")
+        target_compile_options(memories_editor_pools_save_test PRIVATE -Wall -Wextra -Wpedantic -Werror)
+    endif()
+    add_test(NAME pc_editor_pools_save
+        COMMAND memories_editor_pools_save_test editor/ tests/pc/editor_pools_save_test.lua
+        WORKING_DIRECTORY ${CMAKE_SOURCE_DIR})
+    set_tests_properties(pc_editor_pools_save PROPERTIES
+        ENVIRONMENT "MEMORIES_USER_DIR=${CMAKE_BINARY_DIR}/editor-pools-save-user")
     add_executable(memories_json_write_test tests/pc/json_write_test.c src/pc/mods/json_write.c src/pc/mods/json.c)
     add_executable(memories_mod_project_test tests/pc/mod_project_test.c src/pc/mods/mod_project.c
         src/pc/mods/json_write.c src/pc/mods/json.c)
@@ -849,6 +908,13 @@ if(BUILD_TESTING)
         add_test(NAME pc_${test} COMMAND memories_${test}_test)
     endforeach()
     # A script mod in the mod system (mods.c), over the mods test's fixtures.
+    # AI Hard Mode in C and as a script (examples/mods/lua-ai-hard-mode): every decision the same.
+    add_executable(memories_ai_hard_lua_test tests/pc/ai_hard_lua_test.c mods/ai-hard-mode/planner.c ${MEMORIES_LUA_LIBRARY})
+    target_include_directories(memories_ai_hard_lua_test PRIVATE src)
+    if(UNIX)
+        target_link_libraries(memories_ai_hard_lua_test PRIVATE m)
+    endif()
+    add_test(NAME pc_ai_hard_lua COMMAND memories_ai_hard_lua_test WORKING_DIRECTORY ${CMAKE_SOURCE_DIR})
     add_executable(memories_lua_mods_test tests/pc/lua_mods_test.c ${MOD_TEST_SOURCES})
     target_include_directories(memories_lua_mods_test PRIVATE src)
     target_link_libraries(memories_lua_mods_test PRIVATE m Threads::Threads PNG::PNG)
@@ -858,7 +924,7 @@ if(BUILD_TESTING)
     if(NOT MSVC)
         target_compile_options(memories_lua_mods_test PRIVATE -Wall -Wextra -Wpedantic -Werror)
     endif()
-    add_test(NAME pc_lua_mods COMMAND memories_lua_mods_test)
+    add_test(NAME pc_lua_mods COMMAND memories_lua_mods_test WORKING_DIRECTORY ${CMAKE_SOURCE_DIR}) # it reads examples/mods/lua-rules
     add_executable(memories_mods_refused_test tests/pc/mods_refused_test.c ${MOD_TEST_SOURCES})
     target_include_directories(memories_mods_refused_test PRIVATE src)
     target_compile_definitions(memories_mods_refused_test PRIVATE MEMORIES_PC)
@@ -935,6 +1001,56 @@ if(BUILD_TESTING)
         target_compile_options(memories_disc_equips_test PRIVATE -Wall -Wextra -Wpedantic -Werror)
     endif()
     add_test(NAME pc_disc_equips COMMAND memories_disc_equips_test)
+    # The AI guard's ends and counts (src/pc/cards/ai_guard.c), with the game's
+    # fallback AI and a save state stood in for. --gc-sections drops what the
+    # test does not reach, with its references. fs.c is the shared env helper
+    # on Windows (getenv in ai_guard.c), as the other tests that compile it
+    # do: the PE linker resolves all its symbols before GC, so the ones the
+    # test never reaches must be there too, and they are the same file's.
+    add_executable(memories_ai_guard_test tests/pc/ai_guard_test.c src/pc/cards/ai_guard.c
+        src/pc/guest/sha256.c src/pc/compat/fs.c)
+    target_include_directories(memories_ai_guard_test PRIVATE src)
+    if(NOT MSVC)
+        target_compile_options(memories_ai_guard_test PRIVATE -ffunction-sections -fdata-sections
+            -Wall -Wextra -Wpedantic -Werror)
+        target_link_options(memories_ai_guard_test PRIVATE -Wl,--gc-sections)
+    endif()
+    add_test(NAME pc_ai_guard COMMAND memories_ai_guard_test)
+    # The pools of the disc's opponents (src/pc/cards/disc_pools.c), as played and as the disc has them.
+    add_executable(memories_disc_pools_test tests/pc/disc_pools_test.c src/pc/cards/disc_pools.c)
+    target_include_directories(memories_disc_pools_test PRIVATE src)
+    if(NOT MSVC)
+        target_compile_options(memories_disc_pools_test PRIVATE -Wall -Wextra -Wpedantic -Werror)
+    endif()
+    add_test(NAME pc_disc_pools COMMAND memories_disc_pools_test)
+    # The disc's campaign map (src/pc/cards/disc_map.c), read from fixture bytes.
+    add_executable(memories_disc_map_test tests/pc/disc_map_test.c src/pc/cards/disc_map.c)
+    target_include_directories(memories_disc_map_test PRIVATE src)
+    if(NOT MSVC)
+        target_compile_options(memories_disc_map_test PRIVATE -Wall -Wextra -Wpedantic -Werror)
+    endif()
+    add_test(NAME pc_disc_map COMMAND memories_disc_map_test)
+    # A card's own art record on the disc (src/pc/cards/disc_card.c), read from fixture bytes.
+    add_executable(memories_disc_card_test tests/pc/disc_card_test.c src/pc/cards/disc_card.c)
+    target_include_directories(memories_disc_card_test PRIVATE src)
+    if(NOT MSVC)
+        target_compile_options(memories_disc_card_test PRIVATE -Wall -Wextra -Wpedantic -Werror)
+    endif()
+    add_test(NAME pc_disc_card COMMAND memories_disc_card_test)
+    # A card's art record as pixels (src/pc/cards/card_picture.c), from a record made in the test.
+    add_executable(memories_card_picture_test tests/pc/card_picture_test.c src/pc/cards/card_picture.c)
+    target_include_directories(memories_card_picture_test PRIVATE src)
+    if(NOT MSVC)
+        target_compile_options(memories_card_picture_test PRIVATE -Wall -Wextra -Wpedantic -Werror)
+    endif()
+    add_test(NAME pc_card_picture COMMAND memories_card_picture_test)
+    # The disc's ritual table (src/pc/cards/disc_rituals.c), read from fixture bytes.
+    add_executable(memories_disc_rituals_test tests/pc/disc_rituals_test.c src/pc/cards/disc_rituals.c)
+    target_include_directories(memories_disc_rituals_test PRIVATE src)
+    if(NOT MSVC)
+        target_compile_options(memories_disc_rituals_test PRIVATE -Wall -Wextra -Wpedantic -Werror)
+    endif()
+    add_test(NAME pc_disc_rituals COMMAND memories_disc_rituals_test)
     # The test includes cards.c and relies on --gc-sections to drop the parts
     # that need the game and renderer. ELF linkers resolve symbols after GC;
     # the PE linker reports them before it, so this test is ELF-only.
@@ -1038,6 +1154,20 @@ if(BUILD_TESTING)
     add_test(NAME pc_cards_order_found COMMAND memories_cards_order_test found)
     add_test(NAME pc_cards_order_moved COMMAND memories_cards_order_test b-first)
     add_test(NAME pc_cards_order_gone COMMAND memories_cards_order_test gone)
+    # An editor Save's re-read of a mod's card numbers (Mods_RereadCards and
+    # Cards_Refresh): random cases in separate processes, where a refresh must
+    # leave the tables exactly as a fresh start with the new mod.json does, and
+    # a change to anything but a card's numbers must be refused.
+    add_executable(memories_cards_refresh_test tests/pc/cards_refresh_test.c src/pc/guest/state_io.c src/pc/cards/fusion_table.c src/pc/cards/card_art_cache.c tests/pc/battle_models_stub.c tests/pc/attribute_icons_stub.c tests/pc/fields_texture_pack_stub.c src/pc/cards/stars.c src/pc/cards/attributes.c src/pc/cards/fields.c ${MOD_TEST_SOURCES}
+                   src/pc/cards/monster_effects.c tests/pc/effect_groups_stub.c)
+    target_link_libraries(memories_cards_refresh_test PRIVATE Threads::Threads)
+    target_include_directories(memories_cards_refresh_test PRIVATE src)
+    target_compile_definitions(memories_cards_refresh_test PRIVATE MEMORIES_PC)
+    target_link_libraries(memories_cards_refresh_test PRIVATE m Threads::Threads PNG::PNG)
+    if(NOT MSVC)
+        target_compile_options(memories_cards_refresh_test PRIVATE -Wall -Wextra)
+    endif()
+    add_test(NAME pc_cards_refresh COMMAND memories_cards_refresh_test)
     # A card's variants (cards.c, notes/more-cards.md): the family index, the
     # roll by each variant's own chance, the deck limit's family count, and the
     # Build Deck row's scroll through a save state's chunk (state_io.c).
@@ -1709,6 +1839,22 @@ if(BUILD_TESTING)
             target_compile_options(memories_card_art_test PRIVATE -Wall -Wextra -Werror)
         endif()
         add_test(NAME pc_card_art COMMAND memories_card_art_test "${CMAKE_CURRENT_BINARY_DIR}/card-art-test")
+        # A modder's picture copied into a mod (picture_import.c, over the real art.c): its folder made, the
+        # source read once, the checks, the first free name, and nothing left behind on a failure.
+        add_executable(memories_picture_import_test tests/pc/picture_import_test.c src/pc/cards/picture_import.c
+            src/pc/cards/art.c src/pc/platform/paths.c)
+        target_include_directories(memories_picture_import_test PRIVATE src ${MEMORIES_FREETYPE_INCLUDE})
+        target_compile_definitions(memories_picture_import_test PRIVATE _POSIX_C_SOURCE=200809L)
+        target_link_libraries(memories_picture_import_test PRIVATE ${MEMORIES_FREETYPE_LIBRARY} ${memories_plate_fonts}
+            PNG::PNG)
+        if(WIN32)
+            target_link_libraries(memories_picture_import_test PRIVATE memories_pc_fs)
+        endif()
+        if(NOT MSVC)
+            target_compile_options(memories_picture_import_test PRIVATE -Wall -Wextra -Werror)
+        endif()
+        add_test(NAME pc_picture_import COMMAND memories_picture_import_test
+            WORKING_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}")
         # What a duelist's bust costs the start (busts.c Busts_Make with the
         # real art.c): the biggest bust and a typical one, drawn at runtime.
         add_executable(memories_busts_make_test tests/pc/busts_make_test.c src/pc/platform/loading.c src/pc/cards/art.c src/pc/mods/json.c)
@@ -2029,7 +2175,7 @@ if(BUILD_TESTING)
     # (src/pc/guest/low_memory.h): real functions in a 64-bit clang build,
     # malloc and free elsewhere, where low_memory.c compiles to nothing.
     foreach(target memories_duelists_test memories_stars_test memories_cards_stars_test memories_cards_order_test
-                   memories_cards_identity_test memories_card_notes_test memories_card_types_test)
+                   memories_cards_refresh_test memories_cards_identity_test memories_card_notes_test memories_card_types_test)
         if(TARGET ${target})
             target_sources(${target} PRIVATE src/pc/guest/low_memory.c)
         endif()

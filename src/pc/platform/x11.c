@@ -681,6 +681,11 @@ void Platform_OpenEditor(void) /* no panels in this backend */
     static const char *const ok[] = {"OK"};
     Menu_ShowNotice("Editor", "The editor needs the SDL build of the game.", ok, 1, 0, NULL);
 }
+void Platform_EditCard(void) /* no panels in this backend */
+{
+    static const char *const ok[] = {"OK"};
+    Menu_ShowNotice("Editor", "The editor needs the SDL build of the game.", ok, 1, 0, NULL);
+}
 void Platform_OpenControls(void)
 {
     if(!display)return;

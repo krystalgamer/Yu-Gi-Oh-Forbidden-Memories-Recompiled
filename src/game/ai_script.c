@@ -1,7 +1,10 @@
 #include "../types.h"
 #ifdef MEMORIES_PC
+#include "pc/cards/ai_guard.h"
 #include "pc/free_duel/duelists.h"
+#include "file_staging_buffer.h"
 #endif
+extern u8 gAiScript_abFieldScript[];
 #ifdef MEMORIES_PC
 #include "pc/cards/cards.h"
 #endif
@@ -148,6 +151,14 @@ void AiScript_Init(u8 *script)
         state->enabled = 1;
     gAiScript_State.script_base = script;
     gAiScript_State.script_cursor = script;
+#ifdef MEMORIES_PC
+    /* The AI guard: a decision of this script begins here (pc/cards/ai_guard.h).
+     * The field script's base is gAiScript_abFieldScript and the hand's the
+     * staging buffer. Both are loaded off the disc each duel (Duel_InitScene's
+     * Duel_LoadPackageStage stages 8 and 9), so a known base is the disc's. */
+    AiGuard_Init(script, script == gAiScript_abFieldScript,
+                 script == gAiScript_abFieldScript || script == gFile_StagingBuffer.bytes);
+#endif
 }
 
 #ifdef MEMORIES_PC
@@ -160,12 +171,22 @@ void AiScript_Init(u8 *script)
  * frame: with a mod's many fusions one command can be long. */
 #include "pc/platform/platform.h"
 #define AI_SCRIPT_FRAME_COMMANDS 32
+/* The AI guard's: once a decision is past 4 * 1008 commands (four times the
+ * field script's largest count), a frame runs this many commands instead,
+ * still with the bound of three VBlanks (pc/cards/ai_guard.h). */
+#define AI_GUARD_FRAME_COMMANDS 4000
 #endif
 
 s32 AiScript_Run(void)
 {
 #ifdef MEMORIES_PC
     s32 commands = 0, spent, late = 0;
+#endif
+    /* The AI guard: once a decision is past its own limit, end it now rather
+     * than run one command more (pc/cards/ai_guard.h). */
+#ifdef MEMORIES_PC
+    if (AiGuard_Tripped())
+        return 0;
 #endif
     for (;;) {
         s32 idx;
@@ -186,7 +207,20 @@ s32 AiScript_Run(void)
         spent = VSync(1);
         if (spent >= 0xF0 && commands++ == 0)
             late = spent;
-        if (spent >= 0xF0 && (Platform_VirtualClock() || commands >= AI_SCRIPT_FRAME_COMMANDS ||
+        /* The AI guard counts the command (AiGuard_Command) and, past its
+         * limit, ends the call with the frame rule's least count of 4000
+         * instead of 32: a stuck script is ended sooner, not waited out
+         * (pc/cards/ai_guard.h). */
+        AiGuard_Command();
+        /* The guard's count is the script's, checked here too: one command
+         * past the limit ends the call (the check at the top of the next),
+         * rather than a whole frame's worth -- 4000 past 4 * 1008 -- running
+         * on the real clock. Nothing changes while it never trips. */
+        if (AiGuard_Tripped())
+            break;
+        if (spent >= 0xF0 && (Platform_VirtualClock() ||
+                              commands >= (AiGuard_OverLimit() ? AI_GUARD_FRAME_COMMANDS
+                                                               : AI_SCRIPT_FRAME_COMMANDS) ||
                               spent - late >= 3 * 263))
 #else
         if (VSync(1) >= 0xF0)

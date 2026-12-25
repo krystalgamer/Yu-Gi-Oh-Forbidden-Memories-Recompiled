@@ -237,6 +237,7 @@ The tabs, left to right:
 |---|---|
 | [Cards](#cards) | a card's name, type, attribute, level, ATK/DEF, stars, password, price, frame, tags, card text, monster effects and notes; magic, trap, ritual and equip cards' effects; adding cards |
 | [Art](#art) | a card's picture, thumbnail and name plate |
+| [Variants](#variants) | a card's alternate versions: another picture and frame, won in its place by a chance |
 | [Fusions](#fusions) | every pair and its result; many pairs at once with **Bulk (many pairs)...** |
 | [Equips](#equips) | the monsters each equip card fits |
 | [Rituals](#rituals) | each ritual's tributes (one to five, from the field, the hand or both) and what it summons |
@@ -461,6 +462,107 @@ format has it; an animated GIF or WebP gives its first frame, and a picture
 over 64 million pixels is refused as too large. Whatever was chosen, the
 mod keeps a PNG, written by the editor: the game reads PNGs only. A PNG you
 chose is kept byte for byte; another format is made into a PNG.
+
+### Variants
+
+A variant is another version of a card, as a card of the trading card game
+comes with another picture or frame: a copy of one of the disc's cards, or of one
+the mod adds (not a piece of Exodia), with its own picture and, if you like, a frame of its own.
+When a duel's reward roll or the CPU's deal (if you let it) would give the base
+card, each variant of it takes its place by the chance you set. The list shows the
+mod's variants by their card; beside it the chosen one is drawn the way the game
+lays it out, the picture in its frame's window.
+
+A variant of a card the mod adds starts as that card (its name, stats and pictures) and is written with that
+card's identity, `"copy": "<mod id>:<key>"` (mod API 31). Removing the card removes its variants. A variant of
+another mod's card cannot be shown here: it is kept in `mod.json` as written.
+
+**New variant...** asks for the card, the picture ([any format the editor imports](#importing-pictures); its middle is cut to
+the card's shape, as in the Art tab, unless **Full art** is ticked: see below), the frame, the chance (0.1% to 100%) and a
+label (24 letters, shown under the card in the Library). The **frame** is the
+game's own, one of the presets (rainbow, gold and silver foil), a style the mod
+already has, or a PNG you draw ("A PNG of my own..."): draw it for a card 140
+units wide and 197 high, with the picture's window at x 3, y 19 and 134x123, a
+strip above it from y 3 for the name, and a band under it from y 146 for the
+stars, the element and ATK and DEF. The editor writes the variant's entry
+(`copy`, `id`, `variant_permille`, `variant_label`, `art`, `frame_style`, and
+`finish` when you pick one in the Finish box: Glossy or Royal, the foil the card's big
+view shows over it; the editor does not show it moving, the game does), the
+picture in `art/`, the frame style in `card_layout` with its picture in
+`frames/` (and the parts the game places on it). It writes no setting: the game
+draws a frame style of a mod that holds only styles for the cards that name it,
+with nothing to switch on. It writes no `name`: the variant keeps its card's own name plate, in the
+game's lettering and in the language the player plays in. The mod needs mod API
+26 (27 with a design of its own, 32 with a finish), which the editor writes as `min_api`.
+
+A card with **The game's frame** (or a design with no frame picture of its own and no full bleed) is
+shown on the game's own frame, read from the disc (the card's own colour: monster, magic, trap, ritual,
+purple or orange; in the designer it follows the Monster / Magic / ... switch), with the picture in
+the place the game puts it (x 19, y 50, 102 x 96), so the name, stars, element and ATK and DEF can be
+placed on it. A frame picture of your own, and a design with no frame of its own, take the card's own colour for
+the duel hand and the field (gold for a monster, green for a magic card, pink for a trap, blue for a ritual: the
+style's `hand_color`; the rainbow and gold foils have colours of their own). The hand's small card in the designer is on the game's own too (in the card's colour), for
+a design with no hand picture of its own.
+
+**Full art** (beside **Choose a picture...**, and in **New variant...**) keeps all of a
+picture whatever its shape, as a full art card does: the card gets a design of its own with
+the picture laid over the whole card, as far as it covers it, centred (what is past the card's
+edge is cut off by the game). The picture is squeezed into the art's shape in the file and
+stretched back by the card's window, so the window's shape is the picture's. A card
+with no frame picture keeps the game's own frame behind the picture (`game_frame`), and gets its
+name, the ATK and DFD words and the numbers as the game draws them on its own frame (left out of the
+design, they are the game's: **Back to the game's** on one of them puts it back); one with a frame of its
+own keeps that, behind the picture. The name, stars, element and
+ATK/DEF are over the picture, and a picture with transparent parts (a figure on a clear
+background) keeps them see-through, so the frame shows behind it. In the designer the picture's
+window can then be moved and sized past the card (up to 420 x 590 units), and the preview
+cuts it at the card as the game does. The small picture of the hand and the field is all of the
+picture too (squeezed into its shape, transparent parts kept), and the design's hand card puts it over
+the whole small card.
+
+**Layers...** makes the picture from two files laid into one, so a full art card needs no
+picture made beforehand: a **background** (the square of the picture) and a **foreground** (a
+figure on a clear background, say) over it. Each is placed on the card in card units (x, y and
+width, the card being 140 x 196; the first place of the background is the game's picture window, the
+foreground's the card's width down to its bottom edge) and what runs past the card is cut off. The
+preview lays them on the game's own frame. The hand's small card has other proportions, so
+**Place them on the hand's card** gives each layer a place of its own there (in a 52 x 60 card), starting in
+proportion to the card's. OK composes the card's picture as **Full art** does and the hand's small picture,
+and keeps the two files and their places in the mod (`art/layers/`) so **Layers...** shows them again to
+change; the game reads only the composed pictures. In the designer, the hand's **Artwork** has its own
+**Choose PNG...** too: a small picture of its own for the hand (the card's thumbnail, kept whole and see-through
+where it is clear); **Remove image** makes it from the card's picture again.
+
+**Design the card** is for a card that is more than a recolored frame. It shows
+the UI tab's Frames designer in the tab itself, beside the list, on a frame style that is this variant's alone (a
+copy of the frame it had, or of the game's layout) and on the variant as its
+sample card, so the preview is its own picture. Nothing for other cards is shown
+or changed, and no style becomes the layout's default. Drag, resize, hide or color
+the picture's window, the name, the stars, the element icon and the ATK and DEF
+values; choose the frame picture, a digit strip of your own and a picture for
+each of the ATK and DEF labels; and set the card's look in the duel hand, on the
+field and in the Library. ATK and DEF are each placed by the centre of their
+digits. **Name plate...** gives the card a name picture of its own (96x14 units, up
+to 4x) in place of the name the game sets in its own lettering: that is how a name in
+another script or font is made. The game draws the name as a one-colour shape in
+the part's color, so a pale frame needs a dark color on the name. **Remove the
+design** (at the top of the designer) takes the style away and gives the card the game's frame again. For
+**Level stars**, **Star shape** is the game's own round star, or a star, a diamond, a heart or a plain disc
+(white pictures of the editor's own, `tools/pc/make_text_presets.py` draws them, which the Color colors), or a
+picture of your own (**Choose image...**).
+The game draws its own ATK and DEF numbers by subtraction, so they cannot be
+given a color (black makes them vanish on a light card). Giving the **Color** of
+ATK value, DEF value, ATK label or DFD label therefore puts in the editor's
+own picture of that number or word, in white ink (`tools/pc/make_text_presets.py`
+draws them), which the color tints: black ink on a pale frame, gold on a dark
+one. A digit strip or label picture of your own is used as it is.
+
+A variant is its own card in a deck (a deck holds three of a card and its
+variants together) and in the chest; the Library shows a card and its variants
+as one entry (and the Build Deck's chest as one row), and steps through them with L3 and R3. See
+[Variants](../../../notes/more-cards.md#variants-alternate-versions-of-a-card)
+and [Layouts of several mods](../../../notes/modding.md#layouts-of-several-mods).
+Remove takes a variant out; the frame it used stays in the mod.
 
 ### Fusions
 
@@ -822,7 +924,11 @@ that the game leaves out).
   captions, stars and icons); and hide any movable element. The **Hand** category has its
   own 52x60 preview and independently edits the hand artwork, ATK/DEF digit
   rows, and their sword/shield markers; field and Library images belong to
-  their respective game screens. The assignment panel can set a global,
+  their respective game screens. A slot with no picture of its own shows the
+  game's: the card's frame (unless the style is full-bleed and does not ask for it) and back, the hand's
+  card and the field's two (face up and face down) in the colour of the card chosen for the
+  preview, and the Library's icon in its kind's colour, so that the rest is placed on what the game
+  draws. The assignment panel can set a global,
   card-kind, printed-type, or specific-card style. Its **Reset to retail**
   buttons remove the selected assignment: a cleared card falls through to
   type, a cleared type falls through to kind, then global, and a cleared global
@@ -1957,6 +2063,7 @@ only the window; it does not rewrite the engine, whose rules are the port's
 | `pools.py`, `fixed_decks.py`, `bulk_fusions.py` | the port's pool arithmetic, fixed decks, bulk fusions |
 | `roster.py`, `portrait.py` | the duelists a mod adds or takes over (reading and writing their files, their places on the grid, checks), and Free Duel portraits: the disc's, and the one the game makes of a PNG |
 | `duelist_rules.py` | a duelist's `unlock`, `ai` and `ranks`: read as `duelists.c` reads them, written back in the shortest form, checked; how a manifest names a duelist (`reference`) |
+| `variants.py`, `frame_presets.py`, `frame_presets_data.py` | a card's variants made, changed and removed in a `Project` (the entry, the picture, the frame style and its picture, the mod's switch), the ready frames and the places a frame puts a card's parts on (`frame_presets_data.py` is made by `tools/pc/make_frame_presets.py`), and the card drawn as the game lays it out |
 | `art.py`, `campaign_map.py`, `map_art.py`, `map_view.py` | card art, the campaign map's table and pictures, the map drawn from the disc's 3D model (`map_view.py` has no Tk despite its name) |
 | `board_art.py`, `board_model.py` | the duel board's textures: where each is on the disc, a mod's replacements (pack entries) and tints (palette patches); the board drawn from the disc's 3D model with them (no Tk) |
 | `guardian_stars.py`, `star_rules.py` | a mod's `guardian_stars` (the stars, the matchup grid, presets, checks) and setting many cards' stars by a rule |
@@ -2216,7 +2323,7 @@ engine first):
 **The tests a front end keeps passing** (the command above): `test_data`
 (tables, the diff to `mod.json` and back, the pools' arithmetic, the
 checks), `test_family` and `test_importer` (imports), `test_ygomods`,
-`test_art`, `test_images`, `test_card_text`, `test_campaign_map`, `test_map_art` and
+`test_art`, `test_images`, `test_variants` (but its tab's test), `test_card_text`, `test_campaign_map`, `test_map_art` and
 `test_board_art` (but its page's tests) need no Tk. `test_bulk_fusions`, `test_fixed_decks` and `test_starter` test the
 engine and then the Tk dialogs, and `test_gui` and `test_map_gui` drive the
 window; those Tk parts skip where Tk cannot start. A new front end adds its

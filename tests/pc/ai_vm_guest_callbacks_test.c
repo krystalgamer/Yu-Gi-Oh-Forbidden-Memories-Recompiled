@@ -10,6 +10,12 @@ extern void AiScript_EndHand(void), AiScript_EndField(void), AiScript_PlayFieldC
 int VSync(int mode) { (void)mode; abort(); }
 int Platform_VirtualClock(void) { abort(); }
 void test_guest_bzero(void *p, size_t length) { memset(GuestRuntime_ResolveData(p, length), 0, length); }
+/* The AI guard (pc/cards/ai_guard.c) is not linked in: these scripts end at
+ * once, so it never trips. */
+void AiGuard_Init(const void *base, int script, int from_disc) { (void)base; (void)script; (void)from_disc; }
+void AiGuard_Command(void) {}
+int AiGuard_OverLimit(void) { return 0; }
+int AiGuard_Tripped(void) { return 0; }
 int main(void) {
     MemoriesMemory *memory = calloc(1, sizeof(*memory)); assert(memory && !GuestRuntime_Bind(memory));
     u8 *table = Memories_Resolve(memory, 0x800916e0, 68*4, 4);

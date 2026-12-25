@@ -32,12 +32,14 @@ static const Cell cells[TOUCH_BUTTONS] = {
     [TOUCH_L1] = {0, 216, 16, 16}, [TOUCH_R1] = {16, 216, 16, 16},
     [TOUCH_L2] = {32, 224, 16, 16}, [TOUCH_R2] = {48, 216, 16, 16},
     [TOUCH_START] = {96, 128, 32, 16}};
-/* SELECT and MENU in the text font (8 x 12 cells of its full-width capitals;
- * glyphs.c's retail_cell). */
-static const char select_text[] = "SELECT", menu_text[] = "MENU";
+/* SELECT, MENU and CARD in the text font (8 x 12 cells of its full-width
+ * capitals; glyphs.c's retail_cell). The capitals lie on two rows: A..P on
+ * row 24 from x = 0 in steps of 8, Q.. on row 36. */
+static const char select_text[] = "SELECT", menu_text[] = "MENU", card_text[] = "EDIT";
 static const Cell letters[] = {{16, 36, 8, 12}, {32, 24, 8, 12}, {88, 24, 8, 12}, {32, 24, 8, 12}, {16, 24, 8, 12},
                                {24, 36, 8, 12}};
 static const Cell menu_letters[] = {{96, 24, 8, 12}, {32, 24, 8, 12}, {104, 24, 8, 12}, {32, 36, 8, 12}};
+static const Cell card_letters[] = {{32, 24, 8, 12}, {24, 24, 8, 12}, {64, 24, 8, 12}, {24, 36, 8, 12}};
 
 /* What the drawn buttons are to the disc's, while the game's picture is drawn
  * above the console's resolution (Video > Internal 2x and up): enough that a
@@ -47,7 +49,8 @@ enum { LARGE_SCALE = 8 };
 static struct {
     int state; /* 0 unread, 1 read, -1 not readable */
     int large; /* the pictures are the drawn ones (touch_pad_large_art.h) */
-    DiscArt button[TOUCH_BUTTONS], letter[sizeof(select_text) - 1], menu_letter[sizeof(menu_text) - 1];
+    DiscArt button[TOUCH_BUTTONS], letter[sizeof(select_text) - 1], menu_letter[sizeof(menu_text) - 1],
+            card_letter[sizeof(card_text) - 1];
 } art;
 
 static int read_art(void)
@@ -73,6 +76,11 @@ static int read_art(void)
                          menu_letters[i].w, menu_letters[i].h, RAMP_X, RAMP_Y))
             return 0;
     }
+    for (i = 0; card_text[i]; i++) {
+        if (!DiscArt_Cut(&art.card_letter[i], FONT_PAGE, 0, 4, card_letters[i].u, card_letters[i].v,
+                         card_letters[i].w, card_letters[i].h, RAMP_X, RAMP_Y))
+            return 0;
+    }
     return 1;
 }
 
@@ -82,6 +90,7 @@ void TouchPadArt_Reset(void)
     for (i = 0; i < TOUCH_BUTTONS; i++) DiscArt_Free(&art.button[i]);
     for (i = 0; select_text[i]; i++) DiscArt_Free(&art.letter[i]);
     for (i = 0; menu_text[i]; i++) DiscArt_Free(&art.menu_letter[i]);
+    for (i = 0; card_text[i]; i++) DiscArt_Free(&art.card_letter[i]);
     art.state = 0;
 }
 
@@ -104,6 +113,8 @@ static void large_art(void)
         if (TouchPadArt_LargeLetter(&large, select_text[i], LARGE_SCALE)) take(&art.letter[i], &large);
     for (i = 0; menu_text[i]; i++)
         if (TouchPadArt_LargeLetter(&large, menu_text[i], LARGE_SCALE)) take(&art.menu_letter[i], &large);
+    for (i = 0; card_text[i]; i++)
+        if (TouchPadArt_LargeLetter(&large, card_text[i], LARGE_SCALE)) take(&art.card_letter[i], &large);
 }
 
 static int ready(void)
@@ -274,9 +285,11 @@ void TouchPadArt_Draw(MenuCanvas *canvas, int *x, int *y, int *w, int *h)
         if (!TouchPad_Rect((TouchButton)i, &bx, &by, &bw, &bh)) continue; /* Simple's only */
         grow(&x0, &y0, &x1, &y1, bx, by, bw, bh);
         inset = down ? bw / 16 : 0;
-        if (i == TOUCH_SELECT || i == TOUCH_MENU) {
-            const DiscArt *word = i == TOUCH_SELECT ? art.letter : art.menu_letter;
-            int n = (int)(i == TOUCH_SELECT ? sizeof(select_text) : sizeof(menu_text)) - 1, k, letter_w = bw / n;
+        if (i == TOUCH_SELECT || i == TOUCH_MENU || i == TOUCH_CARD) {
+            const DiscArt *word = i == TOUCH_SELECT ? art.letter : i == TOUCH_MENU ? art.menu_letter : art.card_letter;
+            int n = i == TOUCH_SELECT ? (int)(sizeof(select_text) - 1)
+                        : i == TOUCH_MENU ? (int)(sizeof(menu_text) - 1) : (int)(sizeof(card_text) - 1),
+                k, letter_w = bw / n;
             for (k = 0; k < n; k++)
                 draw(canvas, &word[k], bx + k * letter_w + inset / 2, by + inset / 2, letter_w - inset,
                      bh - inset, opacity, 0);

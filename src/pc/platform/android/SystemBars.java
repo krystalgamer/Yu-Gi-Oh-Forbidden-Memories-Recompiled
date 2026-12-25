@@ -2,6 +2,9 @@ package org.yfmredecomp.game;
 
 import android.app.Activity;
 import android.graphics.Color;
+import android.os.Build;
+import android.view.View;
+import android.view.ViewGroup;
 import android.view.Window;
 import android.view.WindowManager;
 
@@ -21,6 +24,10 @@ import android.view.WindowManager;
  *
  * Once, after SDL made the window: SDL's later window style changes add and
  * clear the fullscreen flags only, and leave the colours alone.
+ *
+ * And the border Android 8 and up draws round the view that has the focus
+ * once a key of a keyboard or of a controller's directions comes: here that
+ * view is the whole game, and the border stayed over the picture's edges.
  */
 public final class SystemBars {
     private SystemBars() {
@@ -35,7 +42,15 @@ public final class SystemBars {
                 window.addFlags(WindowManager.LayoutParams.FLAG_DRAWS_SYSTEM_BAR_BACKGROUNDS);
                 window.setStatusBarColor(Color.TRANSPARENT);
                 window.setNavigationBarColor(Color.TRANSPARENT);
+                if (Build.VERSION.SDK_INT >= 26) noFocusBorder(window.getDecorView());
             }
         });
+    }
+
+    private static void noFocusBorder(View view) {
+        view.setDefaultFocusHighlightEnabled(false);
+        if (!(view instanceof ViewGroup)) return;
+        ViewGroup group = (ViewGroup) view;
+        for (int i = 0; i < group.getChildCount(); i++) noFocusBorder(group.getChildAt(i));
     }
 }

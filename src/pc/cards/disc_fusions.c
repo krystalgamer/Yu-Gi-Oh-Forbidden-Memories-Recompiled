@@ -49,10 +49,10 @@ static int read_fusions(void)
     unsigned size;
     if (read_state) return read_state > 0;
     read_state = -1;
-    if (Memories_DiscFileInfo(DISC_FUSION_WA_PATH, &lba, &size) != 0 || lba < 0 ||
+    if (Memories_DiscOriginalFileInfo(DISC_FUSION_WA_PATH, &lba, &size) != 0 || lba < 0 ||
         size < (unsigned)(DISC_FUSION_SECTOR + DISC_FUSION_SECTORS) * 2048u)
         return 0;
-    if (Memories_DiscReadSectors(lba + DISC_FUSION_SECTOR, DISC_FUSION_SECTORS, block) != DISC_FUSION_SECTORS)
+    if (Memories_DiscReadOriginal(lba + DISC_FUSION_SECTOR, DISC_FUSION_SECTORS, block) != DISC_FUSION_SECTORS)
         return 0;
     for (a = 1; a <= CARD_COUNT; a++) {
         const unsigned char *p;

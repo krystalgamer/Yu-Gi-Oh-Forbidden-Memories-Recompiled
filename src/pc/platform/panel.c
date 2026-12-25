@@ -307,6 +307,8 @@ int Panel_Key(const MenuEvent *event, int control_key, int repeat, int modifiers
         return 1;
     }
     if (shown == PANEL_EDITOR) {
+        if (repeat && event->type == MENU_EVENT_KEY_DOWN && event->key == MENU_KEY_ENTER)
+            return 0; /* held, it would go on through the field the first one led to */
         if (EditorWindow_Event(event))
             Panel_Close();
         return 1;
@@ -328,6 +330,8 @@ int Panel_Tick(void)
     uint64_t now;
     if (shown == PANEL_MODS)
         return ModsWindow_Tick(); /* an import's next step */
+    if (shown == PANEL_EDITOR)
+        return EditorWindow_Tick(); /* a picture choice's answer */
     if (shown != PANEL_CONTROLS)
         return 0;
     ControlsWindow_Tick();
@@ -347,5 +351,15 @@ int Panel_Tick(void)
 int Panel_TextFocus(void)
 {
     return (shown == PANEL_MODS && ModsWindow_TextFocus()) || (shown == PANEL_EDITOR && EditorWindow_TextFocus());
+}
+/* Which field of the editor has the focus (0: none); the Mods window has no such number. */
+int Panel_TextField(void)
+{
+    return shown == PANEL_EDITOR ? EditorWindow_TextField() : 0;
+}
+/* The system took the on-screen keyboard away: the editor hears of it (nothing in the Mods window needs it). */
+int Panel_KeyboardHidden(void)
+{
+    return shown == PANEL_EDITOR && EditorWindow_KeyboardHidden();
 }
 int Panel_Tapped(void) { return tapped; }

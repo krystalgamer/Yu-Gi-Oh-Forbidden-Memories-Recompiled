@@ -415,16 +415,7 @@ static unsigned hash_text(unsigned hash, const char *s)
 }
 static unsigned hash_json(unsigned hash, const JsonValue *value)
 {
-    const JsonValue *child;
-    char number[40];
-    hash = (hash ^ (unsigned)Json_TypeOf(value)) * 16777619u;
-    hash = hash_text(hash, Json_Name(value) ? Json_Name(value) : "");
-    hash = hash_text(hash, Json_String(value, ""));
-    snprintf(number, sizeof(number), "%ld", Json_Number(value, Json_Bool(value, 0)));
-    hash = hash_text(hash, number);
-    for (child = Json_At(value, 0); child; child = Json_Next(child))
-        hash = hash_json(hash, child);
-    return hash;
+    return Json_Hash(hash, value);
 }
 static void hash_setting(const char *key, int value, void *context)
 {
@@ -463,7 +454,9 @@ unsigned Mods_Signature(void)
         previous = Mods_Sequence(i);
         char number[40];
         hash = hash_text(hash, Mods_Id(i));
-        hash = hash_json(hash, Mods_Manifest(i));
+        /* As the file is since an editor's Save, which is how the next start reads it: a state made after the Save
+         * loads there. The two are the same but for "drops" and "decks" (Mods_RereadCards). */
+        hash = hash_json(hash, Mods_LiveManifest(i));
         /* Only a mod with these lists: the signature of one without stays what it was,
          * and with it the save states made under it. */
         if (Mods_FusionsHash(i)) hash = (hash ^ Mods_FusionsHash(i)) * 16777619u;
@@ -680,16 +673,16 @@ static int source_hook(int index, int *place, uint64_t *what, char *label, size_
 }
 static int source_event(int index, int *place, uint64_t *what, char *label, size_t size, void *context)
 {
-    static const char *const names[MEMORIES_EVENT_COUNT] = {
+    static const char *const names[MODS_EVENT_COUNT] = {
         "INPUT", "DAMAGE", "REWARD",   "FUSION", "EFFECT",    "AI",        "SCENE",    "SAVE",
-        "LOAD",  "SETTINGS", "EQUIP", "SLOT_SAVE", "SLOT_LOAD", "STARCHIP", "MENU", "MONSTER"};
+        "LOAD",  "SETTINGS", "EQUIP", "SLOT_SAVE", "SLOT_LOAD", "STARCHIP", "MENU", "MONSTER", "DROP", "TURN"};
     int owner;
     unsigned event;
     (void)context;
     if (!Mods_SubscriptionAt(index, &owner, &event)) return 0;
     *place = owner >= 0 && owner < MODS_MAX ? overlap_place[owner] : -1;
     *what = event;
-    snprintf(label, size, "%s", event < MEMORIES_EVENT_COUNT && names[event] ? names[event] : "?");
+    snprintf(label, size, "%s", event < MODS_EVENT_COUNT && names[event] ? names[event] : "?");
     return 1;
 }
 

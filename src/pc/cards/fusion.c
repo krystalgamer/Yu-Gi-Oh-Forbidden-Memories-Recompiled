@@ -54,6 +54,13 @@ int Fusion_Step(const FusionRules *rules, FusionCard a, FusionCard b, FusionCard
     return 0;
 }
 
+int Fusion_Fits(const FusionRules *rules, FusionCard first, FusionCard second)
+{
+    FusionCard out;
+    if (!first.id || !second.id || !Fusion_Step(rules, first, second, &out)) return 0;
+    return rules->fusion(first.id, second.id) ? FUSION_FITS_FUSION : FUSION_FITS_EQUIP;
+}
+
 static int better(const FusionLine *a, const FusionLine *b, int defense)
 {
     int av, bv;
@@ -163,5 +170,71 @@ int Fusion_Toward(const FusionRules *rules, const FusionCard hand[FUSION_HAND],
         first.slots[first.count++] = slot;
         toward(rules, hand, first, 1u << slot, target, route);
     }
+    return route->count ? 1 : 0;
+}
+
+/* Onto a monster on the field: placement puts that monster first and the
+ * picks after it (duel_scene.c, the zone's card in work slot 0), so the line
+ * starts with `base` and its slots are the hand's alone. A failed step there
+ * costs the monster (a failed pair of monsters keeps the incoming card), so
+ * only clean lines are offered. */
+static void search_onto(const FusionRules *rules, const FusionCard *hand, FusionLine line, unsigned used,
+                        int defense, FusionLine *best)
+{
+    int slot;
+    if (line.count == FUSION_HAND) return;
+    for (slot = 0; slot < FUSION_HAND; slot++) {
+        FusionLine next = line;
+        if ((used & (1u << slot)) || !hand[slot].id) continue;
+        if (!Fusion_Step(rules, line.card, hand[slot], &next.card)) continue;
+        next.slots[next.count++] = slot;
+        if (next.card.type < 20 && better(&next, best, defense)) *best = next;
+        search_onto(rules, hand, next, used | (1u << slot), defense, best);
+    }
+}
+
+static int begin_onto(const FusionRules *rules, FusionCard base, const FusionCard *hand, const int *prefix,
+                      int count, FusionLine *line, unsigned *used)
+{
+    int i;
+    memset(line, 0, sizeof(*line));
+    *used = 0;
+    if (!base.id || base.type >= 20 || count < 0 || count > FUSION_HAND || (count && !prefix)) return 0;
+    line->card = base;
+    for (i = 0; i < count; i++) {
+        int slot = prefix[i];
+        if (slot < 0 || slot >= FUSION_HAND || (*used & (1u << slot)) || !hand[slot].id) return 0;
+        if (!Fusion_Step(rules, line->card, hand[slot], &line->card)) line->failed |= 1 << i;
+        line->slots[line->count++] = slot;
+        *used |= 1u << slot;
+    }
+    return 1;
+}
+
+void Fusion_PlanOnto(const FusionRules *rules, FusionCard base, const FusionCard hand[FUSION_HAND],
+                     const int *prefix, int count, int defense, FusionLine *selected, FusionLine *best)
+{
+    FusionLine line;
+    unsigned used;
+    memset(best, 0, sizeof(*best));
+    if (!begin_onto(rules, base, hand, prefix, count, &line, &used)) {
+        memset(selected, 0, sizeof(*selected));
+        return;
+    }
+    *selected = line;
+    if (line.failed) return;
+    if (count && line.card.type < 20) *best = line;
+    search_onto(rules, hand, line, used, defense, best);
+}
+
+int Fusion_TowardOnto(const FusionRules *rules, FusionCard base, const FusionCard hand[FUSION_HAND],
+                      const int *prefix, int count, FusionCard target, FusionLine *route)
+{
+    FusionLine line;
+    unsigned used;
+    memset(route, 0, sizeof(*route));
+    if (!target.id || !begin_onto(rules, base, hand, prefix, count, &line, &used) || line.failed) return 0;
+    if (count && same(line.card, target)) { *route = line; return 2; }
+    toward(rules, hand, line, used, target, route);
     return route->count ? 1 : 0;
 }

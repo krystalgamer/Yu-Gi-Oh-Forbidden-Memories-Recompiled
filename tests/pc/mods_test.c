@@ -36,16 +36,19 @@ void Log_Printf(int channel, const char *format, ...) { (void)channel; (void)for
 unsigned short Platform_Pad(int port) { (void)port; return 0; }
 int Symbols_Add(const SymbolsEntry *entries, size_t count) { (void)entries; (void)count; return 0; }
 #ifndef MODS_REAL_DISC
+#define TEST_LBA 9000
 int Memories_DiscReadSectors(int lba, int sectors, void *out)
 {
-    (void)lba;
     memset(out, 0, (size_t)sectors * 2048);
+    if (lba >= TEST_LBA && lba < TEST_LBA + 3)
+        for (int i = 0; i < sectors * 2048; i++) ((unsigned char *)out)[i] = (unsigned char)(i + (lba - TEST_LBA) * 2048 + (i + (lba - TEST_LBA) * 2048) / 2048);
     return sectors;
 }
 int Memories_DiscSectorCount(void) { return 10000; }
 int Memories_DiscOriginalFileInfo(const char *path, int *lba, unsigned *size)
 {
     int xa = !strcmp(path, "\\DATA\\MASTER.XA;1"), model = !strcmp(path, "\\DATA\\MODEL.MRG;1");
+    if (!strcmp(path, "\\DATA\\TEST.MRG;1")) return *lba = TEST_LBA, *size = 5000, 0; /* bytes counting up (lua_mods_test.c) */
     if (!xa && !model && strcmp(path, "\\DATA\\CARD.MRG;1")) return -1;
     if (lba) *lba = xa ? XA_LBA : model ? MODEL_LBA : CARD_LBA;
     if (size) *size = xa ? XA_SIZE : model ? MODEL_SIZE : CARD_SIZE;
@@ -128,7 +131,8 @@ static int find(const char *id)
     return -1;
 }
 
-static void preview_probe(MemoriesModEvent *event) { (void)event; }
+static int heard[2];
+static void preview_probe(MemoriesModEvent *event) { heard[event->phase == MEMORIES_AFTER]++; }
 
 /* MEMORIES_EVENT_DAMAGE, as a mod's code reads it: a is the side, b the
  * damage, c the kind and result the life points left (mods.h). */
@@ -457,10 +461,42 @@ int main(void)
     assert(!Mods_DiscSector(CARD_LBA - 1, sector));
     assert(!Mods_DiscSector(CARD_LBA + 3, sector)); /* past both mods' reach */
 
-    /* A speculative helper can detect code rules without dispatching them. */
+    /* The fusion helper sees that a mod has code for the rules. */
     assert(!Mods_HasSubscribers(MEMORIES_EVENT_FUSION));
     int preview_token = Mods_Subscribe(patcher, MEMORIES_EVENT_FUSION, 0, preview_probe);
     assert(preview_token && Mods_HasSubscribers(MEMORIES_EVENT_FUSION));
+    {
+        /* While the helper asks, a mod answers and is told of no fusion;
+         * every other event is told as always. */
+        MemoriesModEvent before = {MEMORIES_EVENT_FUSION, MEMORIES_BEFORE, 1, 2, 0, 0, 0}, after = before, other;
+        int damage = Mods_Subscribe(patcher, MEMORIES_EVENT_DAMAGE, 0, preview_probe);
+        after.phase = MEMORIES_AFTER;
+        other = after;
+        other.type = MEMORIES_EVENT_DAMAGE;
+        unsigned events = Mods_EventsGeneration();
+        int equip = Mods_Subscribe(patcher, MEMORIES_EVENT_EQUIP, 0, preview_probe);
+        assert(Mods_EventsGeneration() != events);
+        Mods_Asking(1);
+        other.type = MEMORIES_EVENT_EQUIP;
+        Mods_Dispatch(&other);
+        assert(heard[1] == 0);
+        other.type = MEMORIES_EVENT_DAMAGE;
+        Mods_Dispatch(&before); Mods_Dispatch(&after);
+        assert(heard[0] == 1 && heard[1] == 0);
+        Mods_Dispatch(&other);
+        assert(heard[1] == 1);
+        Mods_Asking(0);
+        Mods_Dispatch(&after);
+        assert(heard[1] == 2);
+        events = Mods_EventsGeneration();
+        Mods_Unsubscribe(patcher, damage);
+        Mods_Unsubscribe(patcher, equip);
+        assert(Mods_EventsGeneration() != events);
+        events = Mods_EventsGeneration();
+        other.type = MEMORIES_EVENT_SETTINGS; /* an option changed in the Mods window */
+        Mods_Dispatch(&other);
+        assert(Mods_EventsGeneration() != events);
+    }
     Mods_Unsubscribe(patcher, preview_token);
     assert(!Mods_HasSubscribers(MEMORIES_EVENT_FUSION));
     preview_token = Mods_Subscribe(patcher, MEMORIES_EVENT_FUSION, 0, preview_probe);

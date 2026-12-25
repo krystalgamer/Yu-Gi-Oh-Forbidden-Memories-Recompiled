@@ -83,6 +83,7 @@ long Mods_EachFusion(const char *id, int (*each)(const JsonValue *, long, void *
     (void)id; (void)each; (void)context; (void)error; (void)error_size;
     return 0;
 }
+int Mods_RollDrop(int pool, int (*roll)(int), int (*valid)(int)) { (void)valid; return roll(pool); }
 void Mods_RefuseApplying(const char *id, const char *why) { (void)id; (void)why; }
 static char notes[2048];
 void Mods_Note(const char *id, const char *format, ...)
@@ -104,6 +105,7 @@ int Mods_Loaded(int index) { return index; }
 int Mods_Active(int mod) { (void)mod; return 0; }
 const char *Mods_Id(int mod) { (void)mod; return ""; }
 const JsonValue *Mods_Manifest(int mod) { (void)mod; return NULL; }
+const JsonValue *Mods_LiveManifest(int mod) { (void)mod; return NULL; }
 
 /* --- the pool ------------------------------------------------------------ */
 

@@ -44,6 +44,9 @@ void Mods_SetAudio(int (*load)(int mod, const char *id, const char *directory, c
 /* A code mod's own sounds (host->sound_add/sound_play/sound_free): the
  * audio replacement's clips (src/pc/audio/replace.h). Without these the
  * host answers -1 and plays nothing. */
+/* Decodes a sound file for a script (AudioReplace_Decode); NULL in tests. */
+struct AudioClip;
+void Mods_SetAudioDecoder(int (*decode)(const unsigned char *data, size_t size, struct AudioClip *clip, char *error, size_t error_size));
 void Mods_SetAudioClips(int (*add)(int mod, const char *id, const int16_t *samples, size_t frames, int channels,
                                    unsigned rate),
                         int (*play)(int mod, int handle, int volume, int pan), void (*release)(int mod, int handle));
@@ -149,6 +152,11 @@ void Mods_SetEnabled(int mod, int enabled);
 struct JsonValue;
 void Mods_VisitCards(void (*visit)(const char *id, const char *directory, const struct JsonValue *cards, void *context),
                      void *context);
+/* As Mods_VisitCards, for a refresh while the game runs: a mod whose cards
+ * cannot be read (its file changed since it was read, or no memory) is left as
+ * it is, and 0 comes back with why. */
+int Mods_VisitCardsChecked(void (*visit)(const char *id, const char *directory, const struct JsonValue *cards, void *context),
+                           void *context, char *why, size_t why_size);
 /* Every applied manifest, in load order.  Tables which have their own
  * top-level section use this rather than borrowing the cards visitor. */
 void Mods_VisitManifests(void (*visit)(const char *id, const char *directory,
@@ -338,6 +346,20 @@ int Mods_CodeAsAtStart(char *which, size_t size);
  * Mods_CardsRelease, as Cards_Build ends; or a document of them for the caller, which
  * Json_Frees it. */
 unsigned Mods_CardsHash(int mod); /* 0 with none */
+/* Re-read mod `index`'s mod.json exactly as the scan reads it, and accept it only when nothing
+ * but its cards list, its drops, its decks and its "ui" changed: the newly parsed manifest (the scan's
+ * document, which leaves the deferred lists out) must hash like the held one without those three,
+ * and the held fusions span hash must match the new one. On accept replace the held cards span
+ * with the new one, keep the new manifest for Mods_LiveManifest and return 1. On refusal change
+ * nothing, write why into `why` (example: "more than cards, drops, decks, packs and the duel's screen changed") and return
+ * 0. Refused when the mod is not active, broken or replay-held. */
+int Mods_RereadCards(int index, char *why, size_t why_size);
+/* The manifest's root to read "drops", "decks" and "ui" from: the last one Mods_RereadCards took, else
+ * Mods_Manifest's, which stays the start's (its strings are held in many places). */
+const struct JsonValue *Mods_LiveManifest(int mod);
+/* Replace mod `index`'s map-table patches in patches[] with those of Mods_LiveManifest(index)'s "data": 1, or 0 with
+ * nothing changed (no memory, too many patches). */
+int Mods_ReapplyMapPatches(int index);
 struct JsonDocument *Mods_CardsDocument(int mod, int *no_memory); /* NULL, and *no_memory if that is why */
 void Mods_CardsRelease(void);
 long Mods_FusionsSize(int mod); /* bytes in the file, 0 for none */
@@ -452,6 +474,7 @@ int Mods_Failed(int mod);
 /* The mod has code to load (a "library" or "libraries"), whether or not
  * this game can load it. */
 int Mods_HasCode(int mod);
+int Mods_ScriptGame(int mod); /* its script reaches the game itself, as a native mod does */
 /* What the mods in `enabled` change in common, loading in the order `ranks`
  * gives (each mod's Load order, as the Mods window stages it), or the saved
  * order when `ranks` is NULL, with the settings `values` gives (values[mod]
@@ -596,6 +619,9 @@ unsigned Mods_DataHash(int mod);
  * if they have to be told: written in `out` like snprintf, the length they need without the NUL. */
 size_t Mods_ReplaySetLine(char *out, size_t size);
 size_t Mods_ReplaySettingsLine(char *out, size_t size);
+/* A won duel's card from `pool` (0 to 2, Duel_SelectCardDrop's), rolled by `roll` unless a script names the card. */
+int Mods_RollDrop(int pool, int (*roll)(int pool), int (*valid)(int card));
+void Mods_TurnBegan(int side);
 int Mods_DamageLife(int side, int life, int damage, int kind);
 /* The mods' "limits" by name (pc/cards/tables.h, Tables_Limit), which the
  * card tables hand over once they are built; `fallback` until then, and for
@@ -607,4 +633,7 @@ long Mods_Limit(const char *name, long fallback);
 /* Add a duel StarChip prize to *balance (cap 999999, or a mod's "limits"). Dispatches
  * MEMORIES_EVENT_STARCHIP; returns the resulting balance. */
 int Mods_AwardStarchips(unsigned *balance, int prize);
+/* Puts back the cards/fusions spans, the pools' manifest and file metadata saved by the last
+ * Mods_RereadCards accept if `index` matches it, and forgets them. */
+void Mods_RereadUndo(int index);
 #endif

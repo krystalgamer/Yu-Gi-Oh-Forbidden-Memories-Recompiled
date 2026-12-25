@@ -29,6 +29,7 @@
 #include <sys/mman.h>
 #include <signal.h>
 #include <unistd.h>
+#include "pc/text/text_state.h"
 #include "pc/tower/tower.h"
 #include <errno.h>
 #include <stdlib.h>
@@ -259,6 +260,8 @@ static void apply(void)
      * references. Apply its updated PS1 image after those serializers. */
     chunk = Memories_StateFindChunk(&state, "memory", &length);
     memcpy(GuestRuntime_Memory(), chunk, length);
+    /* The text boxes are in that memory: they have the saving run's addresses again. */
+    TextState_Streams(&state);
     Memories_NativeMemoryRelocate(pending_memory, &saved_entry.context, 13 * sizeof(uint64_t),
                                  old_image, now.image_base, saved_entry.image_size, 1);
     chunk = Memories_StateFindChunk(&state, "arm64-stack", &length);

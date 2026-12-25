@@ -21,6 +21,8 @@ static Pack *packs;
 static int pack_count, pack_room, declared;
 static PackShopRules rules;
 static unsigned signature;
+static int packs_refreshing;
+#define PACK_NOTE(...) do { if (!packs_refreshing) Mods_Note(__VA_ARGS__); } while (0)
 
 /* Lines of the progress file for packs not here this run, written back. */
 static char *foreign;
@@ -143,11 +145,11 @@ static void check_keys(const char *mod, const char *where, const JsonValue *obje
             if (!strcmp(name, reserved[i])) break;
         }
         if (reserved && reserved[i]) {
-            Mods_Note(mod, "%s: \"%s\" is not built yet (notes/card-packs.md); ignored", where, name);
+            PACK_NOTE(mod, "%s: \"%s\" is not built yet (notes/card-packs.md); ignored", where, name);
         } else if (closest) {
-            Mods_Note(mod, "%s: unknown key \"%s\" (did you mean \"%s\"?)", where, name, closest);
+            PACK_NOTE(mod, "%s: unknown key \"%s\" (did you mean \"%s\"?)", where, name, closest);
         } else {
-            Mods_Note(mod, "%s: unknown key \"%s\"", where, name);
+            PACK_NOTE(mod, "%s: unknown key \"%s\"", where, name);
         }
     }
 }
@@ -256,11 +258,11 @@ static int pool_card(const char *mod, const char *where, const JsonValue *name_v
         if (name) copy_text(shown, sizeof(shown), name);
         else if (Json_TypeOf(name_value) == JSON_NUMBER) snprintf(shown, sizeof(shown), "%ld", Json_Number(name_value, 0));
         else copy_text(shown, sizeof(shown), Json_String(name_value, "?"));
-        Mods_Note(mod, "%s: no card \"%s\"; left out", where, shown);
+        PACK_NOTE(mod, "%s: no card \"%s\"; left out", where, shown);
         return 0;
     }
     if (!include_added && id > CARD_COUNT) {
-        Mods_Note(mod, "%s: card %d is a mod's, and \"include_added_cards\" is false; left out", where, id);
+        PACK_NOTE(mod, "%s: card %d is a mod's, and \"include_added_cards\" is false; left out", where, id);
         return 0;
     }
     return id;
@@ -287,7 +289,7 @@ static int read_pool(const char *mod, const char *where, const JsonValue *value,
             int id;
             snprintf(at, sizeof(at), "%s \"%s\"", where, name);
             if (Json_TypeOf(item) != JSON_NUMBER || weight < 0 || weight > PACK_WEIGHT_TOTAL_MAX) {
-                Mods_Note(mod, "%s: a weight is a whole number, 0 to %d; the pack is left out", at,
+                PACK_NOTE(mod, "%s: a weight is a whole number, 0 to %d; the pack is left out", at,
                           PACK_WEIGHT_TOTAL_MAX);
                 return 0;
             }
@@ -295,12 +297,12 @@ static int read_pool(const char *mod, const char *where, const JsonValue *value,
             if (id > 0 && weight > 0 && !pool_add(pool, id, (unsigned)weight)) return 0;
         }
     } else {
-        Mods_Note(mod, "%s: a pool is a list of cards, or an object of cards and their weights; the pack is left out",
+        PACK_NOTE(mod, "%s: a pool is a list of cards, or an object of cards and their weights; the pack is left out",
                   where);
         return 0;
     }
     if (pool_total(pool) > PACK_WEIGHT_TOTAL_MAX) {
-        Mods_Note(mod, "%s: the weights add up to %u, more than %d; the pack is left out", where, pool_total(pool),
+        PACK_NOTE(mod, "%s: the weights add up to %u, more than %d; the pack is left out", where, pool_total(pool),
                   PACK_WEIGHT_TOTAL_MAX);
         return 0;
     }
@@ -324,7 +326,7 @@ static int read_unlock(const char *mod, const char *where, const JsonValue *valu
     if (!value) return 0;
     snprintf(at, sizeof(at), "%s unlock", where);
     if (Json_TypeOf(value) != JSON_OBJECT) {
-        Mods_Note(mod, "%s: \"unlock\" is an object of conditions; the pack stays locked", where);
+        PACK_NOTE(mod, "%s: \"unlock\" is an object of conditions; the pack stays locked", where);
         unlock->never = 1;
         return 1;
     }
@@ -352,7 +354,7 @@ static int read_unlock(const char *mod, const char *where, const JsonValue *valu
     for (item = Json_TypeOf(opened) == JSON_OBJECT ? Json_At(opened, 0) : NULL; item; item = Json_Next(item)) {
         long times = Json_Number(item, -1);
         if (unlock->opened_count >= PACK_OPENED_MAX) {
-            Mods_Note(mod, "%s: \"opened\" names more than %d packs; the rest are left out", at, PACK_OPENED_MAX);
+            PACK_NOTE(mod, "%s: \"opened\" names more than %d packs; the rest are left out", at, PACK_OPENED_MAX);
             break;
         }
         if (Json_TypeOf(item) != JSON_NUMBER || times < 1) { bad = 1; continue; }
@@ -362,11 +364,11 @@ static int read_unlock(const char *mod, const char *where, const JsonValue *valu
         any = 1;
     }
     if (bad) {
-        Mods_Note(mod, "%s: a condition is not a whole number in range; the pack stays locked", at);
+        PACK_NOTE(mod, "%s: a condition is not a whole number in range; the pack stays locked", at);
         unlock->never = 1;
         return 1;
     }
-    if (!any) Mods_Note(mod, "%s: names no condition, so it is open from the start", at);
+    if (!any) PACK_NOTE(mod, "%s: names no condition, so it is open from the start", at);
     return any;
 }
 
@@ -427,22 +429,22 @@ static int read_tier(const char *mod, const char *where, const char *name, const
     int bad = 0;
     snprintf(at, sizeof(at), "%s tier \"%s\"", where, name);
     if (!key_valid(name)) {
-        Mods_Note(mod, "%s: a tier's name is 1-63 letters, digits, '_' or '-'; the pack is left out", at);
+        PACK_NOTE(mod, "%s: a tier's name is 1-63 letters, digits, '_' or '-'; the pack is left out", at);
         return 0;
     }
     if (tier_named(pack, name) >= 0) {
-        Mods_Note(mod, "%s: named twice; the pack is left out", at);
+        PACK_NOTE(mod, "%s: named twice; the pack is left out", at);
         return 0;
     }
     if (pack->tier_count >= PACK_TIERS_MAX) {
-        Mods_Note(mod, "%s: a pack has at most %d tiers; the pack is left out", at, PACK_TIERS_MAX);
+        PACK_NOTE(mod, "%s: a pack has at most %d tiers; the pack is left out", at, PACK_TIERS_MAX);
         return 0;
     }
     memset(tier, 0, sizeof(*tier));
     copy_text(tier->name, sizeof(tier->name), name);
     tier->color = tier->sound = tier->reveal = -1;
     if (Json_TypeOf(value) != JSON_OBJECT) {
-        Mods_Note(mod, "%s: a tier is an object with \"odds\" and \"cards\"; the pack is left out", at);
+        PACK_NOTE(mod, "%s: a tier is an object with \"odds\" and \"cards\"; the pack is left out", at);
         return 0;
     }
     check_keys(mod, at, value, tier_keys, NULL);
@@ -450,7 +452,7 @@ static int read_tier(const char *mod, const char *where, const char *name, const
     tier->color = (int)number_in(Json_Member(value, "color"), 0, 15, -1, &bad);
     tier->sound = (int)number_in(Json_Member(value, "sound"), 0, 0xFFFF, -1, &bad);
     if (bad) {
-        Mods_Note(mod, "%s: \"odds\" is 0 to %d, \"color\" 0 to 15 and \"sound\" a sound id; the pack is left out", at,
+        PACK_NOTE(mod, "%s: \"odds\" is 0 to %d, \"color\" 0 to 15 and \"sound\" a sound id; the pack is left out", at,
                   PACK_WEIGHT_TOTAL_MAX);
         return 0;
     }
@@ -458,13 +460,13 @@ static int read_tier(const char *mod, const char *where, const char *name, const
     if (Json_Member(value, "reveal")) {
         tier->reveal = reveal_named(Json_String(Json_Member(value, "reveal"), NULL));
         if (tier->reveal < 0) {
-            Mods_Note(mod, "%s: \"reveal\" is \"flip\", \"quick\" or \"list\"; the pack's is used", at);
+            PACK_NOTE(mod, "%s: \"reveal\" is \"flip\", \"quick\" or \"list\"; the pack's is used", at);
             tier->reveal = -1;
         }
     }
     pack->tier_count++;   /* before the pool, so free_pack frees it */
     if (!Json_Member(value, "cards")) {
-        Mods_Note(mod, "%s: no \"cards\"", at);
+        PACK_NOTE(mod, "%s: no \"cards\"", at);
         return 1;
     }
     snprintf(at, sizeof(at), "%s tier \"%s\" cards", where, name);
@@ -481,13 +483,13 @@ static int read_slot(const char *mod, const char *where, const JsonValue *value,
         slot->kind = PACK_SLOT_TIER;
         slot->tier = tier_named(pack, Json_String(value, ""));
         if (slot->tier < 0) {
-            Mods_Note(mod, "%s: no tier \"%s\"; the pack is left out", where, Json_String(value, ""));
+            PACK_NOTE(mod, "%s: no tier \"%s\"; the pack is left out", where, Json_String(value, ""));
             return 0;
         }
         return 1;
     }
     if (Json_TypeOf(value) != JSON_OBJECT || Json_Count(value) != 1) {
-        Mods_Note(mod, "%s: a slot is a tier's name, {\"tiers\": {...}}, {\"cards\": ...} or {\"card\": ...}; the pack is "
+        PACK_NOTE(mod, "%s: a slot is a tier's name, {\"tiers\": {...}}, {\"cards\": ...} or {\"card\": ...}; the pack is "
                        "left out", where);
         return 0;
     }
@@ -496,7 +498,7 @@ static int read_slot(const char *mod, const char *where, const JsonValue *value,
         slot->kind = PACK_SLOT_CARD;
         slot->card = pool_card(mod, where, item, NULL, pack->include_added);
         if (slot->card <= 0) {
-            Mods_Note(mod, "%s: its card is not here; the pack is left out", where);
+            PACK_NOTE(mod, "%s: its card is not here; the pack is left out", where);
             return 0;
         }
         return 1;
@@ -513,24 +515,24 @@ static int read_slot(const char *mod, const char *where, const JsonValue *value,
             int t = tier_named(pack, Json_Name(member));
             long weight = Json_Number(member, -1);
             if (t < 0) {
-                Mods_Note(mod, "%s: no tier \"%s\"; the pack is left out", where, Json_Name(member));
+                PACK_NOTE(mod, "%s: no tier \"%s\"; the pack is left out", where, Json_Name(member));
                 return 0;
             }
             if (Json_TypeOf(member) != JSON_NUMBER || weight < 0 || weight > PACK_WEIGHT_TOTAL_MAX) {
-                Mods_Note(mod, "%s: a tier's weight is 0 to %d; the pack is left out", where, PACK_WEIGHT_TOTAL_MAX);
+                PACK_NOTE(mod, "%s: a tier's weight is 0 to %d; the pack is left out", where, PACK_WEIGHT_TOTAL_MAX);
                 return 0;
             }
             slot->mix[t] = (unsigned)weight;
             total += (unsigned)weight;
         }
         if (!total || total > PACK_WEIGHT_TOTAL_MAX) {
-            Mods_Note(mod, "%s: the tiers' weights add up to %u; 1 to %d; the pack is left out", where, total,
+            PACK_NOTE(mod, "%s: the tiers' weights add up to %u; 1 to %d; the pack is left out", where, total,
                       PACK_WEIGHT_TOTAL_MAX);
             return 0;
         }
         return 1;
     }
-    Mods_Note(mod, "%s: a slot is a tier's name, {\"tiers\": {...}}, {\"cards\": ...} or {\"card\": ...}; the pack is left "
+    PACK_NOTE(mod, "%s: a slot is a tier's name, {\"tiers\": {...}}, {\"cards\": ...} or {\"card\": ...}; the pack is left "
                    "out", where);
     return 0;
 }
@@ -542,14 +544,14 @@ static int read_tier_counts(const char *mod, const char *where, const char *key,
     const JsonValue *member;
     if (!value) return 1;
     if (Json_TypeOf(value) != JSON_OBJECT) {
-        Mods_Note(mod, "%s: \"%s\" is {tier: n}; the pack is left out", where, key);
+        PACK_NOTE(mod, "%s: \"%s\" is {tier: n}; the pack is left out", where, key);
         return 0;
     }
     for (member = Json_At(value, 0); member; member = Json_Next(member)) {
         int t = tier_named(pack, Json_Name(member));
         long n = Json_Number(member, 0);
         if (t < 0 || Json_TypeOf(member) != JSON_NUMBER || n < 1 || n > 65535) {
-            Mods_Note(mod, "%s: \"%s\": \"%s\" is not a tier of the pack with n of 1 or more; the pack is left out",
+            PACK_NOTE(mod, "%s: \"%s\": \"%s\" is not a tier of the pack with n of 1 or more; the pack is left out",
                       where, key, Json_Name(member));
             return 0;
         }
@@ -625,11 +627,11 @@ static void read_pack(const char *mod, const char *directory, int index, const J
 
     snprintf(where, sizeof(where), "packs[%d]", index);
     if (Json_TypeOf(entry) != JSON_OBJECT) {
-        Mods_Note(mod, "%s: a pack is an object", where);
+        PACK_NOTE(mod, "%s: a pack is an object", where);
         return;
     }
     if (pack_count >= PACKS_MAX) {
-        Mods_Note(mod, "%s: there are %d packs already, the most there can be; left out", where, PACKS_MAX);
+        PACK_NOTE(mod, "%s: there are %d packs already, the most there can be; left out", where, PACKS_MAX);
         return;
     }
     check_keys(mod, where, entry, pack_keys, pack_reserved);
@@ -642,7 +644,7 @@ static void read_pack(const char *mod, const char *directory, int index, const J
     if (value) {
         /* Checked whole: a longer one is not cut to fit. */
         if (!key_valid(Json_String(value, ""))) {
-            Mods_Note(mod, "%s: \"id\" is 1-63 letters, digits, '_' or '-'; the pack is left out", where);
+            PACK_NOTE(mod, "%s: \"id\" is 1-63 letters, digits, '_' or '-'; the pack is left out", where);
             return;
         }
         copy_text(id, sizeof(id), Json_String(value, ""));
@@ -651,7 +653,7 @@ static void read_pack(const char *mod, const char *directory, int index, const J
     }
     for (i = 0; i < pack_count; i++) {
         if (!strcmp(packs[i].mod, mod) && !strcmp(packs[i].id, id)) {
-            Mods_Note(mod, "%s: the id \"%s\" is another pack's of this mod; the pack is left out", where, id);
+            PACK_NOTE(mod, "%s: the id \"%s\" is another pack's of this mod; the pack is left out", where, id);
             return;
         }
     }
@@ -663,18 +665,18 @@ static void read_pack(const char *mod, const char *directory, int index, const J
     {
         size_t keep = 0;
         if (utf8_letters(pack->name, &keep, PACK_NAME_LETTERS) > PACK_NAME_LETTERS) {
-            Mods_Note(mod, "%s: the name has room for %d letters; cut there", where, PACK_NAME_LETTERS);
+            PACK_NOTE(mod, "%s: the name has room for %d letters; cut there", where, PACK_NAME_LETTERS);
             pack->name[keep] = '\0';
         }
     }
     if (copy_utf8(pack->description, sizeof(pack->description), Json_String(Json_Member(entry, "description"), "")))
-        Mods_Note(mod, "%s: the description has room for %d bytes of UTF-8; cut there", where, PACK_DESCRIPTION_MAX - 1);
+        PACK_NOTE(mod, "%s: the description has room for %d bytes of UTF-8; cut there", where, PACK_DESCRIPTION_MAX - 1);
     pack->declared = declared++;
     pack->order = pack->declared;
     if ((value = Json_Member(entry, "order")) != NULL) {
         int wrong = 0;
         pack->order = number_in(value, -1000000, 1000000, pack->order, &wrong);
-        if (wrong) Mods_Note(mod, "%s: \"order\" is a whole number; the pack keeps its place", where);
+        if (wrong) PACK_NOTE(mod, "%s: \"order\" is a whole number; the pack keeps its place", where);
     }
 
     /* What it costs. */
@@ -682,34 +684,34 @@ static void read_pack(const char *mod, const char *directory, int index, const J
     if ((value = Json_Member(entry, "cost")) != NULL) {
         const JsonValue *member;
         if (Json_TypeOf(value) != JSON_OBJECT) {
-            Mods_Note(mod, "%s: \"cost\" is {\"starchips\": n, \"cards\": {card: copies}}; the pack is left out", where);
+            PACK_NOTE(mod, "%s: \"cost\" is {\"starchips\": n, \"cards\": {card: copies}}; the pack is left out", where);
             return;
         }
         check_keys(mod, where, value, cost_keys, cost_reserved);
         if (Json_Member(value, "starchips")) {
             long starchips = number_in(Json_Member(value, "starchips"), 0, PACK_PRICE_MAX, price, &bad);
             if (Json_Member(entry, "price") && starchips != price)
-                Mods_Note(mod, "%s: \"price\" and \"cost\" differ; \"cost\" is used", where);
+                PACK_NOTE(mod, "%s: \"price\" and \"cost\" differ; \"cost\" is used", where);
             price = starchips;
         }
         member = Json_Member(value, "cards");
         if (member && Json_TypeOf(member) != JSON_OBJECT) {
-            Mods_Note(mod, "%s: \"cost\" \"cards\" is {card: copies}; the pack is left out", where);
+            PACK_NOTE(mod, "%s: \"cost\" \"cards\" is {card: copies}; the pack is left out", where);
             return;
         }
         for (member = Json_At(member, 0); member; member = Json_Next(member)) {
             long copies = Json_Number(member, 0);
             int card = pool_card(mod, where, NULL, Json_Name(member), 1);
             if (Json_TypeOf(member) != JSON_NUMBER || copies < 1 || copies > 250) {
-                Mods_Note(mod, "%s: \"cost\" takes 1 to 250 copies of a card; the pack is left out", where);
+                PACK_NOTE(mod, "%s: \"cost\" takes 1 to 250 copies of a card; the pack is left out", where);
                 return;
             }
             if (card <= 0) {
-                Mods_Note(mod, "%s: a card \"cost\" names is not here; the pack is left out", where);
+                PACK_NOTE(mod, "%s: a card \"cost\" names is not here; the pack is left out", where);
                 return;
             }
             if (pack->cost_cards >= PACK_COST_CARDS_MAX) {
-                Mods_Note(mod, "%s: \"cost\" names at most %d cards; the pack is left out", where, PACK_COST_CARDS_MAX);
+                PACK_NOTE(mod, "%s: \"cost\" names at most %d cards; the pack is left out", where, PACK_COST_CARDS_MAX);
                 return;
             }
             pack->cost_card[pack->cost_cards] = (unsigned short)card;
@@ -717,7 +719,7 @@ static void read_pack(const char *mod, const char *directory, int index, const J
         }
     }
     if (bad) {
-        Mods_Note(mod, "%s: \"price\" (and \"cost\" \"starchips\") is 0 to %d starchips; the pack is left out", where,
+        PACK_NOTE(mod, "%s: \"price\" (and \"cost\" \"starchips\") is 0 to %d starchips; the pack is left out", where,
                   PACK_PRICE_MAX);
         return;
     }
@@ -728,14 +730,14 @@ static void read_pack(const char *mod, const char *directory, int index, const J
     if ((value = Json_Member(entry, "duplicates")) != NULL) {
         const char *text = Json_String(value, "");
         if (!strcmp(text, "unique_in_pack")) pack->unique = 1;
-        else if (strcmp(text, "allow")) Mods_Note(mod, "%s: \"duplicates\" is \"allow\" or \"unique_in_pack\"; allowed", where);
+        else if (strcmp(text, "allow")) PACK_NOTE(mod, "%s: \"duplicates\" is \"allow\" or \"unique_in_pack\"; allowed", where);
     }
     pack->max_copies = (int)number_in(Json_Member(entry, "max_copies"), 1, 250, 0, &bad);
     tiers = Json_Member(entry, "tiers");
     cards = Json_Member(entry, "cards");
     slots = Json_Member(entry, "slots");
     if (tiers && cards) {
-        Mods_Note(mod, "%s: \"cards\" is a pack of one tier and \"tiers\" is several; give one; the pack is left out", where);
+        PACK_NOTE(mod, "%s: \"cards\" is a pack of one tier and \"tiers\" is several; give one; the pack is left out", where);
         return;
     }
     if (cards) {
@@ -753,14 +755,14 @@ static void read_pack(const char *mod, const char *directory, int index, const J
             if (!read_tier(mod, where, Json_Name(member), member, pack)) { free_pack(pack); return; }
         }
     } else {
-        Mods_Note(mod, "%s: no \"cards\" or \"tiers\" to deal from; the pack is left out", where);
+        PACK_NOTE(mod, "%s: no \"cards\" or \"tiers\" to deal from; the pack is left out", where);
         return;
     }
     {
         int dealt = 0;
         for (t = 0; t < pack->tier_count; t++) dealt |= pack->tiers[t].pool.count > 0;
         if (!dealt && !slots) {
-            Mods_Note(mod, "%s: none of its cards are here; the pack is left out", where);
+            PACK_NOTE(mod, "%s: none of its cards are here; the pack is left out", where);
             free_pack(pack);
             return;
         }
@@ -768,14 +770,14 @@ static void read_pack(const char *mod, const char *directory, int index, const J
     pack->count = (int)number_in(Json_Member(entry, "count"), 1, PACK_COUNT_MAX,
                                  Json_TypeOf(slots) == JSON_ARRAY ? Json_Count(slots) : PACK_DEFAULT_COUNT, &bad);
     if (bad || pack->count < 1 || pack->count > PACK_COUNT_MAX) {   /* "slots" of more, and no "count" */
-        Mods_Note(mod, "%s: \"count\" is 1 to %d cards and \"max_copies\" 1 to 250; the pack is left out", where,
+        PACK_NOTE(mod, "%s: \"count\" is 1 to %d cards and \"max_copies\" 1 to 250; the pack is left out", where,
                   PACK_COUNT_MAX);
         free_pack(pack);
         return;
     }
     if (slots) {
         if (Json_TypeOf(slots) != JSON_ARRAY || Json_Count(slots) != pack->count) {
-            Mods_Note(mod, "%s: \"slots\" is a list of %d, one a card; the pack is left out", where, pack->count);
+            PACK_NOTE(mod, "%s: \"slots\" is a list of %d, one a card; the pack is left out", where, pack->count);
             free_pack(pack);
             return;
         }
@@ -796,7 +798,7 @@ static void read_pack(const char *mod, const char *directory, int index, const J
                 }
             }
             if (!dealt) {
-                Mods_Note(mod, "%s: none of its cards are here; the pack is left out", where);
+                PACK_NOTE(mod, "%s: none of its cards are here; the pack is left out", where);
                 free_pack(pack);
                 return;
             }
@@ -812,7 +814,7 @@ static void read_pack(const char *mod, const char *directory, int index, const J
         if (pack->slots[i].kind != PACK_SLOT_CARD) continue;
         for (k = i + 1; k < pack->count; k++) {
             if (pack->slots[k].kind == PACK_SLOT_CARD && pack->slots[k].card == pack->slots[i].card) {
-                Mods_Note(mod, "%s: \"unique_in_pack\" and card %d fixed in slots %d and %d; the pack is left out",
+                PACK_NOTE(mod, "%s: \"unique_in_pack\" and card %d fixed in slots %d and %d; the pack is left out",
                           where, pack->slots[i].card, i + 1, k + 1);
                 free_pack(pack);
                 return;
@@ -820,7 +822,7 @@ static void read_pack(const char *mod, const char *directory, int index, const J
         }
     }
     if (pack->unique && distinct_cards(pack) < pack->count) {
-        Mods_Note(mod, "%s: \"unique_in_pack\" deals %d different cards and the pack has %d to deal from; the pack is "
+        PACK_NOTE(mod, "%s: \"unique_in_pack\" deals %d different cards and the pack has %d to deal from; the pack is "
                        "left out", where, pack->count, distinct_cards(pack));
         free_pack(pack);
         return;
@@ -829,7 +831,7 @@ static void read_pack(const char *mod, const char *directory, int index, const J
         unsigned odds = 0;
         for (t = 0; t < pack->tier_count; t++) odds += pack->tiers[t].odds;
         if (odds > PACK_WEIGHT_TOTAL_MAX) {
-            Mods_Note(mod, "%s: the tiers' odds add up to %u, more than %d; the pack is left out", where, odds,
+            PACK_NOTE(mod, "%s: the tiers' odds add up to %u, more than %d; the pack is left out", where, odds,
                       PACK_WEIGHT_TOTAL_MAX);
             free_pack(pack);
             return;
@@ -838,7 +840,7 @@ static void read_pack(const char *mod, const char *directory, int index, const J
             int needs = !pack->slots;
             for (i = 0; pack->slots && i < pack->count; i++) needs |= pack->slots[i].kind == PACK_SLOT_ODDS;
             if (needs) {
-                Mods_Note(mod, "%s: every tier's \"odds\" is 0, so a slot by the odds has no tier to deal from; the "
+                PACK_NOTE(mod, "%s: every tier's \"odds\" is 0, so a slot by the odds has no tier to deal from; the "
                                "pack is left out", where);
                 free_pack(pack);
                 return;
@@ -850,10 +852,10 @@ static void read_pack(const char *mod, const char *directory, int index, const J
     if ((value = Json_Member(entry, "image")) != NULL) {
         const char *image = Json_String(value, "");
         if (!*image || !Paths_Contained(image)) {
-            Mods_Note(mod, "%s: \"image\" is a PNG inside the mod; its cover is shown instead", where);
+            PACK_NOTE(mod, "%s: \"image\" is a PNG inside the mod; its cover is shown instead", where);
         } else if (snprintf(pack->image, sizeof(pack->image), "%s/%s", directory ? directory : ".", image) >=
                    (int)sizeof(pack->image) || !sign_file(pack->image)) {
-            Mods_Note(mod, "%s: \"image\" %s cannot be read; its cover is shown instead", where, image);
+            PACK_NOTE(mod, "%s: \"image\" %s cannot be read; its cover is shown instead", where, image);
             pack->image[0] = '\0';
         }
     }
@@ -862,9 +864,9 @@ static void read_pack(const char *mod, const char *directory, int index, const J
         const char *style = Json_String(value, "");
         if (!strcmp(style, "full")) pack->image_style = PACK_IMAGE_FULL;
         else if (strcmp(style, "card"))
-            Mods_Note(mod, "%s: \"image_style\" is \"card\" or \"full\"; \"card\" is used", where);
+            PACK_NOTE(mod, "%s: \"image_style\" is \"card\" or \"full\"; \"card\" is used", where);
         if (pack->image_style == PACK_IMAGE_FULL && !Json_Member(entry, "image"))
-            Mods_Note(mod, "%s: \"image_style\" \"full\" shows the \"image\", and there is none; its cover is shown", where);
+            PACK_NOTE(mod, "%s: \"image_style\" \"full\" shows the \"image\", and there is none; its cover is shown", where);
     }
     pack->cover = 0;
     if ((value = Json_Member(entry, "cover")) != NULL) {
@@ -885,19 +887,19 @@ static void read_pack(const char *mod, const char *directory, int index, const J
     if ((value = Json_Member(entry, "reveal")) != NULL) {
         pack->reveal = reveal_named(Json_String(value, NULL));
         if (pack->reveal < 0) {
-            Mods_Note(mod, "%s: \"reveal\" is \"flip\", \"quick\" or \"list\"; \"flip\" is used", where);
+            PACK_NOTE(mod, "%s: \"reveal\" is \"flip\", \"quick\" or \"list\"; \"flip\" is used", where);
             pack->reveal = PACK_REVEAL_FLIP;
         }
     }
     memcpy(pack->sounds, default_sounds, sizeof(pack->sounds));
     if ((value = Json_Member(entry, "sounds")) != NULL && Json_TypeOf(value) != JSON_OBJECT) {
-        Mods_Note(mod, "%s: \"sounds\" is {\"move\": id, ...}; the screen's own are used", where);
+        PACK_NOTE(mod, "%s: \"sounds\" is {\"move\": id, ...}; the screen's own are used", where);
     } else if (value) {
         check_keys(mod, where, value, sound_keys, NULL);
         for (i = 0; i < PACK_SOUNDS; i++) {
             int wrong = 0;
             pack->sounds[i] = (int)number_in(Json_Member(value, sound_keys[i]), 0, 0xFFFF, default_sounds[i], &wrong);
-            if (wrong) Mods_Note(mod, "%s: \"sounds\" \"%s\" is a sound effect id; the screen's own is used", where,
+            if (wrong) PACK_NOTE(mod, "%s: \"sounds\" \"%s\" is a sound effect id; the screen's own is used", where,
                                  sound_keys[i]);
         }
     }
@@ -906,13 +908,13 @@ static void read_pack(const char *mod, const char *directory, int index, const J
     if ((value = Json_Member(entry, "when_nothing_left")) != NULL) {
         pack->when_nothing_left = nothing_left_named(Json_String(value, ""));
         if (pack->when_nothing_left == PACK_NOTHING_SHOPS)
-            Mods_Note(mod, "%s: \"when_nothing_left\" is \"refuse\" or \"sell\"; the shop's is used", where);
+            PACK_NOTE(mod, "%s: \"when_nothing_left\" is \"refuse\" or \"sell\"; the shop's is used", where);
     }
 
     /* Where and when it is sold. */
     pack->stock = (int)number_in(Json_Member(entry, "stock"), 1, 999999, -1, &bad);
     if (bad) {
-        Mods_Note(mod, "%s: \"stock\" is 1 to 999999 purchases; no limit is kept", where);
+        PACK_NOTE(mod, "%s: \"stock\" is 1 to 999999 purchases; no limit is kept", where);
         pack->stock = -1;
         bad = 0;
     }
@@ -920,11 +922,11 @@ static void read_pack(const char *mod, const char *directory, int index, const J
     if ((value = Json_Member(entry, "locked")) != NULL) {
         const char *text = Json_String(value, "");
         if (!strcmp(text, "shown")) pack->locked_shown = 1;
-        else if (strcmp(text, "hidden")) Mods_Note(mod, "%s: \"locked\" is \"hidden\" or \"shown\"; hidden", where);
+        else if (strcmp(text, "hidden")) PACK_NOTE(mod, "%s: \"locked\" is \"hidden\" or \"shown\"; hidden", where);
     }
     if ((value = Json_Member(entry, "password")) != NULL) {
         pack->has_password = read_password(value, &pack->password);
-        if (!pack->has_password) Mods_Note(mod, "%s: \"password\" is up to 8 digits; the pack has none", where);
+        if (!pack->has_password) PACK_NOTE(mod, "%s: \"password\" is up to 8 digits; the pack has none", where);
     }
     pack->once = Json_Bool(Json_Member(entry, "once"), 0);
     pack->listed = Json_Bool(Json_Member(entry, "listed"), !pack->has_password);
@@ -940,7 +942,7 @@ static void read_pack(const char *mod, const char *directory, int index, const J
                 snprintf(names + used, PACK_DESCRIPTION_MAX - used, "%s%s", used ? "," : "", Json_String(item, ""));
             }
         } else {
-            Mods_Note(mod, "%s: \"shop\" is a shop's id, or a list of them; the pack is in every shop", where);
+            PACK_NOTE(mod, "%s: \"shop\" is a shop's id, or a list of them; the pack is in every shop", where);
         }
         if (!strcmp(names, "*")) names[0] = '\0';
     }
@@ -973,12 +975,12 @@ static void read_rules(const char *mod, const JsonValue *value)
     const char *text;
     if (!value) return;
     if (Json_TypeOf(value) != JSON_OBJECT) {
-        Mods_Note(mod, "\"pack_shop\" is an object of the shop's rules; left out");
+        PACK_NOTE(mod, "\"pack_shop\" is an object of the shop's rules; left out");
         return;
     }
     check_keys(mod, "pack_shop", value, rules_keys, rules_reserved);
     if (rules.from[0]) {
-        Mods_Note(mod, "pack_shop: %s gave the shop's rules too; this mod's, later in the load order, are used",
+        PACK_NOTE(mod, "pack_shop: %s gave the shop's rules too; this mod's, later in the load order, are used",
                   rules.from);
     }
     copy_text(rules.from, sizeof(rules.from), mod);
@@ -991,50 +993,50 @@ static void read_rules(const char *mod, const JsonValue *value)
         if (!strcmp(text, "packs_only")) rules.password = PACK_SHOP_PACKS_ONLY;
         else if (!strcmp(text, "password_only")) rules.password = PACK_SHOP_PASSWORD_ONLY;
         else if (strcmp(text, "both"))
-            Mods_Note(mod, "pack_shop: \"password\" is \"both\", \"packs_only\" or \"password_only\"; \"both\" is used");
+            PACK_NOTE(mod, "pack_shop: \"password\" is \"both\", \"packs_only\" or \"password_only\"; \"both\" is used");
     }
     if ((item = Json_Member(value, "rng")) != NULL) {
         text = Json_String(item, "");
         if (!strcmp(text, "save")) rules.rng = PACK_RNG_SAVE;
-        else if (strcmp(text, "game")) Mods_Note(mod, "pack_shop: \"rng\" is \"game\" or \"save\"; \"game\" is used");
+        else if (strcmp(text, "game")) PACK_NOTE(mod, "pack_shop: \"rng\" is \"game\" or \"save\"; \"game\" is used");
     }
     if ((item = Json_Member(value, "when_nothing_left")) != NULL) {
         int named = nothing_left_named(Json_String(item, ""));
         if (named == PACK_NOTHING_SHOPS)
-            Mods_Note(mod, "pack_shop: \"when_nothing_left\" is \"refuse\" or \"sell\"; \"refuse\" is used");
+            PACK_NOTE(mod, "pack_shop: \"when_nothing_left\" is \"refuse\" or \"sell\"; \"refuse\" is used");
         else rules.when_nothing_left = named;
     }
     rules.music = (int)number_in(Json_Member(value, "music"), 0, 0xFFFF, DEFAULT_MUSIC, &bad);
-    if (bad) Mods_Note(mod, "pack_shop: \"music\" is a song id; the screen's own is used");
+    if (bad) PACK_NOTE(mod, "pack_shop: \"music\" is a song id; the screen's own is used");
     /* What the design has and this build does not do yet: said, not done. */
     {
         static const char *const later[] = {"campaign_shop", "main_menu", "sell_added_cards", "autosave"};
         for (i = 0; i < 4; i++) {
             if (Json_Bool(Json_Member(value, later[i]), 0))
-                Mods_Note(mod, "pack_shop: \"%s\" is not built yet (notes/card-packs.md); ignored", later[i]);
+                PACK_NOTE(mod, "pack_shop: \"%s\" is not built yet (notes/card-packs.md); ignored", later[i]);
         }
     }
     item = Json_Member(value, "shops");
-    if (item && Json_TypeOf(item) != JSON_ARRAY) Mods_Note(mod, "pack_shop: \"shops\" is a list of shops; left out");
+    if (item && Json_TypeOf(item) != JSON_ARRAY) PACK_NOTE(mod, "pack_shop: \"shops\" is a list of shops; left out");
     for (item = Json_TypeOf(item) == JSON_ARRAY ? Json_At(item, 0) : NULL; item; item = Json_Next(item)) {
         const char *id = Json_String(Json_Member(item, "id"), "");
         char where[PACK_KEY_MAX + 32];
         PackShop *shop = NULL;
         if (Json_TypeOf(item) != JSON_OBJECT || !key_valid(id)) {
-            Mods_Note(mod, "pack_shop: a shop is {\"id\": ..., \"name\": ...}, its id 1-63 letters, digits, '_' or '-'; "
+            PACK_NOTE(mod, "pack_shop: a shop is {\"id\": ..., \"name\": ...}, its id 1-63 letters, digits, '_' or '-'; "
                            "left out");
             continue;
         }
         snprintf(where, sizeof(where), "pack_shop shop \"%s\"", id);
         check_keys(mod, where, item, shop_keys, NULL);
         if (Json_Member(item, "where") && strcmp(Json_String(Json_Member(item, "where"), ""), "password"))
-            Mods_Note(mod, "%s: only \"where\": \"password\" is built yet; it is on the Password screen", where);
+            PACK_NOTE(mod, "%s: only \"where\": \"password\" is built yet; it is on the Password screen", where);
         for (i = 0; i < rules.shop_count; i++) {
             if (!strcmp(rules.shops[i].id, id)) shop = &rules.shops[i];
         }
         if (!shop) {
             if (rules.shop_count >= PACK_SHOPS_MAX) {
-                Mods_Note(mod, "%s: there are %d shops already, the most there can be; left out", where, PACK_SHOPS_MAX);
+                PACK_NOTE(mod, "%s: there are %d shops already, the most there can be; left out", where, PACK_SHOPS_MAX);
                 continue;
             }
             shop = &rules.shops[rules.shop_count++];
@@ -1062,9 +1064,9 @@ void Packs_Add(const char *mod, const char *directory, const JsonValue *manifest
         list = NULL;
         if (!*name || !Paths_Contained(name) ||
             snprintf(path, sizeof(path), "%s/%s", directory ? directory : ".", name) >= (int)sizeof(path)) {
-            Mods_Note(mod, "\"packs\": %s is not a file inside the mod", name);
+            PACK_NOTE(mod, "\"packs\": %s is not a file inside the mod", name);
         } else if (!(file = Json_ParseFile(path, error, sizeof(error)))) {
-            Mods_Note(mod, "\"packs\": %s: %s", name, error);
+            PACK_NOTE(mod, "\"packs\": %s: %s", name, error);
         } else {
             const JsonValue *root = Json_Root(file);
             sign_file(path);
@@ -1077,7 +1079,7 @@ void Packs_Add(const char *mod, const char *directory, const JsonValue *manifest
         }
     }
     if (list && Json_TypeOf(list) != JSON_ARRAY) {
-        Mods_Note(mod, "\"packs\" is a list of packs, or the name of a file that holds them");
+        PACK_NOTE(mod, "\"packs\" is a list of packs, or the name of a file that holds them");
         list = NULL;
     }
     for (i = 0, item = Json_At(list, 0); item; item = Json_Next(item), i++) read_pack(mod, directory, i, item);
@@ -1116,7 +1118,7 @@ void Packs_Finish(void)
             for (k = 0; k < rules.shop_count; k++) {
                 if (!strcmp(rules.shops[k].id, name)) { packs[i].shops |= 1u << k; found = 1; }
             }
-            if (!found) Mods_Note(packs[i].mod, "pack \"%s\": no shop \"%s\"", packs[i].id, name);
+            if (!found) PACK_NOTE(packs[i].mod, "pack \"%s\": no shop \"%s\"", packs[i].id, name);
         }
         if (!packs[i].shops) packs[i].shops = (1u << rules.shop_count) - 1u;
     }
@@ -1127,7 +1129,7 @@ void Packs_Finish(void)
         for (k = 0; k < unlock->opened_count; k++) {
             unlock->opened_pack[k] = Packs_Find(unlock->opened_name[k]);
             if (unlock->opened_pack[k] < 0)
-                Mods_Note(packs[i].mod, "pack \"%s\": \"unlock\" \"opened\" names no pack \"%s\"; it stays locked",
+                PACK_NOTE(packs[i].mod, "pack \"%s\": \"unlock\" \"opened\" names no pack \"%s\"; it stays locked",
                           packs[i].id, unlock->opened_name[k]);
         }
     }
@@ -1139,7 +1141,7 @@ void Packs_Finish(void)
     for (i = 0; i < pack_count; i++) {
         for (k = 0; k < i && packs[i].has_password; k++) {
             if (packs[k].has_password && packs[k].password == packs[i].password)
-                Mods_Note(packs[i].mod, "pack \"%s\": its password is pack \"%s\"'s too; that one is sold", packs[i].id,
+                PACK_NOTE(packs[i].mod, "pack \"%s\": its password is pack \"%s\"'s too; that one is sold", packs[i].id,
                           packs[k].identity);
         }
     }
@@ -1179,6 +1181,19 @@ void Packs_Build(void)
         if (Mods_Active(mod)) Packs_Add(Mods_Id(mod), Mods_Directory(mod), Mods_Manifest(mod));
     }
     Packs_Finish();
+}
+
+void Packs_Refresh(void)
+{
+    int i;
+    packs_refreshing = 1;
+    Packs_Clear();
+    for (i = 0; i < Mods_LoadedCount(); i++) {
+        int mod = Mods_Loaded(i);
+        if (Mods_Active(mod)) Packs_Add(Mods_Id(mod), Mods_Directory(mod), Mods_LiveManifest(mod));
+    }
+    Packs_Finish();
+    packs_refreshing = 0;
 }
 
 int Packs_Count(void) { return pack_count; }

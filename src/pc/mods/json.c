@@ -835,3 +835,26 @@ JsonDocument *Json_ParseDeferred(const char *path, const JsonDeferred *deferred,
     text[length] = 0;
     return parse_owned(text, error, error_size, no_memory);
 }
+
+static unsigned json_hash_text(unsigned hash, const char *s)
+{
+    while (*s) {
+        hash ^= (unsigned char)*s++;
+        hash *= 16777619u;
+    }
+    return (hash ^ 255u) * 16777619u;
+}
+
+unsigned Json_Hash(unsigned hash, const JsonValue *value)
+{
+    const JsonValue *child;
+    char number[40];
+    hash = (hash ^ (unsigned)Json_TypeOf(value)) * 16777619u;
+    hash = json_hash_text(hash, Json_Name(value) ? Json_Name(value) : "");
+    hash = json_hash_text(hash, Json_String(value, ""));
+    snprintf(number, sizeof(number), "%ld", Json_Number(value, Json_Bool(value, 0)));
+    hash = json_hash_text(hash, number);
+    for (child = Json_At(value, 0); child; child = Json_Next(child))
+        hash = Json_Hash(hash, child);
+    return hash;
+}

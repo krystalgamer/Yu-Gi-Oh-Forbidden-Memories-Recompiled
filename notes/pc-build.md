@@ -417,7 +417,10 @@ two styles, **View > Touch controls > Style** (`touch_style`,
   triangle pointing down) its File menu, Save state, Load state and the
   state slot (`Menu_OpenAt`); **SPEED** (two triangles and the speed, x1 to
   x4) steps Game speed through 100% to 400% a tap, back to 100% after 400%
-  or from any other speed, and saves it as the menu does.
+  or from any other speed, and saves it as the menu does. A fourth,
+  **EDIT** (`TouchPad_TakeCard`), opens the editor on the card on the
+  screen while Game > Edit a card by clicking it is on; the Game style has
+  it right of MENU ([in-game editor](in-game-editor.md)).
 
 Either style is laid over the picture at **View > Touch controls >
 Opacity** (`touch_opacity`, `MEMORIES_TOUCH_OPACITY`): 0, the default, is
@@ -1730,7 +1733,7 @@ move, Enter activates, Esc closes (with no menu open it is Exit game, asking fir
 | Audio | Master/music/SFX sliders, mute and focus-loss mute, Gaussian (console) or cubic (sharper) voice interpolation (`audio_interpolation`), Reverb (`audio_reverb`, see [Reverb](#reverb)), Campaign music in Free Duel (`campaign_duel_music`: a duel from the Free Duel grid plays the opponent's campaign song, [notes/bgm-frontend-commands.md](bgm-frontend-commands.md#the-campaigns-duel-song-by-opponent)) |
 | Video | Window scale and Menu size submenus, window mode, scaling/aspect/filter/VSync choices |
 | View | Fusion helper (`fusion_helper`, [notes/fusion-helper.md](fusion-helper.md)), Card passwords, Library: show every card, Free Duel progress (see [View > Free Duel progress](#view--free-duel-progress)); Duel rank submenu: Off, Rank, Rank and score (`rank_meter` 0/1/2, see [Duel rank](#duel-rank)); Opponent's name for COM; Japanese buttons |
-| Game | Editor... ([in-game editor](in-game-editor.md)), Game speed, Frame rate and Cheats submenus (see [Cheats](#cheats)), Card drops, Deck slots, card browsing, Skip the intro movie (`skip_intro`, as a mod's: the title at once, and no intro when it is left alone), Restart game |
+| Game | Editor... and Edit this card ([in-game editor](in-game-editor.md)), Game speed, Frame rate and Cheats submenus (see [Cheats](#cheats)), Card drops, Deck slots, card browsing, Edit a card by clicking it (`card_click_edit`, off by default: [in-game editor](in-game-editor.md#a-click-on-the-card)), Skip the intro movie (`skip_intro`, as a mod's: the title at once, and no intro when it is left alone), Restart game |
 | Mods | opens the mods window, which lists every mod found in `mods/` beside the executable, in the player's mods folder if they chose one, and in the user directory (`notes/modding.md`) |
 | Debug | HUD levels, pause/step, frame and VRAM dumps |
 | Trace | Live frames, disc, SPU, input and state log-channel switches |
@@ -5483,8 +5486,11 @@ bit-identical. How (details in `src/pc/guest/state.h`):
   left as it is), and the mods' own rand seed (chunk `mod-rng`, the one
   sequence `mod_libc.c` gives every mod), the cards whose art went out last
   (chunk `card-art-shown`), the Build Deck cursor row's scroll (chunk
-  `row-scroll`, cards.h) and the folded chest's picks (`deck-fold`,
-  build_deck_fold.h). A chunk whose layout changed is
+  `row-scroll`, cards.h), the folded chest's picks (`deck-fold`,
+  build_deck_fold.h) and the letters a text box has still to type, when the
+  text is the port's own (`text-streams`, text_state.h: the Library types a
+  card's text a letter at a time, and the address of the next one means
+  nothing in another run). A chunk whose layout changed is
   reported and skipped, leaving that subsystem as it is. Nothing native is
   stored by address; timers, the disc file, the window and the audio device
   belong to the process. The exception is text the port compiles (a
@@ -6598,6 +6604,8 @@ adb install -r tmp/pc/android-x86/memories-x86.apk
   `tools/pc/android/make_icon.py <picture>` makes its files from one square
   picture, whose subject has to stay in the middle 60 percent: Android 8 and
   later show the middle two thirds, cut to the phone's shape.
+  The app's is Simon Muran's portrait from the HD pack (Unchiga, X@nder), made
+  with `--portrait portraits-01-simon-muran.png`, which cuts the frame off.
 - `--target android-armeabi-v7a` is refused: 32-bit ARM was removed.
 
 **The disc image.** On the first run the game finds no image and shows its

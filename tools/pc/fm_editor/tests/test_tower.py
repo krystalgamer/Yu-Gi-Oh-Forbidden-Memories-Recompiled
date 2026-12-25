@@ -121,6 +121,23 @@ class TowerTest(unittest.TestCase):
                       {(lvl, w) for lvl, w, _ in problems(p, {"unlock": {"after_ending": "yes"},
                                                               "floors": [{"duelist": 1}]})})
 
+    def test_check_floors_no_list(self):
+        """A "floors" that is no list is told of, not stumbled on."""
+        p = project()
+        for floors in (5, True, "Seto", {"duelist": "Seto"}):
+            with self.subTest(floors=floors):
+                self.assertEqual([(lvl, w) for lvl, w, _ in problems(p, {"floors": floors})], [("error", "tower.floors")])
+                self.assertEqual(tower.bust_casts({"floors": floors}, lambda text: True), [])
+
+    def test_check_any_case(self):
+        """The game reads these words in any case (tower_config.c same_word)."""
+        p = project()
+        for unlock, lose in (("Always", "Restart"), ("AFTER_ENDING", "Checkpoint")):
+            self.assertEqual(problems(p, {"unlock": unlock, "on_lose": lose, "floors": [{"duelist": 1}]}), [])
+        found = problems(p, {"unlock": None, "on_lose": None, "on_leave": None, "floors": [{"duelist": 1}]})
+        self.assertEqual([(lvl, w) for lvl, w, _ in found],
+                         [("error", "tower.unlock"), ("warning", "tower.on_lose"), ("warning", "tower.on_leave")])
+
     def test_tower_condition_kept(self):
         """A duelist whose only condition is "tower" keeps it through the
         Duelists tab's unlock form, which does not show it."""
@@ -464,6 +481,22 @@ class TowerTabTest(unittest.TestCase):
         # A floor moved stays as written too.
         tab.move(1)
         self.assertEqual(json.dumps(p.other["tower"]["floors"]), json.dumps(odd["floors"][::-1]))
+
+    def test_tab_any_case(self):
+        """The words the game reads in any case outlive a change of another
+        field, and a "floors" that is no list one that changes nothing."""
+        p = project()
+        p.other["tower"] = {"unlock": "AFTER_ENDING", "on_lose": "Restart", "floors": [{"duelist": 1}]}
+        _, tab = self.make(p)
+        tab.vars["name"].set("Named")
+        self.assertTrue(tab.commit())
+        self.assertEqual(p.other["tower"], {"name": "Named", "unlock": "after_ending", "on_lose": "restart",
+                                            "floors": [{"duelist": 1}]})
+        p = project()
+        p.other["tower"] = {"floors": {"duelist": "Seto"}}
+        app, tab = self.make(p)
+        self.assertTrue(tab.commit())
+        self.assertEqual((p.other["tower"], app.changes), ({"floors": {"duelist": "Seto"}}, 0))
 
     def test_tab_edits(self):
         p = project()

@@ -100,6 +100,8 @@ int UiConfig_ScaleMax(int which, int picture, int width, int height);
  * value winning key by key. */
 const UiConfig *UiConfig_Load(void);
 const UiConfig *UiConfig_Get(void);
+/* Mute Mods_Note during live reload so load notes are not repeated. */
+void UiConfig_MuteNotes(int mute);
 /* The pieces of UiConfig_Load, for tests: back to retail, and one
  * manifest's "ui" over what there is (`directory` names its "image"s). */
 void UiConfig_Reset(void);

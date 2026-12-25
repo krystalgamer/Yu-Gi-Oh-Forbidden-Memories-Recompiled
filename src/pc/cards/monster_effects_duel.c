@@ -458,6 +458,55 @@ static int life_effect(int side, int amount)
     return 1;
 }
 
+/* A retail card's two handlers as `side` would play it: on the other side's turn, the turn lent to it. */
+static int start_magic(int card, int side)
+{
+    if (side != gDuel_bActiveSide) {
+        S.swapped = 1;
+        S.saved_turn = gDuel_bActiveSide;
+        lend_turn(side);
+    }
+    S.running = 1;
+    S.magic_card = (short)card;
+    DuelEffect_StartRetailCardEffect(card, 0);
+    return 1;
+}
+
+int MonsterEffects_Act(int action, int record, int card, int attack, int defense)
+{
+    if (S.act_count >= MONSTER_ACTS_MAX) return 0;
+    S.acts[S.act_count++] = (MonsterAct){(unsigned char)action, (unsigned char)record, (short)card, attack, defense};
+    return 1;
+}
+
+/* One of those off its queue: 1 when the duel waits for it. A monster that is there no more is passed over. */
+static int act(void)
+{
+    const MonsterAct asked = S.acts[0];
+    const int side = owner(asked.record);
+    DuelCardRecord *card = &gDuel_aCardRecords[asked.record];
+    memmove(S.acts, S.acts + 1, (size_t)(--S.act_count) * sizeof(S.acts[0]));
+    S.chain++;
+    LOG(LOG_DUEL_EFFECTS, "monster effects: a script's: action %d record %d card %d %d/%d", asked.action, asked.record,
+        asked.card, asked.attack, asked.defense);
+    switch (asked.action) {
+    case MONSTER_DO_CHANGE_FIELD: return change_field(asked.card, side);
+    case MONSTER_DO_MAGIC: return start_magic(asked.card, side);
+    case MONSTER_DO_HEAL: return life_effect(side, asked.attack);
+    case MONSTER_DO_DAMAGE: return life_effect(side, -asked.attack);
+    default: break;
+    }
+    if (!monster_zone(asked.record) || !(card->status.f.flags & DUEL_CARD_FLAG_OCCUPIED) || card->card_id != asked.card) return 0;
+    if (asked.action == MONSTER_DO_DESTROY) {
+        S.destroy_mask = 1u << asked.record;
+        return start_magic(CRUSH_CARD, side ^ 1); /* it takes the monsters across from who plays it */
+    }
+    boost(card, asked.attack, asked.defense);
+    SD_SEPlayFull(SE_BOOST);
+    S.pause = PAUSE_FRAMES;
+    return 1;
+}
+
 /* One effect off the queue: 1 when the duel waits for it. */
 static int resolve(void)
 {
@@ -689,6 +738,7 @@ int MonsterEffects_Update(void)
     int now = phase(), waiting;
     if (now == PHASE_STARTUP) {
         if (S.ready) reset();
+        S.act_count = 0; /* the last duel's; the first turn's come as this phase ends */
         return 0;
     }
     if (S.running == 1) {
@@ -834,18 +884,26 @@ int MonsterEffects_Update(void)
         return 0;
     /* A side out of LP: the field phase ends the duel; no more effects. */
     if (!gDuel_aSideStates[0].life_points.unsigned_value || !gDuel_aSideStates[1].life_points.unsigned_value) {
-        S.count = 0;
+        S.count = S.act_count = 0;
         if (now == PHASE_HAND) gDuel_wSceneStateFlags = PHASE_FIELD;
         return 0;
     }
     if (!S.ready) {
+        /* What the first turn's handlers asked for came before this look. */
+        const int asked = S.act_count;
+        MonsterAct acts[MONSTER_ACTS_MAX];
+        memcpy(acts, S.acts, sizeof(acts));
         reset();
+        memcpy(S.acts, acts, sizeof(acts));
+        S.act_count = (unsigned char)asked;
         S.ready = 1;
         S.turn_side = (unsigned char)gDuel_bActiveSide;
         S.turn_count = gDuel_aSideStates[gDuel_bActiveSide].rank.turns_taken;
         look();
         S.count = 0;
-        return 0;
+        waiting = 0;
+        while (S.act_count && !waiting) waiting = act();
+        return waiting;
     }
     /* A trap springs in battle. Its queued card effects may run there, but
      * that is not a stable field boundary, so do not infer summons,
@@ -860,15 +918,16 @@ int MonsterEffects_Update(void)
     /* A code mod may have started a card effect of its own for what it
      * heard: the duel waits for it, and the field is looked at again. */
     if (gDuel_wCardEffectFlags) return 1;
-    if (S.count && S.chain >= CHAIN_MAX) {
+    if ((S.count || S.act_count) && S.chain >= CHAIN_MAX) {
         LOG(LOG_DUEL_EFFECTS, "monster effects: %d effects in a row: the rest are dropped", S.chain);
-        S.count = 0;
+        S.count = S.act_count = 0;
     }
     /* One that finds nothing to do (a boost or destroy with no monster
      * left) gives way to the next at once: past this look the phase goes
      * on, and the rest would wait for the player's next move. */
     waiting = 0;
     while (S.count && !waiting) waiting = resolve();
+    while (S.act_count && !waiting) waiting = act();
     if (!waiting && !S.count) S.chain = 0;
     return waiting;
 }

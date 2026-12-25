@@ -493,7 +493,7 @@ static void yfm_module(void)
     MemoriesLua *lua;
     clear();
     script("main.lua",
-           "assert(yfm.version == 1)\n"
+           "assert(yfm.version == 2)\n"
            "assert(type(yfm.api) == 'number')\n"
            "assert(yfm.id == 'test-mod')\n"
            "assert(yfm.setting('damage_percent', 100) == 250)\n"
@@ -861,6 +861,24 @@ static void no_mod_id(void)
     MemoriesLua_Free(lua);
 }
 
+/* The same script does the same in every run: the order of pairs() and what table.sort does with equals are the very
+ * ones written here, whatever the clock and the addresses are. */
+static void same_every_run(void)
+{
+    MemoriesLua *lua;
+    script("main.lua", "local t, s = {}, '' for w in ('alpha beta gamma delta epsilon zeta eta theta'):gmatch('%a+') do t[w] = 1 end\n"
+                       "for k in pairs(t) do s = s .. k:sub(1, 2) end\n"
+                       "local many, sum = {}, 0 for i = 1, 500 do many[i] = i end\n"
+                       "table.sort(many, function(a, b) return a % 3 < b % 3 end)\n"
+                       "for i, v in ipairs(many) do sum = (sum * 31 + v) % 1000003 end\n"
+                       "yfm.log('order %s %d', s, sum)");
+    clear();
+    lua = start(0);
+    assert(run(lua));
+    assert(strstr(logged, "order thetalzeepbegade 139647"));
+    MemoriesLua_Free(lua);
+}
+
 int main(void)
 {
     assert(scratch_dir(mod_directory, sizeof(mod_directory), "memories-lua"));
@@ -887,6 +905,7 @@ int main(void)
     call_with_no_memory();
     extend();
     no_mod_id();
+    same_every_run();
     puts("lua runtime: sandbox, budgets, files, random");
     return 0;
 }

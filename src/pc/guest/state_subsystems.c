@@ -25,8 +25,10 @@
 #include "pc/cards/battle_models.h"
 #include "pc/cards/build_deck_fold.h"
 #include "pc/cards/fields.h"
+#include "pc/cards/ai_guard.h"
 #include "pc/text/language.h"
 #include "pc/text/text.h"
+#include "pc/text/text_state.h"
 #include "pc/platform/menu.h"
 #include "pc/platform/title_screen.h"
 #include "pc/debug/crash.h"
@@ -256,6 +258,7 @@ void Memories_StateSubsystems(MemoriesState *state)
     card_art_shown(state);   /* after the tags: the made pictures are found again among the rest */
     Cards_RowScrollState(state); /* the Build Deck row's scroll, so a load shows the same letter */
     BuildDeckFold_State(state);  /* and which variant each of its rows shows */
+    TextState_Streams(state);    /* and the letters a text box has still to type */
     Memories_StateChunk(state, "gte", gte, 1);
     {
         /* The game's random seed (src/pc/rng.c, which `rand` and `srand`
@@ -310,6 +313,7 @@ void Memories_StateSubsystems(MemoriesState *state)
     if (!Memories_StateLoading(state)) DeckMenu_ShopState(state);
     if (!Memories_StateLoading(state)) PackShop_State(state);
     Fields_State(state);
+    AiGuard_State(state); /* the AI script guard's counts; the game's own script state is in RAM */
     Tower_State(state); /* the other towers' progress lines; the rest is game data */
     TitleJump_State(state);
     TitleScreen_State(state);

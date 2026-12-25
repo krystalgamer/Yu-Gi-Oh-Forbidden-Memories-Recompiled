@@ -20,6 +20,26 @@ static int traceback(lua_State *L)
     return 1;
 }
 
+/* counted(f, ...): the Lua instructions f(...) runs, to the next COUNT_STEP: what the game holds a script to
+ * (src/pc/mods/lua_runtime.c budget_hook, the editor's CALL_BUDGET). */
+#define COUNT_STEP 1000
+static long counted_steps;
+static void count_hook(lua_State *L, lua_Debug *debug)
+{
+    (void)L;
+    (void)debug;
+    counted_steps++;
+}
+static int counted(lua_State *L)
+{
+    counted_steps = 0;
+    lua_sethook(L, count_hook, LUA_MASKCOUNT, COUNT_STEP);
+    lua_call(L, lua_gettop(L) - 1, 0);
+    lua_sethook(L, NULL, 0, 0);
+    lua_pushinteger(L, (lua_Integer)counted_steps * COUNT_STEP);
+    return 1;
+}
+
 int main(int argc, char **argv)
 {
     lua_State *L = luaL_newstate();
@@ -32,6 +52,8 @@ int main(int argc, char **argv)
         luaL_requiref(L, libraries[i].name, libraries[i].func, 1);
         lua_pop(L, 1);
     }
+    lua_pushcfunction(L, counted);
+    lua_setglobal(L, "counted");
     lua_pushcfunction(L, traceback);
     failed = luaL_loadfile(L, argv[1]) != LUA_OK;
     if (!failed) {

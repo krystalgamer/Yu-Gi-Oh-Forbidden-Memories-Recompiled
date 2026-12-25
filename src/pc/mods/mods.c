@@ -34,6 +34,10 @@
 #include "hooks.h"
 #include "model_rows.h"
 #include "lua_runtime.h"
+#include "lua_yfm.h"
+#include "lua_view.h"
+#include "lua_game.h"
+#include "pc/audio/replace.h"
 #include "pc/platform/paths.h"
 #include "pc/platform/settings.h"
 #include "pc/platform/platform.h"
@@ -140,6 +144,7 @@ typedef struct {
     MemoriesMod hooks;
     MemoriesModHost host;
     JsonDocument *manifest;
+    JsonDocument *live_manifest; /* what "drops", "decks" and "ui" are read from after a Save; NULL: the manifest */
     JsonDeferred fusions; /* "fusions", read from the file as it is used */
     const JsonValue *data;       /* the "data" array, applied when enabled */
     long long file_size, file_time; /* of mod.json: what a refusal names */
@@ -155,6 +160,8 @@ typedef struct {
     char script[PATH_MAX_];      /* "script": a Lua script, relative to the mod's directory (lua_runtime.h) */
     unsigned script_hash;        /* its bytes */
     MemoriesLua *lua;            /* its state, while the mod is applied and it had no error */
+    int script_game;             /* "script_game": it reaches the game's own functions and variables (yfm.game) */
+    unsigned char *script_state; /* its yfm.state as a save state has it, then as it was declared; NULL: it has none */
     int sounds;                  /* its code added sounds of its own (host->sound_add) */
     unsigned hud_hidden;         /* MEMORIES_HUD_* parts it hides (host->hide_hud) */
 } Mod;
@@ -206,6 +213,7 @@ static int region_count;
  * battle slot that loads it (Mods_ModelWindow) or for a native extra
  * (host_disc_read, at Mods_ModelSector). */
 #include "saved_text.inc"
+#include "pc/free_duel/face_entry.h"
 #include "mod_budget.h"
 typedef struct {
     int mod;
@@ -248,6 +256,7 @@ static volatile int overrides_live;
 static int override_low, override_high;
 static void activate(int index, int on);
 /* A script mod's callbacks (lua_runtime.h, at the bottom of this file). */
+static void script_pictures_bury(void);
 static void lua_call_script(int i, const char *name);
 static void lua_release_script(int i);
 static void lua_start_script(int i);
@@ -1324,6 +1333,7 @@ static int overlay_pass(MenuCanvas *canvas, int scale, void (*text)(MenuCanvas *
      * stretches used since the last whole pass remain pinned, eventually
      * forcing a scrolling menu to resample every new size on every frame. */
     if (raster) stretch_age();
+    script_pictures_bury();
     started = callback_start();
     for (int i = 0; i < mod_count; i++) {
         overlay_unclip(); /* a mod's clip is its own */
@@ -3992,7 +4002,7 @@ static const char *const manifest_keys[] = {
     "settings", "fusions", "equips", "rituals", "drops", "decks", "duelists", "text", "font",
     "chest_overflow", "terrain_bonus", "trap_thresholds", "equip_bonus_default", "passwords", "starter",
     "starter_pools", "title", "menu", "limits", "guardian_stars", "attributes", "packs", "pack_shop",
-    "card_text_colors", "card_layout", "palette_ramps", "ui", "tower", "card_types", "fields", "models", "script",
+    "card_text_colors", "card_layout", "palette_ramps", "ui", "tower", "card_types", "fields", "models", "script", "script_game",
 };
 
 /* How many letters to add, remove or change to turn one word into the
@@ -4200,6 +4210,7 @@ static int read_manifest(Mod *mod, const char *directory, const char *origin)
                 note(mod, "\"script\": %s is outside the mod", name);
             } else {
                 copy_text(mod->script, sizeof(mod->script), name);
+                mod->script_game = Json_Bool(Json_Member(root, "script_game"), 0);
                 mod->script_hash = read_script_hash(mod);
             }
         }
@@ -4329,6 +4340,7 @@ static int scan(const char *root, const char *origin)
              * own mods, the user directory's over both. */
             say("%s in %s replaces the one in %s", candidate.id, path, mods[existing].directory);
             Json_Free(mods[existing].manifest);
+            Json_Free(mods[existing].live_manifest);
             candidate.enabled = mods[existing].enabled;
             mods[existing] = candidate;
             here[existing] = 1;
@@ -4691,6 +4703,9 @@ void Mods_SetAudio(int (*load)(int mod, const char *id, const char *directory, c
     audio_load = load;
     audio_unload = unload;
 }
+
+static int (*clip_decode)(const unsigned char *, size_t, struct AudioClip *, char *, size_t);
+void Mods_SetAudioDecoder(int (*decode)(const unsigned char *, size_t, struct AudioClip *, char *, size_t)) { clip_decode = decode; }
 
 void Mods_SetAudioClips(int (*add)(int mod, const char *id, const int16_t *samples, size_t frames, int channels,
                                    unsigned rate),
@@ -6423,6 +6438,35 @@ void Mods_VisitCards(void (*visit)(const char *id, const char *directory, const 
         off_with_refused();
     }
 }
+
+int Mods_VisitCardsChecked(void (*visit)(const char *id, const char *directory, const struct JsonValue *cards, void *context),
+                           void *context, char *why, size_t why_size)
+{
+    int i, no_memory = 0;
+    for (i = 0; i < loaded_count; i++) {
+        Mod *mod = &mods[loaded[i]];
+        if (!mod->active || !mod->cards.filled) continue;
+        Json_Free(mod->cards_read);
+        mod->cards_read = Mods_CardsDocument(loaded[i], &no_memory);
+        if (!mod->cards_read) {
+            if (why && why_size) {
+                if (no_memory) {
+                    snprintf(why, why_size, "not enough memory for %s's cards", mod->id);
+                } else {
+                    snprintf(why, why_size, "%s's cards changed on disk: restart the game to read them", mod->id);
+                }
+            }
+            Mods_CardsRelease();
+            return 0;
+        }
+    }
+    for (i = 0; i < loaded_count; i++) {
+        Mod *mod = &mods[loaded[i]];
+        if (!mod->active || !mod->cards.filled) continue;
+        visit(mod->id, mod->directory, Json_Root(mod->cards_read), context);
+    }
+    return 1;
+}
 void Mods_CardsRelease(void)
 {
     for (int i = 0; i < mod_count; i++) {
@@ -6531,6 +6575,14 @@ static void *script_open_data(void *context, const char *relative, const char *m
 {
     return host_open_data(HOST(context), relative, mode);
 }
+static void *script_open_asset(void *context, const char *relative) { return host_open_asset(HOST(context), relative); }
+static int script_disc_file(void *context, const char *path, unsigned *size)
+{
+    int sector = -1;
+    (void)context;
+    return Memories_DiscFileInfo(path, &sector, size) ? -1 : sector;
+}
+static int script_disc_read(void *context, int sector, int sectors, void *out) { return host_disc_read(HOST(context), sector, sectors, out); }
 static int script_close_data(void *context, void *file) { (void)context; return fclose(file); }
 static size_t script_read_data(void *context, void *file, void *out, size_t size)
 {
@@ -6552,6 +6604,15 @@ static void script_draw_text(void *context, int x, int middle, const char *text,
 {
     host_draw_text(HOST(context), x, middle, text, (uint32_t)rgb, scale);
 }
+static void script_area(void *context, int *x, int *y, int *w, int *h, int *game_width)
+{
+    host_overlay_picture(HOST(context), x, y, w, h, game_width);
+}
+static void script_draw_text_px(void *context, int x, int middle, const char *text, unsigned long rgb, int px, unsigned alpha)
+{
+    host_draw_text_px(HOST(context), x, middle, text, (uint32_t)rgb, px, alpha);
+}
+static int script_text_width_px(void *context, const char *text, int px) { return host_text_width_px(HOST(context), text, px); }
 static int script_text_width(void *context, const char *text, int scale)
 {
     return host_text_width(HOST(context), text, scale);
@@ -6560,6 +6621,139 @@ static void script_fill(void *context, int x, int y, int w, int h, unsigned long
 {
     host_fill(HOST(context), x, y, w, h, (uint32_t)rgb, alpha);
 }
+
+/* The scripts' pictures and sounds: a script holds a number, never the memory, and what is here goes with it. */
+#define SCRIPT_PICTURES 256
+#define SCRIPT_SOUNDS 256
+#define SCRIPT_FILE_MAX (64L << 20)
+static struct { int mod; uint32_t *pixels; int w, h; } script_pictures[SCRIPT_PICTURES];
+static struct { int mod, handle; } script_sounds[SCRIPT_SOUNDS];
+
+static int script_picture_load(void *context, const char *file, int *w, int *h, char *why, size_t why_size)
+{
+    int i = 0;
+    while (i < SCRIPT_PICTURES && script_pictures[i].pixels) i++;
+    if (i == SCRIPT_PICTURES) {
+        snprintf(why, why_size, "the scripts have %d pictures already", SCRIPT_PICTURES);
+        return 0;
+    }
+    script_pictures[i].pixels = host_load_image(HOST(context), file, w, h);
+    if (!script_pictures[i].pixels) {
+        snprintf(why, why_size, "%s is no PNG picture in the mod's folder", file);
+        return 0;
+    }
+    script_pictures[i].mod = (int)(owner(HOST(context)) - mods);
+    script_pictures[i].w = *w, script_pictures[i].h = *h;
+    return i + 1;
+}
+static int script_picture(const void *context, int picture)
+{
+    return picture >= 1 && picture <= SCRIPT_PICTURES && script_pictures[picture - 1].pixels &&
+           script_pictures[picture - 1].mod == (int)(owner(HOST(context)) - mods);
+}
+static void script_picture_draw(void *context, int picture, int x, int y, int w, int h, unsigned alpha)
+{
+    if (!script_picture(context, picture)) return;
+    host_draw_image(HOST(context), script_pictures[picture - 1].pixels, script_pictures[picture - 1].w,
+                    script_pictures[picture - 1].h, x, y, w ? w : script_pictures[picture - 1].w,
+                    h ? h : script_pictures[picture - 1].h, alpha);
+}
+/* Let go of in the overlay callback, a picture may be on the list of what is drawn once the callbacks are back
+ * (overlay_to_sink): it is freed as the next pass begins. */
+typedef struct BuriedPicture {
+    struct BuriedPicture *next;
+    uint32_t *pixels;
+} BuriedPicture;
+static BuriedPicture *buried_pictures;
+static void script_pictures_bury(void)
+{
+    while (buried_pictures) {
+        BuriedPicture *one = buried_pictures;
+        buried_pictures = one->next;
+        host_free_image(NULL, one->pixels);
+        free(one);
+    }
+}
+static void script_picture_free(void *context, int picture)
+{
+    BuriedPicture *one;
+    if (!script_picture(context, picture)) return;
+    if (!overlay.whole) {
+        host_free_image(HOST(context), script_pictures[picture - 1].pixels);
+    } else if ((one = malloc(sizeof(*one)))) {
+        one->pixels = script_pictures[picture - 1].pixels;
+        one->next = buried_pictures;
+        buried_pictures = one;
+    } /* no memory for the note: the pixels stay, rather than go while they may still be drawn */
+    script_pictures[picture - 1].pixels = NULL;
+}
+static const char *script_menu_item(void *context, int item) { return host_menu_item(HOST(context), item); }
+static const char *script_option(void *context, int mod, int option)
+{
+    return mod == (int)(owner(HOST(context)) - mods) ? Json_String(Json_Member(Mods_Option(mod, option), "key"), NULL) : NULL;
+}
+static int script_pointer(void *context, int *x, int *y, unsigned *buttons) { return host_pointer(HOST(context), x, y, buttons); }
+static void script_mouse(void *context, int *dx, int *dy, unsigned *buttons) { host_mouse(HOST(context), dx, dy, buttons); }
+static void script_mouse_capture(void *context, int mode) { host_capture_mouse(HOST(context), mode); }
+static int script_wheel(void *context) { return host_wheel(HOST(context)); }
+static void script_wheel_take(void *context, int on) { host_take_wheel(HOST(context), on); }
+static void script_typing(void *context, int on) { host_text_capture(HOST(context), on); }
+static int script_key(void *context) { return host_text_key(HOST(context)); }
+static void script_clip(void *context, int x, int y, int w, int h) { host_clip(HOST(context), x, y, w, h); }
+
+static int script_sound_load(void *context, const char *file, char *why, size_t why_size)
+{
+    struct AudioClip clip = {NULL, 0};
+    unsigned char *data = NULL;
+    FILE *in = host_open_asset(HOST(context), file);
+    long size = -1;
+    int i = 0;
+    while (i < SCRIPT_SOUNDS && script_sounds[i].handle) i++;
+    if (i == SCRIPT_SOUNDS) snprintf(why, why_size, "the scripts have %d sounds already", SCRIPT_SOUNDS);
+    else if (!clip_decode) snprintf(why, why_size, "there is no sound here");
+    else if (!in) snprintf(why, why_size, "%s is no file in the mod's folder", file);
+    else if (fseek(in, 0, SEEK_END) || (size = ftell(in)) <= 0 || size > SCRIPT_FILE_MAX || fseek(in, 0, SEEK_SET))
+        snprintf(why, why_size, "%s is empty or over %ld MiB", file, SCRIPT_FILE_MAX >> 20);
+    else if (!(data = malloc((size_t)size)) || fread(data, 1, (size_t)size, in) != (size_t)size)
+        snprintf(why, why_size, "%s cannot be read", file);
+    else if (!clip_decode(data, (size_t)size, &clip, why, why_size)) {
+        script_sounds[i].mod = (int)(owner(HOST(context)) - mods);
+        script_sounds[i].handle = host_sound_add(HOST(context), clip.frames, clip.count, 2, AUDIO_RATE);
+        if (script_sounds[i].handle <= 0) {
+            script_sounds[i].handle = 0;
+            snprintf(why, why_size, "%s: no room for the sound", file);
+        }
+    }
+    if (in) fclose(in);
+    free(data);
+    free(clip.frames);
+    return i < SCRIPT_SOUNDS && script_sounds[i].handle ? i + 1 : 0;
+}
+static int script_sound(const void *context, int sound)
+{
+    return sound >= 1 && sound <= SCRIPT_SOUNDS && script_sounds[sound - 1].handle &&
+           script_sounds[sound - 1].mod == (int)(owner(HOST(context)) - mods);
+}
+static int script_sound_play(void *context, int sound, int volume, int pan)
+{
+    return script_sound(context, sound) && host_sound_play(HOST(context), script_sounds[sound - 1].handle, volume, pan);
+}
+static void script_sound_free(void *context, int sound)
+{
+    if (!script_sound(context, sound)) return;
+    host_sound_free(HOST(context), script_sounds[sound - 1].handle);
+    script_sounds[sound - 1].handle = 0;
+}
+static void script_media_free(int mod)
+{
+    int i;
+    for (i = 1; i <= SCRIPT_PICTURES; i++) script_picture_free(&mods[mod].host, i);
+    for (i = 1; i <= SCRIPT_SOUNDS; i++) script_sound_free(&mods[mod].host, i);
+}
+
+static const MemoriesLuaView *lua_view;
+static int starting_script;
+void MemoriesLuaView_Set(const MemoriesLuaView *view) { lua_view = view; }
 
 /* What a script may take: the limit of one script, or less where the mods'
  * budget (a phone's) has less left beside the other scripts. */
@@ -6572,19 +6766,113 @@ static size_t script_limit(void)
     return left <= 0 ? 0 : left < (long long)want ? (size_t)left : want;
 }
 
-static void lua_release_script(int i)
+/* The handlers of the scripts' events (yfm.on, yfm.after): the context of each one's subscription. A free one has no token. */
+#define SCRIPT_HANDLERS 1024
+static struct ScriptHandler {
+    int mod, token, phase, handler;
+} script_handlers[SCRIPT_HANDLERS];
+static void lua_ended(int i);
+
+static void script_event(void *context, MemoriesModEvent *event)
 {
+    const struct ScriptHandler *one = context;
+    Mod *mod = &mods[one->mod];
+    if (!mod->lua || (int)event->phase != one->phase || MemoriesLuaYfm_Event(mod->lua, one->handler, event)) return;
+    lua_ended(one->mod);
+}
+
+static int script_subscribe(void *context, unsigned event, int phase, int priority, int handler)
+{
+    int k = 0;
+    while (k < SCRIPT_HANDLERS && script_handlers[k].token) k++;
+    if (k == SCRIPT_HANDLERS) return 0;
+    script_handlers[k] = (struct ScriptHandler){(int)(owner(HOST(context)) - mods), 0, phase, handler};
+    script_handlers[k].token = Mods_SubscribeWith(script_handlers[k].mod, event, priority, script_event, &script_handlers[k]);
+    return script_handlers[k].token != 0;
+}
+
+/* yfm.state: the table goes into the script's buffer, one of the registered states, as a save state is made. */
+static void script_save(void *context, MemoriesModEvent *event)
+{
+    const int i = (int)((Mod *)context - mods);
+    if (event->phase != MEMORIES_BEFORE || !mods[i].lua) return;
+    if (!MemoriesLuaYfm_PackState(mods[i].lua, mods[i].script_state, MEMORIES_LUA_STATE_SIZE)) lua_ended(i);
+}
+
+/* After its top level: a script that declared a yfm.state has a state from now on. 0 when it cannot. */
+static int script_keeps_state(int i)
+{
+    if (!MemoriesLuaYfm_HasState(mods[i].lua)) return 1;
+    if (Mods_HasState(i)) {
+        note(&mods[i], "script error: the mod's library registers a state, so its script has no yfm.state");
+        return 0;
+    }
+    mods[i].script_state = MemoriesLua_NewBuffer(2 * MEMORIES_LUA_STATE_SIZE);
+    if (!mods[i].script_state || !Mods_RegisterState(i, mods[i].script_state, MEMORIES_LUA_STATE_SIZE, 1) ||
+        !Mods_SubscribeWith(i, MEMORIES_EVENT_SAVE, 0, script_save, &mods[i])) {
+        note(&mods[i], "no memory left for its script's yfm.state");
+        return 0;
+    }
+    if (MemoriesLuaYfm_PackState(mods[i].lua, mods[i].script_state + MEMORIES_LUA_STATE_SIZE, MEMORIES_LUA_STATE_SIZE)) return 1;
+    note(&mods[i], "script error: %s", MemoriesLua_Status(mods[i].lua)->why);
+    return 0;
+}
+
+static int script_mod(const MemoriesLua *lua)
+{
+    int i = 0;
+    while (i < mod_count && mods[i].lua != lua) i++;
+    return i < mod_count ? i : starting_script;
+}
+static int game_hook(MemoriesLua *lua, void *function, void *replacement, void **original)
+{ return Hooks_Add(script_mod(lua), function, replacement, original); }
+static void game_unhook(MemoriesLua *lua, int token) { Hooks_Remove(script_mod(lua), token); }
+
+static void lua_ended(int i);
+static int game_allowed(MemoriesLua *lua) { return mods[script_mod(lua)].script_game; }
+static void game_failed(MemoriesLua *lua) { lua_ended(script_mod(lua)); }
+
+static void lua_close_script(int i)
+{
+    LuaGame_Close(mods[i].lua);
+    script_media_free(i);
+    release_mouse(i); /* what it had taken of the player's goes back */
+    release_wheel(i);
+    release_text(i);
+    Mods_UnsubscribeWith(i, script_save);
+    for (int k = 0; k < SCRIPT_HANDLERS; k++) {
+        if (!script_handlers[k].token || script_handlers[k].mod != i) continue;
+        Mods_Unsubscribe(i, script_handlers[k].token);
+        script_handlers[k].token = 0;
+    }
     MemoriesLua_Free(mods[i].lua);
     mods[i].lua = NULL;
+}
+
+static void lua_release_script(int i)
+{
+    lua_close_script(i);
+    Mods_DropState(i, mods[i].script_state);
+    MemoriesLua_FreeBuffer(mods[i].script_state);
+    mods[i].script_state = NULL;
+}
+
+/* The script failed: the reason is beside the mod, and it runs no more. Its yfm.state stays registered, with no table in
+ * it: a save state made from now on has to load once the script runs again. */
+static void lua_ended(int i)
+{
+    if (!mods[i].lua) return; /* it ended in a call inside this one */
+    mods[i].failed = 1;
+    note(&mods[i], "script error: %s", MemoriesLua_Status(mods[i].lua)->why);
+    lua_close_script(i);
+    if (mods[i].script_state) memset(mods[i].script_state, 0, MEMORIES_LUA_STATE_SIZE);
 }
 
 static void lua_call_script(int i, const char *name)
 {
     Mod *mod = &mods[i];
     if (!mod->active || !mod->lua || MemoriesLua_Call(mod->lua, name, MEMORIES_LUA_CALLBACK_BUDGET)) return;
-    mod->failed = 1;
-    note(mod, "script error: %s", MemoriesLua_Status(mod->lua)->why);
-    lua_release_script(i);
+    lua_ended(i);
 }
 
 /* The script's bytes: a changed script is another mod to a save state and to a
@@ -6606,9 +6894,16 @@ static void lua_start_script(int i)
         .context = &mod->host, .mod_id = mod->id, .mod_directory = mod->directory, .log = script_log,
         .log_enabled = script_log_enabled, .setting = script_setting, .set_setting = script_set_setting,
         .open_data = script_open_data, .close_data = script_close_data, .read_data = script_read_data,
+        .open_asset = script_open_asset, .disc_file = script_disc_file, .disc_read = script_disc_read,
         .write_data = script_write_data, .pad = script_pad, .rand = script_rand,
         .overlay_size = script_overlay_size, .draw_text = script_draw_text, .text_width = script_text_width,
-        .fill = script_fill,
+        .area = script_area, .draw_text_px = script_draw_text_px, .text_width_px = script_text_width_px,
+        .fill = script_fill, .subscribe = script_subscribe, .view = &lua_view,
+        .picture_load = script_picture_load, .picture_draw = script_picture_draw, .picture_free = script_picture_free,
+        .menu_item = script_menu_item, .option = script_option,
+        .pointer = script_pointer, .mouse = script_mouse, .mouse_capture = script_mouse_capture, .wheel = script_wheel,
+        .wheel_take = script_wheel_take, .typing = script_typing, .key = script_key,
+        .clip = script_clip, .sound_load = script_sound_load, .sound_play = script_sound_play, .sound_free = script_sound_free,
     };
     size_t limit;
     if (!mod->script[0] || mod->lua) return;
@@ -6621,9 +6916,19 @@ static void lua_start_script(int i)
         note(mod, "no memory left for its script");
         return;
     }
+    {
+        static const LuaGameHost game = {Mods_Lookup, game_hook, game_unhook, game_allowed, game_failed};
+        LuaGame_SetHost(&game);
+        starting_script = i;
+    }
     if (!MemoriesLua_Load(mod->lua, mod->script, MEMORIES_LUA_LOAD_BUDGET)) {
         mod->failed = 1;
         note(mod, "script error: %s", MemoriesLua_Status(mod->lua)->why);
+        lua_release_script(i);
+        return;
+    }
+    if (!script_keeps_state(i)) {
+        mod->failed = 1;
         lua_release_script(i);
         return;
     }
@@ -6650,6 +6955,14 @@ void Mods_Reset(void)
     if (shut_down) return;
     for (i = 0; i < mod_count; i++) {
         if (mods[i].active && mods[i].initialized && mods[i].hooks.reset) mods[i].hooks.reset();
+        /* The table of the state just loaded, before the script hears of it; as declared when the state has none. */
+        if (mods[i].script_state) {
+            unsigned char *kept = mods[i].script_state;
+            if (!mods[i].lua) memset(kept, 0, MEMORIES_LUA_STATE_SIZE);
+            else if (!MemoriesLuaYfm_UnpackState(mods[i].lua, MemoriesLuaYfm_IsPacked(kept) ? kept : kept + MEMORIES_LUA_STATE_SIZE,
+                                                 MEMORIES_LUA_STATE_SIZE))
+                lua_ended(i);
+        }
         lua_call_script(i, "reset");
     }
 }
@@ -6667,7 +6980,371 @@ long Mods_EachFusion(const char *id, int (*each)(const JsonValue *, long, void *
 unsigned Mods_FusionsHash(int index) { return at(index) && mods[index].fusions.filled ? mods[index].fusions.hash : 0; }
 unsigned Mods_CardsHash(int index) { return at(index) && mods[index].cards.filled ? mods[index].cards.hash : 0; }
 long Mods_FusionsSize(int index) { return at(index) && mods[index].fusions.found ? mods[index].fusions.end - mods[index].fusions.start : 0; }
+/* True for a "data" entry that is a "patch" (no "replace") of \DATA\WA_MRG.MRG;1 whose every byte
+ * lies inside one of the two campaign map location tables (sectors 8153 and 8311, offset 0x11A8, 1056 bytes). */
+static int map_patch(const JsonValue *entry)
+{
+    static const long table_off = 0x11A8;
+    static const long table_len = 16 * 66;
+    const char *file = Json_String(Json_Member(entry, "file"), NULL);
+    const JsonValue *patch = Json_Member(entry, "patch");
+    int p, runs;
+    long start1, start2;
+
+    if (Json_Member(entry, "replace") || !patch || Json_TypeOf(patch) != JSON_ARRAY) return 0;
+    if (!file || strcmp(file, "\\DATA\\WA_MRG.MRG;1") != 0) return 0;
+    start1 = 8153L * SECTOR + table_off;
+    start2 = 8311L * SECTOR + table_off;
+    runs = Json_Count(patch);
+    for (p = 0; p < runs; p++) {
+        const JsonValue *run = Json_At(patch, p);
+        long at = Json_Number(Json_Member(run, "at"), -1);
+        const char *text = Json_String(Json_Member(run, "bytes"), NULL);
+        unsigned char *bytes = NULL;
+        int length;
+        if (at < 0 || !text) return 0;
+        length = read_bytes(text, &bytes);
+        free(bytes);
+        if (length < 0 || length > table_len) return 0;
+        if (!((at >= start1 && at + length <= start1 + table_len) ||
+              (at >= start2 && at + length <= start2 + table_len))) return 0;
+    }
+    return 1;
+}
+
+/* FNV over a manifest root's members in order, leaving out the live keys ("drops", "decks", "ui", "packs",
+ * "pack_shop", "passwords", "tower") and map-table patches in "data": Mods_RereadCards lets those change, because a Save rewrites them.
+ * cards.c entry_shape_hash hashes member by member the same way. */
+static unsigned hash_without_live(const JsonValue *root)
+{
+    unsigned h = 2166136261u;
+    const JsonValue *member;
+
+    for (member = Json_At(root, 0); member; member = Json_Next(member)) {
+        const char *name = Json_Name(member);
+        unsigned mh;
+        if (!strcmp(name, "drops") || !strcmp(name, "decks") || !strcmp(name, "ui") ||
+            !strcmp(name, "packs") || !strcmp(name, "pack_shop") || !strcmp(name, "passwords") ||
+            !strcmp(name, "tower") || !strcmp(name, "guardian_stars")) continue;
+        if (!strcmp(name, "duelists") && Json_TypeOf(member) == JSON_ARRAY) {
+            /* A face may change, and an entry that is only one come and go (Duelists_PortraitsRefresh); the
+             * others keep their place in the list, by which one without an id is known. */
+            const JsonValue *entry, *value;
+            unsigned place = 0;
+            for (entry = Json_At(member, 0); entry; entry = Json_Next(entry), place++) {
+                if (Duelists_FaceEntry(entry)) continue;
+                h = (h ^ (place + 1)) * 16777619u;
+                if (Json_TypeOf(entry) != JSON_OBJECT) {
+                    h = (h ^ Json_Hash(2166136261u, entry)) * 16777619u;
+                    continue;
+                }
+                for (value = Json_At(entry, 0); value; value = Json_Next(value)) {
+                    if (!strcmp(Json_Name(value), "portrait")) continue;
+                    for (name = Json_Name(value); *name; name++) h = (h ^ (unsigned char)*name) * 16777619u;
+                    h = (h ^ 0xFFu) * 16777619u;
+                    h = (h ^ Json_Hash(2166136261u, value)) * 16777619u;
+                }
+            }
+            continue;
+        }
+        if (!strcmp(name, "data") && Json_TypeOf(member) == JSON_ARRAY) {
+            int i, count = Json_Count(member), any = 0;
+            unsigned dh = 2166136261u;
+            for (i = 0; i < count; i++) {
+                const JsonValue *entry = Json_At(member, i);
+                if (map_patch(entry)) continue;
+                any = 1;
+                dh = (dh ^ Json_Hash(2166136261u, entry)) * 16777619u;
+            }
+            if (!any) continue;
+            for (; *name; name++) h = (h ^ (unsigned char)*name) * 16777619u;
+            h = (h ^ 0xFFu) * 16777619u;
+            h = (h ^ dh) * 16777619u;
+            continue;
+        }
+        for (; *name; name++) h = (h ^ (unsigned char)*name) * 16777619u;
+        h = (h ^ 0xFFu) * 16777619u;
+        mh = Json_Hash(2166136261u, member);
+        h = (h ^ mh) * 16777619u;
+    }
+    return h;
+}
+
+/* Previous spans, manifest and file metadata kept per mod by Mods_RereadCards for Mods_RereadUndo. */
+static int reread_undo_has[MODS_MAX];
+static struct {
+    JsonDeferred cards, fusions;
+    JsonDocument *live_manifest;
+    long long file_size, file_time;
+} reread_undo_mod[MODS_MAX];
+
+/* Re-read mod `index`'s mod.json exactly as the scan reads it, and accept it only when nothing
+ * but its cards list and its pools changed: the newly parsed manifest (the scan's document, which
+ * leaves the deferred lists out) must hash like the held one with "drops" and "decks" left out
+ * (hash_without_pools), and the held fusions span hash must match the new one. On accept replace
+ * the held cards span (found/filled/start/end/hash) with the new one and keep the new manifest as
+ * the pools' document, since its strings are held elsewhere; return 1. On refusal change nothing,
+ * write why into `why` (example: "more than cards, drops, decks, packs and the duel's screen changed") and return 0. Refused
+ * when the mod is not active, broken or replay-held. */
+int Mods_RereadCards(int index, char *why, size_t why_size)
+{
+    Mod temp;
+    const JsonValue *root, *new_root;
+    unsigned hash, new_hash;
+
+    if (!at(index)) {
+        snprintf(why, why_size, "no such mod");
+        return 0;
+    }
+    if (!mods[index].active) {
+        snprintf(why, why_size, "mod not active");
+        return 0;
+    }
+    if (mods[index].broken) {
+        snprintf(why, why_size, "mod broken");
+        return 0;
+    }
+    if (Mods_ReplayHeld()) {
+        snprintf(why, why_size, "replay held");
+        return 0;
+    }
+
+    /* Re-read mod.json with the same code path the scan uses: read_manifest parses it with
+     * Json_ParseFileDeferring over the deferred "fusions" and "cards" lists, leaving both
+     * out of the document it keeps. */
+    if (!read_manifest(&temp, mods[index].directory, "installed")) {
+        snprintf(why, why_size, "mod.json cannot be read");
+        return 0;
+    }
+    if (temp.broken || !temp.manifest) {
+        snprintf(why, why_size, "mod.json is broken");
+        if (temp.manifest) Json_Free(temp.manifest);
+        return 0;
+    }
+
+    root = Json_Root(mods[index].manifest);
+    new_root = Json_Root(temp.manifest);
+    if (!root || !new_root || Json_TypeOf(root) != JSON_OBJECT || Json_TypeOf(new_root) != JSON_OBJECT) {
+        snprintf(why, why_size, "manifest root is not an object");
+        Json_Free(temp.manifest);
+        return 0;
+    }
+
+    hash = hash_without_live(root);
+    new_hash = hash_without_live(new_root);
+    if (hash != new_hash) {
+        snprintf(why, why_size, "more than cards, passwords, drops, decks, faces, stars, packs, the tower, the map and the duel's screen changed");
+        Json_Free(temp.manifest);
+        return 0;
+    }
+
+    /* The fusions span must be unchanged too. */
+    if (mods[index].fusions.hash != temp.fusions.hash) {
+        snprintf(why, why_size, "fusions changed");
+        Json_Free(temp.manifest);
+        return 0;
+    }
+
+    /* Validate that the new cards span parses before accepting it, so
+     * Mods_VisitCards will not deactivate the mod mid-game. */
+    if (temp.cards.found) {
+        char path[PATH_MAX_], error[128];
+        JsonDocument *cards;
+        if (snprintf(path, sizeof(path), "%s/mod.json", mods[index].directory) >= (int)sizeof(path) ||
+            !(cards = Json_ParseDeferred(path, &temp.cards, error, sizeof(error), NULL))) {
+            snprintf(why, why_size, "its cards cannot be read");
+            Json_Free(temp.manifest);
+            return 0;
+        }
+        Json_Free(cards);
+    }
+
+    /* Accept: keep the previous spans, pools document and file metadata for Mods_RereadUndo,
+     * replace the held cards span with the new one and keep the new manifest as the pools'
+     * document: its strings are held in many places, so it is never freed or replaced here.
+     * The one the undo record held before is used by nobody now. The fusions deferred is
+     * replaced too (its hash matched). */
+    reread_undo_has[index] = 1;
+    reread_undo_mod[index].cards = mods[index].cards;
+    reread_undo_mod[index].fusions = mods[index].fusions;
+    reread_undo_mod[index].file_size = mods[index].file_size;
+    reread_undo_mod[index].file_time = mods[index].file_time;
+    if (reread_undo_mod[index].live_manifest) Json_Free(reread_undo_mod[index].live_manifest);
+    reread_undo_mod[index].live_manifest = mods[index].live_manifest;
+    mods[index].cards = temp.cards;
+    mods[index].fusions = temp.fusions;
+    mods[index].live_manifest = temp.manifest;
+    mods[index].file_size = temp.file_size;
+    mods[index].file_time = temp.file_time;
+    return 1;
+}
+
+void Mods_RereadUndo(int index)
+{
+    if (!at(index) || !reread_undo_has[index]) return;
+    mods[index].cards = reread_undo_mod[index].cards;
+    mods[index].fusions = reread_undo_mod[index].fusions;
+    mods[index].file_size = reread_undo_mod[index].file_size;
+    mods[index].file_time = reread_undo_mod[index].file_time;
+    /* Put the previous pools document back and free the refused one: nothing reads it now. */
+    if (mods[index].live_manifest && mods[index].live_manifest != reread_undo_mod[index].live_manifest)
+        Json_Free(mods[index].live_manifest);
+    mods[index].live_manifest = reread_undo_mod[index].live_manifest;
+    reread_undo_mod[index].live_manifest = NULL;
+    reread_undo_has[index] = 0;
+}
 const JsonValue *Mods_Manifest(int index) { return at(index) ? Json_Root(mods[index].manifest) : NULL; }
+/* The root "drops" and "decks" are read from: the document the last accepted Save left, else the manifest's. */
+const JsonValue *Mods_LiveManifest(int index)
+{
+    if (!at(index)) return NULL;
+    if (mods[index].live_manifest) return Json_Root(mods[index].live_manifest);
+    return Mods_Manifest(index);
+}
+
+/* One byte run of mod `mod` onto a list, split at the sector boundaries it crosses, as add_patch splits it. */
+static int append_run(Patch **list, int *count, int *capacity, int mod, int file, int lba, int offset,
+                      const unsigned char *bytes, int length)
+{
+    while (length > 0) {
+        int here = SECTOR - offset;
+        Patch *piece;
+        if (here > length) here = length;
+        if (*count >= *capacity) {
+            int wanted = *capacity ? *capacity * 2 : 16;
+            Patch *next = realloc(*list, (size_t)wanted * sizeof(*next));
+            if (!next) return 0;
+            *list = next;
+            *capacity = wanted;
+        }
+        piece = &(*list)[*count];
+        if (!(piece->bytes = malloc((size_t)here))) return 0;
+        memcpy(piece->bytes, bytes, (size_t)here);
+        piece->mod = mod;
+        piece->file = file;
+        piece->lba = lba;
+        piece->offset = offset;
+        piece->length = here;
+        (*count)++;
+        bytes += here;
+        length -= here;
+        offset = 0;
+        lba++;
+    }
+    return 1;
+}
+
+/* disc_files[] in the order a start leaves it, which Mods_DiscSignature hashes: as the active mods' "data" names them,
+ * in load order; then what else is still in use. A file nothing names any more goes. */
+static void order_disc_files(void)
+{
+    DiscFile sorted[REGIONS_MAX];
+    int number[REGIONS_MAX], placed = 0, i, e, previous = -1;
+    for (i = 0; i < disc_file_count; i++) number[i] = -1;
+    for (;;) {
+        const JsonValue *data;
+        int mod = -1;
+        for (i = 0; i < mod_count; i++) {
+            if (!mods[i].active || mods[i].broken) continue;
+            if (previous >= 0 && Mods_Sequence(i) <= Mods_Sequence(previous)) continue;
+            if (mod < 0 || Mods_Sequence(i) < Mods_Sequence(mod)) mod = i;
+        }
+        if (mod < 0) break;
+        previous = mod;
+        data = Json_Member(Mods_LiveManifest(mod), "data");
+        for (e = 0; e < Json_Count(data); e++) {
+            const char *file = Json_String(Json_Member(Json_At(data, e), "file"), NULL);
+            int lba = -1;
+            unsigned size = 0;
+            if (!file || Memories_DiscOriginalFileInfo(file, &lba, &size)) continue;
+            for (i = 0; i < disc_file_count; i++)
+                if (disc_files[i].retail_lba == lba && number[i] < 0) number[i] = placed++;
+        }
+    }
+    for (i = 0; i < disc_file_count; i++) {
+        int used = disc_files[i].reserved != 0;
+        for (e = 0; e < region_count; e++) used |= regions[e].file == i;
+        for (e = 0; e < patch_count; e++) used |= patches[e].file == i;
+        if (number[i] < 0 && used) number[i] = placed++;
+    }
+    for (i = 0; i < disc_file_count; i++) if (number[i] >= 0) sorted[number[i]] = disc_files[i];
+    for (i = 0; i < region_count; i++) if (regions[i].file >= 0) regions[i].file = number[regions[i].file];
+    for (i = 0; i < patch_count; i++) if (patches[i].file >= 0) patches[i].file = number[patches[i].file];
+    memcpy(disc_files, sorted, (size_t)placed * sizeof(disc_files[0]));
+    disc_file_count = placed;
+}
+
+int Mods_ReapplyMapPatches(int index)
+{
+    const JsonValue *data;
+    Patch *added = NULL;
+    int i, p, kept = 0, insert_at, files = disc_file_count;
+    int old_count = 0, new_count = 0, capacity = 0;
+
+    if (!at(index) || !mods[index].active || mods[index].broken) return 1;
+
+    /* All of the mod's runs again, in its order, not the map's alone: they may stand between others. */
+    data = Json_Member(Mods_LiveManifest(index), "data");
+    for (i = 0; i < Json_Count(data); i++) {
+        const JsonValue *entry = Json_At(data, i), *patch = Json_Member(entry, "patch");
+        const char *file = Json_String(Json_Member(entry, "file"), NULL);
+        int named = -1, lba = (int)Json_Number(Json_Member(entry, "lba"), 0);
+        unsigned size = 0;
+        if (!patch) continue;
+        if (file) {
+            if (Memories_DiscOriginalFileInfo(file, &lba, &size) || lba < 0) goto fail;
+            if ((named = disc_file(lba, size)) < 0) goto fail;
+            lba = 0;
+        }
+        for (p = 0; p < Json_Count(patch); p++) {
+            const JsonValue *run = Json_At(patch, p);
+            const long start = Json_Number(Json_Member(run, "at"), -1);
+            const char *text = Json_String(Json_Member(run, "bytes"), NULL);
+            unsigned char *bytes = NULL;
+            const int length = start >= 0 && text ? read_bytes(text, &bytes) : -1;
+            const int ok = length >= 0 && append_run(&added, &new_count, &capacity, index, named,
+                                                     lba + (int)(start / SECTOR), (int)(start % SECTOR), bytes, length);
+            free(bytes);
+            if (!ok) goto fail;
+        }
+    }
+    for (i = 0; i < patch_count; i++) old_count += patches[i].mod == index;
+    if (patch_count - old_count + new_count > PATCHES_MAX) {
+        say("%s: more than %d patched byte runs", mods[index].id, PATCHES_MAX);
+        goto fail;
+    }
+
+    overrides_live = 0;
+    __asm__ volatile("" ::: "memory");
+    for (i = 0; i < patch_count; i++) {
+        if (patches[i].mod == index) {
+            free(patches[i].bytes);
+            continue;
+        }
+        patches[kept++] = patches[i];
+    }
+    patch_count = kept;
+    /* Before those of the mods loaded after it: a later patch wins. */
+    for (insert_at = 0; insert_at < patch_count; insert_at++)
+        if (Mods_Sequence(patches[insert_at].mod) > Mods_Sequence(index)) break;
+    if (new_count > 0) {
+        memmove(&patches[insert_at + new_count], &patches[insert_at],
+                (size_t)(patch_count - insert_at) * sizeof(patches[0]));
+        memcpy(&patches[insert_at], added, (size_t)new_count * sizeof(added[0]));
+        patch_count += new_count;
+    }
+    free(added);
+    order_disc_files();
+    publish_overrides();
+    return 1;
+
+fail:
+    for (i = 0; i < new_count; i++) free(added[i].bytes);
+    free(added);
+    disc_file_count = files; /* one registered just now is the last, and of nobody */
+    return 0;
+}
+
 const char *Mods_Metadata(int index, const char *key) { return Json_String(Json_Member(Mods_Manifest(index), key), ""); }
 const char *Mods_Directory(int index) { return at(index) ? mods[index].directory : ""; }
 const char *Mods_Origin(int index) { return at(index) ? mods[index].origin : ""; }
@@ -6693,6 +7370,7 @@ void Mods_ReplayDataNoteOpen(int index, const char *relative, const char *path, 
 
 void Mods_ReplayDataHook(void (*hook)(const char *id, int opt_out)) { replay_data_hook = hook; }
 
+int Mods_ScriptGame(int index) { return at(index) && mods[index].script[0] && mods[index].script_game; }
 int Mods_HasCode(int index) { return at(index) && Manifest_HasCode(Mods_Manifest(index)); }
 unsigned Mods_ScriptHash(int index) { return at(index) ? mods[index].script_hash : 0; }
 

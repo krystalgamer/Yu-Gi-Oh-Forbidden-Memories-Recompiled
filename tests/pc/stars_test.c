@@ -28,12 +28,13 @@ void Mods_Note(const char *id, const char *format, ...)
     fprintf(stderr, "note: %s\n", last_note);
     notes++;
 }
-int Mods_LoadedCount(void) { return 0; }
+static JsonDocument *live;   /* what the one mod's file says now, for Stars_Refresh; NULL for no mod */
+int Mods_LoadedCount(void) { return live != NULL; }
 int Mods_Loaded(int index) { return index; }
 int Mods_Active(int mod) { return mod >= 0; }
 const char *Mods_Id(int mod) { (void)mod; return ""; }
 const char *Mods_Directory(int mod) { (void)mod; return "."; }
-const JsonValue *Mods_Manifest(int mod) { (void)mod; return NULL; }
+const JsonValue *Mods_LiveManifest(int mod) { (void)mod; return Json_Root(live); }
 int Paths_Contained(const char *relative) { return relative[0] != '/' && !strstr(relative, ".."); }
 int Tables_StatCapEither(void) { return 9999; }
 int Language_Current(void) { return language; }
@@ -309,6 +310,32 @@ int main(void)
             Json_Free(best);
         }
         Json_Free(document);
+    }
+
+    {
+        /* The mod's file saved again: its stars are those of a fresh start, and a name being typed out is still there. */
+        JsonDocument *first = Json_Parse("{\"guardian_stars\": {\"default_bonus\": 700, \"choice\": \"best\", \"stars\": "
+                                         "[{\"id\": 11, \"name\": \"Fire\", \"beats\": [1]}]}}", NULL, 0);
+        JsonDocument *second = Json_Parse("{\"guardian_stars\": {\"stars\": [{\"id\": 1, \"name\": \"Ares\"}]}}", NULL, 0);
+        const unsigned char *typed;
+        assert(first && second);
+        Stars_Clear();
+        live = first;
+        Stars_Refresh();
+        assert(Stars_Count() == 11 && !strcmp(name_of(11), "Fire") && Stars_Bonus(11, 1) == 700 && Stars_Bonus(1, 2) == 700);
+        assert(Stars_ChoiceMode() == STARS_CHOICE_BEST);
+        typed = Stars_NameText(11);
+        Stars_NoteNoStar();
+        live = second;
+        Stars_Refresh();
+        assert(Stars_Count() == 10 && !Stars_Declared(11) && !strcmp(name_of(1), "Ares") && Stars_Bonus(1, 2) == 500);
+        assert(Stars_ChoiceMode() == STARS_CHOICE_ASK && Stars_NoStarUsed() && typed[0] == 'F' && typed[3] == 'e');
+        live = NULL;
+        Stars_Refresh();
+        assert(!Stars_Declared(1) && !Stars_NameText(1));
+        Json_Free(first);
+        Json_Free(second);
+        Stars_Clear();
     }
 
     puts("stars: ok");

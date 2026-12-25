@@ -38,6 +38,9 @@ typedef enum {
     /* No pad bit, each tap taken by its TouchPad_Take*; STATES and SPEED
      * are Simple's only. */
     TOUCH_MENU, TOUCH_STATES, TOUCH_SPEED,
+    /* CARD edits the card on the screen, only while TouchPad_SetCardButton
+     * asks for it */
+    TOUCH_CARD,
     TOUCH_BUTTONS
 } TouchButton;
 enum { TOUCH_FINGER_DOWN, TOUCH_FINGER_MOVE, TOUCH_FINGER_UP, TOUCH_FINGER_CANCEL };
@@ -60,10 +63,14 @@ int TouchPad_SetDensity(float pixels_per_dp);
  * takes no touch, so their rows and buttons are the finger's, and what it
  * held is let go. 1 when that changed what is shown. */
 int TouchPad_Block(int blocked);
-/* MENU, STATES or SPEED was tapped since the last call of its own. */
+/* Whether the EDIT button shows (Game > Edit a card by clicking it). 1 when
+ * what is shown changed. */
+int TouchPad_SetCardButton(int on);
+/* MENU, STATES, SPEED or CARD was tapped since the last call of its own. */
 int TouchPad_TakeMenu(void);
 int TouchPad_TakeStates(void);
 int TouchPad_TakeSpeed(void);
+int TouchPad_TakeCard(void);
 /* The span across the window between the pad's left and right columns, for
  * what is drawn over the picture while the pad shows, and where below
  * Simple's top row that may start (0 with Game's, which has none). 0 while

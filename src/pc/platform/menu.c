@@ -114,7 +114,7 @@ enum {
     CHECK_HUD, CHECK_HUD_FULL, RADIO_STATE_SLOT, ACT_UNLOCK_FREE_DUELISTS, ACT_RESET_COLOR,
     ACT_CHECK_UPDATES, ACT_RELEASES, ACT_VERSION, ACT_SET_STARCHIPS, RADIO_LANGUAGE, ACT_SYSTEM_INFO, ACT_JUMP,
     ACT_RECORD_REPLAY, ACT_PLAY_REPLAY, ACT_STOP_REPLAY, ACT_RECORD_BOOT, ACT_REPLAY_REMOTE, ACT_MY_REPLAY,
-    ACT_EXPORT_SAVES, ACT_IMPORT_SAVES, ACT_EDIT_TOUCH, ACT_EDITOR,
+    ACT_EXPORT_SAVES, ACT_IMPORT_SAVES, ACT_EDIT_TOUCH, ACT_EDITOR, ACT_EDIT_CARD,
     CHECK_TRACE = 300  /* value is a LogChannel */
 };
 
@@ -173,7 +173,7 @@ enum { SUB_SCALE, SUB_MENU_SIZE, SUB_SPEED, SUB_FPS, SUB_CHEATS, SUB_TRACE, SUB_
 #else
 #define FILE_ITEMS 15
 #endif
-#define GAME_ITEMS 14
+#define GAME_ITEMS 17 /* every row of it: one past the count is not drawn (Restart game... was, for a while) */
 static Menu menus[MENU_COUNT] = {
     {"File", {{"Save state", "F5", ITEM_ACTION, ACT_SAVE_STATE, -1},
               {"Load state", "F7", ITEM_ACTION, ACT_LOAD_STATE, -1},
@@ -226,12 +226,14 @@ static Menu menus[MENU_COUNT] = {
     {"Game", {{"Controls...", 0, ITEM_ACTION, ACT_CONTROLS, -1},
               {"Mods", 0, ITEM_ACTION, ACT_MODS, -1},
               {"Editor...", 0, ITEM_ACTION, ACT_EDITOR, -1},
+              {"Edit this card", 0, ITEM_ACTION, ACT_EDIT_CARD, -1},
               {"Game speed", 0, ITEM_SUBMENU, 0, -1, SUB_SPEED},
               {"Frame rate", 0, ITEM_SUBMENU, 0, -1, SUB_FPS},
               {"Card drops", 0, ITEM_SLIDER, 0, SET_CARD_DROPS, 1, ITEM_GROUP_BREAK},
               {"Deck slots...", "F6", ITEM_ACTION, MENU_ITEM_DECKS, -1, 0, ITEM_GROUP_BREAK | ITEM_DISABLED},
               {"Use deck slots", 0, ITEM_CHECK, 0, SET_DECK_SLOTS},
               {"Browse cards with Up/Down", 0, ITEM_CHECK, 0, SET_CARD_BROWSE, 0, ITEM_GROUP_BREAK},
+              {"Edit a card by clicking it", 0, ITEM_CHECK, 0, SET_CARD_CLICK_EDIT},
               {"Skip the intro movie", 0, ITEM_CHECK, 0, SET_SKIP_INTRO},
               {"Cheats", 0, ITEM_SUBMENU, 0, -1, SUB_CHEATS, ITEM_GROUP_BREAK},
               {"Language", 0, ITEM_SUBMENU, 0, -1, SUB_LANGUAGE},
@@ -1037,6 +1039,7 @@ void Menu_LoadSettingsWithoutMods(void)
     Mods_SetTexturePack(TexturePack_Load, TexturePack_Unload);
     Mods_SetAssets(TexturePack_LoadAssets, TexturePack_LoadAssetFolder);
     Mods_SetAudio(AudioReplace_Load, AudioReplace_Unload);
+    Mods_SetAudioDecoder(AudioReplace_Decode);
     Mods_SetAudioClips(AudioReplace_AddClip, AudioReplace_PlayClip, AudioReplace_FreeClip);
 #ifdef __ANDROID__
     {   /* a folder chosen in the system's picker that the last process did not live to read */
@@ -2765,6 +2768,7 @@ static void activate(const Item *item, int *quit)
     case ACT_REPLAY_REMOTE: ReplayRemote_Press(item->value, "File > Replay"); break;   /* as the pad's button: no host action */
     case ACT_MODS: Platform_OpenMods(); break;
     case ACT_EDITOR: Platform_OpenEditor(); break;
+    case ACT_EDIT_CARD: Platform_EditCard(); break;
     case ACT_CONTROLS: Platform_OpenControls(); break;
     /* The pad itself, over the game: the menu closes, the game pauses under
      * the edit, and Done or Cancel ends it (sdl.c). */
@@ -2875,6 +2879,7 @@ static int item_action(const Item *item)
     case CHECK_HUD: return CTRL_HOST_HUD;
     case ACT_PAUSE: return CTRL_HOST_PAUSE;
     case ACT_FRAME_STEP: return CTRL_HOST_FRAME_STEP;
+    case ACT_EDIT_CARD: return CTRL_HOST_EDIT_CARD;
     default: return -1;
     }
 }

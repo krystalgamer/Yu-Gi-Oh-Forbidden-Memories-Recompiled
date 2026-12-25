@@ -1,0 +1,24 @@
+{
+    "id": "lua-reward-pool",
+    "name": "Reward Pool Selector in Lua",
+    "version": "1.0",
+    "author": "DecompRecomp",
+    "description": "A script example: the Reward Pool Selector mod with no compiler. Choose which pool a won duel gives its cards from.",
+    "script": "main.lua",
+    "enabled": false,
+    "settings": [
+        {
+            "key": "pool",
+            "label": "Reward pool",
+            "type": "choice",
+            "default": 0,
+            "choices": [
+                "By rank",
+                "S/A-POW",
+                "B/C/D",
+                "S/A-TEC"
+            ],
+            "description": "By rank is the game's own rule: S and A give from S/A-POW or S/A-TEC, and B, C and D from B/C/D. The others always give from that pool. Your rank and the starchips it gives do not change."
+        }
+    ]
+}

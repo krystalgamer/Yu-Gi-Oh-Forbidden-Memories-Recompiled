@@ -30,6 +30,7 @@
 #define MONSTER_RECORDS 30
 #define MONSTER_QUEUE_MAX 48
 #define MONSTER_DUEL_ATTACKS_MAX 64
+#define MONSTER_ACTS_MAX 16
 
 /* `effect` is the index in the card's list; MONSTER_TRIGGER_CARD_EFFECT set
  * means its "card_effects" (a Magic/Trap's), not its "monster_effects". The
@@ -39,6 +40,14 @@ typedef struct {
     short card;
     unsigned char record, effect;
 } MonsterTrigger;
+
+/* What a script asked of the duel (MonsterEffects_Act): `record` a monster's, or `side * 15` for what is a side's;
+ * `card` the monster it was asked for, the magic card or the field. */
+typedef struct {
+    unsigned char action, record;
+    short card;
+    int attack, defense; /* a boost's; an amount is in attack */
+} MonsterAct;
 
 typedef struct {
     unsigned char ready;        /* the look below is this duel's */
@@ -96,12 +105,18 @@ typedef struct {
     unsigned char attacks_made[MONSTER_RECORDS];
     unsigned char attacked_now[MONSTER_RECORDS];
     unsigned char doomed_removals;
+    /* Scripts' (yfm.act), after the monsters' own. */
+    unsigned char act_count;
+    MonsterAct acts[MONSTER_ACTS_MAX];
 } MonsterEffectsState;
 
 extern MonsterEffectsState gMonsterEffects;
 
 /* DuelScene_Update, before the scene's step: 1 to skip the step this frame. */
 int MonsterEffects_Update(void);
+/* Ask for an action (MONSTER_DO_MAGIC, BOOST, HEAL, DAMAGE, DESTROY, CHANGE_FIELD) from outside any card: made, and shown,
+ * when the field has settled, in the order asked. 0 when it is not taken: no duel is on, or MONSTER_ACTS_MAX wait. */
+int MonsterEffects_Act(int action, int record, int card, int attack, int defense);
 /* Queue a Magic/Trap card's data-defined effects. `side` is its owner. */
 void MonsterEffects_CardPlayed(int card, int side);
 void MonsterEffects_TrapPlayed(int card, int side);

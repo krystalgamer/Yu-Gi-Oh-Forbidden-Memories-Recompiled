@@ -14,6 +14,7 @@ W.__index = W
 W.colors = {
     panel = 0x23272e, button = 0x383d48, hover = 0x464c59, accent = 0x356dd0, text = 0xffffff, muted = 0x9aa3b2,
     selected = 0x2a3f60, field = 0x101216, bar = 0x5d6b82, disabled = 0x2b2f37,
+    background = 0x181b20, -- editor_window.c's
 }
 local colors = W.colors
 
@@ -26,6 +27,7 @@ function W.new(ui)
         row = row_height(ui),
         widgets = {},                           -- what the last draw put on the screen, in order
         states = {},                            -- a list's scroll, a field's caret, by id
+        waiting = {},                           -- keys and text for a field not drawn yet, in order
     }, W)
 end
 
@@ -41,7 +43,7 @@ function W:finish()
     for id in pairs(self.states) do
         if not drawn[id] then self.states[id] = nil end
     end
-    if self.focus_id and not drawn[self.focus_id] then self.focus_id = nil end
+    if self.focus_id and not drawn[self.focus_id] then self.focus_id, self.select = nil, nil end
     if self.keys_list and not drawn[self.keys_list] then self.keys_list = nil end
 end
 
@@ -71,6 +73,8 @@ local function named(self, id)
         if g.id == id then return g end
     end
 end
+
+function W:drawn(id) return named(self, id) end
 
 -- What was drawn so far does not answer, under a question drawn after it.
 function W:shut()
@@ -132,6 +136,9 @@ function W:list(id, x, y, width, height, count, row_text, selected)
         local top = y + (i - 1) * g.row - state.scroll
         local text, right = row_text(i)
         if i == selected then ui.fill(x, top, room, g.row, colors.selected) end
+        if right then -- a long one is cut too: the row's own text keeps up to two fifths of the row
+            right = fit(ui, right, room - 3 * pad - math.min(ui.text_width(text), (room - 2 * pad) * 2 // 5))
+        end
         local used = right and ui.text_width(right) + pad or 0
         ui.text(x + pad, top + g.row // 2, fit(ui, text, room - 2 * pad - used), colors.text)
         if right then ui.text(x + room - used, top + g.row // 2, right, colors.muted) end
@@ -174,12 +181,16 @@ local function before(text, caret) return caret > 1 and utf8.offset(text, -1, ca
 local function after(text, caret) return caret <= #text and utf8.offset(text, 2, caret) or #text + 1 end
 
 -- options: digits = only 0-9 are taken, and the focus selects the whole number, for the typing to replace it;
---  max = characters, placeholder = shown while it is empty,
+--  signed = a minus too, max = characters, placeholder = shown while it is empty,
 --  keeps = the focus stays here while the keys move in a list (a search of that list).
 function W:field(id, x, y, width, text, options)
     local ui, pad, state = self.ui, 8 * self.ui.unit, state_of(self, id)
     if state.text ~= text then -- the screen's value, not what was typed here
         state.text, state.caret, state.all = text, #text + 1, nil
+    end
+    if self.select and self.focus_id == id then -- a focus given by W:focus: a number selected whole
+        state.all = options and (options.digits or options.select) and text ~= "" or nil
+        self.select = nil
     end
     local focused = self.focus_id == id
     local caret = ui.text_width(text:sub(1, state.caret - 1))
@@ -204,33 +215,90 @@ function W:field(id, x, y, width, text, options)
     put(self, {kind = "field", id = id, x = x, y = y, w = width, h = self.row, options = options or {}, pad = pad})
 end
 
+-- A field of several lines, `height` tall: `lines(text)` gives them ({first = , last = }, bytes of the text, every place in
+-- one). Enter, or a break in what is pasted, breaks a line there; Escape or a press elsewhere finishes it.
+local LINE = 20 -- a line's height, in ui units
+function W:area(id, x, y, width, height, text, lines)
+    local ui, pad, state = self.ui, 8 * self.ui.unit, state_of(self, id)
+    if state.text ~= text then state.text, state.caret = text, math.min(state.caret or #text + 1, #text + 1) end
+    local rows, tall, focused = lines(text), LINE * ui.unit, self.focus_id == id
+    local g = put(self, {kind = "field", id = id, x = x, y = y, w = width, h = height, options = {}, pad = pad,
+                         rows = rows, tall = tall})
+    local at = W.row_of(rows, state.caret)
+    local room = math.max(1, (height - pad) // tall) -- the caret's line stays in sight
+    state.top = math.max(1, math.min(state.top or 1, #rows - room + 1))
+    if focused then state.top = math.max(math.min(state.top, at), at - room + 1) end
+    g.top = state.top
+    ui.fill(x, y, width, height, focused and colors.accent or colors.button)
+    ui.fill(x + ui.unit, y + ui.unit, width - 2 * ui.unit, height - 2 * ui.unit, colors.field)
+    ui.clip(x + pad // 2, y + pad // 2, width - pad, height - pad)
+    for i = state.top, math.min(#rows, state.top + room - 1) do
+        local middle = y + pad // 2 + (i - state.top) * tall + tall // 2
+        ui.text(x + pad, middle, text:sub(rows[i].first, rows[i].last), colors.text)
+        if focused and i == at then
+            ui.fill(x + pad + ui.text_width(text:sub(rows[i].first, state.caret - 1)), middle - 9 * ui.unit, ui.unit,
+                    18 * ui.unit, colors.text)
+        end
+    end
+    ui.clip()
+end
+
+-- Whether a field of several lines has the focus, as last drawn.
+function W:writing()
+    local g = self.focus_id and self:drawn(self.focus_id)
+    return g ~= nil and g.rows ~= nil
+end
+
+-- The line a place of the text is in: the last that begins at it or before.
+function W.row_of(rows, caret)
+    local at = 1
+    for i, row in ipairs(rows) do if row.first <= caret then at = i end end
+    return at
+end
+
 function W:focused() return self.focus_id end
 
+-- Whether a field has the focus with a finger's keyboard up: a picker's search then takes the window (main.lua).
+function W:typing(id) return self.ui.touch > 0 and self.focus_id == id end
+
+-- The field with the focus, as its place among those drawn (0: none): one field is told from another by it.
+function W:field_number()
+    if not self.focus_id then return 0 end
+    for i, g in ipairs(self.widgets) do if g.id == self.focus_id and g.kind == "field" then return i end end
+    return 0
+end
+
 -- Gives a field the focus (nil: none has it). The one that had it is done: its action.
-function W:focus(id)
+-- A field not drawn yet (the next frame's) takes it then; `select` selects its number whole, as a press does.
+function W:focus(id, select)
     local old = self.focus_id
-    self.focus_id = id
+    self.focus_id, self.select = id, select
     if old and old ~= id and self.states[old] then
         return {id = old, kind = "done", text = self.states[old].text}
     end
 end
 
--- The focus moved here by a press or Tab: a number is selected whole.
+-- The focus moved here by a press or Tab: a number (or a field that asks for it, `select`) is selected whole.
 local function enter(self, g)
-    self.focus_id = g.id
-    state_of(self, g.id).all = g.options.digits and state_of(self, g.id).text ~= "" or nil
+    self.focus_id, self.select = g.id, nil
+    state_of(self, g.id).all = (g.options.digits or g.options.select) and state_of(self, g.id).text ~= "" or nil
 end
 
 -- The caret goes to the character nearest to x.
-local function caret_at(self, g, x)
+local function caret_at(self, g, x, row)
     local state, best = state_of(self, g.id), nil
     x = x - g.x - g.pad + (state.slide or 0)
-    local caret = 1
+    local first, last = 1, #state.text
+    if row then first, last = g.rows[row].first, g.rows[row].last end
+    -- A line broken at a space ends before it: the place after it is the next line's.
+    if row and g.rows[row + 1] and g.rows[row + 1].first == last + 1 then last = last - 1 end
+    local caret = first
+    state.caret = first
     while true do
-        local away = math.abs(self.ui.text_width(state.text:sub(1, caret - 1)) - x)
+        local away = math.abs(self.ui.text_width(state.text:sub(first, caret - 1)) - x)
         if best and away >= best then return end
         best, state.caret = away, caret
-        if caret > #state.text then return end
+        if caret > last then return end
         caret = after(state.text, caret)
     end
 end
@@ -248,6 +316,17 @@ local function field_key(self, g, key)
     local text, caret = state.text, state.caret
     if state.all and (key == "backspace" or key == "delete") then return edit(self, g, 1, 1, "") end
     if key == "left" or key == "right" or key == "home" or key == "end" then state.all = nil end
+    if g.rows then
+        local at = W.row_of(g.rows, caret)
+        local row = g.rows[at]
+        if key == "enter" then return edit(self, g, caret, caret, "\n") end
+        if key == "up" or key == "down" then
+            local to = at + (key == "up" and -1 or 1)
+            if g.rows[to] then caret_at(self, g, g.x + g.pad + self.ui.text_width(text:sub(row.first, caret - 1)), to) end
+            return nil, true
+        elseif key == "home" then state.caret = row.first return nil, true
+        elseif key == "end" then caret_at(self, g, g.x + g.w * 4, at) return nil, true end
+    end
     if key == "left" then state.caret = before(text, caret)
     elseif key == "right" then state.caret = after(text, caret)
     elseif key == "home" then state.caret = 1
@@ -278,8 +357,8 @@ end
 
 local function type_text(self, g, new)
     local state, options = state_of(self, g.id), g.options
-    new = new:gsub("%c", "")
-    if options.digits then new = new:gsub("%D", "") end
+    if g.rows then new = new:gsub("\r\n?", "\n"):gsub("[^\n%C]", "") else new = new:gsub("%c", "") end
+    if options.digits then new = new:gsub(options.signed and "[^%d%-]" or "%D", "") end
     if not utf8.len(new) then return nil, false end
     local kept = state.all and 0 or utf8.len(state.text)
     while new ~= "" and options.max and kept + utf8.len(new) > options.max do
@@ -319,7 +398,7 @@ local function down(self, e)
         self.pressed.row = (e.y - g.y + state_of(self, g.id).scroll) // g.row + 1
     elseif g.kind == "field" then
         if self.focus_id ~= g.id then enter(self, g) else state_of(self, g.id).all = nil end
-        caret_at(self, g, e.x)
+        caret_at(self, g, e.x, g.rows and math.max(1, math.min(#g.rows, g.top + (e.y - g.y - g.pad // 2) // g.tall)))
     end
     return action, true
 end
@@ -347,6 +426,11 @@ end
 
 -- What an event did (nil for nothing a screen must know), and whether the screen must be drawn again.
 function W:event(e)
+    -- Typed between a focus given to a field and the draw that puts it there: main.lua gives it back after that draw.
+    if (e.type == "text" or e.type == "key") and self.focus_id and not named(self, self.focus_id) then
+        self.waiting[#self.waiting + 1] = e
+        return nil, true
+    end
     if e.type == "down" then
         if e.button ~= 1 then return nil, false end
         return down(self, e)

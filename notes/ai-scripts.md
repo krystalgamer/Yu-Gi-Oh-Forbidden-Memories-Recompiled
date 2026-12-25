@@ -682,3 +682,35 @@ covers two duelists and the parts of the scripts that their duels reached.
 The result holds for the others too: inside the interpreter only
 `JumpRandom` and `SetRandom` draw. The claims marked [inferred] above are
 still open. A trace of the two scene-state callers would settle them.
+
+## 8. The AI script guard
+
+A decision that never ends left the opponent doing nothing for ever (a looping
+bytecode, a romhack's or a data mod's `WA_MRG.MRG`, another mod's hook that
+returns 0 without running a command). `src/pc/cards/ai_guard.c` counts a
+decision's commands since `AiScript_Init` (not frames or time, so the same
+limit holds on every machine) and, past a limit, ends it with the game's own
+unused fallback AI: `Ai_SelectHandPlay` for a hand decision, `Ai_SelectFieldPlay`
+for a field one ([duel_scene.c](../src/game/duel_scene.c)). Both are retail code
+that nothing calls any more, and they fill `gAi_Selection` in the format the
+action controllers already read, so the guard writes no play of its own. The
+limit is 30 times the largest count the original script ran (hand 287, field
+1008), and after a duel's first trip ten times the largest (the field script's
+count grows with the board). `MEMORIES_AI_GUARD=<n>` sets the limit instead, for
+tests. It is port code, in `MEMORIES_PC` builds only, and its counts go with a
+save state. Past 4 * 1008 commands a frame runs 4000 commands instead of 32, so
+a stuck decision is ended in seconds. Once a duel, it writes a line to stderr
+(which the monitor relays into `user/reports/last-session.log`, and `tmp/pc/`
+in a checkout) and shows a notice. Its three prefixes read: `disc` is the
+script's sectors off the player's disc with any data mod's patch, `copy` is the
+buffer the game's transfer filled, `now` is the buffer at the trip. A `disc`
+that is not the original is a modified disc or data mod; a `copy` different from
+the `disc` is a copy that went wrong; a `now` different from the `copy` is a
+script overwritten during the duel.
+
+A hand of fewer than five cards is a state the game itself cannot play: the
+hand controller's `DuelHand_RefreshSelectionColors` reads every hand slot's
+card object, and a slot with no card has none (`Duel_ClearHandSlots` sets them
+NULL). The guard invents no transition for it and plays no short hand: it
+leaves the decision as the game has it (no play), with the selection and the
+scene's state untouched, and the line says so.

@@ -12,6 +12,8 @@
 #include "pc/free_duel/duelists.h"
 #include "pc/mods/json.h"
 #include "pc/cards/tables.h"
+#include "pc/cards/art.h"
+#include "pc/cards/card_art_cache.h"
 #include "pc/debug/log.h"
 #include "pc/text/glyphs.h"
 #include "game/card_constants.h"
@@ -28,6 +30,7 @@
 
 #define MODS_MAX 4
 static JsonDocument *manifests[MODS_MAX];
+static JsonDocument *lives[MODS_MAX];   /* what a Save left, if any */
 static const char *ids[MODS_MAX];
 static int mod_count;
 static int notes;               /* how many complaints the mods got */
@@ -39,6 +42,7 @@ const char *Mods_Id(int mod) { return ids[mod]; }
 static const char *directory = ".";   /* the roster folder a case puts up */
 const char *Mods_Directory(int mod) { (void)mod; return directory; }
 const JsonValue *Mods_Manifest(int mod) { return Json_Root(manifests[mod]); }
+const JsonValue *Mods_LiveManifest(int mod) { return Json_Root(lives[mod] ? lives[mod] : manifests[mod]); }
 void Mods_Note(const char *mod, const char *format, ...) { (void)mod; (void)format; notes++; }
 static int (*given_resolver)(const char *);   /* what the list hands the mod API */
 void Mods_SetDuelistResolver(int (*resolve)(const char *)) { given_resolver = resolve; }
@@ -83,11 +87,24 @@ int Campaign_TestStoryFlag(int flag) { return flag == story_flag; }
 int Cards_Named(const char *text) { (void)text; return cards_named; }
 unsigned char *Cards_ChestSlot(void *state, int id) { return (unsigned char *)state + 0x50 + id; }
 
-/* A portrait is not made here: the cases are about which duelist is which. */
+/* A portrait is its file's name and how often it was painted over; "bad" is no picture. */
+static int painted;
+uint64_t ArtCache_FileKey(const char *path)
+{
+    uint64_t key = 14695981039346656037ull + (unsigned)painted;
+    while (*path) key = (key ^ (unsigned char)*path++) * 1099511628211ull;
+    return key ? key : 1;
+}
 int CardArt_PortraitFromImage(const char *path, unsigned char *record, char *why, size_t size)
 {
-    (void)path; (void)record; (void)why; (void)size;
-    return 0;
+    const uint64_t key = ArtCache_FileKey(path);
+    if (strstr(path, "bad")) {
+        snprintf(why, size, "bad");
+        return 0;
+    }
+    memset(record, 0, PORTRAIT_RECORD);
+    memcpy(record, &key, sizeof key);
+    return 1;
 }
 /* A bust is not made here (busts.c has its own cases): each "bust" read is
  * the next number, so a case sees which entry kept which. */
@@ -209,7 +226,11 @@ static void build(const char *a, const char *b)
 {
     char error[256];
     int i;
-    for (i = 0; i < mod_count; i++) Json_Free(manifests[i]);
+    for (i = 0; i < mod_count; i++) {
+        Json_Free(manifests[i]);
+        Json_Free(lives[i]);
+        lives[i] = NULL;
+    }
     mod_count = 0;
     notes = 0;
     Duelists_Clear();
@@ -233,6 +254,182 @@ static void build(const char *a, const char *b)
 static void wins(int duelist, int count)
 {
     Duelists_RecordSlot(save, duelist)[0] = (unsigned short)count;
+}
+
+/* --- faces taken while the game runs ------------------------------------- */
+
+static void live(int mod, const char *text)
+{
+    char error[256];
+    Json_Free(lives[mod]);
+    lives[mod] = Json_Parse(text, error, sizeof error);
+    assert(lives[mod]);
+}
+
+/* What the screens can see of every duelist. */
+typedef struct {
+    int valid, base, has_face;
+    char name[64], identity[64];
+    unsigned char face[8];
+} Look;
+
+static void look(Look *out)
+{
+    int id;
+    memset(out, 0, sizeof(Look) * DUELIST_TABLE_COUNT);
+    for (id = 0; id < DUELIST_TABLE_COUNT; id++) {
+        const unsigned char *face = Duelists_Portrait(id);
+        if (!(out[id].valid = Duelists_Valid(id))) continue;
+        out[id].base = Duelists_BaseId(id);
+        snprintf(out[id].name, sizeof out[id].name, "%s", Duelists_Name(id));
+        /* A stock duelist is known by its id: whose entry its face is moves with the list. */
+        if (id >= DUELISTS_RETAIL_COUNT) snprintf(out[id].identity, sizeof out[id].identity, "%s", Duelists_Identity(id));
+        if ((out[id].has_face = face != NULL)) memcpy(out[id].face, face, sizeof out[id].face);
+    }
+}
+
+static int taken(void)
+{
+    char why[128] = "";
+    if (!Duelists_PortraitsCheck(why, sizeof why)) {
+        assert(why[0]);
+        return 0;
+    }
+    Duelists_PortraitsRefresh();
+    return 1;
+}
+
+/* The running list is the one a game that starts now would have. */
+static void as_fresh(const char *a, const char *b)
+{
+    static Look here[DUELIST_TABLE_COUNT], fresh[DUELIST_TABLE_COUNT];
+    look(here);
+    build(a, b);
+    look(fresh);
+    if (!memcmp(here, fresh, sizeof here)) return;
+    printf("not as a fresh start:\n%s\n%s\n", a, b ? b : "");
+    assert(0);
+}
+
+#define LIST(entries) "{\"duelists\":[" entries "]}"
+#define FACE(who, file) "{\"replace\":\"" who "\",\"portrait\":\"" file "\"}"
+#define EX(file) "{\"id\":\"x\",\"copy\":\"Heishin\",\"name\":\"Ex\"" file "}"
+
+static void portraits_live(void)
+{
+    const unsigned char *face;
+    char why[128] = "";
+
+    build(LIST(""), NULL);
+    live(0, LIST(FACE("Teana", "one.png")));
+    assert(taken() && Duelists_PortraitsAgain() && !Duelists_PortraitsAgain() && Duelists_Portrait(2));
+    as_fresh(LIST(FACE("Teana", "one.png")), NULL);
+    live(0, LIST(FACE("Teana", "two.png")));
+    assert(taken() && Duelists_PortraitsAgain());
+    as_fresh(LIST(FACE("Teana", "two.png")), NULL);
+    live(0, LIST(""));
+    assert(taken() && Duelists_PortraitsAgain() && !Duelists_Portrait(2));
+    as_fresh(LIST(""), NULL);
+
+    /* One a mod adds, and its file written over, or not. */
+    build(LIST(EX("")), NULL);
+    live(0, LIST(EX(",\"portrait\":\"one.png\"")));
+    assert(taken() && Duelists_PortraitsAgain() && !strcmp(Duelists_Name(40), "Ex"));
+    face = Duelists_Portrait(40);
+    assert(face && taken() && !Duelists_PortraitsAgain() && Duelists_Portrait(40) == face);
+    painted++;
+    assert(taken() && Duelists_PortraitsAgain());
+    as_fresh(LIST(EX(",\"portrait\":\"one.png\"")), NULL);
+    live(0, LIST(EX(",\"portrait\":\"bad.png\"")));
+    assert(taken() && Duelists_PortraitsAgain() && !Duelists_Portrait(40));
+    assert(taken() && !Duelists_PortraitsAgain());
+
+    /* Two faces for one duelist: the last has it, until it goes. */
+    build(LIST(FACE("Teana", "one.png")), LIST(FACE("Teana", "two.png")));
+    live(1, LIST(""));
+    assert(taken());
+    as_fresh(LIST(FACE("Teana", "one.png")), LIST(""));
+
+    /* A mod's whole duelist in the same place: a face before it changes
+     * nothing, and one after it waits for the next start. */
+#define OTHER "{\"replace\":\"Teana\",\"name\":\"Other\"}"
+    build(LIST(""), LIST(OTHER));
+    live(0, LIST(FACE("Teana", "one.png")));
+    assert(taken() && !Duelists_Portrait(2) && !Duelists_PortraitsAgain());
+    live(1, LIST(OTHER "," FACE("Teana", "one.png")));
+    assert(!Duelists_PortraitsCheck(why, sizeof why) && strstr(why, "Teana"));
+}
+
+static unsigned dice;
+static unsigned roll(unsigned sides)
+{
+    dice = dice * 1103515245u + 12345u;
+    return (dice >> 16) % sides;
+}
+
+static void add_face(char *text, size_t size)
+{
+    static const char *const files[] = {"one.png", "two.png", "three.png", "bad.png"};
+    if (roll(2)) snprintf(text + strlen(text), size - strlen(text), ",\"portrait\":\"%s\"", files[roll(4)]);
+}
+
+/* One mod's list: `lead` entries that are only a face, its whole entries, `shapes` (0 for no more), which so keep their
+ * places, then a few faces more. */
+static void compose(char *text, size_t size, const unsigned char *shapes, int lead)
+{
+    static const char *const whole[] = {"\"copy\":\"Jono\"", "\"replace\":\"Seto\",\"name\":\"Kaiba\"",
+        "\"replace\":\"Teana\",\"ai\":[5]", "\"copy\":\"Heishin\",\"name\":\"Ex\",\"id\":\"x"};
+    /* Kaiba and Ex are names only the mods give: a face names a duelist as the disc does. */
+    static const char *const faces[] = {"Seto", "Teana", "Jono", "Pegasus", "Kaiba", "Ex", "7"};
+    int i, shape, count, whole_count = 0;
+    while (whole_count < 3 && shapes[whole_count]) whole_count++;
+    count = lead + whole_count + (int)roll(4);
+    snprintf(text, size, "{\"duelists\":[");
+    for (i = 0; i < count; i++) {
+        shape = i >= lead && i < lead + whole_count ? shapes[i - lead] : 0;
+        snprintf(text + strlen(text), size - strlen(text), "%s{", i ? "," : "");
+        if (shape) snprintf(text + strlen(text), size - strlen(text), "%s", whole[shape - 1]);
+        else snprintf(text + strlen(text), size - strlen(text), "\"replace\":\"%s\"", faces[roll(7)]);
+        if (shape == 4) snprintf(text + strlen(text), size - strlen(text), "%d\"", i);
+        add_face(text, size);
+        snprintf(text + strlen(text), size - strlen(text), "}");
+    }
+    snprintf(text + strlen(text), size - strlen(text), "]}");
+}
+
+/* Any run of Saves leaves the list a fresh start with the last one has. */
+static void portraits_random(void)
+{
+    static char text[2][2][1024];   /* the last list taken of each mod, and the new one */
+    unsigned seed;
+    int mod, i, step, both = 0, refused = 0;
+    for (seed = 1; seed <= 3000; seed++) {
+        unsigned char shapes[2][3] = {{0}};
+        int took = 0, lead[2];
+        dice = seed * 2654435761u;
+        for (mod = 0; mod < 2; mod++) {
+            for (i = 0; i < 3 && roll(3); i++) shapes[mod][i] = (unsigned char)(1 + roll(4));
+            lead[mod] = (int)roll(3);
+            compose(text[0][mod], sizeof text[0][mod], shapes[mod], lead[mod]);
+        }
+        build(text[0][0], text[0][1]);
+        for (step = 0; step < 3; step++) {
+            /* A Save is one mod's. */
+            mod = (int)roll(2);
+            compose(text[1][mod], sizeof text[1][mod], shapes[mod], lead[mod]);
+            live(mod, text[1][mod]);
+            if (taken()) {
+                memcpy(text[0][mod], text[1][mod], sizeof text[0][mod]);
+                took++;
+            } else {
+                live(mod, text[0][mod]);
+                refused++;
+            }
+        }
+        both += took == 3;
+        as_fresh(text[0][0], text[0][1]);
+    }
+    assert(both > 300 && refused > 300);
 }
 
 int main(void)
@@ -623,7 +820,10 @@ int main(void)
     assert(!Duelists_ReplacesBust(40) && !Duelists_ReplacesBust(7) && !Duelists_ReplacesBust(2));
     assert(Duelists_Bust(40) == 0 && Duelists_Bust(7) == -1 && Duelists_Bust(2) == 1);
 
+    portraits_live();
+    portraits_random();
+    build(NULL, NULL);
     Duelists_Clear();
-    puts("duelists: places, replacements, borrowed rows, unlock conditions and busts passed");
+    puts("duelists: places, replacements, borrowed rows, unlock conditions, busts and live faces passed");
     return 0;
 }

@@ -1554,6 +1554,134 @@ or a label. Turning widescreen on or off with the menu up moves the items
 at once; the logo, copyright and PUSH START BUTTON, when the title opens
 next.
 
+## The title's menus
+
+The two menus on the title -- the first, after PUSH START BUTTON (NEW GAME,
+LOAD, 2P DUEL, TRADE, OPTION), and the second, once a game is loaded
+(CAMPAIGN to SAVE) -- take a `"menu"` object: buttons of the mod's own, the
+game's entries changed, the order of both, and a background of their own.
+
+```json
+"menu": {
+    "background": {"image": "art/menu.png", "shade": false, "dim": 0},
+    "entries": {"trade": {"hide": true},
+                "options": {"label": "SETTINGS"},
+                "new_game": {"image": "art/new.png", "selected_image": "art/new-on.png"}},
+    "buttons": [
+        {"id": "credits", "label": "CREDITS", "notice": {"title": "Credits", "text": "Made by me."}},
+        {"id": "gallery", "image": "art/gallery.png", "selected_image": "art/gallery-on.png",
+         "action": "event", "value": 1},
+        {"id": "quick", "menu": "second", "label": "QUICK DUEL", "action": "free_duel"}
+    ],
+    "order": {"first": ["new_game", "load", "credits", "gallery", "duel", "options"]}
+}
+```
+
+| Key | Meaning |
+|---|---|
+| `buttons` | buttons the mod adds, at most 16 in all: each an `id` of its own (letters, digits, `_`, `-`), `menu` `first` (the default) or `second`, and the item keys below. A button is known to others as `"<mod id>:<id>"`: a later mod changes or hides one with that as its `id` |
+| `entries` | the game's entries by name, as the title's `entries`, with the item keys below |
+| `order` | the items top to bottom, as the cursor goes: `{"first": [...], "second": [...]}`, or a list alone for the first. A name is an entry's, a button's id (the mod's own) or `"<mod id>:<id>"`; the items it leaves out follow in the game's order, then the buttons as the mods made them. A later mod's list replaces an earlier one's |
+| `spacing` | how far apart the items stand at their size 100 (retail 32; the same as the title's `spacing`) |
+| `scale` | every item's size in percent, 25 to 400, but those with a `scale` of their own (100 as the game has it) |
+| `background` | the background while a menu is up, as the title's `background` (`image`, `picture`, `shade`, `tint`, `color`, `dim`); what it leaves out is the title's |
+
+Each item -- button or entry -- may have:
+
+| Key | Meaning |
+|---|---|
+| `label` | its words, drawn on a frame in the entries' own look: dark in an olive rim, and red and orange with green letters while the cursor is on it. At most 31 letters, in the serif the card names are set in (Times; the system's sans without it) |
+| `image`, `selected_image` | a PNG drawn instead, and another while the cursor is on it. Without `selected_image` the one picture is drawn darker while the cursor is elsewhere. Sized as the title's pictures are: `width` and `height`, one of them and the PNG's shape, or the PNG's own size divided by the smallest whole number that brings it to 32 rows or fewer -- so a picture drawn at 4 times the entries' 28 rows comes out their size. At most 256 x 64 |
+| `action` | what choosing it does: an entry's name (what that entry does), `back`, `notice`, `quit`, `debug_menu`, `event`, `none` or `tower`. An entry does its own unless given one; a button without one does nothing, or shows its `notice` |
+| `notice` | the words of a `notice` action's box: text, or `{"title", "text"}` |
+| `value` | a number handed to a code mod with `event` |
+| `hide`, `x`, `y`, `tint` | as the title's entries: left out, moved from the middle (160), its middle's place, its colors multiplied |
+| `wide_x`, `wide_y` | its `x` and `y` in widescreen, [above](#widescreen) |
+| `scale` | its size in percent, 25 to 400, about its middle: the menu's `scale` without one. Words, frame and the cursor's look alike; a picture at that much of its size above |
+
+The actions:
+
+| Action | What it does |
+|---|---|
+| `new_game`, `options` | leaves the title for that, from either menu |
+| `load`, `duel`, `trade` | the game's own dialog for it, in the first menu only |
+| `campaign`, `free_duel`, `build_deck`, `library`, `password`, `save` | need a game loaded: in the second menu only |
+| `back` | the first menu back to PUSH START BUTTON (a buzz when the title has none), the second back to the first, as Circle does |
+| `notice` | a box over the picture with the item's `notice` and OK |
+| `quit` | asks, then quits the game |
+| `debug_menu` | the game's own debug menu |
+| `event` | nothing but a code mod's `MEMORIES_EVENT_MENU` (below); a buzz when no mod takes it |
+| `none` | a buzz |
+| `tower` | the [tower](tower-mode.md) of the mod that has one, in the second menu only; dimmed and a buzz while its `unlock` does not hold. The tower's mod gets a button for it of its own, `"<mod>:tower"` |
+
+An action a menu cannot take -- `campaign` in the first, say -- is noted
+beside the mod and does nothing. The items drawn by the port (the ones
+with a `label` or an `image`) slide in and out as the game's entries do,
+from alternate sides, leaving the same afterimages; the game's own entries
+are the game's sprites still, and a texture pack of `sheets/menu` changes
+their words. Places are in the game's 320 x 240, as on the title. The shown
+items stand `spacing` apart around the middle of the retail menu, closer
+together when they would not fit between y 16 and 204; a `y` of the mod's
+own stands. Each takes room as its size: two items' middles are `spacing`
+times the half of each one's `scale` apart (32 between two at 100, 48
+between two at 150, 40 between one at 100 and one at 150), so bigger
+buttons push the others apart rather than run into them -- until the menu
+would not fit, when all stand closer alike: kept between y 2 and 218 as
+the game's 28-row entries are, the top one's middle half of 28 rows at
+its size below y 2 (16 at 100) and the bottom one's as far above 218.
+Fresh from PUSH START BUTTON the first menu opens on its top row; back
+from a screen a choice opened, on the item it was chosen from.
+
+A label's frame is made once as a PNG four times its size (more for one
+drawn bigger: four times its size drawn), under the user directory's
+`cache/menu-labels/`, and like an `image` is drawn at the console's
+resolution as the game's own kind of texture and above it (View > Internal
+2x, 4x) from the PNG itself. A `scale` other than 100 draws an item at
+that size: a picture or a label made at it (at most 256 x 64 texels at the
+console's resolution, stretched past that), and an entry of the game's own
+by the port from the game's sprites -- the one it has while the cursor is
+on it too -- each stretched about the entry's middle, with its afterimages.
+A `scale` out of 25 to 400 is noted beside the mod and left out. The items' pictures share the
+VRAM the title's pictures leave: about a dozen items with two pictures
+each, more when the title has no background or logo picture of the mod's
+own; one that finds no room is noted beside the mod.
+
+### Widescreen
+
+With View > Aspect at 16:9 the picture is 4/3 as wide: 54 of the game's
+pixels more on either side of its 320, from x -54 to 374. By default the
+title and its menus stay the game's 4:3 between black sides. A mod that
+wants the room says so:
+
+```json
+"title": {"background": {"wide": true}},
+"menu": {
+    "background": {"image": "art/menu.png", "wide_image": "art/menu-wide.png"},
+    "buttons": [{"id": "credits", "label": "CREDITS", "x": 0, "wide_x": 150}]
+}
+```
+
+- **`wide`** on a `background` fills the sides: the game's hieroglyph wall
+  tiles on into them, and the shade, the solid color and the menu's
+  dimming widen with it. A 4:3 `image` is never stretched: it stays in the
+  middle with the background's `color` (or black) beside it.
+- **`wide_image`** is the background's picture for widescreen, drawn over
+  the whole 428 x 240 (draw it at 1712 x 960, four times that); giving one
+  turns `wide` on. The menus' background without one of its own uses the
+  title's, unless it has a 4:3 `image` of its own.
+- **`wide_x`, `wide_y`** are a second place, used instead of `x` and `y`
+  while widescreen is on: on the menus' items (an offset from the middle and
+  a middle, as `x` and `y` are), the logo, copyright and PUSH START BUTTON,
+  and the `text` lines. What is left out keeps its 4:3 place (an item
+  without `wide_y` its stacked one), so a mod can move only what it wants.
+
+Items drawn by the port (a `label` or an `image`) can go right into the
+sides. The game's own entries are sprites, which the widened picture clips
+to the middle 320, so move an entry into the sides by giving it a picture
+or a label. Turning widescreen on or off with the menu up moves the items
+at once; the logo, copyright and PUSH START BUTTON, when the title opens
+next.
+
 A code mod takes a choice with `MEMORIES_EVENT_MENU` (API 9, [the API 3
 guide](mod-api-3.md)): `a` the item (0 to 10 the entries, as
 `MainMenuSelection`; 11 on the buttons, `host->menu_item(host, a)` names
@@ -3527,12 +3655,22 @@ reaches the host only through `yfm`:
 
 | | |
 |---|---|
-| `yfm.version`, `yfm.api`, `yfm.id` | the Lua API's version (1), the game's C mod API, the mod's id |
+| `yfm.version`, `yfm.api`, `yfm.id` | the Lua API's version (2), the game's C mod API, the mod's id |
 | `yfm.log(fmt, ...)`, `yfm.log_enabled()` | a line in the log (`MEMORIES_LOG=mods`), as a C mod's `host->log`; the format is `string.format`'s |
 | `yfm.setting(key[, default])`, `yfm.set_setting(key, n)` | the mod's settings, as `host->setting` |
 | `yfm.save.read(name)`, `yfm.save.write(name, text)` | a file in the mod's own `mod-data/<id>/` folder, as `host->open_data` allows |
 | `yfm.input.pad([port])` | the buttons held, `host->pad` |
+| `yfm.input.pointer()`, `.mouse()`, `.wheel()`, `.key()` | the mouse and the keyboard, below |
 | `yfm.draw.size()`, `.text(x, middle, text[, color[, scale]])`, `.text_width(text[, scale])`, `.fill(x, y, w, h[, color[, alpha]])` | the overlay, as `host->overlay_size` and friends (only inside `overlay()`) |
+| `yfm.on(event, fn[, priority])`, `yfm.after(event, fn[, priority])` | take part in the game's rules, below |
+| `yfm.state` | a table the script keeps in save states, below |
+| `yfm.left()` | the instructions left to the callback or handler running now, to the thousand: a long job stops in time (a coroutine that yields) and goes on in the next frame |
+| `yfm.cards`, `yfm.duel()` | the cards, and the duel as it is now, below |
+| `yfm.act` | what a script may do to the duel, below |
+| `yfm.duelists.count()`, `.get(id)`, `.find(name)` | the duelists of this run, a mod's among them, below |
+| `yfm.files.read(name)` | the whole of a file in the mod's folder, as text; `nil` without one. Nothing can be written there: `yfm.save` is for that |
+| `yfm.disc.read(path, offset, size)` | bytes of a file on the player's disc (`"DATA/MODEL.MRG"`), up to 1 MiB at a time and fewer at its end; `nil` past it or with no such file. `string.unpack` takes them apart |
+| `yfm.game` | the game's own functions and variables, for a mod that asks for them, below |
 | `yfm.random([low[, high]])` | the mods' random sequence, the one C mods get and a save state carries |
 
 The functions `init()`, `frame()`, `overlay()` and `reset()` are called if the
@@ -3540,7 +3678,7 @@ script defines them, where a C mod's callbacks are: `init` when the mod is
 applied, `frame` once a frame, `overlay` when the overlay is drawn (maybe more
 than once a frame: count in `frame`, only draw there), and
 `reset` after a save state loads (the script's own values are not in the
-state: rebuild what depends on the game there). Each has a budget of
+state but for `yfm.state`, below: rebuild what depends on the game there). Each has a budget of
 instructions (200,000; 20,000,000 for the script's top level), after which it
 is stopped: an endless loop ends the script with an error, it does not hang
 the game. The budget is one count for the whole call, shared by every
@@ -3553,6 +3691,220 @@ on. A script gets 8 MiB of memory at most
 (`MEMORIES_LUA_MEMORY_MB` overrides it), kept inside the mods' memory budget.
 
 `examples/mods/lua-hello` is the smallest one: a line of text, a frame count.
+
+### Changing the rules from a script
+
+`yfm.on(event, fn)` calls `fn(e)` as the game is about to do something. `e` has what is known of it, and `fn` may change
+the field marked * or **return** the outcome itself, which then stands; returning nothing leaves it to the game and to the
+other mods. `yfm.after(event, fn)` calls it when it is done, to look only.
+
+```lua
+-- Battle damage is doubled for the opponent.
+yfm.on("damage", function(e)
+    if e.side == 1 and e.kind == "battle" then e.amount = e.amount * 2 end
+end)
+```
+
+| event | `e` | what `fn` may return | `yfm.after` adds |
+|---|---|---|---|
+| `"damage"` | `side` (0 the player, 1 the opponent), `amount` *, `kind` (`"battle"` or `"effect"`), `life` before it | the life points left | `life`, what is left |
+| `"fusion"` | `first`, `second`: the cards | the card they make, `false` for none | `made` |
+| `"equip"` | `equip`, `monster` | `true` or `false`: whether it may be equipped | `fits` |
+| `"reward"` | `card` *: the card won | `false` for no card | |
+| `"starchip"` | `prize` * | `false` for none | `given` |
+| `"monster"` | `card`, `side`, `zone` (1 to 5, `nil` elsewhere), `what`: `"summon"`, `"flip"`, `"draw"`, `"combat"`, `"destroyed"`, `"destroy_opponent"` | `false`: its own effects are skipped this time | |
+| `"drop"` | `pool` *: 1 (S/A-POW), 2 (B/C/D) or 3 (S/A-TEC), once for each card a won duel gives | a card's number, to give that one | `card` |
+| `"turn"` | `side`, whose turn begins; the first turn too | nothing | |
+| `"menu"` | `item`: the name of the title's item that was chosen, `nil` for one without, `menu` (0 the first, 1 the second), `value`, the item's own | `false`: its action is not done; or a choice's number, for the title to leave with | |
+| `"scene"` | `choice` *: where the title is left for, `from` | nothing: the title is gone by then, so to stay in it answer `"menu"` | |
+| `"option"` | `key`, `value`: a setting of this mod's that the player changed | only with `yfm.after` | |
+| `"saved"`, `"loaded"` | `slot`, `token`: a number of that save's own, for files kept beside it | only with `yfm.after` | |
+
+All but `"drop"` and `"turn"` are the C mods' events too ([API 3 guide](mod-api-3.md)) and take turns with them: the highest `priority` (0 if none is
+given) first, and the first that returns an outcome has the last word. `"fusion"` is also asked when nothing is fused, as
+the CPU looks for one: answer in `yfm.on`, count in `yfm.after`. `e` is the same table at the next call: copy out of it
+what is to be kept. A handler has a callback's budget; one that fails ends the script, and what it was asked about goes on
+as if it had not been.
+
+`examples/mods/lua-rules` is `gameplay-rules`, the C example beside it, as a script. `examples/mods/lua-reward-pool` is the
+Reward Pool Selector mod that comes with the game, 35 lines of C, in four of Lua.
+
+### Buttons of the title, the mouse and the keyboard
+
+A button that the mod's `menu` adds ([The title's menus](#the-titles-menus)) with the action `"event"` does what the script says:
+
+```lua
+yfm.on("menu", function(e)
+    if e.item == "my-mod:gallery" then open = true return false end
+end)
+```
+
+| | |
+|---|---|
+| `yfm.input.pointer()` | `x`, `y` in the game's picture (320 by 240; in widescreen `x` goes from -53 to 372) and the buttons held as bits (1 left, 2 right, 4 middle); `nil` when the mouse is not on it |
+| `yfm.input.mouse()` | how far it moved since the last call, right and down, in the window's pixels, and the buttons |
+| `yfm.input.capture(mode)` | 1 holds the mouse in the window and takes Escape, 2 takes Escape alone, 0 gives them back; an Escape is 256 in the buttons of `mouse()`, once |
+| `yfm.input.wheel(true)`, `yfm.input.wheel()` | takes the wheel (`false` gives it back); the notches since the last call, up positive |
+| `yfm.input.typing(true)`, `yfm.input.key()` | takes the keyboard (`false` gives it back); the next key typed: a character, `"backspace"`, `"enter"`, `"escape"`, or `nil` |
+
+One mod at a time has the mouse, the wheel or the keyboard. What a script took goes back to the player when it ends, with
+an error too, or its mod is turned off.
+
+### Pictures and sounds of the mod's own
+
+```lua
+local badge, w, h = yfm.draw.load("badge.png")
+local cheer = yfm.sound.load("cheer.ogg")
+
+function overlay()
+    if badge and yfm.duel() then yfm.draw.picture(badge, 20, 20, w * 2, h * 2) end
+end
+
+yfm.after("fusion", function(e)
+    if cheer and e.made > 0 then yfm.sound.play(cheer) end
+end)
+```
+
+| call | what it does |
+|---|---|
+| `yfm.draw.load(file)` | a PNG of the mod's folder: the picture, its width and its height |
+| `yfm.draw.picture(picture, x, y[, w, h[, alpha]])` | draws it, in `overlay()` only: at its own size, or stretched to `w` x `h`; `alpha` 0 to 255 |
+| `yfm.draw.clip(x, y, w, h)` | what is drawn next stays inside; `clip()` ends it |
+| `yfm.draw.text_px(x, middle, text, px[, color[, alpha]])`, `.text_width_px(text, px)` | text at any size, in the window's pixels (4 to 512), `alpha` 0 to 255; and how wide it is |
+| `yfm.draw.area()` | where the game's picture is in the window: `x`, `y`, `w`, `h`, and how many of the game's pixels it is across (320, or 426 widened), to put something over a point of it |
+| `yfm.sound.load(file)` | a WAV or Ogg Vorbis file of the mod's folder: the sound |
+| `yfm.sound.play(sound[, volume[, pan]])` | plays it once, `volume` 0 to 255 and `pan` -128 (left) to 128 (right): whether it does. One still playing starts again |
+| `yfm.draw.free(picture)`, `yfm.sound.free(sound)` | lets go of one that is not needed any more |
+
+A `load` that cannot gives `nil` and why. Load at the top of the script, not in `overlay()` or `frame()`: the file is read there and then.
+All scripts together have 256 pictures and 256 sounds, and a script's go with it when it ends or its mod is turned off.
+
+### Reading the cards and the duel
+
+```lua
+local function strongest(side) -- the monster with the most ATK that the player can see
+    local best
+    local monsters = yfm.duel().sides[side].monsters
+    for place = 1, 5 do
+        local card = monsters[place]
+        if card and not card.face_down and (not best or card.attack > best.attack) then best = card end
+    end
+    return best
+end
+
+function overlay()
+    local card = yfm.duel() and strongest(1)
+    if card then yfm.draw.text(20, 90, yfm.cards.get(card.id).name .. " " .. card.attack, 0xFFFF00, 2) end
+end
+```
+
+- `yfm.duelists.get(id)` is a duelist: `id`, `name`, `base` (the disc's one it is made from, itself for one of those), and `wins`
+  and `losses` against them in the save being played. `nil` when there is none.
+- `yfm.duel()` is `nil` when no duel is on, else `turn` (the side whose turn it is), `opponent` (the duelist's number, `nil` against
+  a second player), `field` (the field's number, 0 for none)
+  and `sides`: `sides[0]` the player and `sides[1]` the opponent, as in the events. A side has `life`, `deck` (the cards
+  left to draw), and `hand`, `monsters` and `spells`, whose places are 1 to 5 (an event's `zone`); an empty place is `nil`.
+- A card there has `id`, `face_down` and `used` (this turn). In the hand and among the monsters it has `attack` and `defense`
+  as the duel counts them at that moment, with equips, the field and effects, and a monster has `defending`.
+- `yfm.cards.get(id)` is a card as this run has it, a mod's among them: `id`, `name`, `kind` (`"monster"`, `"magic"`, `"trap"`,
+  `"ritual"` or `"equip"`), and for a monster `attack`, `defense`, `level`, `type`, `attribute` (the numbers `mod.json` uses) and
+  `stars`, one or two Guardian Stars. `nil` when there is no such card. `yfm.cards.count()` is the last number there is,
+  and `yfm.cards.find(name)` the number that a name means in `mod.json`, or `nil`.
+
+These are copies: a change to them changes nothing in the game. They hold everything, the opponent's hand and the face-down
+cards too, as for a C mod: a script that shows them to the player looks at `face_down` first. The cards are built after the
+scripts are read, so at a script's top level and in `init()` these end it with an error: read them in `frame()` or an event.
+
+### Acting on the duel
+
+```lua
+-- Each time the opponent's turn begins, their first monster loses 200 ATK and they lose 100 LP.
+yfm.on("turn", function(e)
+    if e.side ~= 1 then return end
+    if yfm.duel().sides[1].monsters[1] then yfm.act.boost(1, 1, -200, 0) end
+    yfm.act.damage(1, 100)
+end)
+```
+
+| | |
+|---|---|
+| `yfm.act.heal(side, amount)` | life points up, to what the duel began with, as the recovery cards do |
+| `yfm.act.damage(side, amount)` | life points down, as the damage cards do; `"damage"` handlers hear of it, its `kind` `"effect"` |
+| `yfm.act.boost(side, zone, attack[, defense])` | the monster in that zone (1 to 5) goes up, or down below 0, for as long as it stays, as an equip does; without `defense` both by the same |
+| `yfm.act.destroy(side, zone)` | that monster is destroyed; its `destroyed` effects count |
+| `yfm.act.magic(side, card)` | what a magic card of the disc does, as that side would play it: those a monster's `magic` effect may name ([Monster effects](more-cards.md#monster-effects)) |
+| `yfm.act.field(side, field)` | changes the field: 1 to 6 the game's, or a mod's own |
+
+`side` is 0 for the player and 1 for the opponent. Nothing changes inside the call: what is asked for waits until the
+field has settled, after the monsters' own effects, then is done and shown by the game one at a time, while the duel waits. So
+`yfm.duel()` still gives the old values just after. The call returns `true` when it is taken and `false` when it is not: no
+duel, no monster there, or 16 waiting already. A monster that is gone by then is passed over. What waits is in a save
+state. A wrong argument ends the script, as everywhere.
+
+### Reaching into the game
+
+What the events and tables above do not cover, a script can take from the game itself, by the names of the decompilation, as
+a native mod does and with no compiler. It has to ask for it in its `mod.json`, and the player is told:
+
+```json
+"script": "main.lua",
+"script_game": true
+```
+
+```lua
+-- Every monster has 500 ATK more, for both sides.
+yfm.game.hook("Duel_CalcCardStats", function(original, card)
+    local stats = original(card) -- DEF in the high half, ATK in the low one
+    return (stats & 0xFFFF0000) | math.min((stats & 0xFFFF) + 500, 9999)
+end)
+```
+
+| call | what it does |
+|---|---|
+| `hook(name, fn)` | `fn(original, ...)` runs in the function's place, with its arguments and a function that calls the original; what it returns is the result. Hooks chain with other mods' |
+| `call(name, ...)` | calls the function: the result, or `nil` when it has none |
+| `read(at, type[, offset])`, `write(at, type, offset, value)` | a number at a variable's name, or at a pointer that a call or a read gave, `offset` bytes further. `type`: `"s8"`, `"u8"`, `"s16"`, `"u16"`, `"s32"`, `"u32"`, `"pointer"`, `"function"` (as the game's structures keep them), `"written"` (a pointer that a function wrote through a parameter) |
+| `buffer(bytes)` | memory of the script's own, zeros, for a function that writes through a pointer: its address. 64 KiB for all scripts, given back when the script ends; no save state has it |
+| `address(name)` | where it is, to compare with a pointer |
+
+The functions are those of `src/pc/mods/script_functions.inc`, about 1,300, with what each takes, and a few of the port's that
+read cards, monster effects and tables; the names, structures and
+offsets are in `src/game`. The same script runs on every system. This is **experimental**, and it is less than a promise:
+
+- A wrong pointer or value can stop the game, as in a native mod. An error in the script itself ends the script with its
+  reason, and the function it had replaced goes on as the game's.
+- A function keeps its old name when the decompilation renames it, but what it does, its arguments and the structures are the
+  game's and may change. The events have no such risk: use one where there is one.
+- A function that the game calls from its VBlank stays the original there, and so does one called from inside its own hook.
+- A script may replace 128 functions in all, together with the other scripts, and a hook has a callback's budget.
+
+`examples/mods/lua-hand-camera` is the Hand camera mod that comes with the game, in C, as a script. `examples/mods/lua-ai-hard-mode`
+is AI Hard Mode, 1,500 lines of C: it decides the same (`tests/pc/ai_hard_lua_test.c`), and shows how a long job is spread
+over frames, with a coroutine and `yfm.left()`.
+
+### What a script remembers in a save state
+
+A script that counts or remembers something about the duel has to forget it again when the player loads an earlier save
+state, and when a replay jumps back. What it puts in `yfm.state` does that by itself:
+
+```lua
+yfm.state = { hits = 0 } -- declared at the top of the script, with what it starts as
+
+yfm.after("damage", function(e)
+    if e.side == 1 then yfm.state.hits = yfm.state.hits + 1 end
+end)
+```
+
+It is a plain table: numbers, texts, `true` and `false`, and tables of those, up to 64 KiB in all and 16 deep. A function,
+or a table that holds itself, cannot be kept: the script ends with the reason, and the state is saved without the table.
+After a load `yfm.state` is a new table, there before `reset()` is called, so read it from `yfm` each time rather than keep
+it in a variable; a state without one (its script had ended) gives the table as it was declared. It is no save file: it
+goes with save states and replays only, and `yfm.save` is for what lasts from one start to the next. A mod whose C library
+registers a state of its own has no `yfm.state`.
+
+A replay needs the script to do the same each time. `pairs` goes through text and number keys in the same order in every
+run, but that order may be another after a load, and tables or functions used as keys have none to rely on: where the order
+changes what happens in the duel, use a list and `ipairs`.
 
 ## Palette ramps
 

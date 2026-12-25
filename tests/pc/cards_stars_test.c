@@ -207,6 +207,15 @@ void Mods_VisitCards(void (*visit)(const char *id, const char *directory, const 
         visit(mod_cards[i][0], ".", Json_Root(document), context);
     }
 }
+/* cards.c's refresh reads through it; this test never refreshes. */
+int Mods_VisitCardsChecked(void (*visit)(const char *id, const char *directory, const struct JsonValue *cards, void *context),
+                           void *context, char *why, size_t why_size)
+{
+    (void)why;
+    (void)why_size;
+    Mods_VisitCards(visit, context);
+    return 1;
+}
 /* Freed, as the real one does: what this test reads after the build must not point
  * into them, and under a sanitizer one that does is an error. */
 void Mods_CardsRelease(void)
@@ -220,6 +229,7 @@ int Mods_Active(int mod) { (void)mod; return 0; }
 const char *Mods_Id(int mod) { (void)mod; return ""; }
 const char *Mods_Directory(int mod) { (void)mod; return "."; }
 const struct JsonValue *Mods_Manifest(int mod) { (void)mod; return NULL; }
+const struct JsonValue *Mods_LiveManifest(int mod) { (void)mod; return NULL; }
 /* No mod here declares "card_types": build_monster_types
  * (cards.c) still calls this once, visiting nothing. */
 void Mods_VisitManifests(void (*visit)(const char *id, const char *directory,
@@ -247,6 +257,7 @@ void Tables_Build(void) {}
 long Tables_Limit(const char *name) { (void)name; return -1; }
 int Tables_StatCapEither(void) { return 9999; }
 int Text_Overridden(int id) { (void)id; return 0; }
+void Text_SortCards(void) {}
 const unsigned char *Text_Resolve(int id, const unsigned char *retail) { (void)id; return retail; }
 void TextureDump_Written(const void *destination, unsigned bytes) { (void)destination; (void)bytes; }
 int TexturePack_AddMade(const void *pixels, int words, int rows, int bpp, const void *clut, int clut_entries,

@@ -109,6 +109,16 @@ void DuelUi_Prepare(void)
     prepared = 1;
 }
 
+void DuelUi_Refresh(void)
+{
+    UiConfig_MuteNotes(1);
+    if (prepared)
+        DuelUi_Prepare();
+    else
+        UiConfig_Load();
+    UiConfig_MuteNotes(0);
+}
+
 static const UiElement *element(int which)
 {
     if (!prepared) DuelUi_Prepare();
@@ -584,6 +594,56 @@ int DuelUi_RenderObject(DisplayObject *object, s32 ot, s32 depth)
         draw_piece(s, (int)((u32)caught.mode[i] >> 16), 0, 0, s->w, s->h, s->x, s->y, &place, ot, depth);
     }
     return 1;
+}
+
+int DuelUi_ElementAt(int x, int y)
+{
+    int x0, y0, x1, y1;
+    if (!in_duel()) return -1;
+    if (!prepared) DuelUi_Prepare();
+    if (gDuel_pLifePointsPanel && (gDuel_pLifePointsPanel->flags & DISPLAY_OBJECT_FLAG_RENDERABLE) &&
+        element_of(gDuel_pLifePointsPanel) == UI_LP_OPPONENT &&
+        sheet_extent(gDuel_pLifePointsPanel, &x0, &y0, &x1, &y1) &&
+        x1 - x0 == PANEL_W && y1 - y0 == PANEL_H) {
+        int half;
+        for (half = 1; half >= 0; half--) {
+            int which = half ? UI_LP_PLAYER : UI_LP_OPPONENT;
+            int top = y0 + half * HALF_H;
+            Place place;
+            int px0, py0, px1, py1;
+            if (changed(which) && element(which)->hidden) continue;
+            make_place(which, x0 + PANEL_W / 2, top + HALF_H / 2, &place);
+            px0 = place_x(&place, x0);
+            py0 = place_y(&place, top);
+            px1 = place_x(&place, x0 + PANEL_W);
+            py1 = place_y(&place, top + HALF_H);
+            if (!off_screen(px0, py0, px1, py1) && x >= px0 && x < px1 && y >= py0 && y < py1)
+                return which;
+        }
+    }
+    if (gDuel_pTerrainIcon && (gDuel_pTerrainIcon->flags & DISPLAY_OBJECT_FLAG_RENDERABLE) &&
+        element_of(gDuel_pTerrainIcon) == UI_FIELD &&
+        !(changed(UI_FIELD) && element(UI_FIELD)->hidden) &&
+        sheet_extent(gDuel_pTerrainIcon, &x0, &y0, &x1, &y1)) {
+        const UiElement *e = element(UI_FIELD);
+        int dx = changed(UI_FIELD) ? e->x : 0;
+        int dy = changed(UI_FIELD) ? e->y : 0;
+        Place place;
+        int px0, py0, px1, py1;
+        x0 += dx;
+        x1 += dx;
+        y0 += dy;
+        y1 += dy;
+        make_place(UI_FIELD, (x0 + x1) / 2, (y0 + y1) / 2, &place);
+        place.dx = place.dy = 0;
+        px0 = place_x(&place, x0);
+        py0 = place_y(&place, y0);
+        px1 = place_x(&place, x1);
+        py1 = place_y(&place, y1);
+        if (!off_screen(px0, py0, px1, py1) && x >= px0 && x < px1 && y >= py0 && y < py1)
+            return UI_FIELD;
+    }
+    return -1;
 }
 
 static int panel_changed(void)

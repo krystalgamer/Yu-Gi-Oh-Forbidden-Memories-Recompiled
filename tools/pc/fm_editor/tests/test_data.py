@@ -123,6 +123,10 @@ class PoolMathTest(unittest.TestCase):
         self.assertEqual(set(listed), {moved, 599})
         self.assertEqual(pools.apply_edit(retail, listed, replace), {c: w for c, w in edited.items() if w})
         self.assertIsNone(pools.edit_for(retail, dict(retail)))
+        # Scaling alone: an edit that lists no card is none to the game, so one is listed.
+        short = {card: 250 for card in range(1, 9)}
+        listed, replace = pools.edit_for(short, {card: 256 for card in short})
+        self.assertEqual((listed, replace), ({1: 256}, False))
 
     def test_normalize(self):
         self.assertEqual(sum(pools.normalize({1: 7, 2: 9, 3: 1}).values()), 2048)

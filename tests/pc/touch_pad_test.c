@@ -21,6 +21,7 @@ static void take_all(void)
     TouchPad_TakeMenu();
     TouchPad_TakeStates();
     TouchPad_TakeSpeed();
+    TouchPad_TakeCard();
 }
 
 /* Every button laid out takes the touches across what is drawn of it (a
@@ -498,6 +499,77 @@ static void test_held_let_go(void)
     assert(TouchPad_Update() == 0 && !TouchPad_Held(TOUCH_CROSS));
 }
 
+/* The EDIT button (TOUCH_CARD): with SetCardButton(0) the whole screen's layout
+ * is exactly as before and CARD is not shown; with 1 it is shown, whole inside
+ * the window and clear of every other button, and its own tap takes only it,
+ * once; off again, nothing has moved by a pixel. */
+static void test_card_button(void)
+{
+    static const int sizes[][2] = {{1600, 720}, {720, 1600}, {480, 320}};
+    int st, k, b, x, y, w, h, before[LAYOUT_LENGTH], now[LAYOUT_LENGTH];
+    TouchPad_SetMode(TOUCH_PAD_SHOW);
+    TouchPad_SetDensity(0.0f);
+    clear_words();
+    for (st = 0; st < 2; st++) {
+        TouchPad_SetStyle(st);
+        for (k = 0; k < (int)(sizeof(sizes) / sizeof(sizes[0])); k++) {
+            TouchPad_Layout(sizes[k][0], sizes[k][1], 0);
+            assert(!TouchPad_SetCardButton(0)); /* off to begin with: nothing changes */
+            layout_now(before);
+            assert(!TouchPad_Rect(TOUCH_CARD, &x, &y, &w, &h));
+            assert(TouchPad_SetCardButton(1)); /* now shown */
+            assert(TouchPad_Rect(TOUCH_CARD, &x, &y, &w, &h) && w > 0 && h > 0 &&
+                   x >= 0 && y >= 0 && x + w <= sizes[k][0] && y + h <= sizes[k][1]);
+            for (b = 0; b < TOUCH_BUTTONS; b++) {
+                int bx, by, bw, bh;
+                if (b == TOUCH_CARD) continue;
+                if (!TouchPad_Rect((TouchButton)b, &bx, &by, &bw, &bh)) continue;
+                assert(x >= bx + bw || y >= by + bh || bx >= x + w || by >= y + h);
+            }
+            /* Its middle's tap is CARD's alone, once. */
+            centre(TOUCH_CARD, &x, &y);
+            assert(TouchPad_Covers(x, y));
+            assert(TouchPad_Finger(TOUCH_FINGER_DOWN, 17, x, y) && TouchPad_Held(TOUCH_CARD));
+            assert(TouchPad_Update() == 0 && !TouchPad_TakeMenu() && !TouchPad_TakeStates() && !TouchPad_TakeSpeed());
+            TouchPad_Finger(TOUCH_FINGER_UP, 17, x, y);
+            TouchPad_Update();
+            assert(TouchPad_TakeCard() && !TouchPad_TakeCard() &&
+                   !TouchPad_TakeMenu() && !TouchPad_TakeStates() && !TouchPad_TakeSpeed());
+            /* Off again: the whole layout is exactly as before, CARD gone. */
+            assert(TouchPad_SetCardButton(0));
+            assert(!TouchPad_Rect(TOUCH_CARD, &x, &y, &w, &h));
+            layout_now(now);
+            assert(!memcmp(before, now, sizeof(before)));
+        }
+    }
+    /* A layout made before the button: the pieces moved stay where they were put, and EDIT moves by its own word. */
+    for (st = 0; st < 2; st++) {
+        int cx, cy;
+        TouchPad_SetStyle(st);
+        TouchPad_Layout(1600, 720, 0);
+        TouchPad_SetLayoutWord(st, 0, TOUCH_MENU, TOUCH_LAYOUT_WORD(500, 500, 150));
+        TouchPad_SetLayoutWord(st, 0, TOUCH_UP, TOUCH_LAYOUT_WORD(300, 600, 100));
+        layout_now(before);
+        assert(TouchPad_SetCardButton(1));
+        layout_now(now);
+        for (b = 0; b < TOUCH_BUTTONS; b++) {
+            int was[4], is[4];
+            if (b == TOUCH_CARD || (st == TOUCH_STYLE_SIMPLE && (b == TOUCH_STATES || b == TOUCH_SPEED))) continue; /* the row is centred again */
+            TouchPad_SetCardButton(0);
+            if (!TouchPad_Rect((TouchButton)b, &was[0], &was[1], &was[2], &was[3])) memset(was, 0, sizeof(was));
+            TouchPad_SetCardButton(1);
+            if (!TouchPad_Rect((TouchButton)b, &is[0], &is[1], &is[2], &is[3])) memset(is, 0, sizeof(is));
+            assert(!memcmp(was, is, sizeof(was)));
+        }
+        TouchPad_SetLayoutWord(st, 0, TOUCH_CARD, TOUCH_LAYOUT_WORD(700, 800, 100));
+        centre(TOUCH_CARD, &cx, &cy);
+        assert(cx >= 1110 && cx <= 1130 && cy >= 566 && cy <= 586);
+        assert(TouchPad_SetCardButton(0));
+        clear_words();
+    }
+    assert(!TouchPad_SetCardButton(0)); /* leave it as it was */
+}
+
 int main(void)
 {
     int x, y, ux, uy, dx, dy;
@@ -505,7 +577,8 @@ int main(void)
     TouchPad_SetMode(TOUCH_PAD_AUTO);
     TouchPad_Layout(2280, 1080, 0);
     assert(TouchPad_Style() == TOUCH_STYLE_GAME);
-    assert(!TouchPad_Shown() && !TouchPad_Covers(100, 600) && !TouchPad_Rect(TOUCH_CROSS, &x, &y, &x, &y));
+    assert(!TouchPad_Shown() && !TouchPad_Covers(100, 600) &&
+           !TouchPad_Rect(TOUCH_CROSS, &x, &y, &x, &y) && !TouchPad_Rect(TOUCH_CARD, &x, &y, &x, &y));
     assert(TouchPad_Finger(TOUCH_FINGER_DOWN, 1, 100, 600) && TouchPad_Shown());
     assert(TouchPad_Update() == 0); /* the touch that showed it pressed nothing */
     TouchPad_Finger(TOUCH_FINGER_UP, 1, 100, 600);
@@ -731,8 +804,9 @@ int main(void)
     test_hands();
     test_garbled();
     test_held_let_go();
+    test_card_button();
     puts("touch pad: showing, D-pad angles, face buttons, taps, fingers, hiding, MENU, blocking, density, "
          "both styles' hits, Simple's top row and columns, and the layout's words (untouched, round trip, "
-         "store and load, drag, clamp, resize, pinch, cancel, reset, garbled) passed");
+         "store and load, drag, clamp, resize, pinch, cancel, reset, garbled, the EDIT button (off, on, tap) passed");
     return 0;
 }

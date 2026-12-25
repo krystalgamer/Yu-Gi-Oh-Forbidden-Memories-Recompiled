@@ -183,4 +183,10 @@ void SaveMenu_State(MemoriesState *state);
 void DeckMenu_ShopState(MemoriesState *state);
 void TitleJump_State(MemoriesState *state);
 void Platform_State(MemoriesState *state);
+/* The AI script guard's counts and flags (pc/cards/ai_guard.h): a load keeps
+ * the saved counts (a resumed decision trips as soon as it would have), drops
+ * the scripts' digests (they are of this session's buffers), and reads the
+ * script from the restored gAiScript_State. A state from before the chunk
+ * starts the counts at zero. */
+void AiGuard_State(MemoriesState *state);
 #endif

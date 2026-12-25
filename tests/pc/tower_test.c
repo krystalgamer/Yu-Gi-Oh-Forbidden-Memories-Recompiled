@@ -22,7 +22,7 @@
 
 static int notes;
 static char said[8192];                 /* every note, one a line */
-void Mods_Note(const char *id, const char *format, ...)
+void (Mods_Note)(const char *id, const char *format, ...) /* tower_config.c has a macro of the name */
 {
     va_list arguments;
     size_t at = strlen(said);
@@ -36,11 +36,15 @@ void Mods_Note(const char *id, const char *format, ...)
 static int heard(const char *words) { return strstr(said, words) != NULL; }
 static void forget(void) { notes = 0; said[0] = 0; }
 
-int Mods_LoadedCount(void) { return 0; }
-int Mods_Loaded(int index) { (void)index; return 0; }
-int Mods_Active(int mod) { (void)mod; return 0; }
-const char *Mods_Id(int mod) { (void)mod; return "test"; }
-const JsonValue *Mods_Manifest(int mod) { (void)mod; return NULL; }
+/* The mods a start and a Save read: two, whose files a test may change. */
+static JsonDocument *files[2];
+static int file_count;
+int Mods_LoadedCount(void) { return file_count; }
+int Mods_Loaded(int index) { return index; }
+int Mods_Active(int mod) { (void)mod; return 1; }
+const char *Mods_Id(int mod) { return mod ? "over" : "under"; }
+const JsonValue *Mods_Manifest(int mod) { return Json_Root(files[mod]); }
+const JsonValue *Mods_LiveManifest(int mod) { return Json_Root(files[mod]); }
 
 /* Duelists: the disc's 1-39 by number, a few by name, and one a mod added
  * ("tower-mod:ghost", 40). Cards: 1-722 by number, two by name. */
@@ -233,6 +237,64 @@ static void last_wins(void)
     CHECK(Tower_Config()->floor_count == 2 && Tower_Config()->floors[0].duelist == 7);
     CHECK(heard("[third] tower: no floor can be fought; second's tower stays") &&
           !heard("[second] tower: third's tower"));
+}
+
+static void file_says(int mod, const char *text)
+{
+    char error[128];
+    Json_Free(files[mod]);
+    files[mod] = Json_Parse(text, error, sizeof(error));
+    CHECK(files[mod] != NULL);
+}
+
+/* An editor's Save in the running game: taken, or left for the next start with why, and the running tower as it was. */
+static void saved_in_the_game(void)
+{
+    static const char *const refused[][2] = {
+        {"{}", "comes or goes"},
+        {"{\"tower\": {\"name\": \"Spire\", \"floors\": [{\"duelist\": \"Nobody\"}]}}", "comes or goes"},
+        {"{\"tower\": {\"name\": \"Other\", \"floors\": [{\"duelist\": 1}]}}", "another name"},
+        {"{\"tower\": {\"name\": \"Spire\", \"label\": \"UP\", \"floors\": [{\"duelist\": 1}]}}", "another label"},
+        {"{\"tower\": {\"name\": \"Spire\", \"intro\": [{\"text\": \"Hi\", \"scene\": \"a.png\"}],"
+         " \"floors\": [{\"duelist\": 1}]}}", "other pictures"}};
+    char why[128];
+    size_t i;
+    file_count = 2;
+    file_says(0, "{}");
+    file_says(1, "{\"tower\": {\"name\": \"Spire\", \"intro\": [{\"text\": \"Old\"}], \"floors\": [{\"duelist\": 1}]}}");
+    Tower_Build();
+    CHECK(!Tower_Changed() && Tower_RefreshCheck(why, sizeof(why)));
+    forget();
+    /* One floor cannot be fought: left out, and the others keep their places in the file. */
+    file_says(1, "{\"tower\": {\"name\": \"Spire\", \"intro\": [{\"text\": \"New\"}],"
+                 " \"floors\": [{\"duelist\": \"Nobody\"}, {\"duelist\": 7}, {\"duelist\": 2}]}}");
+    CHECK(Tower_Changed() && Tower_RefreshCheck(why, sizeof(why)));
+    CHECK(Tower_Config()->floor_count == 1 && Tower_Config()->floors[0].duelist == 1);   /* asked, not taken */
+    CHECK(!strcmp(Tower_Config()->lines[0].text, "Old"));
+    Tower_Refresh();
+    CHECK(!Tower_Changed() && notes == 0);
+    CHECK(Tower_Config()->floor_count == 2 && Tower_Config()->floors[0].duelist == 7 && Tower_Config()->floors[1].duelist == 2);
+    CHECK(Tower_Config()->floors[0].index == 1 && Tower_Config()->floors[1].index == 2);
+    CHECK(!strcmp(Tower_Config()->lines[0].text, "New"));
+    for (i = 0; i < sizeof(refused) / sizeof(*refused); i++) {
+        file_says(1, refused[i][0]);
+        why[0] = 0;
+        CHECK(!Tower_RefreshCheck(why, sizeof(why)) && strstr(why, refused[i][1]));
+        Tower_Refresh();
+        CHECK(Tower_Config() && Tower_Config()->floor_count == 2 && !strcmp(Tower_Config()->lines[0].text, "New"));
+    }
+    CHECK(notes == 0);
+    /* Notes are written again once a start reads. */
+    file_says(1, "{\"tower\": [1]}");
+    Tower_Build();
+    CHECK(notes == 1 && !Tower_Config() && Tower_RefreshCheck(why, sizeof(why)));
+    file_says(1, "{}");
+    file_says(0, "{\"tower\": {\"floors\": [{\"duelist\": 1}]}}");
+    CHECK(!Tower_RefreshCheck(why, sizeof(why)) && strstr(why, "comes or goes"));
+    file_count = 0;
+    Json_Free(files[0]);
+    Json_Free(files[1]);
+    files[0] = files[1] = NULL;
 }
 
 static void mistakes(void)
@@ -785,6 +847,7 @@ int main(void)
     busts_numbers();
     every_key();
     last_wins();
+    saved_in_the_game();
     mistakes();
     stage();
     guards_read();

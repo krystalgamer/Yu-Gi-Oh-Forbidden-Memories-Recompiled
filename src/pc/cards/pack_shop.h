@@ -1,5 +1,6 @@
 #ifndef MEMORIES_PC_PACK_SHOP_H
 #define MEMORIES_PC_PACK_SHOP_H
+#include <stddef.h>
 /* The card packs on the Password screen (notes/card-packs.md).
  *
  * The screen is the game's own, made to sell packs by states of its own
@@ -17,6 +18,14 @@
 
 /* Whether the Password screen sells packs this run. */
 int PackShop_Available(void);
+
+/* The pack's identity ("mod-id:pack-id") when the shop is open on screen, else NULL. */
+const char *PackShop_OnScreen(void);
+
+/* Refreshing after an in-game Save: 0 with "a pack is being opened" while the
+ * shop is open in any state but the list, else 1. */
+int PackShop_CanRefresh(char *why, size_t size);
+void PackShop_Refresh(void);
 
 /* main_run_password_menu.c, once Password_InitShopScreen has run: the
  * screen's song, and with "packs_only" the list straight away. */

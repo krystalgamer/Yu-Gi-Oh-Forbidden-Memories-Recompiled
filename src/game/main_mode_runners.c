@@ -14,6 +14,7 @@
 #ifdef MEMORIES_PC
 #include "pc/platform/title_jump.h"
 #include "pc/saves/deck_menu.h"
+#include "pc/cards/cards_on_screen.h"
 #endif
 #ifdef MEMORIES_PC
 #include "pc/cards/passwords.h"
@@ -998,6 +999,7 @@ void Main_Loop(void) {
 #ifdef MEMORIES_PC
         TitleJump_Poll();
         DeckMenu_Poll(DECK_MENU_MAIN_LOOP);
+        Cards_OnScreenPoll();
 #endif
         v = gMain_bActiveModeState;
         if ((v & MAIN_MODE_STATE_RUNTIME_RESET) == 0) {

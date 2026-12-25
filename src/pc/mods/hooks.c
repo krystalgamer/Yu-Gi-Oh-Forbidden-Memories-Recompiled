@@ -340,8 +340,12 @@ void *Hooks_Resolve(void *function, void *body)
 }
 #endif
 
+static unsigned generation;
+unsigned Hooks_Generation(void) { return generation; }
+
 void Hooks_Relink(void)
 {
+    generation++;
     for (int t = 0; t < target_count; t++) {
         void *body = original_body(&targets[t]);
         void *next = body;

@@ -7,7 +7,8 @@
  * copy has the same). Records of {u16 equip, u16 count, u16 monsters[count]},
  * ended by an equip of 0. */
 #define DISC_EQUIP_WA_PATH "\\DATA\\WA_MRG.MRG;1"
-#define DISC_EQUIP_SECTOR 5898 /* (0xB63000 + 0x22000) / 2048 */
+/* 5898: the equip table's place in terrain 0's duel package of WA_MRG.MRG. */
+#define DISC_EQUIP_SECTOR ((0xB63000 + 0x22000) / 2048)
 #define DISC_EQUIP_SECTORS 5   /* 0x2800 bytes */
 /* A pair is two ints: the equip and a monster it fits. The most kept: the
  * table's whole 0x2800 bytes could name no more than this, and the disc has

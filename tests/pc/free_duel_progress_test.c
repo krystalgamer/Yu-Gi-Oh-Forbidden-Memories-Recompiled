@@ -66,12 +66,16 @@ int Mods_Loaded(int index) { return index; }
 int Mods_Active(int mod) { return mod >= 0; }
 const char *Mods_Id(int mod) { (void)mod; return ""; }
 const JsonValue *Mods_Manifest(int mod) { (void)mod; return NULL; }
+const JsonValue *Mods_LiveManifest(int mod) { (void)mod; return NULL; }
 
 /* The disc: WA_MRG from sector 1000, its drop blocks where the retail file
  * has them. */
 #define FAKE_LBA 1000
 static unsigned char blocks[DUELISTS][DROPS_SECTORS * 2048];
 static int disc_ok = 1, sectors_read;
+/* The progress wants the pools as played: the disc's own (the editor's) would be a defect. */
+int Memories_DiscOriginalFileInfo(const char *path, int *lba, unsigned *size) { (void)path; (void)lba; (void)size; abort(); }
+int Memories_DiscReadOriginal(int lba, int sectors, void *out) { (void)lba; (void)sectors; (void)out; abort(); }
 int Memories_DiscFileInfo(const char *path, int *lba, unsigned *size)
 {
     if (!disc_ok || strcmp(path, WA_PATH)) return -1;

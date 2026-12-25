@@ -11,6 +11,7 @@
 #include "cards.h"
 #include "tables.h"
 #include "pc/platform/settings.h"
+#include "pc/mods/mods.h"
 #include "pc/rng.h"
 #include "pc/text/glyphs.h"
 #include "pc/text/text.h"
@@ -50,6 +51,10 @@ static int owned(int id)
     return count;
 }
 
+static int roll_card(int pool) { return Duel_SelectCardDrop(pool); }
+/* One roll, whose pool or card a script may choose (yfm.on("drop")). */
+static int roll(int pool) { return Mods_RollDrop(pool, roll_card, Cards_Valid); }
+
 /* Several cards are dealt in the community drop mod's order, so a seed
  * gives the same cards here as on its patched discs (the static recomp
  * matched it too): one draw the mod throws away, then for each card six
@@ -63,18 +68,18 @@ int CardDrops_Roll(int pool)
      * mod locks or the player set (CardDrops_Count). */
     int wanted = Tower_CardDrops(CardDrops_Count()), i;
     CardDrops_Begin();
-    if (wanted <= 1) return Duel_SelectCardDrop(pool);
+    if (wanted <= 1) return roll(pool);
     Memories_Rand();
     for (i = 1; i < wanted; i++) {
         int burn, card;
         for (burn = 0; burn < 6; burn++) Memories_Rand();
-        card = Duel_SelectCardDrop(pool);
+        card = roll(pool);
         if (!Cards_Valid(card)) continue; /* an empty table */
         gCardDrops.fresh[gCardDrops.count] = owned(card) == 0;
         gCardDrops.cards[gCardDrops.count++] = (u16)card;
     }
     for (i = 0; i < 6; i++) Memories_Rand();
-    return Duel_SelectCardDrop(pool);
+    return roll(pool);
 }
 
 void CardDrops_Award(void)

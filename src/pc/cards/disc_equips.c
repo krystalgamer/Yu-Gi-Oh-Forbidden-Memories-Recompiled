@@ -48,10 +48,10 @@ static int read_equips(void)
     unsigned size;
     if (read_state) return read_state > 0;
     read_state = -1;
-    if (Memories_DiscFileInfo(DISC_EQUIP_WA_PATH, &lba, &size) != 0 || lba < 0 ||
+    if (Memories_DiscOriginalFileInfo(DISC_EQUIP_WA_PATH, &lba, &size) != 0 || lba < 0 ||
         size < (unsigned)(DISC_EQUIP_SECTOR + DISC_EQUIP_SECTORS) * 2048u)
         return 0;
-    if (Memories_DiscReadSectors(lba + DISC_EQUIP_SECTOR, DISC_EQUIP_SECTORS, block) != DISC_EQUIP_SECTORS)
+    if (Memories_DiscReadOriginal(lba + DISC_EQUIP_SECTOR, DISC_EQUIP_SECTORS, block) != DISC_EQUIP_SECTORS)
         return 0;
     memset(seen, 0, sizeof(seen));
     while ((size_t)(p - block) + 4 <= sizeof(block)) {

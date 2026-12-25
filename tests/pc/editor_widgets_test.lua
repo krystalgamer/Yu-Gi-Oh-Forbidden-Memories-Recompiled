@@ -352,6 +352,77 @@ test("another row finishes the field first, but not a search", function()
     assert(u)
 end)
 
+-- A search (keeps) over a list, and a number field: the shape the Drops screen's add has.
+local function picker(u, w, values)
+    u.calls = {}
+    w:begin()
+    w:field("search", 10, 10, 200, values.search or "", {max = 30, keeps = true})
+    w:list("found", 10, 60, 200, 84, #values.found, function(i) return "card " .. values.found[i] end,
+           #values.found > 0 and 1 or nil)
+    w:field("weight", 10, 160, 200, values.weight or "", {digits = true, max = 5})
+    w:finish()
+end
+
+test("a focus given by focus() selects a number, as a press does, touch or not", function()
+    for _, touch in ipairs({0, 44}) do
+        local u, values = make_ui(1, touch), {found = {20}, weight = "300"}
+        local w = W.new(u)
+        picker(u, w, values)
+        w:focus("weight", true)
+        picker(u, w, values)
+        assert(w:focused() == "weight")
+        local action = w:event({type = "text", text = "7"})
+        assert(action and action.kind == "change" and action.text == "7",
+               touch .. ": typing replaces the whole number: " .. tostring(action and action.text))
+    end
+end)
+
+test("a focus given by focus() does not select a text", function()
+    local u, values = make_ui(), {found = {20}, search = "ku"}
+    local w = W.new(u)
+    picker(u, w, values)
+    w:focus("search")
+    picker(u, w, values)
+    local action = w:event({type = "text", text = "r"})
+    assert(action and action.text == "kur", "the caret is after the text: " .. tostring(action and action.text))
+end)
+
+test("field_number: the focused field's place among those drawn, kept across redraws", function()
+    local u, values = make_ui(), {found = {}}
+    local w = W.new(u)
+    picker(u, w, values)
+    assert(w:field_number() == 0, "no focus: 0")
+    w:focus("search")
+    picker(u, w, values)
+    local search = w:field_number()
+    assert(search > 0, "the search has a number")
+    w:focus("weight")
+    picker(u, w, values)
+    local weight = w:field_number()
+    assert(weight > 0 and weight ~= search, "another field, another number")
+    picker(u, w, values)
+    assert(w:field_number() == weight, "the same field keeps its number across redraws")
+    -- A widget that is no field is never the number (the list between them has its own id).
+    w:focus("found")
+    picker(u, w, values)
+    assert(w:field_number() == 0, "a list focused: 0")
+    w:focus(nil)
+    picker(u, w, values)
+    assert(w:field_number() == 0, "left: 0")
+end)
+
+test("the done of the field a focus leaves is given back", function()
+    local u, values = make_ui(), {found = {}}
+    local w = W.new(u)
+    picker(u, w, values)
+    w:focus("search")
+    picker(u, w, values)
+    local action = w:focus("weight", true)
+    assert(action and action.kind == "done" and action.id == "search" and action.text == "",
+           "the done of the field left: " .. tostring(action and action.id))
+    assert(w:focused() == "weight")
+end)
+
 test("what is under a question does not answer", function()
     local u = make_ui()
     local w = W.new(u)
@@ -391,6 +462,101 @@ test("what is not drawn any more is forgotten", function()
     assert(w:focused() == nil and next(w.states) == nil)
     form(u, w, values)
     assert(typed("x") == nil)
+end)
+
+-- --- a field of several lines ------------------------------------------------
+
+-- A text cut every ten letters and at each "\n", as a screen's rule may.
+local function tens(text)
+    local lines, first = {}, 1
+    for at = 1, #text + 1 do
+        if at > #text or text:sub(at, at) == "\n" then
+            lines[#lines + 1] = {first = first, last = at - 1}
+            first = at + 1
+        elseif at - first == 10 then
+            lines[#lines + 1] = {first = first, last = at - 1}
+            first = at
+        end
+    end
+    return lines
+end
+
+-- An area of three lines (20 high each) on a text, and what types, presses and shows it.
+local function new_area(text)
+    local u, values = make_ui(), {text = text}
+    local w = W.new(u)
+    local function show()
+        u.calls = {}
+        w:begin()
+        w:area("a", 10, 10, 200, 68, values.text, tens)
+        w:finish()
+    end
+    show()
+    local function send_one(e)
+        local action = w:event(e)
+        if action and action.kind == "change" then values.text = action.text end
+        show()
+        return action
+    end
+    return values, function(t) return send_one({type = "text", text = t}) end, function(k) return send_one({type = "key", key = k}) end,
+        function(x, y) return send_one({type = "down", x = x, y = y, button = 1}) end, u, w
+end
+
+test("an area types, breaks and joins lines where the caret is", function()
+    local values, typed, keyed, pressed, u = new_area("0123456789abcdefghij")
+    pressed(18 + 3 * 8, 14 + 30) -- the second line, after three letters
+    typed("X")
+    assert(values.text == "0123456789abcXdefghij", values.text)
+    assert(keyed("enter").kind == "change" and values.text == "0123456789abcX\ndefghij", "Enter breaks the line there")
+    keyed("backspace")
+    assert(values.text == "0123456789abcXdefghij", "and Backspace joins it again")
+    assert(texts(u)[1] == "0123456789" and texts(u)[2] == "abcXdefghi" and texts(u)[3] == "j", "each line drawn")
+end)
+
+test("the arrows, Home and End move by the lines shown", function()
+    local values, typed, keyed, pressed = new_area("0123456789abcde\nxyz")
+    pressed(18 + 2 * 8, 14 + 10)
+    keyed("down") typed("A")
+    assert(values.text == "0123456789abAcde\nxyz", "down, to the same place across: " .. values.text)
+    keyed("down") keyed("down") typed("B")
+    assert(values.text == "0123456789abAcde\nxyzB", "a shorter line takes it at its end: " .. values.text)
+    keyed("up") keyed("home") typed("C")
+    assert(values.text == "0123456789CabAcde\nxyzB", "Home is the line's start: " .. values.text)
+    keyed("end") typed("D")
+    assert(values.text == "0123456789CabAcdeD\nxyzB", "End is the line's end: " .. values.text)
+    keyed("up") keyed("end") typed("E")
+    assert(values.text == "012345678E9CabAcdeD\nxyzB", "where a line is cut, End stays on it: " .. values.text)
+end)
+
+test("an area keeps the caret's line in sight, and a press goes to the line under it", function()
+    local values, typed, keyed, pressed, u = new_area("a\nb\nc\nd\ne")
+    pressed(150, 14 + 50)
+    for _ = 1, 2 do keyed("down") end
+    local t = texts(u)
+    assert(#t == 3 and t[1] == "c" and t[3] == "e", "the last three: " .. table.concat(t, " "))
+    pressed(150, 14 + 10)
+    typed("X")
+    assert(values.text == "a\nb\ncX\nd\ne", "the first in sight: " .. values.text)
+end)
+
+test("a text of several lines is pasted as it is", function()
+    local values, typed, _, pressed = new_area("a")
+    pressed(150, 14 + 10)
+    typed("b\r\nc\td\n\u{e9}\u{6e38}")
+    assert(values.text == "ab\ncd\n\u{e9}\u{6e38}", string.format("%q", values.text))
+    local form_values, form_typed, form_pressed = new_form("x")
+    form_pressed(150, 20)
+    form_typed("y\nz")
+    assert(form_values.name == "xyz", "a field of one line takes none: " .. form_values.name)
+end)
+
+test("a press elsewhere finishes an area; a text of two bytes a letter stays whole", function()
+    local values, typed, keyed, pressed, _, w = new_area("\u{e9}\u{e9}\n\u{e9}")
+    pressed(150, 14 + 30)
+    keyed("left") keyed("backspace")
+    assert(values.text == "\u{e9}\u{e9}\u{e9}", "the break taken out: " .. values.text)
+    local done = w:event({type = "down", x = 400, y = 400, button = 1})
+    assert(done and done.kind == "done" and done.text == values.text and not w:focused())
 end)
 
 local globals = {}

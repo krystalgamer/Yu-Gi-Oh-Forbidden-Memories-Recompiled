@@ -60,6 +60,18 @@ int CardPassword_DiscTable(void)
     return table_state > 0;
 }
 
+int CardPassword_DiscValues(int id, unsigned *password, unsigned *price)
+{
+    *password = CARD_PASSWORD_NONE;
+    *price = CARD_PASSWORD_DEFAULT_PRICE;
+    if (!table_state) read_table();
+    if (id < 1 || id > CARD_COUNT || table_state <= 0) return 0;
+    /* The table's own words, not resolve(): a mod of this run changes neither. */
+    *password = table[id];
+    *price = prices[id];
+    return 1;
+}
+
 void CardPassword_SetDiscEntry(int id, unsigned price, unsigned password)
 {
     if (id < 1 || id > CARD_COUNT) return;
