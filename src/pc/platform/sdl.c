@@ -2739,6 +2739,8 @@ static void set_mouse_relative(int relative)
 static void pump(void)
 {
     SDL_Event event;
+    /* What the other side says is in no replay. */
+    if (Mods_LinkPoll()) Recorder_HostAction("A mod's link to another game");
 #ifdef SDL_PLATFORM_ANDROID
     /* The display's density changed under the running game (Display size in
      * the system settings): the window keeps its pixels, so no resize

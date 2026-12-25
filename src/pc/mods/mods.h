@@ -195,6 +195,10 @@ void Mods_Note(const char *id, const char *format, ...);
 /* Called once the game's frame is on its way to the GPU (libgpu's GsDrawOt),
  * which is where an extra pass can draw over the finished picture. */
 void Mods_DrawFrame(void);
+/* Moves a mod's link to another game along (link.h). Each time the window's
+ * events are taken, also while the game is paused: the other side must hear
+ * from this one. 1 while a link is open. */
+int Mods_LinkPoll(void);
 /* Whether a mod's frame callback, in the last Mods_DrawFrame, asked that
  * its frame be drawn only in the scaled picture (host->picture_only_frame). */
 int Mods_PictureOnlyFrame(void);

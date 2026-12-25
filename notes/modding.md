@@ -3947,6 +3947,52 @@ gives the 16 BGR555 entries instead, for code that puts them somewhere itself.
 The ramps are made as the game starts, from the disc's white ramp, so turning
 a mod with `palette_ramps` on or off, or changing them, takes a restart.
 
+## The link between two devices (API 36)
+
+Mod API 36 gives a mod one TCP link to another copy of the game, for a mod that
+plays together over a network (a shared duel, a co-op mode). XNan made it for a
+two-player mod. The game does the sockets; the mod says what is sent, and when.
+
+`host->link_open(host, as_host, address, port)` starts it and returns 0, or -1
+when it cannot. It does not block:
+
+- as host (`as_host` 1), the game listens on `port` (0 picks any free port;
+  `link_port` tells which) and one guest may join;
+- as guest (`as_host` 0), the game joins the host at `address`, a numeric IPv4
+  address, and `port`. After 8 seconds without an answer the link is closed.
+
+Both sides must run the same mod in the same version (`id` and `version` of
+`mod.json`); another is refused. The link is the mod's that opened it: another
+mod's calls find it closed, and its `link_open` gives -1 meanwhile.
+
+| `link_state` | |
+|---|---|
+| 0 `LINK_CLOSED` | not open, or over; `link_why` says why |
+| 1 `LINK_WAITING` | nobody has joined yet, or the host has not let this side in yet |
+| 2 `LINK_CONNECTED` | |
+| 3 `LINK_LOST` | nothing was heard for 5 seconds, or the connection broke; the game makes it again |
+
+A phone loses its connection easily: the Wi-Fi drops, the player answers a call.
+The game then dials again for a minute. **No message is lost or doubled by it**:
+each side keeps what the other has not said it got, and sends that again. So a
+mod can go on through `LINK_LOST`, and best says on the screen that it waits.
+After the minute the link is closed. A game that was closed and started again
+cannot come back into the session; the mod opens a new link.
+
+Messages are whole: `link_send(host, data, size)` returns 0 when the message is
+taken, -1 when it is not (then send it again later), and each
+`link_recv(host, buffer, size)` returns the length of one whole message, or 0
+when there is none yet. A message is up to 4096 bytes (`LINK_MAX_MESSAGE`).
+Up to 256 KiB wait for a side that does not read. `link_close` ends the link and
+tells the other side.
+
+A replay does not hold what the other side said: a recording ends when a link
+opens, and `link_open` gives -1 while a replay plays. A save state does not hold
+the link either: a mod that lets its player load one has to tell the other side.
+
+There is no encryption and no authentication: the link is for a trusted network,
+or a private one over a VPN.
+
 ## Old header paths still work
 
 The game's headers were merged and renamed over time, so a header a released SDK had (v0.1.2 to v0.3.1-preview.3) may no longer exist here under that name. The SDK keeps every old path as a small compatibility header: it includes the header that declares what the old one declared, so `#include "game/duel_rewards.h"` still compiles even where `Duel_SelectCardDrop` now lives in `game/duel_scene.h`.

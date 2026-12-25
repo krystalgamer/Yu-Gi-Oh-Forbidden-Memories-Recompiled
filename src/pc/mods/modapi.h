@@ -102,6 +102,8 @@
  *  34  monster effects "battle_immunity" and "piercing", and a face-up effect's "conditions"
  *      (notes/monster-effects.md); manifest only; no host layout or event change
  *  35  loop_end in the audio table (notes/modding.md, "Audio"); no host layout or event change
+ *  36  link_open, link_state, link_port, link_send, link_recv, link_close, link_why: one TCP link to another copy of the
+ *      game, for a mod that plays across two devices (notes/modding.md, "The link between two devices (API 36)")
  * A data mod declares its required version with min_api in mod.json. */
 #include "mod_types.h"
 
@@ -522,6 +524,40 @@ struct MemoriesModHost {
     void (*draw_text_px)(const MemoriesModHost *, int x, int middle, const char *text, uint32_t rgb, int px,
                          unsigned alpha);
     int (*text_width_px)(const MemoriesModHost *, const char *text, int px);
+
+    /* --- API 36 ---
+     * One TCP link to another copy of the game, for a mod that plays across
+     * two devices (notes/modding.md). By XNan. Messages, not a byte stream:
+     * what link_send takes arrives as one link_recv of the same size (1 to
+     * 4096 bytes), once and in order, also over a connection that broke and
+     * was made again. Nothing waits: a mod asks every frame. The link is the
+     * mod's that opened it; the others' calls find it closed.
+     *   link_open(host, as_host, address, port): as_host 1 listens on `port`
+     *     (0: any free one, then link_port says which); 0 joins the host at
+     *     `address`, a numeric IPv4 one, and `port`. Closes this mod's link if
+     *     one is open. 0, or -1 when it could not start: a bad address,
+     *     another mod's link is open, or a replay plays. The other side needs
+     *     the same mod, by its id and "version".
+     *   link_state: 0 closed (link_why), 1 waiting (nobody joined yet, or not
+     *     let in yet), 2 connected, 3 lost: nothing is heard, and it is being
+     *     made again for a minute. Messages are still taken, so a mod may say
+     *     so to the player and go on.
+     *   link_port: the port a host listens on, else 0.
+     *   link_send(host, data, size): 0, or -1: not taken (closed or waiting, a
+     *     bad size, or 256 KiB wait for the other side already).
+     *   link_recv(host, buffer, size): the next message's length (cut to
+     *     `size`), 0 when none is waiting. What came before the end can be
+     *     read after it.
+     *   link_close: closes it, and tells the other side.
+     *   link_why(host, out, size): why it is closed, in English, "" when this
+     *     side closed it; its length. */
+    int (*link_open)(const MemoriesModHost *, int as_host, const char *address, unsigned port);
+    int (*link_state)(const MemoriesModHost *);
+    unsigned (*link_port)(const MemoriesModHost *);
+    int (*link_send)(const MemoriesModHost *, const void *data, size_t size);
+    int (*link_recv)(const MemoriesModHost *, void *buffer, size_t size);
+    void (*link_close)(const MemoriesModHost *);
+    int (*link_why)(const MemoriesModHost *, char *out, size_t size);
 };
 
 #define MEMORIES_KEY_BACKSPACE 8

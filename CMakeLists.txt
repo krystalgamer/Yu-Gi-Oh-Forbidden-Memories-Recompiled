@@ -381,10 +381,13 @@ if(BUILD_TESTING)
                    src/pc/guest/translated_state_symbols.c)
     add_executable(memories_control_protocol_test tests/pc/control_protocol_test.c src/pc/debug/control_protocol.c)
     add_executable(memories_control_net_test tests/pc/control_net_test.c src/pc/debug/control_net.c)
+    add_executable(memories_link_test tests/pc/link_test.c src/pc/mods/link.c)
+    target_include_directories(memories_link_test PRIVATE src)
     add_executable(memories_symbols_test tests/pc/symbols_test.c src/pc/debug/symbols.c src/pc/compat/fs.c)
     add_executable(memories_dead_stack_test tests/pc/dead_stack_test.c)
     if(WIN32)
         target_link_libraries(memories_control_net_test PRIVATE ws2_32)
+        target_link_libraries(memories_link_test PRIVATE ws2_32)
     else()
         # Symbols_Module's dladdr: in libc since glibc 2.34, in libdl before.
         target_link_libraries(memories_symbols_test PRIVATE ${CMAKE_DL_LIBS})
@@ -412,6 +415,9 @@ if(BUILD_TESTING)
     add_test(NAME pc_translated_state_symbols COMMAND memories_translated_state_symbols_test)
     add_test(NAME pc_control_protocol COMMAND memories_control_protocol_test)
     add_test(NAME pc_control_net COMMAND memories_control_net_test)
+    # The mods' link between two copies of the game (src/pc/mods/link.c), over loopback.
+    add_test(NAME pc_mod_link COMMAND memories_link_test)
+    set_tests_properties(pc_mod_link PROPERTIES TIMEOUT 15)
     add_test(NAME pc_symbols COMMAND memories_symbols_test)
     # What a host call leaves below a game call's frame is cleared (platform.h).
     add_test(NAME pc_dead_stack COMMAND memories_dead_stack_test)
@@ -780,7 +786,10 @@ if(BUILD_TESTING)
         src/pc/mods/lua_yfm.c src/pc/mods/lua_game.c)
     target_include_directories(memories_lua PRIVATE src)
     # mod_libc.c lends mods the indirect-branch thunks (src/pc/guest/branch_thunks.c).
-    add_executable(memories_mods_test tests/pc/mods_test.c $<TARGET_OBJECTS:memories_lua> src/pc/platform/loading.c src/pc/mods/mods.c src/pc/mods/mod_budget.c src/pc/mods/events.c src/pc/mods/hooks.c src/pc/mods/manager.c src/pc/mods/overlap.c src/pc/mods/mod_libc.c
+    if(WIN32)
+        link_libraries(ws2_32)  # src/pc/mods/link.c (API 36) uses winsock
+    endif()
+    add_executable(memories_mods_test tests/pc/mods_test.c $<TARGET_OBJECTS:memories_lua> src/pc/platform/loading.c src/pc/mods/mods.c src/pc/mods/link.c src/pc/mods/mod_budget.c src/pc/mods/events.c src/pc/mods/hooks.c src/pc/mods/manager.c src/pc/mods/overlap.c src/pc/mods/mod_libc.c
         src/pc/mods/object_loader.c src/pc/mods/json.c src/pc/guest/branch_thunks.c src/pc/mod_packets.c
         src/pc/mods/model_rows.c src/pc/guest/sha256.c src/pc/platform/paths.c src/pc/platform/settings.c)
     target_include_directories(memories_mods_test PRIVATE src)
@@ -794,7 +803,7 @@ if(BUILD_TESTING)
         target_compile_options(memories_mods_test PRIVATE -Wall -Wextra -Wpedantic -Werror)
     endif()
     add_test(NAME pc_mods COMMAND memories_mods_test)
-    set(MOD_TEST_SOURCES $<TARGET_OBJECTS:memories_lua> src/pc/platform/loading.c src/pc/mods/mods.c src/pc/mods/mod_budget.c src/pc/mods/manager.c src/pc/mods/overlap.c src/pc/mods/events.c src/pc/mods/hooks.c
+    set(MOD_TEST_SOURCES $<TARGET_OBJECTS:memories_lua> src/pc/platform/loading.c src/pc/mods/mods.c src/pc/mods/link.c src/pc/mods/mod_budget.c src/pc/mods/manager.c src/pc/mods/overlap.c src/pc/mods/events.c src/pc/mods/hooks.c
         src/pc/mods/mod_libc.c src/pc/mods/object_loader.c src/pc/mods/json.c src/pc/guest/branch_thunks.c src/pc/mod_packets.c
         src/pc/mods/model_rows.c src/pc/guest/sha256.c src/pc/platform/paths.c src/pc/platform/settings.c)
     add_executable(memories_mods_signature_test tests/pc/mods_signature_test.c ${MOD_TEST_SOURCES})
