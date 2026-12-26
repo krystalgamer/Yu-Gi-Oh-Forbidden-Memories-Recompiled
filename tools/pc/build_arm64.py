@@ -138,6 +138,12 @@ HOST_HEAP_UNITS = {
     # A script mod's Lua state is no part of a save state: a load must neither rewind nor free it.
     *sorted(LUA_SOURCES),
 }
+# Units whose blocks have tokens (a mod may hand one of its pictures to the game) but are the session's: only their
+# statics, which are in no state, say what is in them, so a load leaves the bytes of the live ones as they are
+# (GuestRuntime_SessionBlock). mods.c: the calls that drew the window's canvas, the pictures and their stretches, the
+# disc's patches, the models. Before, the calls of the screen a state was saved on passed for what the canvas showed.
+# The tokens are as they were: no REGIONS_FORMAT change.
+SESSION_HEAP_UNITS = {"src/pc/mods/mods.c"}
 
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -472,6 +478,8 @@ def prepare_guest_units(jobs, groups, natives, ordinary, path_for, address_table
             if source not in HOST_HEAP_UNITS
             or name not in {"malloc", "calloc", "realloc", "free"}
         }
+        if source in SESSION_HEAP_UNITS:
+            renames_for_unit |= {name: "GuestRuntime_session_" + name for name in ("malloc", "calloc", "realloc")}
         raw_text[source] = replace_names(raw_text[source], renames_for_unit)
     return (
         raw_text,

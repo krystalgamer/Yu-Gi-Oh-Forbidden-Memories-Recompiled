@@ -437,7 +437,8 @@ struct MemoriesModHost {
      * pixel every time, to see whether it changed, unless it came from here
      * or load_image: the host takes those as they were when first drawn, and
      * one the mod writes again afterwards must be followed by image_changed.
-     * Worth it for a picture of any size that stays as it is. */
+     * Worth it for a picture of any size that stays as it is. A loaded save
+     * state does not bring its pixels back: draw them again in `reset`. */
     uint32_t *(*alloc_image)(const MemoriesModHost *, int w, int h);
     void (*image_changed)(const MemoriesModHost *, const uint32_t *pixels);
     /* A PNG load_image will be asked for soon read on another thread, so

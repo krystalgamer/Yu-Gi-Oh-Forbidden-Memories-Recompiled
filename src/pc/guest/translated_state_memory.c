@@ -28,6 +28,7 @@ struct MemoriesNativeMemoryState {
     SavedRegion *saved;
     uintptr_t *current;
     const uint8_t **payload;
+    uint8_t *session; /* the live block is the session's: its bytes stay */
     uint8_t *created; /* MADE for the load, or BACK: live here at another token */
     int applied;
     RelocationRegion *relocations;
@@ -129,7 +130,8 @@ void Memories_NativeMemoryFree(MemoriesNativeMemoryState *pending)
         for (unsigned i = 0; i < pending->count; ++i)
             if (pending->created[i] == MADE) release((void *)pending->current[i], pending->saved[i].length, pending->saved[i].flags);
     free(pending->relocations);
-    free(pending->saved); free(pending->current); free(pending->payload); free(pending->created); free(pending);
+    free(pending->saved); free(pending->current); free(pending->payload); free(pending->created);
+    free(pending->session); free(pending);
 }
 MemoriesNativeMemoryState *Memories_NativeMemoryPrepare(MemoriesState *state, char *why, size_t size)
 {
@@ -153,7 +155,8 @@ MemoriesNativeMemoryState *Memories_NativeMemoryPrepare(MemoriesState *state, ch
     pending->current = calloc(count ? count : 1, sizeof(*pending->current));
     pending->payload = calloc(count ? count : 1, sizeof(*pending->payload));
     pending->created = calloc(count ? count : 1, 1);
-    if (!pending->saved || !pending->current || !pending->payload || !pending->created) REFUSE("out of memory");
+    pending->session = calloc(count ? count : 1, 1);
+    if (!pending->saved || !pending->current || !pending->payload || !pending->created || !pending->session) REFUSE("out of memory");
     memcpy(pending->saved, chunk + sizeof(count), count * sizeof(SavedRegion));
     if (count && pending->saved[count - 1].identity != REGIONS_FORMAT) {
         snprintf(why, size, "saved by an older build, whose allocations do not match this one's");
@@ -232,6 +235,8 @@ MemoriesNativeMemoryState *Memories_NativeMemoryPrepare(MemoriesState *state, ch
                    GuestRuntime_SameAllocation(saved->identity, now->identity) &&
                    !has_allocation(pending, now->identity) && !given(pending, i, now->host))
             pending->current[i] = now->host; /* another session's, as a block every session makes */
+        moved = pending->created[i] == BACK ? find_identity(saved->identity, saved->length, saved->flags) : now;
+        pending->session[i] = pending->current[i] && moved && moved->session;
         if (stored(saved->flags)) {
             if (saved->length > length - at) {
                 snprintf(detail + used, sizeof(detail) - used, ": its bytes are past the table's end");
@@ -287,7 +292,7 @@ invalid:
  * it back to its token: states loaded in turn do not pile copies up. A
  * mapping's address is fixed: that one is given back. */
 typedef struct Displaced {
-    struct { void *host; size_t length; uint64_t identity; } *blocks;
+    struct { void *host; size_t length; uint64_t identity; int session; } *blocks;
     unsigned count, capacity, lost, unmapped;
     unsigned long long bytes;
     uint32_t lowest;
@@ -298,6 +303,7 @@ static void displace(Displaced *out, const GuestRuntimeRegion *region)
     size_t length = region->length;
     uint64_t identity = region->identity;
     unsigned flags = region->flags;
+    int session = region->session;
     if (!out->bytes || region->guest < out->lowest) out->lowest = region->guest;
     out->bytes += length;
     GuestRuntime_UnregisterData(old);
@@ -315,6 +321,7 @@ static void displace(Displaced *out, const GuestRuntimeRegion *region)
     }
     out->blocks[out->count].host = old;
     out->blocks[out->count].identity = identity;
+    out->blocks[out->count].session = session;
     out->blocks[out->count++].length = length;
 }
 int Memories_NativeMemoryApply(MemoriesNativeMemoryState *pending)
@@ -349,6 +356,7 @@ int Memories_NativeMemoryApply(MemoriesNativeMemoryState *pending)
             : GuestRuntime_RegisterAllocationAt((void *)pending->current[i], saved->length, saved->guest,
                                                 saved->identity);
         if (failed) { free(displaced.blocks); return -1; }
+        if (pending->session[i]) GuestRuntime_SessionBlock((void *)pending->current[i]);
         /* A mapping this process had not made: its maker asks again
          * (GuestRuntime_OfferMapping, issue #567). */
         if (pending->created[i] == MADE && (saved->flags & MEMORIES_REGION_MAPPING))
@@ -358,6 +366,7 @@ int Memories_NativeMemoryApply(MemoriesNativeMemoryState *pending)
     for (unsigned i = 0; i < displaced.count; ++i)
         if (GuestRuntime_RegisterMoved(displaced.blocks[i].host, displaced.blocks[i].length,
                                        displaced.blocks[i].identity)) ++displaced.lost;
+        else if (displaced.blocks[i].session) GuestRuntime_SessionBlock(displaced.blocks[i].host);
     free(displaced.blocks);
     GuestRuntime_StateLoaded();
     if (displaced.bytes)
@@ -419,14 +428,6 @@ void Memories_NativeMemoryRelocate(MemoriesNativeMemoryState *pending, void *dat
         if (word != relocated) memcpy(bytes + offset, &relocated, sizeof(relocated));
     }
 }
-size_t Memories_NativeMemoryUncarried(MemoriesNativeMemoryState *pending, uintptr_t old_image)
-{
-    size_t missing = 0;
-    for (unsigned i = 0; i < pending->count; ++i)
-        if (pending->payload[i])
-            missing += Memories_NativeSymbolsScan(pending->payload[i], pending->saved[i].length, old_image, 0, 1);
-    return missing;
-}
 /* The low memory region (low_memory.h): the mods' names and texts. */
 static int low_memory(const SavedRegion *saved)
 {
@@ -436,6 +437,19 @@ static int low_memory(const SavedRegion *saved)
     (void)saved;
     return 0;
 #endif
+}
+/* Whether region `i`'s saved bytes go into its live block: a block of the session's and the low memory region keep theirs. */
+static int restored(const MemoriesNativeMemoryState *pending, unsigned i)
+{
+    return pending->payload[i] && !pending->session[i] && !low_memory(&pending->saved[i]);
+}
+size_t Memories_NativeMemoryUncarried(MemoriesNativeMemoryState *pending, uintptr_t old_image)
+{
+    size_t missing = 0;
+    for (unsigned i = 0; i < pending->count; ++i)
+        if (restored(pending, i))
+            missing += Memories_NativeSymbolsScan(pending->payload[i], pending->saved[i].length, old_image, 0, 1);
+    return missing;
 }
 /* Copy only guest game globals and managed heap payloads. Subsystems keep
  * explicit serializers; OS objects in native globals are never copied. The low
@@ -448,7 +462,7 @@ void Memories_NativeMemoryRestorePayloads(MemoriesNativeMemoryState *pending,
                                          uintptr_t old_image, uintptr_t new_image, size_t old_size)
 {
     for (unsigned i = 0; i < pending->count; ++i) {
-        if (!pending->payload[i] || low_memory(&pending->saved[i])) continue;
+        if (!restored(pending, i)) continue;
         void *host = (void *)pending->current[i];
         memcpy(host, pending->payload[i], pending->saved[i].length);
         Memories_NativeMemoryRelocate(pending, host, pending->saved[i].length, old_image, new_image, old_size, 0);
@@ -458,7 +472,7 @@ void Memories_NativeMemoryRemapGuests(MemoriesNativeMemoryState *pending, uint32
 {
     if (!pending || !size) return;
     for (unsigned i = 0; i < pending->count; ++i) {
-        if (!pending->payload[i]) continue;
+        if (!restored(pending, i)) continue;
         for (size_t at = 0; at + sizeof(uint32_t) <= pending->saved[i].length; at += sizeof(uint32_t)) {
             uint32_t word;
             memcpy(&word, pending->payload[i] + at, sizeof(word));

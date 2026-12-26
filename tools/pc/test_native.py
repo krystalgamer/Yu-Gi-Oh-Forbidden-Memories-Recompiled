@@ -241,7 +241,7 @@ def main():
                 "src/pc/guest/state_io.c",
                 "src/pc/memory.c",
             ],
-            [],
+            ["-DMEMORIES_PC"],  # as the game: with its low memory region (low_memory.h)
             [None],
         ),
         (
