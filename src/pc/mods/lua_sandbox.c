@@ -5,6 +5,7 @@
  * the entries that are not are removed from each table afterwards. The Lua
  * sources are not edited for this (src/pc/third_party/lua stays upstream's). */
 #include "lua_sandbox.h"
+#include "lua_library.h"
 #include "lua_runtime.h"
 #include "pc/third_party/lua/lauxlib.h"
 #include "pc/third_party/lua/lualib.h"
@@ -57,18 +58,6 @@ static int safe_setmetatable(lua_State *L)
     return 1;
 }
 
-/* coroutine.create and coroutine.wrap. A new thread's hook counts from 0, so
- * each is charged what it may run before the hook first fires: many short
- * ones would otherwise cost nothing. */
-static int counted_coroutine(lua_State *L)
-{
-    MemoriesLua_Charge(L);
-    lua_pushvalue(L, lua_upvalueindex(1));
-    lua_insert(L, 1);
-    lua_call(L, lua_gettop(L) - 1, 1);
-    return 1;
-}
-
 /* table.name becomes `instead`, with what it was as its upvalue. */
 static void wrap_function(lua_State *L, const char *table, const char *name, lua_CFunction instead)
 {
@@ -99,8 +88,7 @@ void MemoriesLuaSandbox_Open(lua_State *L)
     /* coroutine is safe and useful; no host function ever yields, so a script
      * can only yield inside its own coroutine. */
     open_library(L, LUA_COLIBNAME, luaopen_coroutine);
-    wrap_function(L, LUA_COLIBNAME, "create", counted_coroutine);
-    wrap_function(L, LUA_COLIBNAME, "wrap", counted_coroutine);
+    MemoriesLuaLibrary_Open(L);
     if (luaL_dostring(L, load_wrapper) != LUA_OK) { /* no load at all rather than one that takes bytecode */
         lua_pop(L, 1);
         lua_pushnil(L);

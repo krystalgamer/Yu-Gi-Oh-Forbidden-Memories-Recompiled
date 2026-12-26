@@ -265,6 +265,9 @@ static void activate(int index, int on);
 /* A script mod's callbacks (lua_runtime.h, at the bottom of this file). */
 static void script_pictures_bury(void);
 static void lua_call_script(int i, const char *name);
+/* The mods are called from inside a frame that is being drawn, or a state that is being applied: none of the game's own can be
+ * drawn from there (yfm.game.call). */
+static int no_frame;
 static void lua_release_script(int i);
 static void lua_stop_script(int i);
 static void lua_start_script(int i);
@@ -1384,6 +1387,7 @@ static int overlay_pass(MenuCanvas *canvas, int scale, void (*text)(MenuCanvas *
                         int (*width)(const char *, int), int raster, const int *regions, int count,
                         OverlayList *list, const OverlayList *hashes)
 {
+    const int was = no_frame;
     uint64_t started;
     if (shut_down || !canvas || !canvas->pixels || !text || !width) return 0;
     overlay.whole = canvas;
@@ -1409,12 +1413,14 @@ static int overlay_pass(MenuCanvas *canvas, int scale, void (*text)(MenuCanvas *
     if (raster) stretch_age();
     script_pictures_bury();
     started = callback_start();
+    no_frame = 1;
     for (int i = 0; i < mod_count; i++) {
         overlay_unclip(); /* a mod's clip is its own */
         if (mods[i].active && mods[i].initialized && mods[i].hooks.overlay) mods[i].hooks.overlay();
         overlay_unclip();
         lua_call_script(i, "overlay");
     }
+    no_frame = was;
     callback_end(raster ? CALLBACK_OVERLAY : CALLBACK_LISTED, started);
     overlay.canvas = overlay.whole = NULL;
     overlay.list = NULL;
@@ -7115,6 +7121,7 @@ static void game_unhook(MemoriesLua *lua, int token) { Hooks_Remove(script_mod(l
 
 static void lua_ended(int i);
 static int game_allowed(MemoriesLua *lua) { return mods[script_mod(lua)].script_game; }
+static int game_no_frame(void) { return no_frame; }
 static void game_failed(MemoriesLua *lua) { lua_ended(script_mod(lua)); }
 
 static void lua_close_script(int i)
@@ -7221,7 +7228,7 @@ static void lua_start_script(int i)
         return;
     }
     {
-        static const LuaGameHost game = {Mods_Lookup, game_hook, game_unhook, game_allowed, game_failed};
+        static const LuaGameHost game = {Mods_Lookup, game_hook, game_unhook, game_allowed, game_failed, game_no_frame};
         LuaGame_SetHost(&game);
         starting_script = i;
     }
@@ -7239,12 +7246,47 @@ static void lua_start_script(int i)
     lua_call_script(i, "init");
 }
 
+int Mods_WorksUnderWay(void)
+{
+    int i, works = 0;
+    for (i = 0; i < mod_count; i++) if (mods[i].active && mods[i].lua) works += MemoriesLua_Works(mods[i].lua);
+    return works;
+}
+
+/* The scripts' long works (yfm.work), a part of each: a frame is not longer for there being more of them. */
+static void run_works(void)
+{
+    int i;
+    const int works = Mods_WorksUnderWay();
+    for (i = 0; works && i < mod_count; i++) {
+        MemoriesLua *const lua = mods[i].lua;
+        if (!mods[i].active || !lua || MemoriesLua_Work(lua, MEMORIES_LUA_WORK_SHARE / works)) continue;
+        if (mods[i].lua == lua) lua_ended(i); /* as in lua_call_script */
+    }
+}
+
+static void finish_works(void)
+{
+    for (long left = MEMORIES_LUA_FINISH_BUDGET; left > 0 && Mods_WorksUnderWay(); left -= MEMORIES_LUA_WORK_SHARE) run_works();
+}
+
+void Mods_StateLoaded(int finish)
+{
+    MemoriesModEvent event = {MEMORIES_EVENT_LOAD, MEMORIES_AFTER, 0, 0, 0, 0, 0};
+    no_frame = 1; /* the game is not back yet */
+    Mods_Dispatch(&event);
+    if (finish) finish_works();
+    no_frame = 0;
+}
+
 void Mods_DrawFrame(void)
 {
+    const int was = no_frame;
     int i;
     uint64_t started;
     picture_only_asked = 0;
     if (shut_down) return;
+    no_frame = 1;
     started = callback_start();
     if (Mods_ModelsReturned) Mods_ModelsReturned(-1); /* one left open in a game function's hook */
     for (i = 0; i < mod_count; i++) {
@@ -7255,6 +7297,8 @@ void Mods_DrawFrame(void)
         }
         lua_call_script(i, "frame");
     }
+    run_works();
+    no_frame = was;
     callback_end(CALLBACK_FRAME, started);
 }
 
@@ -7265,10 +7309,12 @@ void Mods_Reset(void)
     /* Another game: the next pass draws the window's canvas whole. A guard, for one whole pass a load: the list of what
      * drew the canvas stays true, as no load puts the blocks here back (SESSION_HEAP_UNITS, tools/pc/build_arm64.py). */
     drawn_valid = 0;
+    no_frame = 1; /* whatever it was: a load does not come back to where it was asked for */
     Mods_CallsForgotten();
     if (Mods_ModelsForget) Mods_ModelsForget();
     for (i = 0; i < mod_count; i++) {
         if (mods[i].active && mods[i].initialized && mods[i].hooks.reset) mods[i].hooks.reset();
+        if (mods[i].lua) MemoriesLua_EndWorks(mods[i].lua); /* reset() begins them again */
         /* The table of the state just loaded, before the script hears of it; as declared when the state has none. */
         if (mods[i].script_state) {
             unsigned char *kept = mods[i].script_state;
@@ -7279,6 +7325,7 @@ void Mods_Reset(void)
         }
         lua_call_script(i, "reset");
     }
+    no_frame = 0;
 }
 
 long Mods_EachFusion(const char *id, int (*each)(const JsonValue *, long, void *), void *context, char *error,

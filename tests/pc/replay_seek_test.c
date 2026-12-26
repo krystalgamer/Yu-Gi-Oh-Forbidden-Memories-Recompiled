@@ -673,8 +673,32 @@ static void the_files(void)
     remove_tree(root);
 }
 
+/* One that is due waits while a script's work is under way, for three intervals from its first point and not from an earlier
+ * one's: not from before another was taken or left out, a jump was loaded or a play was over. */
+static void the_works_hold(void)
+{
+    ReplaySeek_Configure("60", "64");
+    for (int way = 0; way < 4; way++) {
+        ReplayCheckpointInfo info = where(300);
+        const uint8_t *data;
+        size_t size;
+        assert(add(100, 1, 50000) == 0);
+        assert(!ReplaySeek_Held(160, 0) && ReplaySeek_Held(161, 2) && ReplaySeek_Held(300, 1));
+        assert(ReplaySeek_Held(340, 1) && !ReplaySeek_Held(341, 1) && !ReplaySeek_Held(342, 1)); /* until it is taken */
+        if (way == 0) assert(!ReplaySeek_Held(343, 0));
+        if (way == 1) assert(add(343, 2, 50000) == 0);
+        if (way == 2) ReplaySeek_LeftOut(&info, "a test");
+        if (way == 3) assert(!ReplaySeek_Image(0, &data, &size, NULL) && size >= 50000);
+        assert(ReplaySeek_Held(400, 1) && ReplaySeek_Held(579, 1) && !ReplaySeek_Held(580, 1));
+        ReplaySeek_Free();
+        assert(ReplaySeek_Held(700, 1)); /* another play */
+        assert(!ReplaySeek_Held(701, 0));
+    }
+}
+
 int main(void)
 {
+    the_works_hold();
     thinning_order();
     the_knobs();
     the_store();

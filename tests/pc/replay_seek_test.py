@@ -458,6 +458,125 @@ def seek_back_and_forward(work: Path, file: Path) -> dict:
         seeker.close()
 
 
+ANSWER = """
+-- An answer that comes 80 frames after it is asked for, every 300 frames, and is a pixel of the video memory from then on.
+yfm.state = {frame = 0}
+local answer = 0
+local area, pixel = yfm.game.buffer(8), yfm.game.buffer(4)
+yfm.game.copy(area, string.pack("<i2i2i2i2", 1022, 511, 1, 1))
+local function ask()
+    local round = yfm.state.frame // 300
+    yfm.work(function()
+        local n = 0
+        for i = 1, 500000 do n = (n * 31 + i) % 251 end
+        return 1000 + 10 * n + round
+    end, function(n) answer = n yfm.log("answer: %d at %d", n, yfm.state.frame) end)
+end
+function reset() answer = 0 yfm.log("answer: loaded at %d", yfm.state.frame) ask() end
+function frame()
+    yfm.state.frame = yfm.state.frame + 1
+    if yfm.state.frame % 300 == 0 then ask() end
+    yfm.game.copy(pixel, string.pack("<I4", answer))
+    yfm.game.call("LoadImage", area, pixel)
+end
+"""
+CHAIN = """
+-- One work after another, for ever: each counts a round, and the count is a pixel.
+yfm.state = {round = 0, frame = 0}
+local area, pixel = yfm.game.buffer(8), yfm.game.buffer(4)
+yfm.game.copy(area, string.pack("<i2i2i2i2", 1022, 511, 1, 1))
+local function begin()
+    yfm.work(function() for i = 1, 500000 do end end, function()
+        yfm.state.round = yfm.state.round + 1
+        yfm.log("chain: round %d at %d", yfm.state.round, yfm.state.frame)
+        begin()
+    end)
+end
+function reset() yfm.log("chain: loaded in round %d at %d", yfm.state.round, yfm.state.frame) begin() end
+function frame()
+    yfm.state.frame = yfm.state.frame + 1
+    yfm.game.copy(pixel, string.pack("<I4", yfm.state.round))
+    yfm.game.call("LoadImage", area, pixel)
+end
+begin()
+"""
+ENDLESS = "yfm.work(function() while true do end end) function reset() yfm.work(function() while true do end end) end"
+
+
+def a_scripts_answer_after_a_jump(work: Path) -> None:
+    """A script's long work (yfm.work) and jumps. No checkpoint is taken while one is under way, and after a jump's load the ones
+    that the script's reset() begins again are at their end before the first frame: the answer is there as it was, to the pixel.
+    One that never ends holds a checkpoint back for a while and not for ever, and leaves the jump its time."""
+    def recorded(tag: str, script: str, frames: int) -> Path:
+        user, file = work / f"{tag}-player", work / f"{tag}.yfmreplay"
+        folder = user / "mods/script-answer"
+        folder.mkdir(parents=True)
+        (folder / "mod.json").write_text(json.dumps({"id": "script-answer", "name": "Script answer", "version": "1.0", "enabled": False,
+                                                     "script": "main.lua", "script_game": True}), encoding="utf-8")
+        (folder / "main.lua").write_text(script, encoding="utf-8")
+        game = yfm_control.Game(EXE, out=work / tag, env={"MEMORIES_USER_DIR": str(user), "SDL_AUDIODRIVER": "dummy"},
+                                settings={**player.SHIPPED_OFF, "mod.script-answer": 1})
+        try:
+            game.wait_until(lambda g: g.info()["frame"] >= 900, 3000, what="frame 900")
+            player.start_recording(game, file)
+            game.step(frames)
+            game.command("record stop")
+            player.wait_for_pack(file)
+            game.quit()
+        finally:
+            game.close()
+        shutil.copytree(user / "mods", work / f"seek-{tag}-user/mods")
+        return file
+
+    env = {"MEMORIES_REPLAY_CHECKPOINT_EVERY": "60", "MEMORIES_TRACE": "state,mods"}
+    seeker = Seeker(work, "seek-answer", recorded("answer", ANSWER, 1200), env)
+    try:
+        seeker.to_frame(1000)
+        points = [frame for _, _, frame, _ in Play(seeker.log(), None).points]
+        asked = [int(at) for at in re.findall(r"answer: \d+ at (\d+)", seeker.log())]
+        assert len(points) >= 8 and len(asked) >= 4 and max(b - a for a, b in zip(points, points[1:])) >= 80, (points, asked)
+        for target in (points[-1] + 5, points[len(points) // 2] + 5, points[2] + 5):   # each answer there, and the next one in its frame
+            back = seeker.seek(target, compare=150)
+            assert back["load"] and not back["start"], back
+        start = seeker.seek(20, compare=150)   # from the start state, where the recording began its work too
+        assert start["start"], start
+        done = seeker.run_to_end()
+        assert done == "all as recorded", f"the end says {done}"
+        print(f"replay_seek_test: a script's answer after jumps: {'; '.join(describe(r) for r in seeker.seeks)}; "
+              f"{seeker.compared} frames compared by hash")
+    finally:
+        seeker.close()
+    seeker = Seeker(work, "seek-endless", recorded("endless", ENDLESS, 1000), env)
+    try:
+        seeker.to_frame(900)
+        points = [vblank for _, vblank, _, _ in Play(seeker.log(), None).points][1:]   # after the start state
+        gaps = [b - a for a, b in zip(points, points[1:])]
+        assert len(points) >= 3 and all(240 <= gap <= 250 for gap in gaps), points
+        back = seeker.seek(400, compare=30)
+        assert back["load"], back
+        print(f"replay_seek_test: a work that never ends: a checkpoint every {gaps[0]} VBlanks for 60, and a jump lands in {back['ms']:.0f} ms")
+    finally:
+        seeker.close()
+    # Works that begin the next one: a checkpoint has to be taken with one under way, and after a jump to it they are where they
+    # were but for the one that was cut, not hundreds of rounds on.
+    seeker = Seeker(work, "seek-chain", recorded("chain", CHAIN, 1000), env)
+    try:
+        seeker.to_frame(900)
+        before = len(seeker.log())
+        landed = seeker.game.seek(500)
+        seeker.game.step(120)
+        said = seeker.log_until(lambda text: "chain: loaded" in text and "chain: round" in text, before)
+        at, start = map(int, re.search(r"chain: loaded in round (\d+) at (\d+)", said).groups())
+        rounds = [(int(n), int(frame)) for n, frame in re.findall(r"chain: round (\d+) at (\d+)", said)]
+        assert LOADS.search(said) and at > 5, (landed, at)
+        times = [start, *(frame for _, frame in rounds)]
+        assert [n for n, _ in rounds] == list(range(at + 1, at + 1 + len(rounds))) and len(rounds) >= 3, (at, rounds)
+        assert all(20 <= b - a <= 22 for a, b in zip(times, times[1:])), (at, start, rounds)   # each its 500,000 instructions
+        print(f"replay_seek_test: works one after another: loaded in round {at} at {start}, then {rounds[:3]}")
+    finally:
+        seeker.close()
+
+
 def seek_while_paused(work: Path, file: Path) -> None:
     """A seek while the clock is paused (rate 0: the player's pause, here MEMORIES_CRASH_TEST=pause) lands paused. A client
     steps the game whatever the rate (pace() leaves a controlled game alone), so the log's landing line is what says it."""
@@ -990,6 +1109,7 @@ def main() -> int:
         if os.name == "nt":
             restart_before_the_first_checkpoint(work, boot, no_monitor=True)
         checkpoints_wait_out_the_movie(work)
+        a_scripts_answer_after_a_jump(work)
         # From here (F8), through a save at the shop.
         here = player.record_at_run_time(work)
         longest = gate(work, "from here", here, False)

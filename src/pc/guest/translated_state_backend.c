@@ -19,6 +19,7 @@
 #include "pc/debug/crash.h"
 #include "pc/debug/log.h"
 #include "pc/mods/mods.h"
+#include "pc/debug/recorder.h"
 #include "pc/platform/platform.h"
 #ifdef __APPLE__
 #include <mach-o/dyld.h>
@@ -286,10 +287,9 @@ static void apply(void)
     {
         /* A mod loads here what it had in the saved game (3D Monsters' models), and the loader polls the
          * clock: held, that takes no time of the game. */
-        MemoriesModEvent event = {MEMORIES_EVENT_LOAD, MEMORIES_AFTER, 0, 0, 0, 0, 0};
         PlatformClock clock;
         Platform_ClockHold(&clock);
-        Mods_Dispatch(&event);
+        Mods_StateLoaded(Recorder_JumpLoads());
         Platform_ClockRelease(&clock);
     }
     /* Complete the saved VSync boundary exactly as the fixed backend does;

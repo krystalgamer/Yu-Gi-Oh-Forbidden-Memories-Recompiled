@@ -66,6 +66,7 @@ typedef struct ReplayCheckpointInfo {
                          * with what Add itself took (the pages, the thinning) added to it */
     int start;          /* the start state of a play from here (ReplaySeek_AddStart): it resumes before the play's first
                          * point, whose frame is `frame` (0), not after it as a checkpoint taken at a point does */
+    int works;          /* the scripts' works that were under way then (yfm.work): above 0 only where it waited long enough */
 } ReplayCheckpointInfo;
 
 typedef struct ReplayCheckpoint {
@@ -99,6 +100,11 @@ size_t ReplaySeek_Budget(void);
  * its VBlanks, which the thinning and the seek's choice count on, and the ground in between has its checkpoints
  * already (a play that resumes from one reaches the same states again). */
 int ReplaySeek_Due(unsigned index);
+/* Whether one that is due at `index` waits, as `works` of the scripts' are under way (yfm.work): no state has them. For
+ * REPLAY_SEEK_HOLDS intervals from the first point it waited at, and no longer; anew after one is taken or left out, after a
+ * jump's load (ReplaySeek_Image) and in another play. */
+#define REPLAY_SEEK_HOLDS 3u
+int ReplaySeek_Held(unsigned index, int works);
 
 /* The start state of a play from here (its start.state, unpacked) as the first checkpoint: read whole into the store
  * (counted in the budget, never thinned: the first stays), with `info->start` set. Its record is what the recorder

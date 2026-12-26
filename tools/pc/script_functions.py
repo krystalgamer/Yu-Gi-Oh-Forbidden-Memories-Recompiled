@@ -2,6 +2,7 @@
 """src/pc/mods/script_functions.inc: what each of the game's functions takes and gives, for yfm.game (lua_game.c).
 
   script_functions.py DIR [--check]   DIR: the arm64 build's raw IR (tmp/pc/a64/raw), whose "define" lines have the exact types
+  script_functions.py --frames [--check]   script_frames.inc: those of them that draw frames, from the game's C (frames(), below)
 
 A signature is the result, then each argument: v nothing, p a pointer, l a C long, i 32 bits, h/H 16 bits signed/unsigned, b/B 8 bits.
 The IR does not say whether a narrow value is signed: the C's own definition does. A function with a type of another kind,
@@ -17,6 +18,7 @@ from build_config import NOT_HOST_UNITS
 
 ROOT = Path(__file__).resolve().parents[2]
 OUTPUT = ROOT / "src/pc/mods/script_functions.inc"
+FRAMES = ROOT / "src/pc/mods/script_frames.inc"
 DEFINE = re.compile(r'^define (?P<head>[^@]*?)(?P<result>void|i\d+|ptr|\S+) @"?(?P<name>[\w.]+)"?\((?P<arguments>.*)\)', re.M)
 WIDE = {"void": "v", "ptr": "p", "i32": "i"}
 NARROW = {"i16": "hH", "i8": "bB"}
@@ -81,11 +83,81 @@ def changed(raw: Path) -> list[str]:
                   if table.get(name, code) != code)
 
 
+def bodies() -> dict[str, str]:
+    """The body of each function of the game's C."""
+    found = {}
+    for path in sorted([*ROOT.glob("src/game/*.c"), *ROOT.glob("src/overlays/**/*.c")]):
+        if path.relative_to(ROOT).as_posix() in NOT_HOST_UNITS:
+            continue
+        text = re.sub(r'"(?:\\.|[^"\\\n])*"', '""', COMMENT.sub(" ", path.read_text(encoding="utf-8", errors="replace")))
+        text = re.sub(r"^[ \t]*#(?:[^\n]*\\\n)*[^\n]*", "", text, flags=re.M)
+        for match in re.finditer(r"^[A-Za-z_][\w \t*]*?\b([A-Za-z_]\w+)\s*\([^(){};]*\)\s*\{", text, re.M):
+            depth, at = 1, match.end()
+            while depth and at < len(text):
+                depth += (text[at] == "{") - (text[at] == "}")
+                at += 1
+            found.setdefault(match[1], text[match.end():at - 1])
+    return found
+
+
+def always(body: str) -> set[str]:
+    """What a body calls whatever happens: in no block but do { }, and in no condition's statement."""
+    kept, depth = "", 0
+    for piece in re.split(r"([{}])", re.sub(r"\bdo\s*\{", ";", body)):
+        if piece == "{":
+            kept += "" if depth else ";" if kept.rstrip().endswith(";") else "{}"
+            depth += 1
+        elif piece == "}":
+            depth = max(0, depth - 1)
+            kept += "" if depth else ";"
+        elif not depth:
+            kept += piece
+    return {name for one in kept.split(";") if not re.search(r"\b(if|else|for|while|switch|case)\b", one)
+            for name in re.findall(r"\b([A-Za-z_]\w+)\s*\(", one)}
+
+
+def frames() -> list[str]:
+    """The functions that always draw a frame of the game's (Graphics_BeginFrame) before they return, those that run a screen
+    (Main_Run..., Main_Loop) and the wait for a file. Not the hundred others that wait only while something is still being read
+    or in one of their cases: a script may call those where it is not so, Model_DrawSlot for one."""
+    def reach(calls: dict[str, set[str]]) -> set[str]:
+        found = {"Graphics_BeginFrame"}
+        while more := {name for name, called in calls.items() if called & found} - found:
+            found |= more
+        return found
+
+    text = bodies()
+    may = reach({name: set(re.findall(r"\b[A-Za-z_]\w+\b", body)) for name, body in text.items()})
+    found = reach({name: always(body) for name, body in text.items()})
+    found |= {name for name in may if name.startswith("Main_Run")} | {"Main_Loop", "File_WaitForTransfers"}
+    return sorted(found & set(re.findall(r'^\{"(\w+)"', OUTPUT.read_text(encoding="utf-8"), re.M)))
+
+
+def write_frames(check: bool) -> int:
+    names = frames()
+    if not {"Main_AdvanceFrame", "Main_AdvanceFrames", "Main_RunDuel", "Fade_Wait"} <= set(names) or "Model_DrawSlot" in names:
+        sys.exit(f"the game's C was not read as it should be: {names}")
+    text = ("/* Written by tools/pc/script_functions.py --frames from the game's C; do not edit. The functions that draw frames of the\n"
+            " * game's own: see that file. */\n" + "".join(f'"{name}",\n' for name in names))
+    if check:
+        if FRAMES.read_text(encoding="utf-8") != text:
+            sys.exit(f"{FRAMES.relative_to(ROOT)} is out of date: run tools/pc/script_functions.py --frames")
+        return 0
+    FRAMES.write_text(text, encoding="utf-8", newline="\n")
+    print(f"{len(names)} functions")
+    return 0
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("raw", type=Path)
+    parser.add_argument("raw", type=Path, nargs="?")
+    parser.add_argument("--frames", action="store_true")
     parser.add_argument("--check", action="store_true")
     options = parser.parse_args()
+    if options.frames:
+        return write_frames(options.check)
+    if not options.raw:
+        parser.error("the arm64 build's raw IR, or --frames")
     found = signatures(options.raw)
     if len(found) < 1000:
         sys.exit(f"{options.raw}: {len(found)} functions: not the arm64 build's raw IR")

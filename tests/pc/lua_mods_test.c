@@ -6,6 +6,10 @@
 #include "mods_test.c"
 #undef main
 #include "pc/platform/menu.h"
+#include <setjmp.h>
+#ifdef __SANITIZE_ADDRESS__
+#include <sanitizer/lsan_interface.h>
+#endif
 #include "pc/mods/lua_yfm.h"
 #include "pc/mods/lua_view.h"
 #include "pc/mods/lua_game.h"
@@ -717,10 +721,13 @@ static void script_files(void)
 }
 static char acts[400];
 static int act_damages; /* the act comes back as an event at once */
+static int act_loads; /* or a state is loaded from in there, which does not come back */
+static jmp_buf act_loaded;
 static int act_quits;   /* or the game quits in it */
 static void shut_hook(MemoriesModEvent *event) { (void)event; }
 static int view_act(const MemoriesLuaAct *act)
 {
+    if (act_loads) Mods_Reset(), longjmp(act_loaded, 1);
     if (act_damages) Mods_DamageLife(0, 8000, 1, 0);
     const size_t at = strlen(acts);
     if (act->what == MEMORIES_ACT_MAGIC && act->number != 337) return -1;
@@ -1489,6 +1496,151 @@ static void script_replay_data(void)
     Mods_SetEnabled(mod, 0);
 }
 
+static int wrote(const char *name)
+{
+    char path[1200];
+    snprintf(path, sizeof(path), "%s/mod-data/events/%s", root, name);
+    return !access(path, F_OK);
+}
+/* yfm.work in the game's frames: one share for the works of all scripts, over with a load, an error or the mod's end. */
+static void script_works(void)
+{
+    const int mod = find("events"), other = find("reach");
+    char text[600];
+    int alone, both;
+    /* At its end a "damage" is one less. Frames until then: by itself, and beside another script's work. */
+    static const char *const job = "yfm.work(function() local n = 0 for i = 1, 400000 do n = n + 1 end return n end,\n"
+                                   "  function(n) yfm.on('damage', function(e) e.amount = e.amount - n // 400000 end) end)";
+    Mods_SetEnabled(other, 0);
+    script(job);
+    for (alone = 0; Mods_DamageLife(1, 8000, 100, 0) == 7900; alone++) Mods_DrawFrame(), assert(alone < 1000);
+    well(mod);
+    script(job);
+    reach("n = 0 yfm.work(function() while true do n = n + 1 end end) function frame() yfm.share('n', n) end");
+    for (both = 0; Mods_DamageLife(1, 8000, 100, 0) == 7900; both++) Mods_DrawFrame(), assert(both < 1000);
+    assert(alone > 10 && both >= 2 * alone - 2 && both <= 2 * alone);
+    well(mod), well(other);
+    /* A load ends it before reset(), which begins it again: from then on it takes what it takes from the start. */
+    snprintf(text, sizeof(text), "function reset() %s end reset()", job);
+    Mods_SetEnabled(other, 0);
+    script(text);
+    for (int i = 0; i < alone - 1; i++) Mods_DrawFrame();
+    Mods_Reset();
+    for (int i = 0; i < alone - 1; i++) Mods_DrawFrame();
+    assert(Mods_DamageLife(1, 8000, 100, 0) == 7900);
+    Mods_DrawFrame();
+    assert(Mods_DamageLife(1, 8000, 100, 0) == 7901);
+    well(mod);
+    /* After a jump's load it is run to its end at once, with those its done begins; one that has none is left where it is. */
+    script("local n = 0 local function more() n = n + 1 yfm.input.take(n) if n < 3 then yfm.work(function() for i = 1, 200000 do end end, more) end end\n"
+           "function reset() n = 0 yfm.work(function() for i = 1, 200000 do coroutine.yield(i) if i == 5 then return end end end, more) end");
+    assert(!Mods_WorksUnderWay());
+    Mods_Reset();
+    assert(Mods_WorksUnderWay() == 1 && Mods_TakenPads(0) != 3);
+    Mods_StateLoaded(1);
+    assert(!Mods_WorksUnderWay() && Mods_TakenPads(0) == 3);
+    script("yfm.work(function() while true do end end)");
+    Mods_StateLoaded(1);
+    well(mod);
+    assert(Mods_WorksUnderWay() == 1);
+    /* A state that is made changes nothing of it: a play makes some that its recording did not. */
+    snprintf(text, sizeof(text), "yfm.state = {} %s", job);
+    script(text);
+    for (int i = 0; i < alone; i++) assert(Mods_DamageLife(1, 8000, 100, 0) == 7900 && save_state()), Mods_DrawFrame();
+    assert(Mods_DamageLife(1, 8000, 100, 0) == 7901);
+    well(mod);
+    /* An error ends the script and is said beside the mod. */
+    script("yfm.input.take(1) yfm.work(function() for i = 1, 100000 do end error('in work') end)");
+    for (int i = 0; i < 10; i++) Mods_DrawFrame();
+    assert(Mods_Failed(mod) && strstr(Mods_Status(mod), "work: ") && strstr(Mods_Status(mod), "in work") && !Mods_TakenPads(0));
+    script("yfm.work(error)");
+    Mods_DrawFrame(); /* at once */
+    assert(Mods_Failed(mod));
+    script("yfm.on('damage', function() while true do end end) yfm.work(function() yfm.act.heal(0, 1) end)");
+    act_damages = 1;
+    Mods_DrawFrame();
+    act_damages = 0;
+    assert(Mods_Failed(mod) && strstr(Mods_Status(mod), "damage: ") && strstr(Mods_Status(mod), "more than 200000 instructions"));
+    /* An error of a handler that its own call reaches ends it inside its work, which stops there. */
+    script("yfm.on('damage', function() error('inside') end)\n"
+           "yfm.work(function() yfm.act.heal(0, 1) while true do end end, function() yfm.save.write('went_on.txt', 'x') end)\n"
+           "yfm.save.write('began.txt', 'x')");
+    act_damages = 1;
+    Mods_DrawFrame();
+    act_damages = 0;
+    assert(Mods_Failed(mod) && strstr(Mods_Status(mod), "inside") && wrote("began.txt") && !wrote("went_on.txt"));
+    /* A handler that a work's call reaches has a callback's budget, and is not suspended with it. */
+    script("local seen = 0 yfm.on('damage', function() for i = 1, 100000 do end seen = seen + 1 end)\n"
+           "yfm.work(function() for i = 1, 4 do yfm.act.heal(0, 1) assert(seen == i, seen) end end, function() yfm.input.take(1) end)");
+    act_damages = 1;
+    for (int i = 0; i < 4; i++) Mods_DrawFrame();
+    act_damages = 0;
+    well(mod);
+    assert(Mods_TakenPads(0) == 1);
+    /* Its mod turned off with one under way, and on again. */
+    script("yfm.work(function() while true do end end) function stop() yfm.share('over', true) end");
+    Mods_DrawFrame();
+    Mods_SetEnabled(mod, 0);
+    Mods_DrawFrame();
+    /* Nothing is drawn from one. */
+    LuaGame_SetPackets(packets_begin, packets_end);
+    packets_place = 1;
+    reach("yfm.work(function() local ok, why = pcall(yfm.game.call, 'GsSortPoly', 1, 1, 0) assert(not ok and why:find('not in a work')) end)");
+    Mods_DrawFrame();
+    well(other);
+    LuaGame_SetPackets(NULL, NULL);
+    /* Nor a frame of the game's, where one is being drawn or a state applied: not in a done either, nor in a handler that is
+     * reached from there, another script's too. */
+    library_calls = 0;
+#define NO "local function no() local ok, why = pcall(yfm.game.call, 'Main_AdvanceFrame') assert(not ok and why:find('draws frames')) n = n + 1 end n = 0 yfm.on('reward', function(e) e.card = n end)\n"
+#define REFUSED sent(MEMORIES_EVENT_REWARD, 0, 0, 0, 0).a
+    reach(NO "local function both() no() yfm.work(no, no) end function reset() both() end function frame() no() end function overlay() no() end");
+    one_overlay();
+    assert(REFUSED == 1);
+    Mods_DrawFrame();
+    assert(REFUSED == 2);
+    Mods_Reset(); /* and what it begins, as after a jump and in the next frame */
+    assert(REFUSED == 3);
+    Mods_StateLoaded(1);
+    assert(REFUSED == 5);
+    Mods_Reset();
+    Mods_DrawFrame();
+    well(other);
+    assert(REFUSED == 9);
+    act_damages = 1;
+    reach(NO "yfm.on('damage', no)");
+    script("local function act() yfm.act.heal(0, 1) end function frame() act() yfm.work(act, act) end function overlay() act() end");
+    Mods_DrawFrame();
+    one_overlay();
+    act_damages = 0;
+    well(mod), well(other);
+    assert(REFUSED == 4 && !library_calls);
+    /* A load from inside a frame does not come back: then one can be drawn again. */
+    reach("yfm.on('damage', function() yfm.game.call('Main_AdvanceFrame') end)");
+    Mods_DamageLife(1, 8000, 1, 0);
+    well(other);
+    assert(library_calls == 16);
+    library_calls = 0;
+#ifdef __SANITIZE_ADDRESS__
+    __lsan_disable(); /* the call that is left so holds its script for good */
+#endif
+    script("function frame() yfm.act.heal(0, 1) end");
+    act_loads = act_damages = 1;
+    if (!setjmp(act_loaded)) {
+        Mods_DrawFrame();
+        assert(0);
+    }
+    act_loads = act_damages = 0;
+    Mods_DamageLife(1, 8000, 1, 0);
+    well(other);
+    assert(library_calls == 16);
+    Mods_SetEnabled(mod, 0);
+#ifdef __SANITIZE_ADDRESS__
+    __lsan_enable();
+#endif
+    Mods_SetEnabled(other, 0);
+}
+
 int main(void)
 {
     char settings[1024], line[1024];
@@ -1611,6 +1763,7 @@ int main(void)
     script_shares();
     script_copies();
     script_ended_inside();
+    script_works();
     script_quits();
     printf("lua mods: ok\n");
     return 0;

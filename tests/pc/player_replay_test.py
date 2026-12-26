@@ -116,6 +116,8 @@ Headless, on the virtual clock, with SDL's dummy sound:
      frame for frame; the ini edited after the mod read it is `changed`, said at the recording and at the start of the play;
      a mod that wrote its default file and read it back is not `changed`. A hostile ini (long lines, binary, huge numbers)
      read by the recording game and by the play changes nothing: both reach their ends, frame for frame.
+ 23. A script's long work (yfm.work) under way as a recording begins, from boot and from here: the answer comes in the
+     same frame of the play, a new process, though no state holds the work.
 
 What this does not cover. MEMORIES_PLAY is the environment's way into the
 same unpack, progress folder and playback that File > Play replay... reaches
@@ -1676,6 +1678,89 @@ def a_scripts_data_is_in_the_replay(work: Path) -> None:
     print("player_replay_test: a script plays with the file it was recorded with, from boot and from here")
 
 
+def a_scripts_work_is_in_step(work: Path) -> None:
+    """yfm.work: the answer of a script's long work comes in the frame it came in as recorded, though no state holds the
+    work. The script asks again and again; an answer takes 80 frames, and is a pixel of the video memory, which the frames' hashes hold. Recorded
+    from boot, and from here while a work is under way; each is played by a new process, whose own works are elsewhere when
+    the state is loaded."""
+    script = """
+local busy, began, f, red = false, 0, 0, 0
+local area = yfm.game.buffer(8) -- one pixel, in a corner that the game's own screens do not use
+yfm.game.copy(area, string.pack("<i2i2i2i2", 1022, 511, 1, 1))
+local pixel = yfm.game.buffer(4)
+local function begin()
+    busy, began, red = true, f, 0
+    yfm.log("work: begins")
+    yfm.work(function()
+        local n = 0
+        for i = 1, 500000 do n = (n * 31 + i) % 251 end
+        return n
+    end, function(n)
+        busy, red = false, 40 + n % 200
+        yfm.log("work: %d after %d frames", n, f - began)
+    end)
+end
+function reset()
+    yfm.log("work: loaded, busy %s for %d frames", tostring(busy), f - began)
+    begin()
+end
+function frame()
+    f = f + 1
+    if red > 0 and f - began > 170 then begin() end
+    yfm.game.copy(pixel, string.pack("<I4", red))
+    yfm.game.call("LoadImage", area, pixel)
+end
+begin()
+"""
+
+    def player(user: Path) -> None:
+        folder = user / "mods/script-work"
+        folder.mkdir(parents=True)
+        (folder / "mod.json").write_text(json.dumps({"id": "script-work", "name": "Script work", "version": "1.0", "enabled": False,
+                                                     "script": "main.lua", "script_game": True}), encoding="utf-8")
+        (folder / "main.lua").write_text(script, encoding="utf-8")
+
+    def said(log: Path) -> list[str]:
+        return re.findall(r"script-work: work: (.*)", log.read_text(encoding="utf-8", errors="replace"))
+
+    def plays(file: Path, tag: str, least: int) -> list[str]:
+        viewer, played, log = work / f"{tag}-viewer", work / f"{tag}-played.txt", work / f"{tag}-played.log"
+        player(viewer)
+        out = run_game(environment(viewer, settings_for(**{"mod.script-work": 0}), MEMORIES_PLAY=str(file), MEMORIES_RECORD=str(played),
+                                   MEMORIES_LOG=str(log), MEMORIES_TRACE="mods", MEMORIES_REPLAY_STRICT="1"), work / f"{tag}-play.log")
+        assert not differs(out) and "out of step" not in out, (differs(out), out_of_step_notice(out))
+        count = checked(file, played, f"{tag}: a script's long work")
+        assert count > least, count
+        return said(log)
+
+    trace = {"MEMORIES_TRACE": "mods", "MEMORIES_LOG": str(work / "work-boot.log")}
+    boot = record_from_boot_item(work, "work-boot", {**SHIPPED_OFF, "mod.script-work": 1}, prepare=player, env=trace)
+    told = [line for line in plays(boot, "work-boot", 1000) if "after" in line]
+    told = told[1:]   # the first was begun before there was a frame, one earlier
+    assert len(told) >= 3 and len(set(told)) == 1, told
+    here, user, log = work / "work-here.yfmreplay", work / "work-here-player", work / "work-here/game.log"
+    player(user)
+    game = yfm_control.Game(EXE, out=work / "work-here", env={"MEMORIES_USER_DIR": str(user), "SDL_AUDIODRIVER": "dummy",
+                                                              "MEMORIES_TRACE": "mods"},
+                            settings={**SHIPPED_OFF, "mod.script-work": 1})
+    try:
+        game.wait_until(lambda g: g.info()["frame"] >= 1000 and said(log)[-1:] == ["begins"], 3000, what="a work under way")
+        game.step(40)
+        start_recording(game, here)
+        game.step(600)
+        game.command("record stop")
+        wait_for_pack(here)
+        game.quit()
+    finally:
+        game.close()
+    recorded, played = said(log), plays(here, "work-here", 200)
+    recorded = recorded[next(i for i, line in enumerate(recorded) if line.startswith("loaded")):]
+    played = played[next(i for i, line in enumerate(played) if line.startswith("loaded")):]
+    assert recorded[0].startswith("loaded, busy true for ") and recorded[0] != played[0], (recorded[0], played[0])
+    assert recorded[1:5] == played[1:5] and recorded[4] == told[0], (recorded[:6], played[:6], told[0])
+    print(f"player_replay_test: a script's long work is in step, from boot and from here: {told[0]}, {recorded[0]} and {played[0]}")
+
+
 def mod_data_the_mod_keeps_out(work: Path, fixtures: Path) -> None:
     """`"replay_data": false` in a mod's manifest keeps its mod-data/ out of the replays made with it (a mod whose files are
     the player's own). A test-made copy of Yamyi Mods under another id (in a temp mods folder, never the build's) says so:
@@ -2313,6 +2398,7 @@ def main() -> int:
         a_file_from_before_the_mod_lines_plays(work, modded)
         data_file = mod_data_is_in_the_replay(work)
         a_scripts_data_is_in_the_replay(work)
+        a_scripts_work_is_in_step(work)
         mod_data_the_mod_keeps_out(work, fixtures)
         mod_data_over_the_cap(work)
         mod_data_stays_the_replays_after_a_stop(work, data_file)

@@ -798,6 +798,29 @@
  * from addresses: the first gives the order pairs() goes through text keys, the second how table.sort leaves equals. */
 #define luai_makeseed(L)	((void)(L), 0x59464DU)
 #define l_randomizePivot()	0U
+/* And its pieces of a text are as long on 32 bits as on 64: what is made for a longer one counts in a yfm.work. */
+#undef LUAL_BUFFERSIZE
+#define LUAL_BUFFERSIZE	1024
+/* What numbers made into text by Lua itself (`'card ' .. id`) would have cost in instructions, all told: a yfm.work counts it
+ * (lua_runtime.c). An integer without printf, which takes three times as long as the rest. */
+extern unsigned lua_texts_cost;
+#if defined(lobject_c)
+unsigned lua_texts_cost;
+#undef lua_number2str
+#define lua_number2str(s,sz,n)	(lua_texts_cost += 40, l_sprintf((s), sz, LUA_NUMBER_FMT, (LUAI_UACNUMBER)(n)))
+#undef lua_integer2str
+#define lua_integer2str(s,sz,n)	((void)(sz), lua_texts_cost += 6, memories_integer2str((s), (n)))
+static int memories_integer2str (char *s, LUA_INTEGER n) {
+  char digits[24];
+  int count = 0, length = 0;
+  unsigned LUA_INTEGER left = n < 0 ? 0u - (unsigned LUA_INTEGER)n : (unsigned LUA_INTEGER)n;
+  do { digits[count++] = (char)('0' + (int)(left % 10)); left /= 10; } while (left);
+  if (n < 0) s[length++] = '-';
+  while (count) s[length++] = digits[--count];
+  s[length] = '\0';
+  return length;
+}
+#endif
 
 
 

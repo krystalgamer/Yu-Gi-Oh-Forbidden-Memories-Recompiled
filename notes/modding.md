@@ -3767,7 +3767,7 @@ reaches the host only through `yfm`:
 
 | | |
 |---|---|
-| `yfm.version`, `yfm.api`, `yfm.id` | the Lua API's version (3, below), the game's C mod API, the mod's id |
+| `yfm.version`, `yfm.api`, `yfm.id` | the Lua API's version (4, below), the game's C mod API, the mod's id |
 | `yfm.log(fmt, ...)`, `yfm.log_enabled()` | a line in the log (`MEMORIES_LOG=mods`), as a C mod's `host->log`; the format is `string.format`'s |
 | `yfm.setting(key[, default])`, `yfm.set_setting(key, n)` | the mod's settings: what the player chose, else the `"default"` the `mod.json` declares for it (what the Mods window shows), else the script's own `default`, else 0. A C mod's `host->setting` passes over the declared one |
 | `yfm.save.read(name)`, `yfm.save.write(name, text)` | a file in the mod's own `mod-data/<id>/` folder, as `host->open_data` allows |
@@ -3776,7 +3776,8 @@ reaches the host only through `yfm`:
 | `yfm.draw.size()`, `.text(x, middle, text[, color[, scale]])`, `.text_width(text[, scale])`, `.fill(x, y, w, h[, color[, alpha]])` | the overlay, as `host->overlay_size` and friends (only inside `overlay()`) |
 | `yfm.on(event, fn[, priority])`, `yfm.after(event, fn[, priority])` | take part in the game's rules, below; each returns a function that takes the handler away |
 | `yfm.state` | a table the script keeps in save states, below |
-| `yfm.left()` | the instructions left to the callback or handler running now, to the thousand: a long job stops in time (a coroutine that yields) and goes on in the next frame |
+| `yfm.work(fn[, done])` | runs `fn` over the next frames, however long it takes, below |
+| `yfm.left()` | the instructions left to the callback or handler running now, to the thousand; in a work, to its share of this frame |
 | `yfm.cards`, `yfm.duel()` | the cards, and the duel as it is now, below |
 | `yfm.act` | what a script may do to the duel, below |
 | `yfm.duelists.count()`, `.get(id)`, `.find(name)`, `.drops(id, pool)`, `.deck(id)` | the duelists of this run, a mod's among them, below |
@@ -3802,9 +3803,9 @@ instructions (200,000; 20,000,000 for the script's top level), after which it
 is stopped: an endless loop ends the script with an error, it does not hang
 the game. The budget is one count for the whole call, shared by every
 coroutine (making one costs 1,000), and catching the error with `pcall` does
-not give another. A metatable with `__gc` is refused. What a
-C function does is not counted: `string.find` with a pattern that backtracks
-over a long text can still take long. An error ends the script: the reason is
+not give another. What takes more is for `yfm.work`, below. A metatable with `__gc` is refused. What a
+C function does is not counted (in a `yfm.work` it is, but for this one): `string.find` with a pattern that backtracks
+over a long text can take long. An error ends the script: the reason is
 beside the mod in the Mods window, and the rest of the mod and the game go
 on. A script gets 8 MiB of memory at most
 (`MEMORIES_LUA_MEMORY_MB` overrides it), kept inside the mods' memory budget.
@@ -3817,6 +3818,7 @@ A script that needs something of a later version asks for it, `if yfm.version >=
 |---|---|
 | 2 | `yfm.on`, `yfm.after`, `yfm.state`, `yfm.cards`, `yfm.duel`, `yfm.game`, `yfm.left` and the rest of this section |
 | 3 | `stop()`; what `yfm.on` and `yfm.after` return; the event `"effect"`; `yfm.menu_open`, `yfm.limit`, `yfm.share`, `yfm.shared`, `yfm.hud.hide`, `yfm.input.take`, `yfm.cards.notes`, `yfm.cards.tag`, `yfm.duelists.drops`, `yfm.duelists.deck`, `yfm.draw.image`, `yfm.draw.menu_height`, `yfm.sound.new`, `yfm.game.copy`; `yfm.game.call` of `LoadImage`, `StoreImage`, `DrawSync` and `GsSortPoly`; `yfm.setting` gives the declared default |
+| 4 | `yfm.work` |
 
 ### Changing the rules from a script
 
@@ -4065,11 +4067,85 @@ offsets are in `src/game`. The same script runs on every system. This is **exper
 - A script may replace 128 functions in all, together with the other scripts, and a hook has a callback's budget.
 
 `examples/mods/lua-hand-camera` is the Hand camera mod that comes with the game, in C, as a script. `examples/mods/lua-ai-hard-mode`
-is AI Hard Mode, 1,500 lines of C: it decides the same (`tests/pc/ai_hard_lua_test.c`), and shows how a long job is spread
-over frames, with a coroutine and `yfm.left()`. `examples/mods/lua-yamyi-mods` is the
+is AI Hard Mode, 1,500 lines of C: it decides the same (`tests/pc/ai_hard_lua_test.c`). It spreads its thought over frames by
+hand, with a coroutine and `yfm.left()`; `yfm.work` does that by itself. `examples/mods/lua-yamyi-mods` is the
 Yamyi Mods, 2,300 lines of C, in 700: it draws a box with the game's own font and primitives, puts pictures and palettes in
 its video memory, keeps a file that the player edits, and shows a table over the Library, the same pixels as the C mod's. It
 needs version 3 of the script API.
+
+### Long work
+
+What takes more than a callback's 200,000 instructions goes over several frames by itself:
+
+```lua
+local beats -- [card] = how many of the others its ATK is above
+
+local function count_beaten() -- a plain loop: 722 times 722 comparisons
+    local attack, found = {}, {}
+    for id = 1, yfm.cards.count() do
+        local card = yfm.cards.get(id)
+        attack[id] = card and card.attack or -1
+    end
+    for id = 1, #attack do
+        local n = 0
+        for other = 1, #attack do
+            if attack[id] > attack[other] then n = n + 1 end
+        end
+        found[id] = n
+    end
+    return found
+end
+
+function reset() -- after a save state, and as the script starts
+    beats = nil
+    yfm.work(count_beaten, function(found) beats = found end)
+end
+reset()
+```
+
+`yfm.work(fn, done)` returns at once. From the end of that frame on, `fn` runs a part in each, stopped between any two instructions and
+going on there in the next; at its end `done` is called with what it returned (`done` may be left out). An error in either ends
+the script. What `yfm.work` returns is a function that ends the work, from inside it too. A work also ends when its script does or its mod is
+turned off. `done` is not called in any of these. 16 can be under way in a script.
+
+- **How long it takes.** The works of all scripts have 25,000 instructions a frame together, in equal parts, also for one that waits; 1,500,000 a
+  second for one alone at 60 frames a second. A frame is one that the game draws: none pass in a movie. The parts are counted, never timed: the same work takes the same number of frames on every machine and
+  every time, which is what a replay needs. A `coroutine.yield()` in `fn` leaves the rest of the frame out.
+- **`fn` is cut anywhere, `done` never is.** The game goes on between two parts: the duel may be over in the next line. So read
+  what depends on the moment at the start, or before; keep what is half done in locals; and change things in `done`,
+  `yfm.state` too, which is an ordinary callback with 200,000 instructions of its own. `fn` can use the rest of `yfm`, and what
+  it changes there stands at once. It draws nothing: `yfm.draw` is for `overlay()`, and packets for `frame()`. Nor can it, or `done`, draw or wait for a frame of the
+  game's own (`Main_AdvanceFrame`, `Fade_Wait`..., `Main_Run`...: `src/pc/mods/script_frames.inc`): one is being drawn just then, as
+  in `frame()`, so that is an error. Others wait only while something is still being read, and then stop the game there. `yfm.work` in `overlay()` is an error.
+- **Save states.** A work is in none. When one is loaded every work ends, with no `done`, and then `reset()` is called: begin there
+  again what is still wanted, as above. A replay recorded from here begins the same way on both sides, so the answer comes in the
+  same frame of it, in another run of the game too. For that `reset()` must also forget an answer that the state does not have:
+  the game may be another one, where it came earlier or not at all. To go on without the wait, put the answer in
+  `yfm.state` (in `done`) and begin the work only where it is not there.
+- **Jumps inside a replay.** A jump back loads a checkpoint, which the recording did not do. No checkpoint is made while a work is
+  under way, and what `reset()` begins after such a load is run to its end before the first frame: an answer that was there is
+  there again. That is right for one that is the same whenever it is worked out, from the cards or a file. One that is asked for in `frame()` ("if there
+  is none, ask") and not in `reset()` comes late after a jump. One that depends on
+  the duel as it was when it was asked for belongs in `yfm.state`. Works that never leave a moment without one hold the
+  checkpoints back for a while only, and after a jump to one of those they just begin again. Where an answer still differs, that play is out of step from the jump to
+  its end; the recording is whole.
+- **What counts.** In a work an instruction is a step of Lua, as in a callback, and what takes long by itself counts for more, so that a frame
+  stays short: a new table 15, a new function 10, `string.format` 25, a number made into text 6 (40 with decimals), `string.find` one for each two
+  places it looks at, `table.insert` at the front one for each it moves, `table.move` and `table.concat` two for each element, a long text one for 64 bytes, and one for 16 of the bytes that `yfm` reads,
+  shares or makes pictures and sounds of. `table.sort` and `string.gsub` with a function run in Lua: 5,000 numbers are sorted in 36 frames.
+  On a slow phone (a Galaxy A22) a work makes a frame 2 to 4 ms longer. A table that grows past some 16,000 elements is the exception: now and then
+  one frame of up to 40 ms.
+- **What cannot be stopped.** `table.sort`, `string.gsub`, `pcall`, iterators, metamethods and the coroutines that `fn` makes itself are all cut
+  like the rest. Not so a function that `tostring` (`__tostring`), `load` or one of the game's calls reaches: there the work goes on past its part,
+  for up to 200,000 instructions more at a time, and the frames after it make up for that. A longer stay ends the script, with that reason.
+- **An answer wanted now** cannot wait for a work: `yfm.on` and `hook` are asked and answered in one call. Where the game itself asks
+  again later, begin the work at the first question, say "not yet" until `done` has come, then answer (the CPU's script does:
+  `AiScript_Run` may return 0). Otherwise have it ready: begin when what it depends on changes, and answer from the last one.
+
+Counted instructions are the same everywhere as long as what the script does is. Tables that forget (`__mode`), `pairs` over tables or
+functions as keys, and the text of a table's address are not: keep them out of a work. Nor is the place where memory runs out: do not catch that and go
+on. The order of `pairs` goes by what was put in and taken out before, so build a table that a work walks in the work, or in `reset()`, and do not take text keys out of it and put them back. A `<close>`
+variable of a work that is ended, or lost to a load, is not closed.
 
 ### What a script remembers in a save state
 
