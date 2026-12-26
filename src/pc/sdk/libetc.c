@@ -21,6 +21,7 @@
 #include "pc/platform/ai_trace.h"
 #include "pc/platform/title_jump.h"
 #include "pc/saves/deck_menu.h"
+#include "pc/saves/save_menu.h"
 #include "pc/render/soft_gpu.h"
 #include "pc/sdk/disc.h"
 #include "pc/sdk/display.h"
@@ -109,7 +110,7 @@ static void tick(uint64_t game_now, uint64_t real_now)
 
 static void run_vblank(void)
 {
-    uint16_t source[2], fixed[2];
+    uint16_t source[2], fixed[2], taken[2];
     int port, pad2 = Platform_PadConnected(1) || Control_PadConnected(1);
     /* Every source's bits, ORed: the keyboard, the controllers, the mouse,
      * MEMORIES_INPUT and a control client (control.h); the recorder notes
@@ -117,8 +118,12 @@ static void run_vblank(void)
     for (port = 0; port < 2; port++) {
         source[port] = (uint16_t)(Platform_Pad(port) | Control_Pad(port));
         fixed[port] = (uint16_t)(Platform_PadFixedBits(port) | Control_Pad(port));
+        /* What a script keeps for itself (yfm.input.take), but not from the save slot menu, which reads the game's pad: the
+         * player could not leave it. */
+        taken[port] = (uint16_t)(SaveMenu_Active() ? 0 : Mods_TakenPads(port));
     }
     Recorder_Pads(source, fixed, &pad2);
+    Recorder_PadsTaken(taken);
     for (port = 0; port < 2 && pads_started; port++) {
         if (pad_buffer[port]) {
             /* Released while the deck slot screen reads the pad (deck_menu.h). */
@@ -126,6 +131,7 @@ static void run_vblank(void)
             MemoriesModEvent input = {MEMORIES_EVENT_INPUT, MEMORIES_BEFORE, port, (int)bits, 0, (int)bits, 0};
             Mods_Dispatch(&input);
             bits = (unsigned)(input.handled ? input.result : input.b) & 0xffffu;
+            bits &= ~(unsigned)taken[port];
             /* View > Japanese buttons: Cross and Circle exchange here, the one
              * place every pad the game reads passes (button_layout.h). The
              * mods' before-hooks see the controller's own bits, as host->pad

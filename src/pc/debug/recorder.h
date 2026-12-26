@@ -96,6 +96,9 @@ void Recorder_Init(void);
  * and the Japanese-buttons-exempt part of them, by pad, and whether pad 2
  * is connected. Playing, they are replaced by the file's. Signal-safe. */
 void Recorder_Pads(uint16_t bits[2], uint16_t fixed[2], int *pad2_connected);
+/* Right after it, the same of the buttons that scripts keep from the game (yfm.input.take), by pad: recorded, or replaced by
+ * the file's, as a script may have gone by what no recording holds, the keyboard or an open menu. */
+void Recorder_PadsTaken(uint16_t taken[2]);
 /* A mod's host->pad: while playing, the bits the last VBlank was given
  * (what the live pad read between two VBlanks when recorded); else `live`. */
 uint16_t Recorder_HostPad(int port, uint16_t live);

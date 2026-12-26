@@ -2,13 +2,16 @@
 #include "pc/mods/lua_view.h"
 #include "pc/mods/lua_game.h"
 #include "cards.h"
+#include "disc_pools.h"
 #include "fields.h"
 #include "monster_effects_duel.h"
+#include "tables.h"
 #include "pc/free_duel/duelists.h"
 #include "game/card_constants.h"
 #include "game/duel_card.h"
 #include "game/duel_card_layout.h"
 #include "game/duel_scene.h"
+#include "pc/sdk/display.h"
 #include <stdio.h>
 #include <string.h>
 
@@ -92,6 +95,20 @@ static int read_duelist(int id, MemoriesLuaDuelist *out)
     return 1;
 }
 
+/* Played on the other side's turn, a card's effect has the turn lent to it (monster_effects_duel.c). */
+static int side(void) { return gDuel_bActiveSide & 1; }
+
+/* As Duel_SelectCardDrop and Duel_ShuffleDeck draw: the disc's row of the duelist's base, or this duelist's as the mods'
+ * tables have it. */
+static const unsigned short *read_pool(int id, int pool, int *count)
+{
+    const unsigned short *row, *edited;
+    if (id < 1 || !Duelists_Valid(id) || !(row = DiscPools_Row(Duelists_BaseId(id), DISC_POOL_DECK + pool))) return NULL;
+    edited = Tables_PoolFor(id, TABLES_POOL_DECK + pool, row);
+    *count = edited ? gCard_nCount : CARD_COUNT;
+    return edited ? edited + 1 : row; /* by card number, by it less one */
+}
+
 /* Through the monster effects' queue: made when the field has settled, with the game's own show of it. */
 static int do_act(const MemoriesLuaAct *act)
 {
@@ -118,7 +135,9 @@ static int script_ready(void) { return !Memories_InTick(); }
 
 void MemoriesLuaView_Install(void)
 {
-    static const MemoriesLuaView view = {card_count, read_card, Cards_Named, read_duel, duelist_count, read_duelist, Duelists_Named, do_act};
+    static const MemoriesLuaView view = {card_count, read_card, Cards_Named, read_duel, duelist_count, read_duelist, Duelists_Named, do_act,
+                                         side, read_pool};
     MemoriesLuaView_Set(&view);
     LuaGame_SetReady(script_ready);
+    LuaGame_SetPackets(Memories_ScriptPacketsBegin, Memories_ScriptPacketsEnd);
 }

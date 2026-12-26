@@ -3767,30 +3767,37 @@ reaches the host only through `yfm`:
 
 | | |
 |---|---|
-| `yfm.version`, `yfm.api`, `yfm.id` | the Lua API's version (2), the game's C mod API, the mod's id |
+| `yfm.version`, `yfm.api`, `yfm.id` | the Lua API's version (3, below), the game's C mod API, the mod's id |
 | `yfm.log(fmt, ...)`, `yfm.log_enabled()` | a line in the log (`MEMORIES_LOG=mods`), as a C mod's `host->log`; the format is `string.format`'s |
-| `yfm.setting(key[, default])`, `yfm.set_setting(key, n)` | the mod's settings, as `host->setting` |
+| `yfm.setting(key[, default])`, `yfm.set_setting(key, n)` | the mod's settings: what the player chose, else the `"default"` the `mod.json` declares for it (what the Mods window shows), else the script's own `default`, else 0. A C mod's `host->setting` passes over the declared one |
 | `yfm.save.read(name)`, `yfm.save.write(name, text)` | a file in the mod's own `mod-data/<id>/` folder, as `host->open_data` allows |
-| `yfm.input.pad([port])` | the buttons held, `host->pad` |
+| `yfm.input.pad([port])`, `.take(buttons[, port])` | the buttons held, `host->pad`; and buttons kept from the game, below |
 | `yfm.input.pointer()`, `.mouse()`, `.wheel()`, `.key()` | the mouse and the keyboard, below |
 | `yfm.draw.size()`, `.text(x, middle, text[, color[, scale]])`, `.text_width(text[, scale])`, `.fill(x, y, w, h[, color[, alpha]])` | the overlay, as `host->overlay_size` and friends (only inside `overlay()`) |
-| `yfm.on(event, fn[, priority])`, `yfm.after(event, fn[, priority])` | take part in the game's rules, below |
+| `yfm.on(event, fn[, priority])`, `yfm.after(event, fn[, priority])` | take part in the game's rules, below; each returns a function that takes the handler away |
 | `yfm.state` | a table the script keeps in save states, below |
 | `yfm.left()` | the instructions left to the callback or handler running now, to the thousand: a long job stops in time (a coroutine that yields) and goes on in the next frame |
 | `yfm.cards`, `yfm.duel()` | the cards, and the duel as it is now, below |
 | `yfm.act` | what a script may do to the duel, below |
-| `yfm.duelists.count()`, `.get(id)`, `.find(name)` | the duelists of this run, a mod's among them, below |
+| `yfm.duelists.count()`, `.get(id)`, `.find(name)`, `.drops(id, pool)`, `.deck(id)` | the duelists of this run, a mod's among them, below |
+| `yfm.limit(name)` | a number the game counts with this run, after every mod's `limits`, by the names `host->limit` takes: `yfm.limit("attack")` is 9999 without a mod. Another name is an error |
+| `yfm.menu_open()` | which menu of the port's is up: `"bar"` (the menu bar's), `"window"` (the Mods, Controls or editor window), `"notice"`, `"save"` (the save slots) or `"decks"` (the deck slots); of several, the one the player is in; `false` for none. For what a script shows, not for the rules: a replay has other menus open |
+| `yfm.hud.hide(...)` | parts of the port's HUD not shown from now on: `"fusion_helper"`, `"rank"`, `"free_duel_progress"`. `hide()` shows them all again, and so does the script's end |
+| `yfm.share(name, value)`, `yfm.shared("mod-id:name")` | values between scripts, below |
 | `yfm.files.read(name)` | the whole of a file in the mod's folder, as text; `nil` without one. Nothing can be written there: `yfm.save` is for that |
 | `yfm.disc.read(path, offset, size)` | bytes of a file on the player's disc (`"DATA/MODEL.MRG"`), up to 1 MiB at a time and fewer at its end; `nil` past it or with no such file. `string.unpack` takes them apart |
 | `yfm.game` | the game's own functions and variables, for a mod that asks for them, below |
 | `yfm.random([low[, high]])` | the mods' random sequence, the one C mods get and a save state carries |
 
-The functions `init()`, `frame()`, `overlay()` and `reset()` are called if the
+The functions `init()`, `frame()`, `overlay()`, `reset()` and `stop()` are called if the
 script defines them, where a C mod's callbacks are: `init` when the mod is
 applied, `frame` once a frame, `overlay` when the overlay is drawn (maybe more
-than once a frame: count in `frame`, only draw there), and
+than once a frame: count in `frame`, only draw there),
 `reset` after a save state loads (the script's own values are not in the
-state but for `yfm.state`, below: rebuild what depends on the game there). Each has a budget of
+state but for `yfm.state`, below: rebuild what depends on the game there), and
+`stop` once, as the mod is turned off or the player quits the game, with all of `yfm` still there: the
+place to write a file, or to put back what `yfm.game` changed. It is not called after an error ended the
+script, nor when the game crashes. What the script took from `yfm` needs no `stop`: it goes back by itself. Each of these functions has a budget of
 instructions (200,000; 20,000,000 for the script's top level), after which it
 is stopped: an endless loop ends the script with an error, it does not hang
 the game. The budget is one count for the whole call, shared by every
@@ -3803,6 +3810,13 @@ on. A script gets 8 MiB of memory at most
 (`MEMORIES_LUA_MEMORY_MB` overrides it), kept inside the mods' memory budget.
 
 `examples/mods/lua-hello` is the smallest one: a line of text, a frame count.
+
+A script that needs something of a later version asks for it, `if yfm.version >= 3 then`:
+
+| `yfm.version` | what came with it |
+|---|---|
+| 2 | `yfm.on`, `yfm.after`, `yfm.state`, `yfm.cards`, `yfm.duel`, `yfm.game`, `yfm.left` and the rest of this section |
+| 3 | `stop()`; what `yfm.on` and `yfm.after` return; the event `"effect"`; `yfm.menu_open`, `yfm.limit`, `yfm.share`, `yfm.shared`, `yfm.hud.hide`, `yfm.input.take`, `yfm.cards.notes`, `yfm.cards.tag`, `yfm.duelists.drops`, `yfm.duelists.deck`, `yfm.draw.image`, `yfm.draw.menu_height`, `yfm.sound.new`, `yfm.game.copy`; `yfm.game.call` of `LoadImage`, `StoreImage`, `DrawSync` and `GsSortPoly`; `yfm.setting` gives the declared default |
 
 ### Changing the rules from a script
 
@@ -3828,6 +3842,7 @@ end)
 | `"drop"` | `pool` *: 1 (S/A-POW), 2 (B/C/D) or 3 (S/A-TEC), once for each card a won duel gives | a card's number, to give that one | `card` |
 | `"turn"` | `side`, whose turn begins; the first turn too | nothing | |
 | `"menu"` | `item`: the name of the title's item that was chosen, `nil` for one without, `menu` (0 the first, 1 the second), `value`, the item's own | `false`: its action is not done; or a choice's number, for the title to leave with | |
+| `"effect"` | `card`: the magic card whose effect begins, `side`, whose it is | `false`: it does nothing, and is used up | |
 | `"scene"` | `choice` *: where the title is left for, `from` | nothing: the title is gone by then, so to stay in it answer `"menu"` | |
 | `"option"` | `key`, `value`: a setting of this mod's that the player changed | only with `yfm.after` | |
 | `"saved"`, `"loaded"` | `slot`, `token`: a number of that save's own, for files kept beside it | only with `yfm.after` | |
@@ -3837,6 +3852,19 @@ given) first, and the first that returns an outcome has the last word. `"fusion"
 the CPU looks for one: answer in `yfm.on`, count in `yfm.after`. `e` is the same table at the next call: copy out of it
 what is to be kept. A handler has a callback's budget; one that fails ends the script, and what it was asked about goes on
 as if it had not been.
+
+`"effect"` comes once for each card's effect, as it begins; `yfm.after` too, and not for one that was left out. The effects
+that a monster's `magic`, `destroy` and `change_field` and those of `yfm.act` play are cards' effects as well: `card` is the disc's card that does it.
+
+`yfm.on` and `yfm.after` return a function that takes that handler away, from inside it too:
+
+```lua
+local off
+off = yfm.on("damage", function(e) -- the first damage of all is none
+    e.amount = 0
+    off()
+end)
+```
 
 `examples/mods/lua-rules` is `gameplay-rules`, the C example beside it, as a script. `examples/mods/lua-reward-pool` is the
 Reward Pool Selector mod that comes with the game, 35 lines of C, in four of Lua.
@@ -3857,10 +3885,14 @@ end)
 | `yfm.input.mouse()` | how far it moved since the last call, right and down, in the window's pixels, and the buttons |
 | `yfm.input.capture(mode)` | 1 holds the mouse in the window and takes Escape, 2 takes Escape alone, 0 gives them back; an Escape is 256 in the buttons of `mouse()`, once |
 | `yfm.input.wheel(true)`, `yfm.input.wheel()` | takes the wheel (`false` gives it back); the notches since the last call, up positive |
+| `yfm.input.take(buttons[, port])` | these buttons of the pad (the bits of `yfm.input.pad()`; pad 0 without `port`) do not reach the game from the next frame on, while `yfm.input.pad()` still has them; `take(0)` gives them back. A button that is still held then is a press to the game: wait until it is let go. Not in `overlay()` |
 | `yfm.input.typing(true)`, `yfm.input.key()` | takes the keyboard (`false` gives it back); the next key typed: a character, `"backspace"`, `"enter"`, `"escape"`, or `nil` |
 
-One mod at a time has the mouse, the wheel or the keyboard. What a script took goes back to the player when it ends, with
-an error too, or its mod is turned off.
+One mod at a time has the mouse, the wheel or the keyboard; the buttons that several scripts take are all taken. What a
+script took goes back to the player when it ends, with an error too, or its mod is turned off. The save slot menu gets every
+button all the same, or the player could not leave it. The buttons taken go with a save state and with a replay, so the game
+gets the same ones when it is played again, whatever the script went by. They are taken last: a button that a C mod
+presses for the player is kept from the game too.
 
 ### Pictures and sounds of the mod's own
 
@@ -3880,16 +3912,26 @@ end)
 | call | what it does |
 |---|---|
 | `yfm.draw.load(file)` | a PNG of the mod's folder: the picture, its width and its height |
+| `yfm.draw.image(w, h, pixels)` | a picture made by the script, as `load` gives one: `pixels` is a text of `w * h * 4` bytes, R, G, B and A of each pixel, row by row from the top (`string.char`, `string.pack`) |
+| `yfm.draw.image(w, h, pixels, picture)` | new pixels for one the script has, of the same size; in `frame()` or an event, not in `overlay()` |
 | `yfm.draw.picture(picture, x, y[, w, h[, alpha]])` | draws it, in `overlay()` only: at its own size, or stretched to `w` x `h`; `alpha` 0 to 255 |
 | `yfm.draw.clip(x, y, w, h)` | what is drawn next stays inside; `clip()` ends it |
 | `yfm.draw.text_px(x, middle, text, px[, color[, alpha]])`, `.text_width_px(text, px)` | text at any size, in the window's pixels (4 to 512), `alpha` 0 to 255; and how wide it is |
+| `yfm.draw.menu_height()` | how much of the window's top the port's menu bar covers, in the window's pixels, on a phone too; 0 while there is none, and outside `overlay()`. What is drawn from there down is not under it |
 | `yfm.draw.area()` | where the game's picture is in the window: `x`, `y`, `w`, `h`, and how many of the game's pixels it is across (320, or 426 widened), to put something over a point of it |
 | `yfm.sound.load(file)` | a WAV or Ogg Vorbis file of the mod's folder: the sound |
+| `yfm.sound.new(rate, channels, samples)` | a sound made by the script, as `load` gives one: `rate` samples a second (1,000 to 192,000), 1 or 2 `channels`, `samples` a text of signed 16-bit numbers, the low byte first (`string.pack("<i2", n)`), left and right by turns with 2 |
 | `yfm.sound.play(sound[, volume[, pan]])` | plays it once, `volume` 0 to 255 and `pan` -128 (left) to 128 (right): whether it does. One still playing starts again |
 | `yfm.draw.free(picture)`, `yfm.sound.free(sound)` | lets go of one that is not needed any more |
 
-A `load` that cannot gives `nil` and why. Load at the top of the script, not in `overlay()` or `frame()`: the file is read there and then.
-All scripts together have 256 pictures and 256 sounds, and a script's go with it when it ends or its mod is turned off.
+A `load`, `image` or `new` that finds no file or no room gives `nil` and why; wrong arguments are an error. Load at the top of the script, not in `overlay()` or `frame()`: the file is read there and then.
+All scripts together have 256 pictures and 256 sounds, of 128 MiB in all, four bytes a pixel and 176 KB a second of sound, and
+a script's go with it when it ends or its mod is turned off.
+
+What a script makes itself has to fit its 8 MiB while it is text: a picture of 640 x 640 or half a minute of sound at 22,050
+does, put together from rows with `table.concat` (which holds the rows and the whole at once), and 960 x 960 in one piece. The
+finished picture or sound is outside the 8 MiB. Its bytes count as instructions, one for 16: a callback can give
+new pixels to 512 x 512 three times, so make big ones at the top of the script.
 
 ### Reading the cards and the duel
 
@@ -3912,6 +3954,11 @@ end
 
 - `yfm.duelists.get(id)` is a duelist: `id`, `name`, `base` (the disc's one it is made from, itself for one of those), and `wins`
   and `losses` against them in the save being played. `nil` when there is none.
+- `yfm.duelists.drops(id, pool)` is what a win against them can give, from pool 1 (S/A-POW), 2 (B/C/D) or 3 (S/A-TEC), and
+  `yfm.duelists.deck(id)` what their deck is dealt from: a table with the weight of each card in it, by its number, of 2,048 in all, with
+  every mod's `drops` and `decks`. `yfm.duelists.drops(1, 2)[9]` of 40 is a chance of 40 in 2,048, `nil` is none. What comes after the draw is not in it: a card's
+  variants, the event `"drop"`. Nor is a deck that a mod or a tower's floor fixes card by card: that one is dealt as it is
+  written, and not from the pool.
 - `yfm.duel()` is `nil` when no duel is on, else `turn` (the side whose turn it is), `opponent` (the duelist's number, `nil` against
   a second player), `field` (the field's number, 0 for none)
   and `sides`: `sides[0]` the player and `sides[1]` the opponent, as in the events. A side has `life`, `deck` (the cards
@@ -3922,6 +3969,9 @@ end
   `"ritual"` or `"equip"`), and for a monster `attack`, `defense`, `level`, `type`, `attribute` (the numbers `mod.json` uses) and
   `stars`, one or two Guardian Stars. `nil` when there is no such card. `yfm.cards.count()` is the last number there is,
   and `yfm.cards.find(name)` the number that a name means in `mod.json`, or `nil`.
+- `yfm.cards.notes(id)` is the text of a card's `notes` ([Notes on a card](more-cards.md#notes-on-a-card)), `nil` without any, and `yfm.cards.tag(id, key)` what a tag
+  in them says: `"300"` for `<burn: 300>` and the key `"burn"`, `""` for a `<burn>` alone, `nil` without the tag. So a card pack can say what
+  its cards do and a script do it.
 
 These are copies: a change to them changes nothing in the game. They hold everything, the opponent's hand and the face-down
 cards too, as for a C mod: a script that shows them to the player looks at `face_down` first. The cards are built after the
@@ -3953,6 +4003,23 @@ field has settled, after the monsters' own effects, then is done and shown by th
 duel, no monster there, or 16 waiting already. A monster that is gone by then is passed over. What waits is in a save
 state. A wrong argument ends the script, as everywhere.
 
+### Sharing values between scripts
+
+```lua
+-- in the script of "my-rules"
+yfm.share("burn", { amount = 300, cards = { 9, 17 } })
+
+-- in another mod's, in frame() or an event
+local burn = yfm.shared("my-rules:burn")
+if burn then yfm.log("burns %d", burn.amount) end
+```
+
+`yfm.share(name, value)` lends a value under a name (letters, digits, `_` and `-`, up to 63): a number, a text, `true`, `false`, or a table of those, up to 64 KiB
+and 16 deep; no functions. `yfm.shared` gives a copy, or `nil` when there is none: a later change to the table is
+not seen until it is shared again. `yfm.share(name, nil)` takes it back, and all that a script shared goes when it ends or
+its mod is turned off. A script has 64 names. Ask each time and not at the top of the script, where the other mod's may not have
+run yet. Shared values are in no save state: share again in `reset()` what depends on the game.
+
 ### Reaching into the game
 
 What the events and tables above do not cover, a script can take from the game itself, by the names of the decompilation, as
@@ -3977,10 +4044,11 @@ end)
 | `call(name, ...)` | calls the function: the result, or `nil` when it has none |
 | `read(at, type[, offset])`, `write(at, type, offset, value)` | a number at a variable's name, or at a pointer that a call or a read gave, `offset` bytes further. `type`: `"s8"`, `"u8"`, `"s16"`, `"u16"`, `"s32"`, `"u32"`, `"pointer"`, `"function"` (as the game's structures keep them), `"written"` (a pointer that a function wrote through a parameter) |
 | `buffer(bytes)` | memory of the script's own, zeros, for a function that writes through a pointer: its address. 64 KiB for all scripts, given back when the script ends; no save state has it |
+| `copy(address, text[, offset])` | the text's bytes into one of the script's own buffers: an address in it, `offset` bytes further. All of them or, where they do not fit, none and an error |
 | `address(name)` | where it is, to compare with a pointer |
 
 The functions are those of `src/pc/mods/script_functions.inc`, about 1,300, with what each takes, and a few of the port's that
-read cards, monster effects and tables; the names, structures and
+read cards, monster effects and tables, or draw (`LoadImage`, `StoreImage`, `DrawSync`, `GsSortPoly`: to call, not to replace); the names, structures and
 offsets are in `src/game`. The same script runs on every system. This is **experimental**, and it is less than a promise:
 
 - A wrong pointer or value can stop the game, as in a native mod. An error in the script itself ends the script with its
@@ -3988,6 +4056,12 @@ offsets are in `src/game`. The same script runs on every system. This is **exper
 - A function keeps its old name when the decompilation renames it, but what it does, its arguments and the structures are the
   game's and may change. The events have no such risk: use one where there is one.
 - A function that the game calls from its VBlank stays the original there, and so does one called from inside its own hook.
+- `call` gives `GsSortPoly` and the three `Graphics_Submit...Packet` a place of their own for what they make (the mods' packet
+  area, 8 MiB a frame for all mods), so a script does not fill the 140,000 bytes the game has for its frame. With no room left
+  it gives `nil` and why. The functions that draw whole things, `Model_DrawSlot`, `Duel_RenderFieldCard3D` and the
+  `DisplayObject_Render...`, do write there, and nobody looks at the end: a few more cards are fine, a hundred stop the game.
+- Those four, `LoadImage`, `StoreImage` and `DrawSync` are an error in `overlay()`, which may run twice for a frame, or not at
+  all while a replay plays. `LoadImage` and `StoreImage` are held to the size of the `buffer` they are given.
 - A script may replace 128 functions in all, together with the other scripts, and a hook has a callback's budget.
 
 `examples/mods/lua-hand-camera` is the Hand camera mod that comes with the game, in C, as a script. `examples/mods/lua-ai-hard-mode`

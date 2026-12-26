@@ -2503,6 +2503,7 @@ static void forget_pools(void)
     int pool;
     for (pool = 0; pool < TABLES_POOL_COUNT; pool++) caches[pool].count = -1;
 }
+void Tables_ForgetPools(void) { forget_pools(); }
 
 void Tables_AddFrom(const char *mod, const char *directory, const JsonValue *manifest)
 {

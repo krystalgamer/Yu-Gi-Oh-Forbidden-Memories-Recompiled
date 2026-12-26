@@ -156,6 +156,7 @@ static Any const thunks[ARGUMENTS + 1][SLOTS] = {
 
 static void allowed(lua_State *L)
 {
+    if (!MemoriesLua_State(*(MemoriesLua **)lua_getextraspace(L))) luaL_error(L, "the script has ended"); /* inside its own call */
     if (!game_host || !game_host->allowed(*(MemoriesLua **)lua_getextraspace(L)))
         luaL_error(L, "yfm.game reaches into the game itself: the mod.json has to say \"script_game\": true");
 }
@@ -181,10 +182,43 @@ static const char *function_types(lua_State *L, int index)
     return types;
 }
 
+/* What draws. A packet's place is found around the call (script_packets.c): the functions themselves look at no end. */
+static const struct { const char *name; int packet, image; } drawing[] = {
+    {"DrawSync", 0, 0}, {"GsSortPoly", 1, 0}, {"Graphics_SubmitDrawModePacket", 1, 0}, {"Graphics_SubmitMaskWritePacket", 1, 0},
+    {"Graphics_SubmitTextureWindowPacket", 1, 0}, {"LoadImage", 0, 1}, {"StoreImage", 0, 1}};
+static int (*packets_begin)(MemoriesScriptPackets *, int);
+static void (*packets_end)(const MemoriesScriptPackets *);
+void LuaGame_SetPackets(int (*begin)(MemoriesScriptPackets *, int), void (*end)(const MemoriesScriptPackets *))
+{
+    packets_begin = begin, packets_end = end;
+}
+static void image_fits(lua_State *L);
+
 static int game_call(lua_State *L)
 {
     union { void *pointer; Native function; } at = {named(L, 1)};
-    return call_native(L, at.function, function_types(L, 1), 2);
+    MemoriesLua *const lua = *(MemoriesLua **)lua_getextraspace(L);
+    const char *const types = function_types(L, 1);
+    int which = 0, place, null = 0;
+    const int count = (int)(sizeof(drawing) / sizeof(drawing[0]));
+    MemoriesScriptPackets kept;
+    while (which < count && strcmp(lua_tostring(L, 1), drawing[which].name)) which++;
+    if (which == count) return call_native(L, at.function, types, 2);
+    if (MemoriesLua_InOverlay(lua))
+        return luaL_error(L, "%s: in frame() or an event, not in overlay(), which may run twice for a frame or not at all", drawing[which].name);
+    if (drawing[which].image) image_fits(L);
+    if (!drawing[which].packet) return call_native(L, at.function, types, 2);
+    for (int i = 1; types[i]; i++) null |= !word(L, i + 1, types[i]) && types[i] == 'p'; /* a wrong argument is an error here, before the cursor is moved */
+    /* As the game starts, its tables are not there yet, and a pointer to one is null. */
+    place = packets_begin && !null ? packets_begin(&kept, MemoriesLua_InFrame(lua)) : -1;
+    if (place <= 0) {
+        lua_pushnil(L);
+        lua_pushstring(L, place ? "no frame is being drawn" : "this frame has no room for more polygons");
+        return 2;
+    }
+    call_native(L, at.function, types, 2);
+    packets_end(&kept);
+    return 1;
 }
 
 static int game_hook(lua_State *L)
@@ -287,7 +321,7 @@ static int game_write(lua_State *L)
 #define POOL_SIZE (64 * 1024)
 #define POOL_UNIT 16
 static _Alignas(POOL_UNIT) unsigned char pool[POOL_SIZE];
-static struct { MemoriesLua *lua; int first, count; } blocks[SLOTS];
+static struct { MemoriesLua *lua; int first, count, size; } blocks[SLOTS];
 
 static int game_buffer(lua_State *L)
 {
@@ -302,10 +336,52 @@ static int game_buffer(lua_State *L)
             first = blocks[i].first + blocks[i].count, i = -1;
     if (free_block < 0 || first + count > POOL_SIZE / POOL_UNIT) return luaL_error(L, "no room left for a buffer: the scripts have 64 KiB");
     blocks[free_block].lua = *(MemoriesLua **)lua_getextraspace(L);
-    blocks[free_block].first = first, blocks[free_block].count = count;
+    blocks[free_block].first = first, blocks[free_block].count = count, blocks[free_block].size = (int)size;
     memset(pool + first * POOL_UNIT, 0, (size_t)count * POOL_UNIT);
     lua_pushinteger(L, (lua_Integer)(uintptr_t)(pool + first * POOL_UNIT));
     return 1;
+}
+
+/* yfm.game.copy(address, text[, offset]): the text's bytes at an address in one of the script's own buffers. */
+static int game_copy(lua_State *L)
+{
+    const lua_Integer given = luaL_checkinteger(L, 1);
+    const uintptr_t address = (uintptr_t)given, start = (uintptr_t)pool;
+    size_t length;
+    const char *text = luaL_checklstring(L, 2, &length);
+    const lua_Integer offset = luaL_optinteger(L, 3, 0);
+    lua_Integer at;
+    allowed(L);
+    luaL_argcheck(L, offset >= -POOL_SIZE && offset <= POOL_SIZE, 3, "outside the buffer");
+    for (int i = 0; i < SLOTS && (lua_Integer)address == given /* a 32-bit game's has 32 */ && address >= start && address - start < POOL_SIZE; i++) {
+        if (blocks[i].lua != *(MemoriesLua **)lua_getextraspace(L)) continue;
+        at = (lua_Integer)(address - start) - (lua_Integer)blocks[i].first * POOL_UNIT;
+        if (at < 0 || at >= blocks[i].size) continue;
+        at += offset;
+        if (at < 0 || at > blocks[i].size || length > (size_t)(blocks[i].size - at))
+            return luaL_error(L, "%I bytes do not fit there: the buffer has %d", (LUAI_UACINT)length, blocks[i].size);
+        memcpy(pool + blocks[i].first * POOL_UNIT + at, text, length);
+        return 0;
+    }
+    return luaL_error(L, "no address in a buffer of this script's (yfm.game.buffer)");
+}
+
+/* LoadImage and StoreImage go by the rectangle alone: one that is more than what is left of the scripts' buffer it is read
+ * from, or written to, would go on over what is behind. */
+static void image_fits(lua_State *L)
+{
+    const uintptr_t rect = (uintptr_t)luaL_optinteger(L, 2, 0), at = (uintptr_t)luaL_optinteger(L, 3, 0) - (uintptr_t)pool;
+    int16_t area[4]; /* x, y, w, h */
+    int left = 0;
+    if (at >= POOL_SIZE) return;
+    if (!rect) luaL_error(L, "a null pointer");
+    memcpy(area, (const void *)rect, sizeof(area));
+    for (int i = 0; i < SLOTS; i++) {
+        const int from = blocks[i].first * POOL_UNIT;
+        if (blocks[i].lua && (int)at >= from && (int)at - from < blocks[i].size) left = blocks[i].size - ((int)at - from);
+    }
+    if (area[2] > 0 && area[3] > 0 && (int64_t)area[2] * area[3] * 2 > left)
+        luaL_error(L, "%d by %d are %d bytes, and the buffer has %d there", area[2], area[3], area[2] * area[3] * 2, left);
 }
 
 static int game_address(lua_State *L)
@@ -324,4 +400,4 @@ void LuaGame_Close(MemoriesLua *lua)
     for (int k = 0; k < SLOTS; k++) if (lua && blocks[k].lua == lua) blocks[k].lua = NULL;
 }
 
-const luaL_Reg LuaGame_Functions[] = {{"address", game_address}, {"buffer", game_buffer}, {"call", game_call}, {"hook", game_hook}, {"read", game_read}, {"write", game_write}, {NULL, NULL}};
+const luaL_Reg LuaGame_Functions[] = {{"address", game_address}, {"buffer", game_buffer}, {"call", game_call}, {"copy", game_copy}, {"hook", game_hook}, {"read", game_read}, {"write", game_write}, {NULL, NULL}};

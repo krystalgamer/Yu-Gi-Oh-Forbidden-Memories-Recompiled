@@ -12,6 +12,7 @@
 #include "paths.h"
 #include "menu.h"
 #include "pc/saves/deck_menu.h"
+#include "pc/saves/save_menu.h"
 #include "pc/saves/save_transfer.h"
 #include "pc/render/present_pass.h"
 #include "mods_window.h"
@@ -3522,6 +3523,25 @@ static void mouse_motion(int *dx, int *dy, unsigned *buttons, int escape)
     }
 }
 
+/* yfm.menu_open and yfm.draw.menu_height (Mods_SetMenu). Where the bar lies over the picture (a phone), it alone keeps the
+ * touch controls from the player, as an open menu does; beside the picture it is no menu. */
+static unsigned menus_up(void)
+{
+    const SDL_WindowFlags own = (mods_window ? SDL_GetWindowFlags(mods_window) : 0) |
+                                (controls_window ? SDL_GetWindowFlags(controls_window) : 0);
+    unsigned up = 0;
+    if (own & SDL_WINDOW_INPUT_FOCUS) up |= MODS_MENU_OWN_WINDOW;
+    if (Menu_NoticeShown()) up |= MODS_MENU_NOTICE;
+    if (Panel_Shown()) up |= MODS_MENU_PANEL;
+    if (Menu_IsOpen()) up |= MODS_MENU_OPEN;
+    if (SaveMenu_Active()) up |= MODS_MENU_SAVE;
+    if (DeckMenu_Active()) up |= MODS_MENU_DECKS;
+    if (window && bar_overlays() && menu_visible) up |= MODS_MENU_BAR;
+    if (mods_window || controls_window) up |= MODS_MENU_OTHER_WINDOW;
+    return up;
+}
+static int menu_bar_height(void) { return window && menu_visible ? Menu_Height() : 0; }
+
 /* A place of the window in the game's picture coordinates (pointer_read, below), or 0 outside the picture. */
 static int picture_place(int window_x, int window_y, int *x, int *y)
 {
@@ -3951,6 +3971,7 @@ int Platform_Open(const char *title)
     /* Before the headless return: the control channel's pointer and wheel (tests) reach a mod without a window. */
     Mods_SetPointer(pointer_read, wheel_read, wheel_take);
     Mods_SetText(text_take, text_next);
+    Mods_SetMenu(menus_up, menu_bar_height);
     if (getenv("MEMORIES_HEADLESS")) {
         return 0;
     }

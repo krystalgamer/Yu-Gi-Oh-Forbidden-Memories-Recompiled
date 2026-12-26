@@ -69,6 +69,18 @@ void Mods_SetPointer(int (*pointer)(int *x, int *y, unsigned *buttons), int (*wh
  * and 27 for Backspace, Enter and Escape, else printable ASCII). Without
  * these the host keeps nothing. */
 void Mods_SetText(void (*capture)(int on), int (*next)(void));
+/* The buttons of pad `port` that scripts keep from the game (yfm.input.take), as the controller has them. From an interrupt
+ * too. */
+unsigned Mods_TakenPads(int port);
+/* The same script by script, for a save state: a hash of the mod's id and the bits, pad 1's above pad 0's. How many there
+ * are, at most `room`; a script that a state has none for has taken none. */
+unsigned Mods_TakenPadsSave(uint32_t (*out)[2], unsigned room);
+void Mods_TakenPadsLoad(uint32_t (*from)[2], unsigned count);
+/* What of the port's is up (yfm.menu_open), the window's to say as bits: of several, the player is in the first here. And how
+ * much of the window's top the menu bar covers, 0 for none (yfm.draw.menu_height). */
+enum { MODS_MENU_OWN_WINDOW = 1, MODS_MENU_NOTICE = 2, MODS_MENU_PANEL = 4, MODS_MENU_OPEN = 8, MODS_MENU_SAVE = 16,
+       MODS_MENU_DECKS = 32, MODS_MENU_BAR = 64, MODS_MENU_OTHER_WINDOW = 128 };
+void Mods_SetMenu(unsigned (*up)(void), int (*height)(void));
 /* The MEMORIES_HUD_* parts the applied mods hide (host->hide_hud), or 0. */
 unsigned Mods_HiddenHud(void);
 /* Where the window shows the game's picture, for host->overlay_picture:

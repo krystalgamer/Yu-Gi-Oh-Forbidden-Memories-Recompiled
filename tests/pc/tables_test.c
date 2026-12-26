@@ -625,6 +625,16 @@ int main(void)
     assert(total(pool) == 2048 && pool[723] == 48 && pool[101] == 0 && pool[12] > 990);
     pool = Tables_PoolFor(8, TABLES_POOL_POW, retail);
     assert(total(pool) == 2048 && pool[723] == 48 && pool[101] > 0);
+    {
+        /* A save state on arm64 puts back what the block held then, another duelist's pool. */
+        unsigned short seven = Tables_PoolFor(7, TABLES_POOL_POW, retail)[101];
+        unsigned short *block = (unsigned short *)(uintptr_t)Tables_PoolFor(8, TABLES_POOL_POW, retail);
+        const unsigned short eight = block[101];
+        assert(eight != seven);
+        block[101] = seven;
+        Tables_ForgetPools();
+        assert(Tables_PoolFor(8, TABLES_POOL_POW, retail)[101] == eight);
+    }
     /* Replacing the pool: the listed cards, in proportion. */
     add("a", "{\"drops\": {\"Heishin 2nd\": {\"tec\": {\"replace\": true, \"10\": 1, \"11\": 3}}}}");
     pool = Tables_PoolFor(35, TABLES_POOL_TEC, retail);

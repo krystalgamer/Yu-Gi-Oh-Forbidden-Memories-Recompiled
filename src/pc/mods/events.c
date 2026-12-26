@@ -155,6 +155,20 @@ void Mods_VisitState(void (*visit)(int, void *, size_t, unsigned, void *), void 
 }
 static int asking;
 void Mods_Asking(int on) { asking = on; }
+static struct { int card, left_out; } effect; /* the card as the game gave it: a mod may have made it another since */
+void Mods_LeaveEffectOut(int left_out) { effect.left_out = left_out; }
+int Mods_EffectLeftOut(void) { return effect.left_out; }
+void *Mods_EffectState(unsigned *size) { *size = sizeof(effect); return &effect; }
+
+/* The start of a card's effect: 1 when it is the second call of one whose first a script left out, done with then. */
+static int effect_starts(MemoriesModEvent *event)
+{
+    const int left_out = effect.left_out;
+    if (event->type != MEMORIES_EVENT_EFFECT || event->phase != MEMORIES_BEFORE || event->c) return 0;
+    if (!event->b) effect.card = event->a, effect.left_out = 0;
+    else if (left_out >= 0) effect.left_out = 0; /* not known: the scripts are asked, and look at it */
+    return event->b && left_out > 0 && effect.card == event->a;
+}
 
 void Mods_Dispatch(MemoriesModEvent *event)
 {
@@ -163,6 +177,10 @@ void Mods_Dispatch(MemoriesModEvent *event)
     unsigned bit;
     if (event && event->type == MEMORIES_EVENT_SETTINGS)
         generation++; /* a mod may answer otherwise with its option changed */
+    if (event && effect_starts(event)) {
+        event->handled = 1;
+        return;
+    }
     if (!event || event->type >= MODS_EVENT_COUNT || !n || mutating)
         return;
     if (asking && event->phase == MEMORIES_AFTER &&

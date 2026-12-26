@@ -3,12 +3,12 @@
 /* The `yfm` table a script mod sees (lua_yfm.c): the host functions of a C
  * mod, as Lua.
  *
- *   yfm.version                    the Lua API's version (1)
+ *   yfm.version                    the Lua API's version (3)
  *   yfm.api                        the game's C mod API (MEMORIES_MOD_API)
  *   yfm.id                         the mod's id
  *   yfm.log(fmt, ...)              a line in the log, as host->log
  *   yfm.log_enabled()              whether that line would show
- *   yfm.setting(key[, default])    host->setting
+ *   yfm.setting(key[, default])    as Mods_Setting: the manifest's default before the script's own
  *   yfm.set_setting(key, value)    host->set_setting
  *   yfm.save.read(name)            the mod's own file, as text, or nil
  *   yfm.save.write(name, text)     and writing it: true, or false
@@ -19,6 +19,8 @@
  *   yfm.draw.fill(x, y, w, h[, color[, alpha]])
  *   yfm.random([low[, high]])      the mods' random sequence (mod_libc.c)
  *   yfm.random_seed(n)             and its seed, as srand
+ *
+ * and the rest, which notes/modding.md ("Script mods") has whole.
  *
  * The drawing functions do nothing outside the overlay callback, as the C
  * ones do. Files are the mod's own data folder only, by a contained name.
@@ -42,6 +44,8 @@ int MemoriesLuaYfm_PackState(MemoriesLua *lua, unsigned char *buffer, size_t siz
 int MemoriesLuaYfm_IsPacked(const unsigned char *buffer);
 int MemoriesLuaYfm_UnpackState(MemoriesLua *lua, const unsigned char *buffer, size_t size);
 int MemoriesLuaYfm_Event(MemoriesLua *lua, int handler, void *event);
+/* What the script shared (yfm.share) goes: as it ends (MemoriesLua_Free). */
+void MemoriesLuaYfm_Unshare(const MemoriesLua *lua);
 void MemoriesLuaYfm_Install(lua_State *L, MemoriesLua *lua, const MemoriesLuaHost *host);
 
 #endif
