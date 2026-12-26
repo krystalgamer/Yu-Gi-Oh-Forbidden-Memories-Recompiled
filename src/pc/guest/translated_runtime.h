@@ -25,9 +25,13 @@ enum {
 typedef struct GuestRuntimeRegion {
     uintptr_t host;
     size_t length;
-    uint32_t guest, flags;
+    uint32_t guest;
+    uint16_t flags;
+    uint16_t session; /* a heap block of the session's (GuestRuntime_SessionBlock) */
     uint64_t identity;
 } GuestRuntimeRegion;
+/* Two to a cache line: every guest access outside the PS1's memory reads one (GuestRuntime_ResolveData). */
+_Static_assert(sizeof(void *) != 8 || sizeof(GuestRuntimeRegion) == 32, "a region's record is 32 bytes");
 void GuestRuntime_RegisterGlobal(void *host, size_t length, uint64_t identity, unsigned flags);
 /* 1 while a code mod registers its globals (ObjectLoader_Load, around
  * MemoriesModRegisterGlobals), 0 after. Its variables then take tokens from
@@ -55,6 +59,11 @@ int GuestRuntime_RegisterAllocationAt(void *host, size_t length, uint32_t guest,
 int GuestRuntime_SameAllocation(uint64_t saved, uint64_t live);
 /* A state was loaded: the blocks made from here on are no session's first ones. */
 void GuestRuntime_StateLoaded(void);
+/* The heap block at `host` is the session's, not the game's: what says what is in it (a static) is in no state, so a
+ * load leaves its bytes as they are. It has its token, and is in the states, as before. */
+void GuestRuntime_SessionBlock(void *host);
+/* As GuestRuntime_RegisterAllocation, the session's from the first: no load comes between. */
+void GuestRuntime_RegisterSessionAllocation(void *host, size_t length);
 /* Registers again a block that gave its token up to a load's, as it was: -1 when the arena has no room. */
 int GuestRuntime_RegisterMoved(void *host, size_t length, uint64_t identity);
 int GuestRuntime_RegisterMapping(void *host, size_t length, uint32_t guest);

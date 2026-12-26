@@ -87,3 +87,30 @@ void *GuestRuntime_realloc(void *pointer, size_t length)
     if (!length) { GuestRuntime_free(pointer); return NULL; }
     return GuestRuntime_ReallocRegistered(GuestRuntime_ResolveData(pointer, 1), length);
 }
+/* What SESSION_HEAP_UNITS (tools/pc/build_arm64.py) allocate with: a load leaves the block's bytes as they are. A thread
+ * may malloc or calloc while the game loads (mods.c's pictures read ahead); realloc is the game thread's alone. */
+void *GuestRuntime_session_malloc(size_t length)
+{
+    void *p;
+    check_thread("malloc");
+    p = malloc(length ? length : 1);
+    if (p && GuestRuntime_IsBound()) GuestRuntime_RegisterSessionAllocation(p, length ? length : 1);
+    return p;
+}
+void *GuestRuntime_session_calloc(size_t count, size_t length)
+{
+    size_t size;
+    void *p;
+    check_thread("calloc");
+    if (count && length > SIZE_MAX / count) { errno = ENOMEM; return NULL; }
+    size = count * length;
+    p = calloc(1, size ? size : 1);
+    if (p && GuestRuntime_IsBound()) GuestRuntime_RegisterSessionAllocation(p, size ? size : 1);
+    return p;
+}
+void *GuestRuntime_session_realloc(void *pointer, size_t length)
+{
+    void *p = GuestRuntime_realloc(pointer, length);
+    if (p) GuestRuntime_SessionBlock(p);
+    return p;
+}

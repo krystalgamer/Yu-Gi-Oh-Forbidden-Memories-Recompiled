@@ -221,7 +221,8 @@ typedef struct {
     int mod;
     char *name;
     /* A save state holds this block and not the manifest: nothing here may
-     * point into one once the cards are built, when `base` becomes `base_card`. */
+     * point into one once the cards are built, when `base` becomes `base_card`.
+     * (A load leaves a live one as it is, but makes one that is gone again.) */
     const JsonValue *base;
     int base_card, base_set;
     char *path;
@@ -7031,6 +7032,9 @@ void Mods_Reset(void)
 {
     int i;
     if (shut_down) return;
+    /* Another game: the next pass draws the window's canvas whole. A guard, for one whole pass a load: the list of what
+     * drew the canvas stays true, as no load puts the blocks here back (SESSION_HEAP_UNITS, tools/pc/build_arm64.py). */
+    drawn_valid = 0;
     for (i = 0; i < mod_count; i++) {
         if (mods[i].active && mods[i].initialized && mods[i].hooks.reset) mods[i].hooks.reset();
         /* The table of the state just loaded, before the script hears of it; as declared when the state has none. */

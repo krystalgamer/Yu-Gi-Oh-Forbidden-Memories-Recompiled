@@ -344,6 +344,7 @@ static int register_data(void *host, size_t length, u32 guest)
     fresh->guest = guest;
     fresh->flags = 0;
     fresh->identity = 0;
+    fresh->session = 0;
     __atomic_store_n(&fresh->length, length, __ATOMIC_RELEASE);
     change_begin();
     position = guest_place(region_order, region_count, guest);
@@ -556,6 +557,27 @@ int GuestRuntime_TryRegisterAllocation(void *host, size_t length)
     if (slot >= 0) mark_allocation(slot);
     pthread_mutex_unlock(&registry_lock);
     return slot == -1 ? -1 : 0;
+}
+void GuestRuntime_RegisterSessionAllocation(void *host, size_t length)
+{
+    int slot;
+    pthread_mutex_lock(&registry_lock);
+    slot = register_automatic(host, length, 1);
+    if (slot >= 0) {
+        mark_allocation(slot);
+        regions[slot].session = 1;
+    }
+    pthread_mutex_unlock(&registry_lock);
+}
+void GuestRuntime_SessionBlock(void *host)
+{
+    unsigned at;
+    pthread_mutex_lock(&registry_lock);
+    if (region_tables) {
+        at = host_place(host_order, region_count, (uintptr_t)host);
+        if (at < region_count && regions[host_order[at]].host == (uintptr_t)host) regions[host_order[at]].session = 1;
+    }
+    pthread_mutex_unlock(&registry_lock);
 }
 int GuestRuntime_RegisterMoved(void *host, size_t length, uint64_t identity)
 {
