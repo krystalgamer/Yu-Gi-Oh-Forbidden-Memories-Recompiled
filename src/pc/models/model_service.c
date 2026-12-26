@@ -63,7 +63,9 @@
 #include "pc/cards/cards.h"
 #include "pc/compat/gte.h"
 #include "pc/compat/mman.h"
+#include "pc/compat/pgxp.h"
 #include "pc/debug/log.h"
+#include "pc/guest/state.h"
 #include "pc/memory.h" /* the mods' packet area */
 #include "pc/mods/mods.h"
 #include "pc/platform/platform.h"
@@ -139,7 +141,6 @@ typedef struct {
     GsCOORDUNIT still[MODEL_SLOT_UNIT_COUNT];
     ModelSlotPart sequences[MODEL_SLOT_PART_COUNT];
     int shown_row, shown; /* the row and place its parts are posed at, row 0 for none */
-    s32 commands[3]; /* its control modules' command words (ModelService_Effect) */
     u32 packets;     /* the most its packets have taken in one sort */
     u32 most;        /* and could take: all its polygons */
 } Model;
@@ -154,6 +155,7 @@ static ModelHandles picture_handles = {FIRST_PICTURE, MODEL_SERVICE_PICTURES, MO
 /* The pass under way. */
 static struct {
     int open, owner, view, restore;
+    int calls;               /* its owner's callbacks under way when it began */
 } pass;
 static unsigned passes; /* begun so far */
 
@@ -310,6 +312,7 @@ static void run_record(Model *model, const u8 *at, int position)
     u8 *arena = model->arena;
 
     memcpy(arena, at, 96 * SECTOR);                       /* 0: model data */
+    memset(arena + 96 * SECTOR, 0, ARENA_SIZE - 96 * SECTOR); /* nothing of the last one's behind it */
     at += 96 * SECTOR;
     at = upload_blocks(at, 48, 0);                        /* 1: textures */
     memcpy(gFile_abPackageStagingBuffer, at, 2 * SECTOR); /* 2: palette stage */
@@ -430,8 +433,7 @@ static int build(Model *model, const u8 *record, int id, int position)
     slot->primary_module_data_address = (s32)(uintptr_t)(model->arena + ARENA_DATA_A); /* the arena is below 4 GB */
     slot->variant_module_data_address = (s32)(uintptr_t)(model->arena + ARENA_DATA_B);
     /* The quiet load leaves the slot's command words at -1, so no module
-     * runs; the record's own are kept for the attack's effects. */
-    memcpy(model->commands, record + META_SECTOR * SECTOR + META_COMMANDS, sizeof(model->commands));
+     * runs; ModelService_Effect takes the record's own. */
     model->slot = *slot;
     model->id = id;
     model->stance = position;
@@ -563,7 +565,7 @@ static struct {
 } effect;
 static int module_held;
 static void effect_over(void);
-static void effect_run(void);
+static void effect_run(Model *model);
 
 int ModelService_Free(int owner, int handle)
 {
@@ -607,12 +609,43 @@ void ModelService_Forget(int owner)
 
 /* Every owner's, whether it asks or not: where the arenas are in a state
  * (Android, macOS) a model loaded since would be drawn from another's bytes. */
+static struct {
+    s32 on, light[3], left[3];
+} darkened; /* a state's: made while a module had the field's light changed */
+
+void ModelService_State(struct MemoriesState *state)
+{
+    MemoriesStateField field = {&darkened, sizeof(darkened)};
+    if (Memories_StateLoading(state)) {
+        darkened.on = 0;
+        if (Memories_StateChunk(state, "model-light", &field, 1)) {
+            attend(); /* put back in state_loaded, once all of the game is there */
+        }
+    } else if (effect.lit && !effect.done) {
+        darkened.on = 1;
+        memcpy(darkened.light, effect.light, sizeof(darkened.light));
+        memcpy(darkened.left, effect.left, sizeof(darkened.left));
+        Memories_StateChunk(state, "model-light", &field, 1);
+    }
+}
+
+static void light_back(const s32 *light, const s32 *left)
+{
+    if (gModel_aSlots[2].is_active && !memcmp(gModel_aSlots[2].ambient_rgb_scale, left, 3 * sizeof(s32))) {
+        memcpy(gModel_aSlots[2].ambient_rgb_scale, light, 3 * sizeof(s32));
+    }
+}
+
 static void state_loaded(void)
 {
     int i;
     pass.open = 0;
     module_held = effect.lit = 0;
     effect_over();
+    if (darkened.on) {
+        light_back(darkened.light, darkened.left); /* the effects themselves are in no state */
+        darkened.on = 0;
+    }
     for (i = 0; i < MODEL_SERVICE_MODELS; i++) {
         models[i].id = 0;
         if (model_handles.holder[i] > 0) {
@@ -641,9 +674,11 @@ static ModelSlot borrowed;
 #define PACKETS_AT (TAGS_BYTES + 0x20)
 static u8 *scratch;
 
-/* As the game starts over (a jump to another screen, the return to the
- * title) its first frame is still written to the buffer that is taken for the
- * last one's here: nothing can be sorted in it then. */
+/* The buffer that is the last frame's in a frame callback is the one the game
+ * writes while it goes about its own frame: in its events and functions
+ * nothing can be sorted there. Nor in the first frame after it starts over (a
+ * jump to another screen, the return to the title), which is still written to
+ * that one. */
 static int in_scratch(void)
 {
     u32 at = gGraphics_pPacketWorkCursor - (u32)(uintptr_t)gGraphics_abPacketBuffers;
@@ -705,6 +740,7 @@ static int begin(int owner, int view, int restore)
     pass.open = 1;
     pass.owner = owner;
     pass.restore = restore != 0;
+    pass.calls = Mods_CallsUnderWay(owner);
     passes++;
     if (restore) {
         keep_geometry(0);
@@ -741,8 +777,8 @@ void ModelService_End(int owner)
  * there, and the geometry is the game's as it is. */
 static void callback_returned(int owner)
 {
-    if (!pass.open || (owner >= 0 && owner != pass.owner)) {
-        return;
+    if (!pass.open || (owner >= 0 && (owner != pass.owner || Mods_CallsUnderWay(owner) >= pass.calls))) {
+        return; /* or one inside the one it began in, or it began in none: a hook's */
     }
     say("a pass of mod %d was left open", pass.owner);
     if (owner >= 0) {
@@ -760,7 +796,7 @@ static void callback_returned(int owner)
 static int enter(int owner, int view)
 {
     if (!pass.open) {
-        return ModelService_Begin(owner, view, 1) ? 2 : 0;
+        return begin(owner, view, 1) ? 2 : 0;
     }
     if (pass.owner != owner || !view_there(view)) {
         return 0;
@@ -769,6 +805,12 @@ static int enter(int owner, int view)
         set_view(view);
     }
     return 1;
+}
+
+/* For what is sorted, not only worked out. */
+static int enter_to_sort(int owner, int view)
+{
+    return !pass.open && in_scratch() ? 0 : enter(owner, view);
 }
 
 static void leave(int entered)
@@ -1014,12 +1056,12 @@ static u32 packet_room(void)
 }
 
 /* Where a run of packets goes: `cursor` is the game's while they go to the
- * area or the scratch area, 0 while they go to the game's buffer. */
+ * area, 0 while they go to the game's buffer, or (`moves`) to the scratch
+ * area, from where each part is moved to the game's as it is sorted. */
 typedef struct {
     u32 cursor, start;
     u32 used, top;   /* the area's use before its piece, and with it */
-    int moves;       /* in the scratch area, to be moved */
-    u32 moved;       /* so many bytes were */
+    int moves;
     int counted; /* the game's cursor goes on by them all the same */
 } Room;
 
@@ -1037,37 +1079,51 @@ static int area_begin(Room *room, u32 most)
     return 1;
 }
 
-static int scratch_begin(Room *room)
+/* What was sorted from the scratch area's `from` on, to the game's buffer
+ * with its links, in the scratch table and its own (what was sorted before it
+ * has none into it: each goes ahead in its place). 0, with nothing changed,
+ * when it does not fit. */
+static int room_move(u32 from, u32 taken)
 {
-    room->moves = 1;
-    room->cursor = gGraphics_pPacketWorkCursor;
-    room->start = gGraphics_pPacketWorkCursor = (u32)(uintptr_t)(scratch + PACKETS_AT);
-    return 1;
-}
-
-/* A run just flattened, from the scratch area to the game's buffer with its
- * links; 0, with nothing changed there, when it does not fit. */
-static int room_move(Room *room, u32 *first, u32 **last)
-{
-    u32 taken = gGraphics_pPacketWorkCursor - room->start, by = room->cursor - room->start, at, link;
-    gGraphics_pPacketWorkCursor = room->cursor;
-    room->cursor = 0;
+    u32 to = gGraphics_pPacketWorkCursor, by = to - from, *tags = (u32 *)scratch, at, link;
     if (taken >= packet_room()) {
         return 0;
     }
-    memcpy((void *)(uintptr_t)gGraphics_pPacketWorkCursor, (const void *)(uintptr_t)room->start, taken);
-    for (at = 0; at < taken; at += 4 * ((link >> 24) + 1)) {
-        u32 *packet = (u32 *)(uintptr_t)(gGraphics_pPacketWorkCursor + at);
+    memcpy((void *)(uintptr_t)to, (const void *)(uintptr_t)from, taken);
+    for (at = 0; at < TAGS_BYTES / 4; at++) {
+        if ((tags[at] & LINK_MASK) - (from & LINK_MASK) < taken) {
+            tags[at] = (tags[at] & ~LINK_MASK) | ((tags[at] + by) & LINK_MASK);
+        }
+    }
+    for (at = to; at < to + taken; at += 4 * ((link >> 24) + 1)) {
+        u32 *packet = (u32 *)(uintptr_t)at;
         link = *packet;
-        if ((link & LINK_MASK) - (room->start & LINK_MASK) < taken) {
+        if ((link & LINK_MASK) - (from & LINK_MASK) < taken) {
             *packet = (link & ~LINK_MASK) | ((link + by) & LINK_MASK);
         }
     }
-    *first = (*first + by) & LINK_MASK;
-    *last = (u32 *)(uintptr_t)((u32)(uintptr_t)*last + by);
-    gGraphics_pPacketWorkCursor += taken;
-    room->moved = taken;
+    /* Where its vertices exactly are is kept by the address of their words (pgxp.h). */
+    for (at = 0; Pgxp_Active && at < taken; at += 4) {
+        const u32 word = *(const u32 *)(uintptr_t)(to + at);
+        float xyw[3];
+        int known = Pgxp_FindAt((from + at) & LINK_MASK, word, &xyw[0], &xyw[1], &xyw[2]);
+        if (known) {
+            Pgxp_StoreAt((to + at) & LINK_MASK, word, known > 0 ? xyw : NULL);
+        }
+    }
+    gGraphics_pPacketWorkCursor = to + taken;
     return 1;
+}
+
+/* What was sorted from the scratch area's `from` on, out of the table again. */
+static void room_drop(u32 from, u32 taken)
+{
+    u32 *tags = (u32 *)scratch, at;
+    for (at = 0; at < TAGS_BYTES / 4; at++) {
+        while ((tags[at] & LINK_MASK) - (from & LINK_MASK) < taken) {
+            tags[at] = (tags[at] & ~LINK_MASK) | (*GUEST_LINK(tags[at] & LINK_MASK) & LINK_MASK);
+        }
+    }
 }
 
 static void room_end(Room *room, int keep)
@@ -1075,7 +1131,7 @@ static void room_end(Room *room, int keep)
     if (room->cursor) {
         u32 taken = gGraphics_pPacketWorkCursor - room->start, left;
         /* What it did not take goes back, unless someone has taken a piece after its own meanwhile. */
-        if (!room->moves && Memories_ModPacketsUsed() == room->top) {
+        if (Memories_ModPacketsUsed() == room->top) {
             Memories_SetModPacketsUsed(room->used + (keep ? taken : 0));
         }
         gGraphics_pPacketWorkCursor = room->cursor;
@@ -1102,9 +1158,17 @@ static int room_begin(Room *room, const Model *model, int leave_out)
         return 1;
     }
     room->counted = fits;
-    if ((fits || !leave_out) && (area_begin(room, most) || (fits && left > model->most) ||
-                                 (model->most <= SCRATCH_ROOM && scratch_begin(room)))) {
-        return 1;
+    if (fits || !leave_out) {
+        if (area_begin(room, most)) {
+            return 1;
+        }
+        if (model->most <= SCRATCH_ROOM) {
+            room->moves = 1;
+            return 1;
+        }
+        if (fits && left > model->most) {
+            return 1;
+        }
     }
     if (said != passes) {
         said = passes;
@@ -1189,6 +1253,22 @@ static void draw_slot(Model *model)
  * sharing an entry draw in the order they were sorted rather than by depth:
  * limbs and cloth showed through the body and flickered as the animation
  * carried them across entries. */
+/* One part of a model's packets sorted in the scratch area and moved to the
+ * game's buffer; 0, and none of it in the table, when it did not fit. */
+static int sort_apart(void (*part)(Model *), Model *model)
+{
+    u32 cursor = gGraphics_pPacketWorkCursor, from = (u32)(uintptr_t)(scratch + PACKETS_AT), taken;
+    gGraphics_pPacketWorkCursor = from;
+    part(model);
+    taken = gGraphics_pPacketWorkCursor - from;
+    gGraphics_pPacketWorkCursor = cursor;
+    if (room_move(from, taken)) {
+        return 1;
+    }
+    room_drop(from, taken);
+    return 0;
+}
+
 static int sort(Model *model, const ModelPose *pose, GsOT *into, ModelBounds *drawn)
 {
     const u32 *from;
@@ -1203,9 +1283,21 @@ static int sort(Model *model, const ModelPose *pose, GsOT *into, ModelBounds *dr
     from = (const u32 *)(uintptr_t)gGraphics_pPacketWorkCursor;
     end = scratch_table();
     gGraphics_apOrderingTables[2] = (GsOT *)(scratch + TABLE_AT);
-    draw_slot(model);
+    if (room.moves && !sort_apart(draw_slot, model)) {
+        gGraphics_apOrderingTables[2] = live;
+        say("card %d left out: its polygons did not fit, and no packet area", model->id);
+        return 0;
+    }
+    if (!room.moves) {
+        draw_slot(model);
+    }
     if (model == effect.model) {
-        effect_run();
+        if (room.moves) {
+            /* The whole scratch area is the effects' now. What does not fit of them is not seen this frame. */
+            sort_apart(effect_run, model);
+        } else {
+            effect_run(model);
+        }
     }
     gGraphics_apOrderingTables[2] = live;
     took(model, (u32)(uintptr_t)from);
@@ -1213,13 +1305,6 @@ static int sort(Model *model, const ModelPose *pose, GsOT *into, ModelBounds *dr
     if (!last) {
         room_end(&room, 1);
         return 1;
-    }
-    if (room.moves) {
-        if (!room_move(&room, &first, &last)) {
-            say("card %d left out: its polygons did not fit, and no packet area", model->id);
-            return 0;
-        }
-        from = (const u32 *)(uintptr_t)gGraphics_pPacketWorkCursor - room.moved / 4;
     }
     if (at < 0) {
         at = nearest / 4 - pose->nearer;
@@ -1271,7 +1356,7 @@ int ModelService_Draw(int owner, int handle, const ModelPose *pose, ModelBounds 
         memset(drawn, 0, sizeof(*drawn));
     }
     if (!model || !pose || pose->blend < 0 || pose->blend > MODEL_BLEND_ADD_QUARTER || !table_of(pose->table) ||
-        !table_of(2) || !(entered = enter(owner, pose->view))) {
+        !table_of(2) || !(entered = enter_to_sort(owner, pose->view))) {
         return 0;
     }
     tinted = (pose->tint & 0xFFFFFF) != 0x808080 || pose->blend;
@@ -1307,7 +1392,7 @@ int ModelService_Bounds(int owner, int handle, const ModelPose *pose, ModelBound
     if (out) {
         memset(out, 0, sizeof(*out));
     }
-    if (!model || !pose || !out || !(entered = enter(owner, pose->view))) {
+    if (!model || !pose || !out || !(entered = enter_to_sort(owner, pose->view))) {
         return 0;
     }
     *slot = model->slot;
@@ -1431,7 +1516,7 @@ int ModelService_DrawPicture(int owner, int handle, const ModelQuad *quad)
     Room room;
 
     if (entry < 0 || !quad || quad->blend < 0 || quad->blend > MODEL_BLEND_ADD_QUARTER ||
-        !(table = table_of(quad->table)) || !(entered = enter(owner, pass.open ? pass.view : MODEL_VIEW_SCREEN))) {
+        !(table = table_of(quad->table)) || !(entered = enter_to_sort(owner, pass.open ? pass.view : MODEL_VIEW_SCREEN))) {
         return 0;
     }
     picture_place(entry, &bank, &x);
@@ -1771,9 +1856,8 @@ static void effect_over(void)
     module_held = 0;
     /* A module darkens or colors the field (the light of slot 2) and brings it back as it comes to its end. Ended
      * before, it would stay so for the rest of the duel; if the light is still the module's it goes back. */
-    if (effect.lit && !effect.done && gModel_aSlots[2].is_active &&
-        !memcmp(gModel_aSlots[2].ambient_rgb_scale, effect.left, sizeof(effect.left))) {
-        memcpy(gModel_aSlots[2].ambient_rgb_scale, effect.light, sizeof(effect.light));
+    if (effect.lit && !effect.done) {
+        light_back(effect.light, effect.left);
     }
     memset(&effect, 0, sizeof(effect));
 }
@@ -1785,7 +1869,7 @@ static void effect_light(const s32 *before)
     if (!memcmp(now, before, sizeof(effect.left))) {
         return;
     }
-    if (!effect.lit) {
+    if (!effect.lit || memcmp(before, effect.left, sizeof(effect.left))) { /* or the game has changed it since */
         memcpy(effect.light, before, sizeof(effect.light));
         effect.lit = 1;
     }
@@ -1812,22 +1896,42 @@ typedef struct {
     s32 commands[3];
 } ModelControlCommandView;
 
+/* A battle of the game's own has a model in slot 0 or 1, or is reading one:
+ * the modules' memory is its. Step 0 is waiting for the disc, or a slot that
+ * was never set up. */
+static int game_battles(void)
+{
+    int i;
+    for (i = 0; i < 2; i++) {
+        const ModelSlot *slot = i == 0 && pass.open ? &borrowed : &gModel_aSlots[i];
+        if (slot->is_active || (slot->load_step != 0xFF && (slot->load_step || slot->primary_module_data_address))) {
+            return 1;
+        }
+    }
+    return 0;
+}
+
 /* Its modules into place, its commands on, its contexts cleared and the
  * effect sheet in its bank. */
 int ModelService_Effect(int owner, int handle, int target, int x, int z)
 {
     Model *model = model_of(owner, handle), *at = target ? model_of(owner, target) : NULL;
     ModelControlCommandView *view;
-    static u8 modules[MODULE_SPAN]; /* as the record has them */
+    static u8 modules[MODULE_SPAN], meta[SECTOR]; /* as the record has them, now */
+    s32 commands[3];
     u16 *bank;
     int i;
 
-    if (!model || (target && !at) || (effect.model && effect.owner != owner)) {
+    if (!model || (target && !at) || (effect.model && effect.owner != owner) || game_battles()) {
         return 0;
     }
     view = (ModelControlCommandView *)&model->slot;
     bank = SoftGpu_Bank(bank_of((int)(model - models)));
-    if (model->commands[model->stance] < 0 || !bank || !effect_sheet_ready() ||
+    if (!bank || !effect_sheet_ready() || read_record(model->id, META_SECTOR, 1, meta) != 1) {
+        return 0;
+    }
+    memcpy(commands, meta + META_COMMANDS, sizeof(commands));
+    if (commands[model->stance] < 0 ||
         read_record(model->id, PRIMARY_SECTOR, MODULE_PRIMARY_BYTES / SECTOR, modules) != MODULE_PRIMARY_BYTES / SECTOR ||
         read_record(model->id, VARIANT_SECTOR(model->stance), MODULE_VARIANT_BYTES / SECTOR,
                     modules + MODULE_PRIMARY_BYTES) != MODULE_VARIANT_BYTES / SECTOR) {
@@ -1844,12 +1948,16 @@ int ModelService_Effect(int owner, int handle, int target, int x, int z)
     module_note();
     memset(model->arena + ARENA_DATA_A, 0, ARENA_SIZE - ARENA_DATA_A);
     for (i = 0; i < 3; i++) {
-        view->commands[i] = model->commands[i];
+        view->commands[i] = commands[i];
     }
     /* Its contexts are empty: of an attack that was going on already, as when its effects are started again in the middle
      * of it, the module would be told to go on with nothing set up, and follow a pointer that is not there. */
     if (model->slot.animation_control_state != EFFECT_ATTACK) {
-        model->slot.animation_control_state = EFFECT_SETUP;
+        /* In the middle of the attack row they wait for the next one: set up now they would run late against it. */
+        int attack = row_of(model, MODEL_ROW_ATTACK);
+        model->slot.animation_control_state =
+            model->slot.current_animation_row == attack || model->slot.active_animation_command_row == attack
+                ? EFFECT_OVER : EFFECT_SETUP;
     }
     bank_put(bank, SHEET_PALETTE_X, SHEET_PALETTE_Y, 0x100, 2, (const u16 *)effect_sheet);
     for (i = 0; i < SHEET_SECTORS - 1; i++) {
@@ -1862,7 +1970,7 @@ int ModelService_Effect(int owner, int handle, int target, int x, int z)
     effect.owner = owner;
     effect.x = x;
     effect.z = z;
-    say("effect: card %d, commands %d %d %d", model->id, model->commands[0], model->commands[1], model->commands[2]);
+    say("effect: card %d, commands %d %d %d", model->id, commands[0], commands[1], commands[2]);
     return 1;
 }
 
@@ -1969,7 +2077,7 @@ static void effect_view(const MATRIX *ws, const MATRIX *t, MATRIX *m)
 
 /* Right after the model is sorted, while the scratch table is live, so the
  * effects' packets go with the model's and draw from its texture bank. */
-static void effect_run(void)
+static void effect_run(Model *model)
 {
     static ModelSlot kept; /* slot 1, put back after the call */
     ModelSlot *slot = &gModel_aSlots[0], *other = &gModel_aSlots[1];
@@ -1981,6 +2089,7 @@ static void effect_run(void)
     u8 camera = gModel_bCameraHoldState, camera_too = gModel_bHandlerCallbackState, step = gGraphics_bFrameStep;
     int i, state;
 
+    (void)model; /* effect.model */
     if (!root) {
         return;
     }

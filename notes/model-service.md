@@ -23,14 +23,16 @@ for each call. This note is what it does not say.
   With `restore` 0 the geometry registers keep the field's camera, which is
   how 3D Monsters always left them on the field seen across. A pass its
   owner did not end is ended when the mod's callback returns, a frame's or an
-  event's (the outermost, `Mods_CallEnds`), and before the frame's first one (`Mods_ModelsReturned`, set by the
+  event's (that one, not one called inside it: `Mods_CallEnds`), and before the frame's first one (`Mods_ModelsReturned`, set by the
   service).
 - **Room for polygons.** A record's polygons are counted as it is parsed
   (`BattleModels_LastCount`), so nothing is sorted or measured where they
   might not all fit: not in the game's frame buffer, not in the scratch area.
   What does not fit goes to the mods' packet area (`pc/memory.h`), and with no
-  room there either it is sorted in the scratch area and moved to the game's
-  buffer if it turned out to fit. A pose with
+  room there either it is sorted in the scratch area, then its effects, and
+  each moved to the game's buffer if it turned out to fit. Known limit: a
+  model of more than 74,432 bytes of polygons (none of the disc's) is then
+  left out, and cannot be measured. A pose with
   `leave_out` is not drawn at all in a frame whose own buffer is nearly full;
   3D Monsters sets it, because its frames always went so.
 - **A drawing poses the parts.** `Model_SeekSlotAnimation` and
@@ -58,7 +60,10 @@ for each call. This note is what it does not say.
   effects end and the memory is left as it is. The module is read from the
   record as the effects start: right behind the model data, where the duel
   keeps it, the setup of card 396 writes over it. Effects cut short give the
-  field the light back that their module changed.
+  field the light back that their module changed; a state made meanwhile
+  keeps what it was (`ModelService_State`), as the effects are in none.
+  While a 3D battle of the game's own is on or being read (slots 0 and 1)
+  none are started: its modules are in that memory.
 - **Time.** `ModelService_Load` takes about a VBlank of the game's clock, as
   the loader polls it; `ModelService_Restore` holds the clock and takes none.
 - **Names lent to mods.** The functions are in the export table because

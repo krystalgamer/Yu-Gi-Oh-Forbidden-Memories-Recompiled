@@ -23,6 +23,7 @@
 #include "pc/cards/pack_shop.h"
 #include "pc/cards/cards.h"
 #include "pc/cards/battle_models.h"
+#include "pc/models/model_service.h"
 #include "pc/cards/build_deck_fold.h"
 #include "pc/cards/fields.h"
 #include "pc/cards/ai_guard.h"
@@ -341,6 +342,7 @@ void Memories_StateSubsystems(MemoriesState *state)
         Memories_StateChunk(state, "mod-rng", &seed, 1);
     }
     script_parts(state);
+    ModelService_State(state); /* the field's light, while an attack's effects have it changed */
     /* The pools worked out last: their blocks are in the state on arm64, what they are of is not. */
     if (Memories_StateLoading(state)) Tables_ForgetPools();
     if (Mods_ModelCount()) {

@@ -591,7 +591,7 @@ static void script_input(void)
  * in the middle too; the frame begins with one for anyone's pass. */
 static char models_log[256];
 static void models_forget(void) { strcat(models_log, "forget "); }
-static void models_returned(int mod) { strcat(models_log, mod < 0 ? "any " : mod == find("events") ? "mine " : ""); }
+static void models_returned(int mod) { strcat(models_log, mod < 0 ? "any " : mod != find("events") ? "" : Mods_CallsUnderWay(mod) ? "inner " : "mine "); }
 static void script_models(void)
 {
     const int mod = find("events");
@@ -605,13 +605,14 @@ static void script_models(void)
     models_log[0] = '\0';
     Mods_DamageLife(1, 8000, 1, 0);
     assert(!strcmp(models_log, "mine mine ")); /* before the damage, and after it */
-    /* Inside another callback of the same mod's, only the outer one's end is told. */
+    /* Inside another callback of the same mod's, it is told apart from the outer one's end. */
     models_log[0] = '\0';
     Mods_CallBegins(mod);
     Mods_DamageLife(1, 8000, 1, 0);
-    assert(!models_log[0]);
+    assert(!strcmp(models_log, "inner inner "));
+    models_log[0] = '\0';
     Mods_CallEnds(mod);
-    assert(!strcmp(models_log, "mine "));
+    assert(!strcmp(models_log, "mine ") && !Mods_CallsUnderWay(mod));
     Mods_CallBegins(mod); /* and one a loaded state cut off is no more */
     models_log[0] = '\0';
     Mods_Reset();

@@ -111,8 +111,12 @@ int ModelService_ReadRecord(int owner, int handle, int first, int sectors, void 
  * straight at the screen from MODEL_SCREEN_DISTANCE in front of z 0, where
  * MODEL_SCREEN_DISTANCE / MODEL_SCREEN_PROJECTION units are a pixel and 0, 0
  * is the middle of the picture. The first is there once the game has set its
- * camera up: before, what asks for it does nothing. Nor does anything in the
- * first frame after the game starts over (a jump, the return to the title). */
+ * camera up: before, what asks for it does nothing.
+ *
+ * Drawing and measuring (Draw, DrawPicture, Bounds, and Begin) are for a frame
+ * callback: in an event or a hook of a function of the game's, and in the first
+ * frame after the game starts over (a jump, the return to the title), they do
+ * nothing. Body, Parts and Project answer anywhere. */
 #define MODEL_VIEW_FIELD 0
 #define MODEL_VIEW_SCREEN 1
 #define MODEL_SCREEN_DISTANCE 0x800
@@ -133,8 +137,8 @@ int ModelService_ReadRecord(int owner, int handle, int first, int sectors, void 
  * call below makes a pass of its own, so a script may leave it out, but then
  * a model drawn twice moves on twice. `restore`: the geometry registers go
  * back too; 0 leaves the view's in them, as the field's own drawing does.
- * One left open is ended by the port when the mod's callback returns, the
- * outermost when one is called inside another. */
+ * One left open is ended by the port when the callback it was begun in
+ * returns. */
 int ModelService_Begin(int owner, int view, int restore);
 void ModelService_End(int owner);
 
@@ -208,11 +212,12 @@ int ModelService_DrawPicture(int owner, int handle, const ModelQuad *quad);
  * The beams and flashes of a model's own attack, played by its control module
  * around it as it is drawn from now on, aimed at the model `target`, or with
  * 0 at x, z of the field. One model at a time, of all owners: 0 when another
- * has them, or this one has none. Start it, then play MODEL_ROW_ATTACK. They
+ * has them, or this one has none, or a 3D battle of the game's own is on. Start it, then play MODEL_ROW_ATTACK. They
  * end by themselves (ModelEffect.on 0) when the game loads its own modules
  * where theirs is, as a 3D battle does. Ended before they are over, the field
- * has its light back as it was. Started again, they start from the beginning,
- * at the next MODEL_ROW_ATTACK. */
+ * has its light back as it was; so it has when a state saved in the middle of
+ * them is loaded. Started again in the middle of the attack, they wait for the
+ * next MODEL_ROW_ATTACK played, and start from the beginning. */
 int ModelService_Effect(int owner, int handle, int target, int x, int z);
 typedef struct {
     int on;      /* this model has the effects */
@@ -223,5 +228,9 @@ typedef struct {
 } ModelEffect;
 int ModelService_EffectState(int owner, int handle, ModelEffect *out);
 void ModelService_EffectEnd(int owner);
+
+/* The port's: what a save state keeps of the service itself. */
+struct MemoriesState;
+void ModelService_State(struct MemoriesState *state);
 
 #endif

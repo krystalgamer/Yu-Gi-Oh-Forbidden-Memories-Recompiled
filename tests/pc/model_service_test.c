@@ -58,6 +58,33 @@ void *Memories_Resolve(MemoriesMemory *memory, uint32_t address, size_t length, 
     (void)memory; (void)address; (void)length; (void)alignment;
     return NULL;
 }
+static s32 disc_commands[3]; /* of every record */
+static int under_way; /* callbacks of any mod's */
+int Mods_CallsUnderWay(int mod) { (void)mod; return under_way; }
+int Pgxp_Active;
+static u32 exact_at[512], exact_word[512], exacts, moved_exact;
+int Pgxp_FindAt(uint32_t address, uint32_t word, float *x, float *y, float *w)
+{
+    u32 i;
+    for (i = 0; i < exacts; i++) if (exact_at[i] == address) return exact_word[i] == word ? (*x = *y = *w = (float)i, 1) : 0;
+    return 0;
+}
+void Pgxp_StoreAt(uint32_t address, uint32_t word, const float *xyw)
+{
+    const u32 *there = (const u32 *)(uintptr_t)(0x80000000u | address);
+    moved_exact += address >= (gGraphics_pPacketWorkCursor & LINK_MASK) && *there == word && xyw && xyw[0] == (float)moved_exact;
+}
+static s32 kept_light[8]; /* a state's chunk */
+static int state_loading, kept;
+int Memories_StateLoading(const MemoriesState *state) { (void)state; return state_loading; }
+int Memories_StateChunk(MemoriesState *state, const char *tag, const MemoriesStateField *fields, size_t count)
+{
+    (void)state;
+    if (strcmp(tag, "model-light") || count != 1 || (state_loading && !kept)) return 0;
+    if (state_loading) memcpy(fields->data, kept_light, fields->size);
+    else memcpy(kept_light, fields->data, fields->size), kept = 1;
+    return 1;
+}
 void (*Mods_ModelsForget)(void);
 void (*Mods_ModelsReturned)(int mod);
 static int counted = 200, copies = 1, scribble; /* the model's polygons in bytes, how often they are drawn */
@@ -154,7 +181,10 @@ int Memories_DiscReadSectors(int lba, int sectors, void *out)
 {
     int i;
     disc_reads++;
-    for (i = 0; i < sectors; i++) memset((u8 *)out + i * SECTOR, lba + i, SECTOR);
+    for (i = 0; i < sectors; i++) {
+        memset((u8 *)out + i * SECTOR, lba + i, SECTOR);
+        if ((lba + i - 1000) % RECORD_SECTORS == META_SECTOR) memcpy((u8 *)out + i * SECTOR + META_COMMANDS, disc_commands, sizeof(disc_commands));
+    }
     return lba == 1000 + 9 * RECORD_SECTORS ? sectors - 1 : sectors; /* card 10's cannot be read */
 }
 int Mods_ModelRead(int lba, int sectors, void *out) { memset(out, lba & 0x7F, (size_t)sectors * SECTOR); return sectors; }
@@ -210,6 +240,7 @@ void Model_UpdateCoordinateUnitMatrix(GsCOORDUNIT *unit, VECTOR *size) { unit->m
 static u32 last_tint;
 static int takes; /* a hook of the game's drawing that takes a piece of the packet area for itself */
 static s32 dark; /* the light a module gives the field */
+static int sprays; /* polygons of the module's own */
 #define DEEP 400
 void Model_DrawSlot(s32 index)
 {
@@ -247,9 +278,16 @@ void Model_SeekSlotPartAnimation(ModelSlot *slot, s32 part, s32 row, u32 positio
 void Model_UpdateSlotControl(s32 index)
 {
     controls++;
+    for (int i = 0; i < sprays; i++) {
+        u32 *packet = (u32 *)(uintptr_t)gGraphics_pPacketWorkCursor;
+        packet[1] = 0x20808080, packet[2] = packet[3] = packet[4] = 0x00500050;
+        sort_packet(packet, 4, gGraphics_apOrderingTables[2], DEEP + 4);
+        gGraphics_pPacketWorkCursor += 20;
+    }
     if (dark) gModel_aSlots[2].ambient_rgb_scale[0] = dark;
     gModel_aSlots[index].animation_control_state = (u8)control_answer;
     if (scribble) MODULES_AT[0x100] ^= 0xFF; /* a module's own words are beside its code */
+    gModel_aSlots[1].load_step = 0xFF; /* a battle that is over */
     gModel_aSlots[1].model_id = 999; /* it may do what it likes to the other slot */
 }
 
@@ -638,17 +676,18 @@ static void effects(void)
     memset(MODULES_AT, 0x77, MODULE_SPAN);
     ModelService_Pose(&pose);
     new_frame();
-    models[1].commands[0] = -1;
+    disc_commands[0] = -1;
     EXPECT(!ModelService_Effect(A, two, 0, 0, 0));       /* it has none */
     EXPECT(MODULES_AT[0] == 0x77);
-    models[0].commands[0] = 0;
-    models[2].commands[0] = 0;
+    disc_commands[0] = 0;
+    disc_commands[0] = 0;
     EXPECT(!ModelService_Effect(A, one, other, 0, 0));   /* aimed at another's */
     EXPECT(ModelService_Effect(A, one, two, 0, 0) && MODULES_AT[0] != 0x77);
     EXPECT(!ModelService_Effect(B, other, 0, 0, 0));     /* one at a time */
     EXPECT(ModelService_EffectState(A, one, &state) && state.on && !state.started && !ModelService_EffectState(A, two, &state));
     controls = 0;
     gModel_aSlots[1].model_id = 12;
+    gModel_aSlots[1].load_step = 0xFF;
     EXPECT(ModelService_Bounds(A, one, &pose, &(ModelBounds){0}) && controls == 0);
     EXPECT(ModelService_Draw(A, two, &pose, NULL) && controls == 0);
     EXPECT(ModelService_Draw(A, one, &pose, NULL) && controls == 1);
@@ -670,12 +709,23 @@ static void effects(void)
     EXPECT(ModelService_Effect(A, one, 0, 0, 0) && models[0].slot.animation_control_state == EFFECT_SETUP);
     models[0].slot.animation_control_state = EFFECT_ATTACK;
     EXPECT(ModelService_Effect(A, one, 0, 0, 0) && models[0].slot.animation_control_state == EFFECT_ATTACK);
+    /* In the middle of the row it waits for the next one. */
+    models[0].slot.animation_control_state = 0;
+    models[0].slot.current_animation_row = 3;
+    EXPECT(ModelService_Effect(A, one, 0, 0, 0) && models[0].slot.animation_control_state == EFFECT_OVER);
+    models[0].slot.current_animation_row = 1;
+    /* The commands are the record's as it is now. */
+    disc_commands[0] = -5;
+    EXPECT(!ModelService_Effect(A, one, 0, 0, 0));
+    disc_commands[0] = 77;
+    EXPECT(ModelService_Effect(A, one, 0, 0, 0) && ((ModelControlCommandView *)&models[0].slot)->commands[0] == 77);
+    disc_commands[0] = 0;
     /* Its model given back: the game's memory is as it was. */
     EXPECT(ModelService_Free(A, one) && !effect.model && MODULES_AT[0] == 0x77 && MODULES_AT[MODULE_SPAN - 1] == 0x77);
 
     /* After a save state was loaded the memory is that game's. */
     one = ModelService_Load(A, 1, 0);
-    models[0].commands[0] = 0;
+    disc_commands[0] = 0;
     EXPECT(ModelService_Effect(A, one, 0, 5, 6));
     k = MODULES_AT[0]; /* saved while it had the same effects going: the same bytes, and not ours */
     ModelService_Forget(A);
@@ -736,7 +786,7 @@ static void room_for_it(void)
     takes = 0;
 
     /* No area to be had. What is counted fits, only the effects' guess does not: in the game's buffer, as ever. */
-    models[0].commands[0] = 0;
+    disc_commands[0] = 0;
     EXPECT(ModelService_Effect(A, one, 0, 0, 0));
     new_frame();
     Memories_SetModPacketsUsed(Memories_ModPacketSize);
@@ -758,6 +808,37 @@ static void room_for_it(void)
     EXPECT(listed(packets, entries, 4096) == 268 && gGraphics_pPacketWorkCursor == before + 134 * ONE_COPY);
     for (i = 0; i < 268 && (u32)(uintptr_t)packets[i] >= before && (u32)(uintptr_t)packets[i] < before + 134 * ONE_COPY; i++) {}
     EXPECT(i == 268 && packets[267][5] >> 16 == (0x95u | SOFT_GPU_BANK_TPAGE(1)));
+    /* With effects: sorted among it by their depth, moved in their turn, the exact places of the vertices too. */
+    EXPECT(ModelService_Effect(A, one, 0, 0, 0));
+    models[0].packets = 0;
+    new_frame();
+    sprays = 20;
+    Pgxp_Active = 1;
+    exacts = 0, moved_exact = 0;
+    for (i = 0; i < 268; i++) { /* the first vertex of each polygon, as the drawing will leave it in the scratch area */
+        u32 at = (u32)(uintptr_t)(scratch + PACKETS_AT) + (i / 2) * ONE_COPY + (i & 1) * 32 + 8;
+        exact_at[exacts] = at & LINK_MASK, exact_word[exacts++] = 120u << 16 | 160u;
+    }
+    gGraphics_pPacketWorkCursor = before = (u32)(uintptr_t)BUFFER_END - 12000;
+    EXPECT(ModelService_Draw(A, one, &pose, NULL) && gGraphics_pPacketWorkCursor == before + 134 * ONE_COPY + 20 * 20);
+    EXPECT(listed(packets, entries, 4096) == 288 && moved_exact == 268);
+    for (i = 0; i < 288 && packets[i][0] >> 24 == (i < 134 ? 12u : i < 154 ? 4u : 7u); i++) {}
+    EXPECT(i == 288);
+    for (i = 0; i < 288 && (u32)(uintptr_t)packets[i] - before < 134 * ONE_COPY + 400; i++) {}
+    EXPECT(i == 288);
+    Pgxp_Active = 0;
+    /* More of them than there is room for: the model without them, though they would run past the scratch area behind it. */
+    models[0].packets = 0;
+    new_frame();
+    sprays = 3500; /* 70,000 bytes */
+    memset(PACKETS + GRAPHICS_PACKET_BUFFER_SIZE, 0x3C, 1000);
+    gGraphics_pPacketWorkCursor = before = (u32)(uintptr_t)BUFFER_END - 12000;
+    EXPECT(ModelService_Draw(A, one, &pose, NULL) && gGraphics_pPacketWorkCursor == before + 134 * ONE_COPY);
+    EXPECT(listed(packets, entries, 4096) == 268);
+    for (i = 0; i < 268 && (u32)(uintptr_t)packets[i] - before < 134 * ONE_COPY; i++) {}
+    EXPECT(i == 268 && PACKETS[GRAPHICS_PACKET_BUFFER_SIZE] == 0x3C && !memcmp(PACKETS + GRAPHICS_PACKET_BUFFER_SIZE, PACKETS + GRAPHICS_PACKET_BUFFER_SIZE + 1, 999));
+    sprays = 0;
+    ModelService_EffectEnd(A);
     /* It takes more: nothing of it is there, and nothing past the buffer. */
     models[0].packets = 0;
     new_frame();
@@ -821,7 +902,7 @@ static void another_game(void)
     two = ModelService_Load(B, 2, 0);
     picture = ModelService_Picture(B, texels, colors, 2, 2);
     EXPECT(one && two && picture && Mods_ModelsForget);
-    models[1].commands[0] = 0;
+    disc_commands[0] = 0;
     memset(MODULES_AT, 0x55, MODULE_SPAN);
     EXPECT(ModelService_Effect(B, two, 0, 0, 0) && ModelService_Begin(A, MODEL_VIEW_FIELD, 1));
     module = MODULES_AT[0]; /* saved with the same effects going */
@@ -843,6 +924,7 @@ static void left_open(void)
     int k;
     new_frame();
     for (k = 0; k < 3; k++) {
+        under_way = 1;
         memset(&gModel_aSlots[0], 0x44, sizeof(ModelSlot));
         slot = gModel_aSlots[0];
         EXPECT(ModelService_Begin(A, MODEL_VIEW_FIELD, 1));
@@ -850,6 +932,9 @@ static void left_open(void)
         if (k == 0) {
             Mods_ModelsReturned(B); /* another mod's callback, inside A's */
             EXPECT(pass.open);
+            Mods_ModelsReturned(A); /* one of A's own inside it */
+            EXPECT(pass.open);
+            under_way = 0;
             Mods_ModelsReturned(A);
         } else if (k == 1) {
             /* The game has begun another frame since. */
@@ -864,6 +949,13 @@ static void left_open(void)
         EXPECT(!memcmp(&slot, &gModel_aSlots[0], sizeof(slot)) && ModelService_Begin(B, MODEL_VIEW_FIELD, 1));
         ModelService_End(B);
     }
+    /* Begun in a hook, in no callback: a callback inside it does not end it, the next frame does. */
+    under_way = 0;
+    EXPECT(ModelService_Begin(A, MODEL_VIEW_FIELD, 1));
+    Mods_ModelsReturned(A);
+    EXPECT(pass.open);
+    Mods_ModelsReturned(-1);
+    EXPECT(!pass.open);
     /* Or loaded a model of its own there. */
     EXPECT(ModelService_Begin(A, MODEL_VIEW_FIELD, 1));
     memset(&gModel_aSlots[0], 0x77, sizeof(ModelSlot));
@@ -881,10 +973,29 @@ static void left_open(void)
  * what is there. */
 static void own_modules(void)
 {
-    int stance;
+    int stance, k;
+    /* Not while a battle of the game's own has its modules there, or is reading them. */
+    for (k = 0; k < 6; k++) {
+        int one = ModelService_Load(A, 1, 0);
+        ModelSlot *slot = &gModel_aSlots[k & 1];
+        disc_commands[0] = 0;
+        memset(MODULES_AT, 0x55, MODULE_SPAN);
+        memset(slot, 0, sizeof(*slot));
+        slot->load_step = k < 2 ? 0xFF : k < 4 ? 0 : 0xFF;
+        slot->is_active = k < 2;
+        slot->primary_module_data_address = MODULE_AREA;
+        if (k == 0) { /* seen through a pass, which has slot 0 lent */
+            new_frame();
+            EXPECT(ModelService_Begin(A, MODEL_VIEW_SCREEN, 1));
+            memset(slot, 0, sizeof(*slot));
+        }
+        EXPECT(ModelService_Effect(A, one, 0, 0, 0) == (k >= 4) && (MODULES_AT[0] == 0x55) == (k < 4));
+        ModelService_FreeOwner(A);
+        memset(slot, 0, sizeof(*slot));
+    }
     for (stance = 0; stance < 2; stance++) {
         int one = ModelService_Load(A, 1, stance);
-        models[0].commands[0] = models[0].commands[1] = 0;
+        disc_commands[0] = disc_commands[1] = 0;
         EXPECT(ModelService_Effect(A, one, 0, 0, 0));
         /* The record's, whatever the setup wrote in the arena (card 396). */
         EXPECT(MODULES_AT[0] == (u8)(1000 + 220) && MODULES_AT[0xFFF] == (u8)(1000 + 221));
@@ -901,14 +1012,15 @@ static void the_light(void)
     int one = ModelService_Load(A, 1, 0), k;
     ModelService_Pose(&pose);
     gModel_aSlots[2].is_active = 1;
-    for (k = 0; k < 6; k++) {
+    for (k = 0; k < 8; k++) {
         new_frame();
         light[0] = 2048;
-        models[0].commands[0] = 0;
+        disc_commands[0] = 0;
         EXPECT(ModelService_Effect(A, one, 0, 0, 0));
         control_answer = 4;
         dark = 100;
         ModelService_Draw(A, one, &pose, NULL);
+        if (k == 6) light[0] = 900; /* the game's own, between two of the module's */
         dark = 50;
         if (k == 1) control_answer = EFFECT_OVER;
         ModelService_Draw(A, one, &pose, NULL);
@@ -918,9 +1030,36 @@ static void the_light(void)
         if (k == 3) ModelService_Effect(A, one, 0, 0, 0);
         else if (k == 4) ModelService_Forget(A);
         else if (k == 5) Mods_ModelsForget();
+        else if (k == 7) {
+            /* Saved now, and loaded in a game that has none of it. */
+            kept = state_loading = 0;
+            ModelService_State(NULL);
+            EXPECT(kept);
+            ModelService_EffectEnd(A);
+            light[0] = 50;
+            Mods_ModelsForget = NULL;
+            state_loading = 1;
+            ModelService_State(NULL);
+            EXPECT(Mods_ModelsForget != NULL && light[0] == 50);
+            Mods_ModelsForget();
+            one = ModelService_Load(A, 1, 0);
+            EXPECT(light[0] == 2048);
+            /* A state without, loaded as this game has made one: this light is its own. */
+            dark = 50;
+            EXPECT(ModelService_Effect(A, one, 0, 0, 0) && ModelService_Draw(A, one, &pose, NULL) && light[0] == 50);
+            state_loading = 0;
+            ModelService_State(NULL);
+            EXPECT(darkened.on);
+            state_loading = 1;
+            kept = 0;
+            ModelService_State(NULL);
+            Mods_ModelsForget();
+            one = ModelService_Load(A, 1, 0);
+            state_loading = 0;
+        }
         else ModelService_EffectEnd(A);
-        EXPECT(light[0] == (k == 0 || k == 3 ? 2048 : k == 2 ? 777 : 50));
-        if (k == 4) one = ModelService_Load(A, 1, 0);
+        EXPECT(light[0] == (k == 0 || k == 3 ? 2048 : k == 2 ? 777 : k == 6 ? 900 : 50));
+        if (k == 4 || k == 5) one = ModelService_Load(A, 1, 0);
         ModelService_EffectEnd(A);
     }
     control_answer = EFFECT_SETUP;
@@ -935,7 +1074,7 @@ static void anothers_modules(void)
 
     ModelService_Pose(&pose);
     new_frame();
-    models[0].commands[0] = 0;
+    disc_commands[0] = 0;
     /* The module's own words count as ours. */
     memset(MODULES_AT, 0x77, MODULE_SPAN);
     scribble = 1;
@@ -975,6 +1114,27 @@ int main(void)
     /* The first frame of a game that starts over is written where the service sorts. */
     gGraphics_pPacketWorkCursor = (u32)(uintptr_t)PACKETS + 64;
     EXPECT(!ModelService_Begin(A, MODEL_VIEW_FIELD, 1));
+    { /* What sorts nothing answers there, as in the game's own frame; the rest does not touch it. */
+        int one = ModelService_Load(A, 1, 0), sx;
+        ModelBody body;
+        ModelPlace part;
+        ModelPose pose;
+        ModelBounds bounds;
+        ModelService_Pose(&pose);
+        memset(PACKETS, 0x3C, GRAPHICS_PACKET_BUFFER_SIZE);
+        EXPECT(ModelService_Body(A, one, 0, &body) && ModelService_Parts(A, one, &pose, &part, 1) &&
+               ModelService_Project(A, MODEL_VIEW_FIELD, 5, 0, 9, &sx, NULL, NULL) && sx == 165);
+        EXPECT(!ModelService_Bounds(A, one, &pose, &bounds) && !ModelService_Draw(A, one, &pose, NULL));
+        EXPECT(PACKETS[0] == 0x3C && !memcmp(PACKETS, PACKETS + 1, GRAPHICS_PACKET_BUFFER_SIZE - 1));
+        for (sx = 0x30000 + 600; sx < 0x40000 && !models[0].arena[sx]; sx++) {}
+        EXPECT(sx == 0x40000);
+        memset(models[0].arena, 0x7E, ARENA_SIZE);
+        ModelService_Free(A, one);
+        ModelService_Load(A, 1, 0);
+        for (sx = 0x30000 + 600; sx < 0x40000 && !models[0].arena[sx]; sx++) {}
+        EXPECT(sx == 0x40000); /* nothing of the last one's */
+        ModelService_FreeOwner(A);
+    }
     active = 1;
     EXPECT(ModelService_Begin(A, MODEL_VIEW_FIELD, 1));
     ModelService_End(A);

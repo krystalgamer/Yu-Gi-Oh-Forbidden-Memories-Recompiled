@@ -103,10 +103,11 @@ extern unsigned short (*Mods_PadSource)(int port);
  * before any mod's reset; and mod `mod`'s callback has returned, or, with -1, the frame's first is about to be made. */
 extern void (*Mods_ModelsForget)(void);
 extern void (*Mods_ModelsReturned)(int mod);
-/* Around a callback of mod `mod`'s. Of one inside another of the same mod's, only the outer one's end is told: the pass
- * open there is the outer one's. */
+/* Around a callback of mod `mod`'s, and how many of its are under way: one may be inside another, and a pass is ended with
+ * the one it was begun in. */
 void Mods_CallBegins(int mod);
 void Mods_CallEnds(int mod);
+int Mods_CallsUnderWay(int mod);
 void Mods_CallsForgotten(void); /* a loaded state: whatever was under way is not */
 /* What tells a mod's own MIPS in a model's control modules (notes/modding.md,
  * "Attack code: C, not MIPS"): `mips`, how many of the six control modules in
