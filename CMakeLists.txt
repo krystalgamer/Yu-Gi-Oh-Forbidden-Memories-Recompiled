@@ -1754,6 +1754,15 @@ if(BUILD_TESTING)
         target_link_options(memories_model_service_test PRIVATE -m32)
         add_test(NAME pc_model_service COMMAND memories_model_service_test)
         set_tests_properties(pc_model_service PROPERTIES SKIP_RETURN_CODE 77)
+        # ...and what 3D Monsters does with it (field_models.c) in a state, turned off and in a direct attack. Only what
+        # those reach is stood in for.
+        add_executable(memories_model_monsters_test tests/pc/model_monsters_test.c)
+        target_include_directories(memories_model_monsters_test PRIVATE src mods/3d-monsters)
+        target_compile_definitions(memories_model_monsters_test PRIVATE MEMORIES_PC _LANGUAGE_C LANGUAGE_C)
+        set_target_properties(memories_model_monsters_test PROPERTIES C_EXTENSIONS ON)
+        target_compile_options(memories_model_monsters_test PRIVATE -m32 -g -O0 -fno-pie)
+        target_link_options(memories_model_monsters_test PRIVATE -m32 -no-pie -Wl,--unresolved-symbols=ignore-in-object-files)
+        add_test(NAME pc_model_monsters COMMAND memories_model_monsters_test)
     endif()
     # The cards' art records, made when asked (src/pc/cards/card_art_cache.c).
     if(NOT WIN32)

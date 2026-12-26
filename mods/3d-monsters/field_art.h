@@ -6,7 +6,8 @@
  * instead of registering one of its own. */
 #include "pc/mods/modapi.h"
 
-void FieldArt_Init(const MemoriesModHost *host);
+/* `owner`: the mod, as the model service has it (model_service.h). */
+void FieldArt_Init(const MemoriesModHost *host, int owner);
 void FieldArt_DrawFrame(void);
 void FieldArt_Reset(void);
 /* Its frame counter, which a save state keeps. */
