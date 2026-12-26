@@ -22,12 +22,14 @@
  * made after a save can be where one of the state's goes back (a 3D Monsters
  * fight's sounds, between two loads). */
 #include "pc/guest/translated_state_memory.h"
+#include "pc/guest/low_memory.h"
 #include "pc/guest/translated_runtime.h"
 #include "pc/guest/state_io.h"
 #include <assert.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/mman.h>
 
 /* No game beside the test: no symbol table, so states stay same-build
  * (translated_state_symbols.c). */
@@ -119,6 +121,9 @@ static uint8_t *save(Process *p, long *size)
     return image;
 }
 
+/* The words a load moves in what it restores, from `remap_from` (Memories_NativeMemoryRemapGuests). */
+static uint32_t remap_from, remap_to;
+
 static void load(uint8_t *image, long size)
 {
     MemoriesState state = {1, NULL, image, (size_t)size};
@@ -129,6 +134,7 @@ static void load(uint8_t *image, long size)
     assert(pending);
     assert(!Memories_NativeMemoryApply(pending));
     Memories_NativeMemoryRestorePayloads(pending, 0x100000000ull, 0x100000000ull, 0x1000);
+    if (remap_from) Memories_NativeMemoryRemapGuests(pending, remap_from, remap_to, 16); /* as the card shop's, last */
     Memories_NativeMemoryFree(pending);
 }
 
@@ -321,6 +327,110 @@ static void one_block_each(void)
     stop(&p);
 }
 
+/* The session's blocks (GuestRuntime_SessionBlock: mods.c's): a load of this
+ * process's state or another's leaves their bytes, wherever it puts them. */
+static void session_blocks(void)
+{
+    enum { SAVED = 4096 };
+    Process p = {0};
+    unsigned char *ours, *games, *at;
+    uint32_t token;
+    uint8_t *theirs, *home, *moved;
+    long theirs_size, home_size, moved_size;
+
+    start(&p, 0, 0);
+    ours = block(SAVED, 0x21);
+    p.game[0] = (uintptr_t)ours;
+    theirs = save(&p, &theirs_size);
+    GuestRuntime_Reset();
+    memset(&p, 0, sizeof(p));
+
+    start(&p, 0, 0);
+    ours = block(SAVED, 0x31);
+    GuestRuntime_SessionBlock(ours);
+    games = block(SAVED, 0x41);
+    token = token_of(ours);
+    p.game[0] = (uintptr_t)ours;
+    load(theirs, theirs_size);         /* the same block of every session: kept in place */
+    assert(p.game[0] == (uintptr_t)ours && token_of(ours) == token && filled(ours, SAVED, 0x31));
+
+    home = save(&p, &home_size);
+    memset(ours, 0x32, SAVED);
+    memset(games, 0x42, SAVED);
+    load(home, home_size);             /* its own state: the game's go back, it does not */
+    assert(filled(ours, SAVED, 0x32) && filled(games, SAVED, 0x41));
+
+    /* Out of another block's way, and back at its token: still the session's. */
+    drop(ours);
+    at = block(SAVED, 0x51);
+    assert(token_of(at) == token);
+    p.game[0] = (uintptr_t)at;
+    moved = save(&p, &moved_size);
+    drop(at);
+    ours = block(SAVED, 0x33);
+    GuestRuntime_SessionBlock(ours);
+    assert(token_of(ours) == token);
+    free(home);
+    p.game[0] = (uintptr_t)ours;
+    home = save(&p, &home_size);
+    for (int turn = 0; turn < 3; turn++) {
+        memset(ours, 0x34 + turn, SAVED);
+        load(moved, moved_size);
+        assert(token_of(ours) != token && filled(ours, SAVED, 0x34 + turn));
+        load(home, home_size);
+        assert(p.game[0] == (uintptr_t)ours && token_of(ours) == token && filled(ours, SAVED, 0x34 + turn));
+    }
+    free(theirs);
+    free(home);
+    free(moved);
+    stop(&p);
+}
+
+/* What a load does not restore it does not write any other way either: the
+ * card shop's text, moved or not, has its addresses changed in the game's
+ * blocks only. */
+static void remapped(void)
+{
+    enum { SAVED = 4096 };
+    Process p = {0};
+    uint32_t *ours, *games;
+    uint8_t *image;
+    long size;
+#ifdef MEMORIES_LOW_MEMORY
+    uint32_t *low = mmap(NULL, 65536, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
+    assert(low != MAP_FAILED);
+#endif
+
+    start(&p, 0, 0);
+    ours = (uint32_t *)block(SAVED, 0x31);
+    GuestRuntime_SessionBlock(ours);
+    games = (uint32_t *)block(SAVED, 0x41);
+    ours[7] = games[7] = remap_from = 0xd0123450u;
+#ifdef MEMORIES_LOW_MEMORY
+    assert(!GuestRuntime_RegisterMapping(low, 65536, MEMORIES_LOW_MEMORY_BASE));
+    low[7] = remap_from;
+#endif
+    image = save(&p, &size);
+    for (int moved = 0; moved < 2; moved++) {
+        remap_to = remap_from + (moved ? 0x1000 : 0);
+        ours[7] = games[7] = 0x11223344u;
+#ifdef MEMORIES_LOW_MEMORY
+        low[7] = 0x11223344u;
+#endif
+        load(image, size);
+        assert(games[7] == remap_to && ours[7] == 0x11223344u && ours[8] == 0x31313131u);
+#ifdef MEMORIES_LOW_MEMORY
+        assert(low[7] == 0x11223344u);
+#endif
+    }
+    remap_from = 0;
+    free(image);
+#ifdef MEMORIES_LOW_MEMORY
+    assert(!GuestRuntime_UnregisterData(low) && !munmap(low, 65536));
+#endif
+    stop(&p);
+}
+
 int main(void)
 {
     Process recording = {0}, play = {0};
@@ -363,6 +473,8 @@ int main(void)
     same_process(9000);   /* over the next saved block too */
     other_process_again();
     one_block_each();
+    session_blocks();
+    remapped();
     puts("Host heap: a load frees no block a static holds, from another process or from this one");
     return 0;
 }

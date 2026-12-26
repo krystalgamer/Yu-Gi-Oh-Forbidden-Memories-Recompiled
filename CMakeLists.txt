@@ -1800,6 +1800,18 @@ if(BUILD_TESTING)
             target_compile_options(memories_state_host_heap_test PRIVATE -Wall -Wextra -Wpedantic -Werror)
             target_link_libraries(memories_state_host_heap_test PRIVATE Threads::Threads)
             add_test(NAME pc_state_host_heap COMMAND memories_state_host_heap_test)
+            # The mods' overlay after a load: the list of what the window's canvas
+            # shows is on the guest heap, the canvas is not.
+            set(STATE_OVERLAY_SOURCES ${MOD_TEST_SOURCES})
+            list(REMOVE_ITEM STATE_OVERLAY_SOURCES src/pc/mods/mods.c)
+            add_executable(memories_state_overlay_test tests/pc/state_overlay_test.c tests/pc/state_overlay_mods.c
+                ${STATE_OVERLAY_SOURCES}
+                src/pc/guest/translated_state_memory.c src/pc/guest/translated_state_symbols.c
+                src/pc/guest/translated_runtime.c src/pc/guest/translated_alloc.c src/pc/guest/state_io.c src/pc/memory.c)
+            target_include_directories(memories_state_overlay_test PRIVATE src)
+            target_compile_options(memories_state_overlay_test PRIVATE -Wall -Wextra -Wpedantic -Werror)
+            target_link_libraries(memories_state_overlay_test PRIVATE m Threads::Threads PNG::PNG)
+            add_test(NAME pc_state_overlay COMMAND memories_state_overlay_test)
             # The region table itself, and the mods' packet area, which is
             # never in it (src/pc/mod_packets.c, built into the test).
             add_executable(memories_state_native_memory_test tests/pc/state_native_memory_test.c

@@ -11,7 +11,7 @@ static MemoriesMemory memories[2];
 static MemoriesMemory *active_memory = &memories[0];
 static uint16_t registered_pixels[64];
 static GuestRuntimeRegion registered_region = {
-    (uintptr_t)registered_pixels, sizeof(registered_pixels), 0xd0001000u, 0, 0};
+    (uintptr_t)registered_pixels, sizeof(registered_pixels), 0xd0001000u, 0, 0, 0};
 
 int GuestRuntime_IsBound(void) { return active_memory != NULL; }
 MemoriesMemory *GuestRuntime_Memory(void) { return active_memory; }

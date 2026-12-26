@@ -152,8 +152,13 @@ settings over the player's before anything the recording had (the named overlay 
 bytes at first): every later token moved, and the start state's load freed (as loads did then) 117 live blocks (4.9 MB), the
 menu layer among them. That hold is on the host heap now (`settings.c`), and such a play starts its guest
 heap as the recording did, for the blocks every session makes as it starts. Guest-heap blocks that only
-statics hold are left where they are allocated later or elsewhere: `mods.c`'s text stamps, the Mods
-window's values (`mods_window.c`), and a code mod's own blocks (a mod's variables are not in a state
+statics hold are left where they are allocated later or elsewhere. `mods.c`'s keep their tokens (a mod may hand a
+picture to the game) but are the session's (`SESSION_HEAP_UNITS`, tools/pc/build_arm64.py; `GuestRuntime_SessionBlock`):
+a load leaves the bytes of the live ones as they are. Before, it put the saved calls back under the count and the
+canvas of the mods' overlay, which was then drawn wrong until the next change, and another session's could put one
+picture's pixels, or its kept stretch, in another's (`pc_state_overlay`). Two limits stay: a state of another session
+pairs blocks by token and length only, so one of another unit's can be taken for one of `mods.c`'s; and a saved block
+freed since is made again by a load, with no one to free it, so a long run of save, play and load grows the heap. The Mods window's values (`mods_window.c`) and a code mod's own blocks (a mod's variables are not in a state
 either): a load from another session can still overwrite one of those with the saved block at its token. A code
 mod's fixed-address mappings are in a state, and the mod takes one a load made back when it maps it again
 ([pc-build.md](pc-build.md), "Fixed requests").
