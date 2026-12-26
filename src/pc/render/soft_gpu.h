@@ -167,9 +167,9 @@ unsigned long long SoftGpu_UndoSaves(void);
  * a primitive's page, window and palette coordinates mean the same in it.
  * Returns NULL if the bank cannot be allocated.
  *
- * Who writes which, so two never share a place: 1-12 the 3D Monsters mod
- * (a cached card's art and its model's textures, field_art.c and
- * field_models.c; bank 1 also its Card art glow, at x 0x100); 13 the card
+ * Who writes which, so two never share a place: 1-12 and 19-30 the models
+ * and pictures drawn for mods, 3D Monsters' among them
+ * (src/pc/models/model_service.c); 13 the card
  * frames (card_layout_art.c); 14 the star, attribute and type icons and the
  * duel UI's pictures (duel_ui.c), at places of their own; 15 the added
  * glyphs (glyphs.h); 16 the card frames' small sprites (card_layout_art.c,

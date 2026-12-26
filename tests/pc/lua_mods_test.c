@@ -587,6 +587,40 @@ static void script_input(void)
     Mods_SetText(NULL, NULL);
 }
 
+/* The model service's two calls (mods.h): before any mod's reset, and after each callback of a script's, one that ended it
+ * in the middle too; the frame begins with one for anyone's pass. */
+static char models_log[256];
+static void models_forget(void) { strcat(models_log, "forget "); }
+static void models_returned(int mod) { strcat(models_log, mod < 0 ? "any " : mod == find("events") ? "mine " : ""); }
+static void script_models(void)
+{
+    const int mod = find("events");
+    Mods_ModelsForget = models_forget;
+    Mods_ModelsReturned = models_returned;
+    models_log[0] = '\0';
+    script("function frame() end function reset() error('over') end yfm.on('damage', function() end)");
+    models_log[0] = '\0';
+    Mods_DrawFrame();
+    assert(!strcmp(models_log, "any mine "));
+    models_log[0] = '\0';
+    Mods_DamageLife(1, 8000, 1, 0);
+    assert(!strcmp(models_log, "mine mine ")); /* before the damage, and after it */
+    /* Inside another callback of the same mod's, only the outer one's end is told. */
+    models_log[0] = '\0';
+    Mods_CallBegins(mod);
+    Mods_DamageLife(1, 8000, 1, 0);
+    assert(!models_log[0]);
+    Mods_CallEnds(mod);
+    assert(!strcmp(models_log, "mine "));
+    Mods_CallBegins(mod); /* and one a loaded state cut off is no more */
+    models_log[0] = '\0';
+    Mods_Reset();
+    assert(Mods_Failed(mod) && !strcmp(models_log, "forget mine "));
+    Mods_ModelsForget = NULL;
+    Mods_ModelsReturned = NULL;
+    Mods_SetEnabled(mod, 0);
+}
+
 /* yfm.left: it goes down as a handler works, in a coroutine too, and a job that heeds it is never cut short. */
 static void script_left(void)
 {
@@ -1556,6 +1590,7 @@ int main(void)
     script_reads();
     script_moments();
     script_left();
+    script_models();
     script_buffers();
     script_media();
     script_menus();
