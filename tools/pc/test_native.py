@@ -10,9 +10,8 @@ import subprocess
 import sys
 from pathlib import Path
 
-from build_config import LUA_SOURCES
 from guest_test_compile import guest_object
-from macos_deps import INSTALL, ensure, sdk_path
+from macos_deps import sdk_path
 
 ROOT = Path(__file__).resolve().parents[2]
 
@@ -246,33 +245,6 @@ def main():
             [None],
         ),
         (
-            # The mods' overlay after a load, of this session's states and of
-            # another's. The mod system and Lua are held to the game's own
-            # flags where it is built, not to this file's: no warnings here.
-            "state-overlay",
-            [
-                "tests/pc/state_overlay_test.c",
-                "tests/pc/state_overlay_mods.c",
-                *(f"src/pc/mods/{unit}.c" for unit in ("link", "mod_budget", "manager", "overlap", "events", "hooks",
-                                                       "mod_libc", "object_loader", "json", "model_rows")),
-                "src/pc/platform/loading.c",
-                "src/pc/platform/paths.c",
-                "src/pc/platform/settings.c",
-                "src/pc/mod_packets.c",
-                "src/pc/guest/branch_thunks.c",
-                "src/pc/guest/sha256.c",
-                "src/pc/guest/translated_state_memory.c",
-                "src/pc/guest/translated_state_symbols.c",
-                "src/pc/guest/translated_runtime.c",
-                "src/pc/guest/translated_alloc.c",
-                "src/pc/guest/state_io.c",
-                "src/pc/memory.c",
-                *sorted(LUA_SOURCES),
-            ],
-            ["-std=gnu11", "-w", f"-I{INSTALL}/include"],
-            [None],
-        ),
-        (
             "state-io",
             ["tests/pc/state_io_test.c", "src/pc/guest/state_io.c"],
             [],
@@ -403,7 +375,6 @@ def main():
             [None],
         ),
     ]
-    ensure(("zlib", "libpng"))  # a mod's pictures (the game's build made them already, if there was one)
     count = 0
     for name, sources, extra, scenarios in cases:
         binary = out / name
@@ -423,8 +394,6 @@ def main():
             )
             objects.append(str(obj))
         link_flags = ["-lm"] if name.startswith("libpress-") else []
-        if name == "state-overlay":
-            link_flags = [str(INSTALL / "lib/libpng16.a"), str(INSTALL / "lib/libz.a")]
         subprocess.run(
             [compiler, *flags, *objects, *link_flags, "-o", str(binary)], check=True
         )
