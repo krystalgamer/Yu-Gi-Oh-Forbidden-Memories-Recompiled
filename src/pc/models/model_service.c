@@ -71,6 +71,7 @@
 #include "pc/platform/platform.h"
 #include "pc/render/packets.h"
 #include "pc/render/soft_gpu.h"
+#include "pc/render/texture_dump.h"
 #include "pc/sdk/disc.h"
 #include <stdlib.h>
 #include <string.h>
@@ -256,6 +257,9 @@ static int read_record(int id, int first, int sectors, void *out)
 
 static u16 scratch_pixels[BLOCK_W * BLOCK_H];
 static u16 saved_block[BLOCK_W * BLOCK_H], saved_row[ROW_W];
+/* and where on the disc they came from, which a texture pack goes by: in a
+ * fight the attack card's art is among them */
+static u32 saved_block_tags[BLOCK_W * BLOCK_H], saved_row_tags[ROW_W];
 
 static void bank_put(u16 *bank, int x, int y, int w, int h, const u16 *pixels)
 {
@@ -384,6 +388,8 @@ static void give_back(const u8 *staging, size_t length)
     memcpy(gFile_abPackageStagingBuffer, staging, length);
     load_rect(BLOCK_X, BLOCK_Y, BLOCK_W, BLOCK_H, saved_block);
     load_rect(ROW_X, ROW_Y, ROW_W, 1, saved_row);
+    TextureDump_TagsReturn(BLOCK_X, BLOCK_Y, BLOCK_W, BLOCK_H, saved_block_tags);
+    TextureDump_TagsReturn(ROW_X, ROW_Y, ROW_W, 1, saved_row_tags);
 }
 
 /* `record` is read whole. The model works in the game's slot 0, which the
@@ -414,6 +420,8 @@ static int build(Model *model, const u8 *record, int id, int position)
     memcpy(waiting, gModel_abTexturePaletteStaging, sizeof(waiting));
     store_rect(BLOCK_X, BLOCK_Y, BLOCK_W, BLOCK_H, saved_block);
     store_rect(ROW_X, ROW_Y, ROW_W, 1, saved_row);
+    TextureDump_TagsKeep(BLOCK_X, BLOCK_Y, BLOCK_W, BLOCK_H, saved_block_tags);
+    TextureDump_TagsKeep(ROW_X, ROW_Y, ROW_W, 1, saved_row_tags);
     run_record(model, record, position);
 
     /* Model_AdvanceSlotLoad's first phase takes the payload from the slot-0

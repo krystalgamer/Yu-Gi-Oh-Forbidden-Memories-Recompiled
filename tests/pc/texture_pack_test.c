@@ -465,6 +465,48 @@ static void found_again_after_a_load(void)
     TexturePack_Unload();
 }
 
+/* Port code that borrows a part of VRAM (the model service, while a card's
+ * art is up): the words read back and uploaded again are no delivery's, and
+ * the pack's image over them stays only if their tags are given back. */
+static void borrowed_and_given_back(void)
+{
+    static uint16_t kept[256 * 272], other[256 * 272];
+    static uint32_t tags[256 * 272], row_tags[256];
+    uint16_t original[704], row[256];
+    char path[1024];
+    uint32_t rgb;
+    int i, entry;
+    memcpy(original, disc + 2048, sizeof(original));
+    memset(other, 0x55, sizeof(other));
+    snprintf(path, sizeof(path), "%s/field", root);
+    assert(TexturePack_Load(path, 1, NULL, NULL, NULL, 0) == 1);
+    TexturePack_Service();
+    TextureDump_Delivered(original, sizeof(original), 1, 0);
+    SoftGpu_Load(64, 256, 20, 32, original);
+    SoftGpu_Load(512, 242, 64, 1, original + 640);
+    TexturePack_Service();
+    entry = TexturePack_EntryFor(64, 256, 1, 512, 242, 0, 0);
+    assert(entry != 0);
+    TextureDump_TagsKeep(0, 240, 256, 272, tags);
+    TextureDump_TagsKeep(512, 242, 256, 1, row_tags);
+    SoftGpu_Store(0, 240, 256, 272, kept);
+    SoftGpu_Store(512, 242, 256, 1, row);
+    SoftGpu_Load(0, 240, 256, 272, other);
+    SoftGpu_Load(512, 242, 256, 1, other);
+    SoftGpu_Load(0, 240, 256, 272, kept);
+    SoftGpu_Load(512, 242, 256, 1, row);
+    assert(SoftGpu_Vram()[256 * SOFT_GPU_WIDTH + 64] == original[0]);
+    assert(TexturePack_EntryFor(64, 256, 1, 512, 242, 0, 0) == 0); /* the disc's art shows */
+    TextureDump_TagsReturn(0, 240, 256, 272, tags);
+    assert(TexturePack_EntryFor(64, 256, 1, 512, 242, 0, 0) == 0); /* the palette's tags count too */
+    TextureDump_TagsReturn(512, 242, 256, 1, row_tags);
+    assert(TexturePack_EntryFor(64, 256, 1, 512, 242, 0, 0) == entry);
+    assert(TextureDump_Sample(64, 256, 1, 10 << 16, 10 << 16, &rgb) == 1 && rgb == 0x00ff00);
+    assert(*TextureDump_Cell(64, 256, 0) == (0x8000 | 0x03e0));
+    for (i = 0; i < 256; i++) assert(!TextureDump_Tags[(size_t)500 * SOFT_GPU_WIDTH + i]); /* had none */
+    TexturePack_Unload();
+}
+
 static int named_load(const char *json, unsigned rank, char *problems, size_t size)
 {
     JsonDocument *doc = Json_Parse(json, problems, size);
@@ -995,6 +1037,7 @@ int main(void)
     bank_sprites();
     field_thumbnail(0);
     field_thumbnail(1);
+    borrowed_and_given_back();
     disc_image_reload();
     /* A made image is read where it is wanted, by none of the threads. */
     TexturePack_DecodeStats(&made_now, &made_ahead, &made_shared, &threads);
