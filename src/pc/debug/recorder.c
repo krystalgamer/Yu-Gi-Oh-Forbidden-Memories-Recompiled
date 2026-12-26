@@ -2432,7 +2432,8 @@ void Recorder_Init(void)
     }
 }
 
-void Recorder_Pads(uint16_t bits[2], uint16_t fixed[2], int *pad2_connected, uint16_t taken[2])
+static PadEvent *noted; /* the event that the last Recorder_Pads recorded, for Recorder_PadsTaken; NULL for none */
+void Recorder_Pads(uint16_t bits[2], uint16_t fixed[2], int *pad2_connected)
 {
     unsigned index;
     if (player_play && !playing) {
@@ -2442,10 +2443,11 @@ void Recorder_Pads(uint16_t bits[2], uint16_t fixed[2], int *pad2_connected, uin
         bits[0] = (uint16_t)(bits[0] & ~remote);
         fixed[0] = (uint16_t)(fixed[0] & ~remote);
     }
+    noted = NULL;
     if (!recording && !playing) return;
     if (phase != RUNNING) {
         /* Until the start state is in: the same nothing, recording or playing. */
-        bits[0] = bits[1] = fixed[0] = fixed[1] = taken[0] = taken[1] = 0, *pad2_connected = 0;
+        bits[0] = bits[1] = fixed[0] = fixed[1] = 0, *pad2_connected = 0;
         clear_played();
         return;
     }
@@ -2458,11 +2460,9 @@ void Recorder_Pads(uint16_t bits[2], uint16_t fixed[2], int *pad2_connected, uin
             bits[1] = event->bits[1];
             fixed[0] = event->fixed[0];
             fixed[1] = event->fixed[1];
-            taken[0] = event->taken[0];
-            taken[1] = event->taken[1];
             *pad2_connected = event->pad2;
         } else {
-            bits[0] = bits[1] = fixed[0] = fixed[1] = taken[0] = taken[1] = 0;
+            bits[0] = bits[1] = fixed[0] = fixed[1] = 0;
             *pad2_connected = 0;
         }
     }
@@ -2479,12 +2479,23 @@ void Recorder_Pads(uint16_t bits[2], uint16_t fixed[2], int *pad2_connected, uin
         event.bits[1] = bits[1];
         event.fixed[0] = fixed[0];
         event.fixed[1] = fixed[1];
-        event.taken[0] = taken[0];
-        event.taken[1] = taken[1];
+        event.taken[0] = event.taken[1] = 0;
         event.pad2 = (uint8_t)(*pad2_connected != 0);
-        if (pending_count < PENDING_MAX) pending[pending_count++] = event;
-        else dropped++;
+        if (pending_count < PENDING_MAX) {
+            noted = &pending[pending_count];
+            pending[pending_count++] = event;
+        } else {
+            dropped++;
+        }
     }
+}
+
+void Recorder_PadsTaken(uint16_t taken[2])
+{
+    if (!recording && !playing) return;
+    if (phase != RUNNING || (playing && !script_at)) taken[0] = taken[1] = 0;
+    else if (playing) memcpy(taken, script[script_at - 1].taken, sizeof(script[0].taken));
+    if (noted) memcpy(noted->taken, taken, sizeof(noted->taken));
 }
 
 void Recorder_Command(const char *line)

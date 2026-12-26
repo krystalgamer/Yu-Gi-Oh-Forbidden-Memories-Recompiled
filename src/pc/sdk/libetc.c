@@ -122,7 +122,8 @@ static void run_vblank(void)
          * player could not leave it. */
         taken[port] = (uint16_t)(SaveMenu_Active() ? 0 : Mods_TakenPads(port));
     }
-    Recorder_Pads(source, fixed, &pad2, taken);
+    Recorder_Pads(source, fixed, &pad2);
+    Recorder_PadsTaken(taken);
     for (port = 0; port < 2 && pads_started; port++) {
         if (pad_buffer[port]) {
             /* Released while the deck slot screen reads the pad (deck_menu.h). */
