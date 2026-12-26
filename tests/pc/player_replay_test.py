@@ -1623,6 +1623,59 @@ def mod_data_is_in_the_replay(work: Path) -> Path:
     return file
 
 
+def a_scripts_data_is_in_the_replay(work: Path) -> None:
+    """A script's own folder too (yfm.save), before its first line runs. This one reads a number there, writes the file with 1
+    when there is none, and clears the screen to that much red at every frame, which the frames' hashes hold. Recorded from
+    boot and from here with 200 in the file; played by a viewer who has 100 and the mod off."""
+    def player(user: Path, number: int) -> None:
+        folder = user / "mods/script-data"
+        folder.mkdir(parents=True)
+        (folder / "mod.json").write_text(json.dumps({"id": "script-data", "name": "Script data", "version": "1.0", "enabled": False,
+                                                     "script": "main.lua", "script_game": True}), encoding="utf-8")
+        (folder / "main.lua").write_text(
+            "local text = yfm.save.read('number.txt')\n"
+            "if not text then text = '1' yfm.save.write('number.txt', text) end\n"
+            "local number = tonumber(text)\n"
+            "function frame() yfm.game.write('gGraphics_bClearRed', 'u8', 0, number) end\n", encoding="utf-8")
+        (user / "mod-data/script-data").mkdir(parents=True)
+        (user / "mod-data/script-data/number.txt").write_text(str(number), encoding="utf-8")
+
+    def plays(file: Path, tag: str, least: int) -> None:
+        with zipfile.ZipFile(file) as archive:
+            assert archive.read("mod-data/script-data/number.txt") == b"200", "the file in the replay is not the recorded one"
+        viewer, played = work / f"{tag}-viewer", work / f"{tag}-played.txt"
+        player(viewer, 100)
+        before = tree_digest(viewer / "mod-data")
+        out = run_game(environment(viewer, settings_for(**{"mod.script-data": 0}), MEMORIES_PLAY=str(file), MEMORIES_RECORD=str(played),
+                                   MEMORIES_REPLAY_STRICT="1"), work / f"{tag}-play.log")
+        assert not differs(out) and "out of step" not in out, (differs(out), out_of_step_notice(out))
+        assert tree_digest(viewer / "mod-data") == before, "the play changed the viewer's own mod-data"
+        assert (viewer / "replays/.playing/mod-data/script-data/number.txt").read_bytes() == b"200"
+        count = checked(file, played, f"{tag}: a script's own file, the viewer's another")
+        assert count > least, count
+
+    boot = record_from_boot_item(work, "script-boot", {**SHIPPED_OFF, "mod.script-data": 1}, prepare=lambda user: player(user, 200))
+    plays(boot, "script-boot", 1000)
+    out = run_game(environment(work / "script-boot-viewer", settings_for(**{"mod.script-data": 0}),
+                               MEMORIES_PLAY=str(without_data(boot, work / "script-bare.yfmreplay"))), work / "script-bare.log")
+    assert OUT_OF_STEP.findall(out), "the replay without the script's file did not part: the copy proves nothing"
+    here, user = work / "script-here.yfmreplay", work / "script-here-player"
+    player(user, 200)
+    game = yfm_control.Game(EXE, out=work / "script-here", env={"MEMORIES_USER_DIR": str(user), "SDL_AUDIODRIVER": "dummy"},
+                            settings={**SHIPPED_OFF, "mod.script-data": 1})
+    try:
+        game.wait_until(lambda g: g.info()["frame"] >= 1000, 3000, what="frame 1000")
+        start_recording(game, here)
+        game.step(150)
+        game.command("record stop")
+        wait_for_pack(here)
+        game.quit()
+    finally:
+        game.close()
+    plays(here, "script-here", 100)
+    print("player_replay_test: a script plays with the file it was recorded with, from boot and from here")
+
+
 def mod_data_the_mod_keeps_out(work: Path, fixtures: Path) -> None:
     """`"replay_data": false` in a mod's manifest keeps its mod-data/ out of the replays made with it (a mod whose files are
     the player's own). A test-made copy of Yamyi Mods under another id (in a temp mods folder, never the build's) says so:
@@ -2259,6 +2312,7 @@ def main() -> int:
         a_play_that_stops_keeps_the_replays_mods(work, modded)
         a_file_from_before_the_mod_lines_plays(work, modded)
         data_file = mod_data_is_in_the_replay(work)
+        a_scripts_data_is_in_the_replay(work)
         mod_data_the_mod_keeps_out(work, fixtures)
         mod_data_over_the_cap(work)
         mod_data_stays_the_replays_after_a_stop(work, data_file)

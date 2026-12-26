@@ -126,6 +126,7 @@ typedef struct {
     const char *origin;         /* "shipped", "folder" or "installed", for the window */
     int restart;                 /* the manifest asks for a fresh process */
     int replay_data;             /* "replay_data": false keeps its mod-data/ out of the replays made with it (1: default) */
+    int data_told;               /* the recorder had its turn with that folder (code_starts) */
     ModsDataRead *data_reads;    /* the files of its mod-data/ it has read: what they were when it last opened each (replays) */
     unsigned data_read_count;
     int data_read_overflow;      /* it read more than the record holds */
@@ -4025,6 +4026,15 @@ int Mods_CodeAsAtStart(char *which, size_t size)
     return 1;
 }
 
+/* The recorder's turn, before the first code of the mod's runs, its library's or its script's: a recording from boot keeps
+ * the mod's folder as it is, a play puts the replay's there. Once: a script that starts again goes on with what it wrote. */
+static void code_starts(Mod *mod)
+{
+    if (!replay_data_hook || mod->data_told) return;
+    mod->data_told = 1;
+    replay_data_hook(mod->id, !mod->replay_data);
+}
+
 static int load_library(Mod *mod)
 {
     char path[PATH_MAX_];
@@ -4039,8 +4049,7 @@ static int load_library(Mod *mod)
     entry = symbol.function;
     fill_host(mod);
     memset(&mod->hooks, 0, sizeof(mod->hooks));
-    /* The recorder's turn: a recording from boot keeps the mod's folder as it is, a play puts the replay's there. */
-    if (replay_data_hook) replay_data_hook(mod->id, !mod->replay_data);
+    code_starts(mod);
     if (!entry(&mod->host, &mod->hooks)) {
         memset(&mod->hooks, 0, sizeof(mod->hooks));
         Mods_ClearHooks((int)(mod - mods));
@@ -6988,6 +6997,7 @@ static void lua_start_script(int i)
     mod->script_hash = read_script_hash(mod); /* it may have been edited since the last time */
     say("%s runs %s", mod->id, mod->script);
     if (!mod->initialized) fill_host(mod);
+    code_starts(mod);
     limit = script_limit();
     if (!limit || !(mod->lua = MemoriesLua_New(&host, limit))) {
         mod->failed = 1;

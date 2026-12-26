@@ -224,7 +224,7 @@ has on. Two things change for a mod while one plays; neither needs anything from
   the player's `settings.txt`. A variable `MEMORIES_MOD_<ID>_<KEY>` is still read first, as ever.
 - **`open_data` is the replay's folder.** `mod-data/<id>/` resolves under `replays/.playing/mod-data/<id>/`, which holds
   the files the recording copied from the recorder's own `mod-data/<id>/` (below), put there right before the mod's code
-  starts (`MemoriesModInit`), and anything the mod writes stays there: the player's own files are not seen or changed. A
+  starts (`MemoriesModInit`, or the first line of its script, whose `yfm.save` is the same folder), and anything the mod writes stays there: the player's own files are not seen or changed. A
   mod that reads an ini of its own, as Yamyi Mods reads its name colors, so plays with the recorder's ini; one that
   creates its default file when there is none does so there, when the recorder had none either.
 

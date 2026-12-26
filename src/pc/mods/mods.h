@@ -572,7 +572,7 @@ unsigned Mods_Signature(void);
  * images change the frames and the guest's RAM: they count). */
 int Mods_ReplayHeld(void);
 /* A code mod's own folder (mod-data/<id>/) in a replay (replay_file.h, notes/replays.md): Mods_ReplayDataHook's function
- * is called with the mod's id just before its code starts (MemoriesModInit), and with whether its manifest says
+ * is called with the mod's id, once, just before its code starts (MemoriesModInit, or its script's first line), and with whether its manifest says
  * "replay_data": false (Mods_ReplayDataOptOut, a metadata key: it never makes a mod count or not). The files of its folder the
  * mod has read are kept as they were when it last opened each (Mods_ReplayDataReadAt, `which` from 0: the name right in the
  * folder, the modification time in seconds and the size, or size -1 for a file it looked for and did not find; NULL past the last):
