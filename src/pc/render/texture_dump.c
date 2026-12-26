@@ -411,6 +411,26 @@ void TextureDump_Moved(int sx, int sy, int dx, int dy, int w, int h)
     TextureDump_Touched(dx, dy, w, h); /* the tags, texels and the pack's entries (follow) */
 }
 
+void TextureDump_TagsKeep(int x, int y, int w, int h, uint32_t *tags)
+{
+    int i, j;
+    for (j = 0; j < h; j++) {
+        for (i = 0; i < w; i++) tags[(size_t)j * w + i] = TextureDump_Tags ? *tag_at(x + i, y + j) : 0;
+    }
+}
+
+void TextureDump_TagsReturn(int x, int y, int w, int h, const uint32_t *tags)
+{
+    int i, j;
+    if (!TextureDump_Tags) return;
+    TextureDump_Cleared(x, y, w, h); /* the shadow and the pack's entries of what was there meanwhile */
+    for (j = 0; j < h; j++) {
+        for (i = 0; i < w; i++) *tag_at(x + i, y + j) = tags[(size_t)j * w + i];
+    }
+    if (TextureDump_Shadow && TextureDump_Paint) TextureDump_Paint(x, y, w, h);
+    TextureDump_Touched(x, y, w, h); /* after, as TextureDump_Loaded */
+}
+
 /* TextureDump_Touched's calls. The game clock's tick may upload in the
  * middle of a clear (MEMORIES_CLOCK=interrupt), and the clear then leaves
  * every block of it not clean. */

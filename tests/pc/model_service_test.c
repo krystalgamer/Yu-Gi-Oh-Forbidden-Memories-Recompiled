@@ -153,11 +153,27 @@ PSXLONG RotTransPers(SVECTOR *v, PSXLONG *sxy, PSXLONG *p, PSXLONG *flag)
     return v->vz;
 }
 static u16 *at(int x, int y) { return vram + y * 1024 + x; }
+/* Each word's tag (texture_dump.h). An upload here is never the disc's own:
+ * its words lose theirs, as the texture pack's do. */
+static u32 tags[1024 * 512];
 int LoadImage(RECT *r, u32 *pixels)
 {
     int row;
-    for (row = 0; row < r->h; row++) memcpy(at(r->x, r->y + row), (u16 *)pixels + row * r->w, (size_t)r->w * 2);
+    for (row = 0; row < r->h; row++) {
+        memcpy(at(r->x, r->y + row), (u16 *)pixels + row * r->w, (size_t)r->w * 2);
+        memset(tags + (r->y + row) * 1024 + r->x, 0, (size_t)r->w * sizeof(*tags));
+    }
     return 0;
+}
+void TextureDump_TagsKeep(int x, int y, int w, int h, uint32_t *kept)
+{
+    int row;
+    for (row = 0; row < h; row++) memcpy(kept + row * w, tags + (y + row) * 1024 + x, (size_t)w * sizeof(*tags));
+}
+void TextureDump_TagsReturn(int x, int y, int w, int h, const uint32_t *kept)
+{
+    int row;
+    for (row = 0; row < h; row++) memcpy(tags + (y + row) * 1024 + x, kept + row * w, (size_t)w * sizeof(*tags));
 }
 int StoreImage(RECT *r, u32 *pixels)
 {
@@ -380,10 +396,12 @@ static void ownership(void)
 static void loading(void)
 {
     static u16 before[1024 * 512];
+    static u32 tagged[1024 * 512];
     static u8 staging[sizeof(gFile_abPackageStagingBuffer)], waiting[SECTOR];
     int i, reads, handle;
 
-    for (i = 0; i < 1024 * 512; i++) vram[i] = (u16)(i * 7);
+    for (i = 0; i < 1024 * 512; i++) vram[i] = (u16)(i * 7), tags[i] = (u32)i + 1;
+    memcpy(tagged, tags, sizeof(tags));
     for (i = 0; i < (int)sizeof(staging); i++) gFile_abPackageStagingBuffer[i] = (u8)(i * 3);
     memcpy(before, vram, sizeof(vram));
     memcpy(staging, gFile_abPackageStagingBuffer, sizeof(staging));
@@ -404,11 +422,15 @@ static void loading(void)
     EXPECT(!ModelService_Load(A, 3, 0));
     fail_setup = 0;
     EXPECT(ModelHandles_Held(&model_handles, A) == 0);
+    EXPECT(!memcmp(tagged, tags, sizeof(tags)));
 
     handle = ModelService_Load(A, 3, 1);
     EXPECT(handle == 1 && models[0].slot.model_id == 2 && models[0].stance == 1);
-    /* What it borrowed is as it was: VRAM, the staging buffer, slot 0, the
-     * work base; and its textures are in its bank. */
+    /* What it borrowed is as it was: VRAM, where its words came from (or a
+     * texture pack's art on a fight's card gives way to the disc's), the
+     * staging buffer, slot 0, the work base; and its textures are in its
+     * bank. */
+    EXPECT(!memcmp(tagged, tags, sizeof(tags)));
     EXPECT(!memcmp(before, vram, sizeof(vram)) && !memcmp(staging, gFile_abPackageStagingBuffer, sizeof(staging)));
     EXPECT(!memcmp(waiting, gModel_abTexturePaletteStaging, SECTOR));
     EXPECT(gModel_aSlots[0].model_id == 0x5A5A && gRuntime_pSharedWorkBase == (u8 *)0x80012345u);

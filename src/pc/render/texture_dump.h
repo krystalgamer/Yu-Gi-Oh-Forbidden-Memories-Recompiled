@@ -95,6 +95,16 @@ extern void (*TextureDump_Restored)(void);
  * bytes, then TextureDump_Restored. */
 size_t TextureDump_TagRuns(uint32_t *runs, size_t max);
 void TextureDump_TagsLoaded(const uint32_t *runs, size_t count);
+/* For port code that borrows a part of VRAM: reads its words back, uploads
+ * its own and then uploads the first ones again. That last upload is of
+ * bytes no delivery wrote, so by itself it leaves the words without tags,
+ * and a texture pack's image over them gives way to the disc's. TagsKeep
+ * copies the tags of w x h words into `tags` along with the words;
+ * TagsReturn gives them back once the words are there again, and the pack
+ * paints what they name. Without tags the copy is all 0, and nothing is
+ * given back. */
+void TextureDump_TagsKeep(int x, int y, int w, int h, uint32_t *tags);
+void TextureDump_TagsReturn(int x, int y, int w, int h, const uint32_t *tags);
 static inline uint16_t *TextureDump_Cell(int x, int y, int sub)
 {
     return &TextureDump_Shadow[(y & (SOFT_GPU_HEIGHT - 1)) * TEXTURE_SHADOW_WIDTH + (x & (SOFT_GPU_WIDTH - 1)) * 4 + sub];

@@ -64,6 +64,11 @@ for each call. This note is what it does not say.
   keeps what it was (`ModelService_State`), as the effects are in none.
   While a 3D battle of the game's own is on or being read (slots 0 and 1)
   none are started: its modules are in that memory.
+- **What a load borrows of VRAM** (0,240 256x272 and 512,242 256x1) is read
+  back and uploaded again, with the words' places on the disc
+  (`TextureDump_TagsKeep`, `_TagsReturn`). In a fight the attack card's art is
+  there: without them a texture pack's art on that card gave way to the
+  disc's until the next upload of it.
 - **Time.** `ModelService_Load` takes about a VBlank of the game's clock, as
   the loader polls it; `ModelService_Restore` holds the clock and takes none.
 - **Names lent to mods.** The functions are in the export table because
