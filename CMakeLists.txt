@@ -597,6 +597,11 @@ if(BUILD_TESTING)
     add_executable(memories_soft_gpu_test tests/pc/soft_gpu_test.c)
     target_link_libraries(memories_soft_gpu_test PRIVATE memories_pc_core)
     add_test(NAME pc_soft_gpu COMMAND memories_soft_gpu_test)
+    # What the OpenGL picture compares of a texture bank, against the words
+    # the shader reads.
+    add_executable(memories_bank_marks_test tests/pc/bank_marks_test.c)
+    target_include_directories(memories_bank_marks_test PRIVATE src include)
+    add_test(NAME pc_bank_marks COMMAND memories_bank_marks_test)
     # Each reader inside the software GPU settles what it reads
     # (notes/pc-build.md, "Settling VRAM before it is read").
     add_executable(memories_soft_gpu_settle_test tests/pc/soft_gpu_settle_test.c)
