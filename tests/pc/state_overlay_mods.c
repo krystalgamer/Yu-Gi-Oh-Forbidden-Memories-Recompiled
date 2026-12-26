@@ -5,6 +5,10 @@
 #define _DEFAULT_SOURCE
 #include <stddef.h>
 #include <stdlib.h>
+#include <sys/mman.h>
+#ifndef MAP_FIXED_NOREPLACE /* Darwin has none; compat/mman.h gives the translated build one */
+#define MAP_FIXED_NOREPLACE 0x40000000
+#endif
 void *GuestRuntime_session_malloc(size_t length);
 void *GuestRuntime_session_calloc(size_t count, size_t length);
 void *GuestRuntime_session_realloc(void *pointer, size_t length);
