@@ -565,5 +565,6 @@ int main(void)
     assert(Mods_DamageLife(0, 65535, 0, 0) == 65535);
     Mods_SetEnabled(patcher, 0);
     Mods_Shutdown();
+    assert(!library_calls && !library_depth); /* no script here to call them */
     return 0;
 }
