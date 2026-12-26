@@ -269,7 +269,8 @@ def main():
                 "src/pc/memory.c",
                 *sorted(LUA_SOURCES),
             ],
-            ["-std=gnu11", "-w", f"-I{INSTALL}/include"],
+            # Darwin has no MAP_FIXED_NOREPLACE; compat/mman.h gives the translated build one.
+            ["-std=gnu11", "-w", "-DMAP_FIXED_NOREPLACE=0x40000000", f"-I{INSTALL}/include"],
             [None],
         ),
         (
