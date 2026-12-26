@@ -4,9 +4,8 @@
  * the card's own art instead, floating just above it, always facing the
  * camera. No model, no arena, no VRAM budget to borrow: a card's art record
  * is seven sectors of WA_MRG.MRG, the same disc data the card-detail panel
- * and the Library already draw large, held here one bank per cached card in
- * the software GPU (src/pc/render/soft_gpu.h), exactly as field_models.c
- * holds a model's textures. field_models.c's own draw_frame calls
+ * and the Library already draw large, held here as a picture of the model
+ * service (src/pc/models/model_service.h), one per cached card. field_models.c's own draw_frame calls
  * FieldArt_DrawFrame (below) instead of drawing a model, when the style
  * setting says to; this file has no MemoriesModInit of its own.
  *
@@ -17,7 +16,7 @@
  * way the 3D Monsters mod's fit() finds a model's scale, but by projecting
  * two points instead of measuring drawn packets.
  *
- * Drawing is a single POLY_FT4 per face-up monster, its four corners placed
+ * Drawing is a single quad per face-up monster, its four corners placed
  * in screen space from two world points (the card's own field position, and
  * that position lifted by the fitted height) run through RotTransPers under
  * the frame's own world-screen matrix (gGraphics_LightSourceMatrix, GsSetRefView2's own),
@@ -25,7 +24,7 @@
  * call's returned depth is at RotTransPers' own native resolution, a quarter
  * as fine as the card scale Duel_RenderFieldCard3D sorts a field card's own upright
  * quad at (its own comment on a model's primitives); draw_one() divides it
- * down the same single step the 3D Monsters mod's sort_monster does
+ * down the same single step the model service's own sort does
  * (`nearest / 4`) before it sorts the cutout into gGraphics_apOrderingTables[2] -- the same
  * table Duel_RenderFieldCard3D sorts that upright quad into, and the one the 3D
  * Monsters mod's own field-standing draw_monster() uses too (as
@@ -46,7 +45,7 @@
 #include "game/ordering_tables.h"
 #include "game/model.h"
 #include "game/card_constants.h"
-#include "pc/render/soft_gpu.h"
+#include "pc/models/model_service.h"
 #include "pc/mods/modapi.h"
 #include "pc/cards/cards.h"
 #include "pc/cards/art.h"
@@ -58,30 +57,34 @@
 #include <stdlib.h>
 #include <string.h>
 
-extern MATRIX gGraphics_LightSourceMatrix;      /* GsWSMATRIX: GsSetRefView2's world-screen matrix */
-
 static const MemoriesModHost *host;
+static int self = -1;          /* this mod, as the service's owner */
 static unsigned frame;
 
 /* Cards kept loaded, least recently drawn replaced first (3D Monsters' own
- * CACHE and acquire() explain the reasoning; a bank is bank = index + 1,
- * below SOFT_GPU_BANKS). */
+ * CACHE and acquire() explain the reasoning). */
 #define CACHE 12
 
 typedef struct {
     int card;      /* one-based card id; 0 when the entry is free */
     unsigned used; /* frame number of the last draw, for replacement */
-    int bank;      /* its texture bank in the software GPU */
+    int picture;   /* the service's handle, 0 none */
 } Art;
 
 static Art cache[CACHE];
 static u8 *record;             /* one card's WA_MRG.MRG art record, read whole */
 static int mrg_start = -2;
 
+static int glow; /* its picture's handle (glow_init), 0 before it is made */
+
 void FieldArt_Reset(void)
 {
     int i;
+    ModelService_Free(self, glow);
+    glow = 0;
     for (i = 0; i < CACHE; i++) {
+        ModelService_Free(self, cache[i].picture);
+        cache[i].picture = 0;
         cache[i].card = 0;
     }
 }
@@ -116,28 +119,10 @@ static int tunable(const char *key, int fallback)
 #define SECTOR 2048
 #define ART_SECTORS 7
 
-/* Where the art's pixels and its CLUT sit inside the card's bank: any two
- * places that do not overlap each other, nor the model's textures
- * (field_models.c) or, in bank 1, the glow (GLOW_PIXELS_X below). */
-#define PIXELS_X 0
-#define PIXELS_Y 0
-#define CLUT_X 0
-#define CLUT_Y CARD_ART_HEIGHT
-
-static void bank_put(u16 *bank, int x, int y, int w, int h, const u16 *pixels)
-{
-    int row;
-    for (row = 0; row < h; row++) {
-        memcpy(bank + (size_t)(y + row) * SOFT_GPU_WIDTH + x, pixels + (size_t)row * w, (size_t)w * 2);
-    }
-}
-
 static int load_art(Art *art, int card)
 {
     int base, sectors;
-    u16 *bank;
     const unsigned char *field_art;
-    const u16 *pixels, *clut;
 
     /* A mod's own picture for the cutout alone ("field_art",
      * notes/more-cards.md): never patched into the card's own record, so
@@ -167,20 +152,16 @@ static int load_art(Art *art, int card)
         /* A mod's own "art" artwork over the base's, exactly as the
          * card-detail panel gets it (CardPreview_HandleResourceTransfer). */
         Cards_PatchArtRecord(card, record);
-        pixels = (const u16 *)(record + CARD_ART_PIXELS);
-        clut = (const u16 *)(record + CARD_ART_CLUT);
-    } else {
-        pixels = (const u16 *)(field_art + CARD_ART_PIXELS);
-        clut = (const u16 *)(field_art + CARD_ART_CLUT);
+        field_art = record;
     }
 
-    bank = SoftGpu_Bank(art->bank);
-    if (!bank) {
-        say("no bank %d\n", art->bank);
+    ModelService_Free(self, art->picture);
+    art->picture = ModelService_Picture(self, field_art + CARD_ART_PIXELS, (const u16 *)(field_art + CARD_ART_CLUT),
+                                        CARD_ART_WIDTH, CARD_ART_HEIGHT);
+    if (!art->picture) {
+        say("no room for card %d\n", card);
         return 0;
     }
-    bank_put(bank, PIXELS_X, PIXELS_Y, CARD_ART_WIDTH / 2, CARD_ART_HEIGHT, pixels);
-    bank_put(bank, CLUT_X, CLUT_Y, 256, 1, clut);
     art->card = card;
     return 1;
 }
@@ -204,7 +185,6 @@ static Art *acquire(int card)
             art = &cache[i];
         }
     }
-    art->bank = (int)(art - cache) + 1;
     art->card = 0;
     if (!load_art(art, card)) {
         return NULL;
@@ -213,23 +193,14 @@ static Art *acquire(int card)
     return art;
 }
 
-/* A world point to screen, under the frame's own world-screen matrix, as
- * Duel_RenderFieldCard3D projects a field card's flattened ground sprite. Returns
- * RotTransPers' own depth: SZ already shifted the way a model's is (its own
- * comment, "a quarter of its distance"), ready for GsSortPoly. */
+/* A world point to screen, as Duel_RenderFieldCard3D projects a field card's
+ * flattened ground sprite; returns its depth. */
 static int project(int x, int y, int z, int *sx, int *sy)
 {
-    SVECTOR v;
-    PSXLONG sxy, p, flag, depth;   /* the Psy-Q long: 32 bits on every target */
-    v.vx = (short)x;
-    v.vy = (short)y;
-    v.vz = (short)z;
-    v.pad = 0;
-    GsSetLsMatrix(&gGraphics_LightSourceMatrix);
-    depth = RotTransPers(&v, &sxy, &p, &flag);
-    *sx = (short)((u32)sxy & 0xFFFF);
-    *sy = (short)(((u32)sxy >> 16) & 0xFFFF);
-    return (int)depth;
+    int depth = 0;
+    *sx = *sy = 0;
+    ModelService_Project(self, MODEL_VIEW_FIELD, x, y, z, sx, sy, &depth);
+    return depth;
 }
 
 #define LIFT_PIXELS 8
@@ -306,10 +277,7 @@ static int duel_field_up(void)
  * corners rather than four strips meeting at a seam (which is what the
  * first attempt at this did: visible double-bright overlaps at the
  * corners, and banding read as "on/off" rather than a smooth breathing
- * glow). A place in the first cached card's bank that no cached card uses
- * (its art is at x 0, its model's textures from y 0xF0 and x 0x200 on, in
- * field_models.c; bank 13, past the cache, is the card frames', which wrote
- * over a glow kept there) holds one square texture, GLOW_SIZE across,
+ * glow). One more picture holds one square texture, GLOW_SIZE across,
  * generated once: at each texel, in coordinates normalised to [-1, 1]
  * across the texture, INNER_HALF is the half-width of a middle square left
  * untouched (it sits under the cutout itself, which draws over it, so its
@@ -323,21 +291,15 @@ static int duel_field_up(void)
  * (BGR555's bit 15, the semi-transparency flag the renderer reads alongside
  * the primitive's own setSemiTrans -- both must be on, or it draws opaque,
  * gl_picture.c). The glow's own colour is entirely the primitive's
- * r0/g0/b0 modulation (settings glow_r/g/b), scaled each frame by a sine
+ * tint (settings glow_r/g/b), scaled each frame by a sine
  * wave (glow_period, frames per full pulse) between a floor and full
  * brightness -- never down to fully off, which is what read as "on/off"
- * rather than a breathing pulse -- for the "shining" look; abr 1 (GetTPage's
- * second argument) is the additive blend equation, so the glow brightens
- * whatever is under it instead of covering it. One quad, its middle square
+ * rather than a breathing pulse -- for the "shining" look; the blend is the
+ * additive one, so the glow brightens whatever is under it instead of covering it. One quad, its middle square
  * scaled to match the cutout's own rectangle exactly (so the diffusing part
  * sits outside it) and its overall size then scaled again by glow_reach, at
  * the cutout's own depth so it sorts with it. */
-#define GLOW_BANK 1
 #define GLOW_SIZE 48
-#define GLOW_PIXELS_X 0x100   /* a page of its own: x 0x100 to 0x117, y 0 to 47 */
-#define GLOW_PIXELS_Y 0
-#define GLOW_CLUT_X 0x100
-#define GLOW_CLUT_Y GLOW_SIZE
 #define GLOW_INNER_HALF 0.30 /* the middle square's half-width, normalised */
 #define GLOW_REACH_DEFAULT 50
 #define GLOW_PERIOD_DEFAULT 90
@@ -346,18 +308,14 @@ static int duel_field_up(void)
 #define GLOW_G_DEFAULT 255
 #define GLOW_B_DEFAULT 90
 
-static int glow_ready;
-
 static void glow_init(void)
 {
-    u16 *bank;
-    u16 pixels[GLOW_SIZE * GLOW_SIZE / 2], clut[256];
+    u8 pixels[GLOW_SIZE * GLOW_SIZE];
+    u16 clut[256];
     double middle = (GLOW_SIZE - 1) / 2.0, max_distance = 1.0 - GLOW_INNER_HALF;
     int x, y, i;
 
-    if (glow_ready) return;
-    bank = SoftGpu_Bank(GLOW_BANK);
-    if (!bank) return;
+    if (glow) return;
 
     for (y = 0; y < GLOW_SIZE; y++) {
         double ny = (y - middle) / middle, dy = fabs(ny) > GLOW_INNER_HALF ? fabs(ny) - GLOW_INNER_HALF : 0.0;
@@ -367,10 +325,7 @@ static void glow_init(void)
             /* Squared falloff, softer near the card and steeper further
              * out, than a linear ramp would read. */
             double level = distance >= 1.0 ? 0.0 : (1.0 - distance) * (1.0 - distance);
-            int index = (int)(level * 255.0 + 0.5), word = x / 2;
-            u16 texel = (u16)(index & 0xff) << ((x & 1) * 8);
-            if (x & 1) pixels[y * (GLOW_SIZE / 2) + word] |= texel;
-            else pixels[y * (GLOW_SIZE / 2) + word] = texel;
+            pixels[y * GLOW_SIZE + x] = (u8)(int)(level * 255.0 + 0.5);
         }
     }
     clut[0] = 0; /* never sampled: index 0 is always transparent */
@@ -378,14 +333,12 @@ static void glow_init(void)
         int component = i * 31 / 255;
         clut[i] = (u16)(0x8000 | (component << 10) | (component << 5) | component); /* white, STP set */
     }
-    bank_put(bank, GLOW_PIXELS_X, GLOW_PIXELS_Y, GLOW_SIZE / 2, GLOW_SIZE, pixels);
-    bank_put(bank, GLOW_CLUT_X, GLOW_CLUT_Y, 256, 1, clut);
-    glow_ready = 1;
+    glow = ModelService_Picture(self, pixels, clut, GLOW_SIZE, GLOW_SIZE);
 }
 
-static void draw_glow(GsOT *table, unsigned short depth, int cx, int cy, int width_px, int height_px)
+static void draw_glow(int depth, int cx, int cy, int width_px, int height_px)
 {
-    POLY_FT4 prim;
+    ModelQuad quad;
     int reach, period, phase, half_w, half_h, r, g, b;
     double level;
 
@@ -394,7 +347,7 @@ static void draw_glow(GsOT *table, unsigned short depth, int cx, int cy, int wid
     period = tunable("glow_period", GLOW_PERIOD_DEFAULT);
     if (reach < 1 || period < 1) return;
     glow_init();
-    if (!glow_ready) return;
+    if (!glow) return;
 
     /* The quad's half-size such that its middle GLOW_INNER_HALF fraction
      * matches the cutout's own half-size exactly, then scaled again by the
@@ -409,32 +362,16 @@ static void draw_glow(GsOT *table, unsigned short depth, int cx, int cy, int wid
     g = (int)(tunable("glow_g", GLOW_G_DEFAULT) * level);
     b = (int)(tunable("glow_b", GLOW_B_DEFAULT) * level);
 
-    /* Zeroed first: the port reads pad2 as the bank fade (SOFT_GPU_FADE). */
-    memset(&prim, 0, sizeof(prim));
-    setPolyFT4(&prim);
-    setSemiTrans(&prim, 1);
-    prim.r0 = (u8)r;
-    prim.g0 = (u8)g;
-    prim.b0 = (u8)b;
-    prim.tpage = GetTPage(1, 1, GLOW_PIXELS_X, GLOW_PIXELS_Y) | (u16)(GLOW_BANK << 11);
-    prim.clut = GetClut(GLOW_CLUT_X, GLOW_CLUT_Y);
-    prim.x0 = (short)(cx - half_w);
-    prim.y0 = (short)(cy - half_h);
-    prim.u0 = 0;
-    prim.v0 = 0;
-    prim.x1 = (short)(cx + half_w);
-    prim.y1 = (short)(cy - half_h);
-    prim.u1 = GLOW_SIZE - 1;
-    prim.v1 = 0;
-    prim.x2 = (short)(cx - half_w);
-    prim.y2 = (short)(cy + half_h);
-    prim.u2 = 0;
-    prim.v2 = GLOW_SIZE - 1;
-    prim.x3 = (short)(cx + half_w);
-    prim.y3 = (short)(cy + half_h);
-    prim.u3 = GLOW_SIZE - 1;
-    prim.v3 = GLOW_SIZE - 1;
-    GsSortPoly(&prim, table, depth);
+    memset(&quad, 0, sizeof(quad));
+    quad.left = cx - half_w;
+    quad.top = cy - half_h;
+    quad.right = cx + half_w;
+    quad.bottom = cy + half_h;
+    quad.tint = (u32)(u8)r << 16 | (u32)(u8)g << 8 | (u8)b;
+    quad.blend = MODEL_BLEND_ADD;
+    quad.table = MODEL_TABLE_SCENE;
+    quad.depth = depth;
+    ModelService_DrawPicture(self, glow, &quad);
 }
 
 static void draw_one(int index, int world_height)
@@ -444,7 +381,7 @@ static void draw_one(int index, int world_height)
     int id = card->card_id;
     int wx, wz, base_sx, base_sy, top_sx, top_sy, depth;
     int height_px, width_px, cx;
-    POLY_FT4 prim;
+    ModelQuad quad;
     GsOT *table;
 
     if (!(card->status.f.flags & DUEL_CARD_FLAG_OCCUPIED) || (card->status.f.flags & DUEL_CARD_FLAG_FACE_DOWN) || id <= 0 ||
@@ -468,28 +405,12 @@ static void draw_one(int index, int world_height)
     width_px = height_px * CARD_ART_WIDTH / CARD_ART_HEIGHT;
     cx = (base_sx + top_sx) / 2;
 
-    /* Zeroed first: the port reads pad2 as the bank fade (SOFT_GPU_FADE). */
-    memset(&prim, 0, sizeof(prim));
-    setPolyFT4(&prim);
-    prim.r0 = prim.g0 = prim.b0 = 0x80;
-    prim.tpage = GetTPage(1, 0, PIXELS_X, PIXELS_Y) | (u16)(art->bank << 11);
-    prim.clut = GetClut(CLUT_X, CLUT_Y);
-    prim.x0 = (short)(cx - width_px / 2);
-    prim.y0 = (short)top_sy;
-    prim.u0 = 0;
-    prim.v0 = 0;
-    prim.x1 = (short)(cx + width_px / 2);
-    prim.y1 = (short)top_sy;
-    prim.u1 = CARD_ART_WIDTH - 1;
-    prim.v1 = 0;
-    prim.x2 = (short)(cx - width_px / 2);
-    prim.y2 = (short)base_sy;
-    prim.u2 = 0;
-    prim.v2 = CARD_ART_HEIGHT - 1;
-    prim.x3 = (short)(cx + width_px / 2);
-    prim.y3 = (short)base_sy;
-    prim.u3 = CARD_ART_WIDTH - 1;
-    prim.v3 = CARD_ART_HEIGHT - 1;
+    memset(&quad, 0, sizeof(quad));
+    quad.left = cx - width_px / 2;
+    quad.top = top_sy;
+    quad.right = cx + width_px / 2;
+    quad.bottom = base_sy;
+    quad.tint = 0x808080;
 
     /* gGraphics_apOrderingTables[0] (what this used to target) is a real, but tiny, table in
      * this state -- 4 depth slots, confirmed live (table_length 2) -- meant
@@ -503,13 +424,15 @@ static void draw_one(int index, int world_height)
     table = gGraphics_apOrderingTables[2];
     /* RotTransPers's raw depth is at a model's own native resolution, a
      * quarter as fine as this table's card scale (Duel_RenderFieldCard3D's own
-     * comment on a model's primitives); the 3D Monsters mod's sort_monster
+     * comment on a model's primitives); the model service's own sort
      * divides its own raw "nearest" the same single step, `nearest / 4`,
      * before using it here. */
     depth = depth / 4 - tunable("depth", DEPTH_STEPS);
     depth = depth < 0 ? 0 : depth >= (1 << table->length) ? (1 << table->length) - 1 : depth;
-    GsSortPoly(&prim, table, (unsigned short)depth);
-    draw_glow(table, (unsigned short)depth, cx, (top_sy + base_sy) / 2, width_px, height_px);
+    quad.table = MODEL_TABLE_SCENE;
+    quad.depth = depth;
+    ModelService_DrawPicture(self, art->picture, &quad);
+    draw_glow(depth, cx, (top_sy + base_sy) / 2, width_px, height_px);
 }
 
 /* Called from field_models.c's own draw_frame when "style" (mod.json) is
@@ -541,9 +464,9 @@ void FieldArt_DrawFrame(void)
      * calibrates world_height by measuring screen pixels under this same
      * matrix/scale, so it has to run under the field's camera, not whatever
      * was left over from the previous draw call this frame. */
-    GsSetRefView2(&gViewState_Current.view);
-    SetGeomScreen(gViewState_Current.projection);
-    SetGeomOffset(0xA0, 0x6C);
+    if (!ModelService_Begin(self, MODEL_VIEW_FIELD, 0)) {
+        return;
+    }
 
     world_height = fit_height();
 
@@ -552,10 +475,11 @@ void FieldArt_DrawFrame(void)
             draw_one(SIDE_ZONE(side, zone), world_height);
         }
     }
-    SetGeomOffset(0, 0);
+    ModelService_End(self);
 }
 
-void FieldArt_Init(const MemoriesModHost *from)
+void FieldArt_Init(const MemoriesModHost *from, int owner)
 {
     host = from;
+    self = owner;
 }

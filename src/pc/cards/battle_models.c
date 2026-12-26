@@ -87,9 +87,13 @@ static s32 room(int k)
     return (s32)(PACKETS(k) + gGraphics_bPacketBufferIndex * HALF + HALF) - cursor[k];
 }
 
+static int last_count;
+int BattleModels_LastCount(void) { return last_count; }
+
 void BattleModels_Parsed(const void *hmd, int packet_bytes, int normals)
 {
     int k = hmd ? arena_of(hmd) : -1;
+    last_count = packet_bytes;
     if (k >= 0) {
         parsed.packets[k] = packet_bytes;
         parsed.normals[k] = normals;
