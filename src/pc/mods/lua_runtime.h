@@ -157,6 +157,8 @@ int MemoriesLua_Extend(MemoriesLua *lua, int (*install)(lua_State *L), void *con
 int MemoriesLua_Defines(const MemoriesLua *lua, const char *name);
 /* Whether the overlay callback runs now. */
 int MemoriesLua_InOverlay(const MemoriesLua *lua);
+/* Whether the frame callback does: the game has drawn all of its frame. */
+int MemoriesLua_InFrame(const MemoriesLua *lua);
 
 /* Take one hook's count of instructions off the budget, as if they had run on L
  * (what the sandbox charges for a new coroutine): an error once it is spent. */

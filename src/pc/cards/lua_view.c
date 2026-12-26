@@ -11,7 +11,6 @@
 #include "game/duel_card.h"
 #include "game/duel_card_layout.h"
 #include "game/duel_scene.h"
-#include "game/main.h"
 #include "pc/sdk/display.h"
 #include <stdio.h>
 #include <string.h>
@@ -134,17 +133,11 @@ static int do_act(const MemoriesLuaAct *act)
 int Memories_InTick(void); /* libetc.c */
 static int script_ready(void) { return !Memories_InTick(); }
 
-static long packet_room(void)
-{
-    const unsigned used = Memories_FramePackets();
-    return used <= GRAPHICS_PACKET_BUFFER_SIZE ? (long)(GRAPHICS_PACKET_BUFFER_SIZE - used) : -1;
-}
-
 void MemoriesLuaView_Install(void)
 {
     static const MemoriesLuaView view = {card_count, read_card, Cards_Named, read_duel, duelist_count, read_duelist, Duelists_Named, do_act,
                                          side, read_pool};
     MemoriesLuaView_Set(&view);
     LuaGame_SetReady(script_ready);
-    LuaGame_SetPacketRoom(packet_room);
+    LuaGame_SetPackets(Memories_ScriptPacketsBegin, Memories_ScriptPacketsEnd);
 }

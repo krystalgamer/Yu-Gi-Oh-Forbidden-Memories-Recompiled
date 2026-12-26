@@ -4056,8 +4056,12 @@ offsets are in `src/game`. The same script runs on every system. This is **exper
 - A function keeps its old name when the decompilation renames it, but what it does, its arguments and the structures are the
   game's and may change. The events have no such risk: use one where there is one.
 - A function that the game calls from its VBlank stays the original there, and so does one called from inside its own hook.
-- `GsSortPoly` copies its polygon into the frame's 140,000 bytes, which the game shares. With less than 16 KiB left, or while no
-  frame is drawn, `call` leaves it out and gives `nil` and why.
+- `call` gives `GsSortPoly` and the three `Graphics_Submit...Packet` a place of their own for what they make (the mods' packet
+  area, 8 MiB a frame for all mods), so a script does not fill the 140,000 bytes the game has for its frame. With no room left
+  it gives `nil` and why. The functions that draw whole things, `Model_DrawSlot`, `Duel_RenderFieldCard3D` and the
+  `DisplayObject_Render...`, do write there, and nobody looks at the end: a few more cards are fine, a hundred stop the game.
+- Those four, `LoadImage`, `StoreImage` and `DrawSync` are an error in `overlay()`, which may run twice for a frame, or not at
+  all while a replay plays. `LoadImage` and `StoreImage` are held to the size of the `buffer` they are given.
 - A script may replace 128 functions in all, together with the other scripts, and a hook has a callback's budget.
 
 `examples/mods/lua-hand-camera` is the Hand camera mod that comes with the game, in C, as a script. `examples/mods/lua-ai-hard-mode`

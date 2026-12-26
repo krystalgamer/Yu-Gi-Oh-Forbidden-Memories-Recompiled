@@ -36,8 +36,11 @@ enum { MEMORIES_REFUSED_ROOM = 1, /* no room: video or main memory ran out */
  * is asked for again by the setting or the Video menu. The saved setting is not
  * changed. Says so in the log and, once, in a notice (Menu_ScaleRefused). */
 void Memories_ScaleRefused(int refused, int why);
-/* The bytes of packets since GsSetWorkBase, the frame's; a number past any frame's while they go elsewhere (libgs.c). */
-unsigned Memories_FramePackets(void);
+/* A script's polygon (script_packets.c): between the two the packet cursor is in the mods' packet area. Begin gives 1, 0 when
+ * there is no room, -1 when no frame is drawn, and then there is nothing to end; `last`: the game has drawn all of its frame. */
+typedef struct { unsigned cursor, place, used; } MemoriesScriptPackets;
+int Memories_ScriptPacketsBegin(MemoriesScriptPackets *kept, int last);
+void Memories_ScriptPacketsEnd(const MemoriesScriptPackets *kept);
 /* For game code that reads part of the picture back (StoreImage) and loads
  * it elsewhere to draw with (LoadImage): after the load, so the OpenGL
  * picture draws that copy from its scaled picture (SoftGpu_Capture)

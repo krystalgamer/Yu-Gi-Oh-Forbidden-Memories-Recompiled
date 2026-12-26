@@ -1295,23 +1295,65 @@ static void script_shares(void)
     ends("yfm.share('v', {n = 1, list = {'a', 'b'}})", is_shared);
 }
 
-static long packets_left = 16 * 1024;
-static long packets(void) { return packets_left; }
+static int packets_place, packets_last, packets_open, packets_done;
+static int packets_begin(MemoriesScriptPackets *kept, int last)
+{
+    assert(!packets_open);
+    kept->cursor = 77, packets_last = last;
+    if (packets_place == 1) packets_open = 1;
+    return packets_place;
+}
+static void packets_end(const MemoriesScriptPackets *kept)
+{
+    assert(packets_open && kept->cursor == 77);
+    packets_open = 0, packets_done++;
+}
 /* yfm.game.copy, and the four of the console's library that a script can call. */
 static void script_copies(void)
 {
     const int mod = find("reach"), other = find("reach-too");
+    static const char *const drawing[] = {"DrawSync", "GsSortPoly", "LoadImage", "StoreImage"};
     reach("local none, why = yfm.game.call('GsSortPoly', 1, 1, 0) assert(none == nil and why:find('no frame'))");
     well(mod);
-    LuaGame_SetPacketRoom(packets);
-    packets_left = 16 * 1024 - 1;
-    reach("local none, why = yfm.game.call('GsSortPoly', 1, 1, 0) assert(none == nil and why:find('no room'))");
+    LuaGame_SetPackets(packets_begin, packets_end);
+    for (packets_place = -1; packets_place < 1; packets_place++) {
+        reach(packets_place ? "local none, why = yfm.game.call('GsSortPoly', 1, 1, 0) assert(none == nil and why:find('no frame'))"
+                            : "local none, why = yfm.game.call('GsSortPoly', 1, 1, 0) assert(none == nil and why:find('no room'))");
+        well(mod);
+    }
+    assert(!(library_calls & 8) && !packets_done);
+    packets_place = 1;
+    /* A wrong argument leaves no place open; in frame() the game has drawn its own. */
+    reach("assert(not pcall(yfm.game.call, 'GsSortPoly', 1, {}, 0)) function frame() yfm.game.call('GsSortPoly', 1, 1, 0) end");
     well(mod);
-    packets_left = -1;
-    reach("local none, why = yfm.game.call('GsSortPoly', 1, 1, 0) assert(none == nil and why:find('no frame'))");
+    assert(!packets_open && !packets_done && !packets_last);
+    reach("for _, at in ipairs{{0, 1}, {1, 0}, {1}} do local none, why = yfm.game.call('GsSortPoly', at[1], at[2], 0) assert(none == nil and why:find('no frame')) end\n"
+          "function frame() yfm.game.call('GsSortPoly', 1, 1, 0) end");
     well(mod);
-    assert(!(library_calls & 8));
-    packets_left = 16 * 1024;
+    assert(!packets_done);
+    Mods_DrawFrame();
+    well(mod);
+    assert(packets_done == 1 && packets_last == 1);
+    for (int i = 0; i < 4; i++) {
+        char text[200];
+        snprintf(text, sizeof(text), "function overlay() local ok, why = pcall(yfm.game.call, '%s', 0, 0, 0) assert(not ok and why:find('overlay')) end", drawing[i]);
+        reach(text);
+        one_overlay();
+        well(mod);
+    }
+    assert(packets_done == 1);
+    library_calls = 0;
+    /* A rectangle of 4 by 5 is 40 bytes: they have to be there, whichever script's the buffer is. */
+    reach("local g = yfm.game local rect, a, b = g.buffer(8), g.buffer(48), g.buffer(16)\n"
+          "local function is(w, h) g.copy(rect, string.pack('<i2i2i2i2', 0, 0, w, h)) end is(4, 5)\n"
+          "for _, f in ipairs{'LoadImage', 'StoreImage'} do\n"
+          "  assert(g.call(f, rect, a) and g.call(f, rect, a + 8))\n"
+          "  for _, bad in ipairs{{a + 10}, {b}, {a + 48}, {a - 2}} do local ok, why = pcall(g.call, f, rect, bad[1]) assert(not ok and why:find('the buffer has')) end\n"
+          "  assert(not pcall(g.call, f, 0, a)) end\n"
+          "is(1024, 512) assert(not pcall(g.call, 'StoreImage', rect, a)) is(32767, 32767) assert(not pcall(g.call, 'StoreImage', rect, a))\n"
+          "is(0, 5) assert(g.call('StoreImage', rect, a)) is(1024, 512) assert(g.call('StoreImage', rect, g.address('gDuel_wSceneStateFlags')))");
+    well(mod);
+    library_calls = 0;
     script("yfm.game.copy(1, 'x')"); /* a mod that did not ask to reach the game */
     assert(Mods_Failed(find("events")) && strstr(Mods_Status(find("events")), "script_game"));
     Mods_SetEnabled(find("events"), 0);
@@ -1323,11 +1365,12 @@ static void script_copies(void)
           "  {'a', 'q'}, {a, 'q', math.maxinteger}, {a, 'q', math.mininteger}, {a + (1 << 40), 'q'}, {a, 'q', b - a}} do assert(not pcall(g.copy, table.unpack(bad))) end\n"
           "assert(g.read(a, 'u8') == 122 and g.read(a, 'u8', 19) == 120 and g.read(b, 'u32') == 0)\n" /* whole or not at all */
           "yfm.share('buffer', a)\n"
-          "g.copy(b, string.pack('<i2i2i2i2', 1, 2, 3, 4))\n"
+          "g.copy(b, string.pack('<i2i2i2i2', 1, 2, 2, 4))\n"
           "assert(g.call('LoadImage', b, a) == 11 and g.call('StoreImage', b, a) == 12 and g.call('DrawSync', 0) == 13 and select('#', g.call('GsSortPoly', a, b, 60000)) == 1)\n"
           "assert(not pcall(g.hook, 'LoadImage', print))");
     well(mod);
-    assert(library_calls == 15 && library_rect[0] == 1 && library_rect[3] == 4 && library_depth == 60000);
+    LuaGame_SetPackets(NULL, NULL);
+    assert(packets_done == 2 && !packets_open && library_calls == 15 && library_rect[0] == 1 && library_rect[3] == 4 && library_depth == 60000);
     Mods_SetEnabled(other, 0);
     write_text("mods/reach-too/main.lua",
                "local g, a = yfm.game, yfm.shared('reach:buffer') local mine = g.buffer(8)\n"

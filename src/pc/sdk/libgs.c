@@ -11,7 +11,6 @@
 #include "pc/debug/crash.h"
 #include "pc/compat/pgxp.h"
 #include "pc/render/gl_mesh.h"
-#include "pc/sdk/display.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <stddef.h>
@@ -195,11 +194,9 @@ int GsGetActiveBuff(void)
     return gLibGs_sActiveBufferIndex;
 }
 
-static u32 work_base; /* where this frame's packets begin; after a save state loaded, where another's did until the next */
-unsigned Memories_FramePackets(void) { return gGraphics_pPacketWorkCursor - work_base; }
 void GsSetWorkBase(PACKET *base)
 {
-    gGraphics_pPacketWorkCursor = work_base = (u32)(uintptr_t)base;
+    gGraphics_pPacketWorkCursor = (u32)(uintptr_t)base;
 }
 
 void GsSetOrign(PSXLONG x, PSXLONG y)

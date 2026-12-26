@@ -35,7 +35,7 @@ struct MemoriesLua {
      * whichever coroutine it fires on). */
     long budget_total, budget_left;
     /* The overlay callback runs now (the drawing functions work only then). */
-    int in_overlay;
+    int in_overlay, in_frame;
     int depth, doomed; /* calls running now, one inside another; freed once the last of them is back */
 };
 
@@ -239,6 +239,7 @@ size_t MemoriesLua_Bytes(const MemoriesLua *lua) { return lua ? lua->bytes : 0; 
 size_t MemoriesLua_Limit(const MemoriesLua *lua) { return lua ? lua->limit : 0; }
 const MemoriesLuaStatus *MemoriesLua_Status(const MemoriesLua *lua) { return &lua->status; }
 int MemoriesLua_InOverlay(const MemoriesLua *lua) { return lua && lua->in_overlay; }
+int MemoriesLua_InFrame(const MemoriesLua *lua) { return lua && lua->in_frame; }
 
 /* The script's function `name` on the stack: 1, or 0 and nothing. Raw, so that
  * no metamethod of the script's (a strict _G) runs outside a protected call. */
@@ -337,8 +338,9 @@ int MemoriesLua_Call(MemoriesLua *lua, const char *name, long budget)
     if (lua->disabled) return 0;
     if (!push_callback(lua->state, name)) return 1;
     lua->in_overlay = !strcmp(name, "overlay");
+    lua->in_frame = !strcmp(name, "frame");
     ran = protect(lua, 0, 0, budget, why, sizeof(why));
-    lua->in_overlay = 0;
+    lua->in_overlay = lua->in_frame = 0;
     return finish(lua, ran, name, why);
 }
 
