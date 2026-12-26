@@ -98,7 +98,7 @@ int main(int argc, char **argv)
         /* Everything where the area could be is taken: it cannot be had. */
         uint32_t physical;
         for (physical = MEMORIES_MOD_PACKETS_FIRST; physical < MEMORIES_MOD_PACKETS_LAST; physical += MEMORIES_MOD_PACKETS_STEP)
-            Memories_MapFixed((void *)(uintptr_t)(MEMORIES_GUEST_RAM + physical), MEMORIES_MOD_PACKETS_STEP, PROT_NONE,
+            Memories_MapFixed((void *)(uintptr_t)(MEMORIES_GUEST_RAM + physical), MEMORIES_MOD_PACKETS_STEP, PROT_READ,
                               MAP_FIXED_NOREPLACE | MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
         in_the_games();
     } else {
