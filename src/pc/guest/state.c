@@ -9,6 +9,7 @@
 #include "pc/platform/platform.h"
 #include "pc/platform/paths.h"
 #include "pc/mods/mods.h"
+#include "pc/debug/recorder.h"
 #include "pc/mods/events.h"
 #include "pc/memory.h"
 #include "image.h"
@@ -619,10 +620,9 @@ static void apply(void)
     {
         /* A mod loads here what it had in the saved game (3D Monsters' models), and the loader polls the
          * clock: held, that takes no time of the game. */
-        MemoriesModEvent event = {MEMORIES_EVENT_LOAD, MEMORIES_AFTER, 0, 0, 0, 0, 0};
         PlatformClock clock;
         Platform_ClockHold(&clock);
-        Mods_Dispatch(&event);
+        Mods_StateLoaded(Recorder_JumpLoads());
         Platform_ClockRelease(&clock);
     }
     fprintf(stderr, "memories-pc: state loaded\n");

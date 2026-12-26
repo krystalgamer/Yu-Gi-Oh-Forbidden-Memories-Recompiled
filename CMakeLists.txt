@@ -809,7 +809,7 @@ if(BUILD_TESTING)
     # Lua and the port's side of it (build_config.py, LUA_SOURCES), which mods.c runs script mods with.
     file(GLOB MEMORIES_LUA_LIBRARY src/pc/third_party/lua/*.c)
     set_source_files_properties(${MEMORIES_LUA_LIBRARY} PROPERTIES COMPILE_OPTIONS "-w") # its warnings are not ours
-    add_library(memories_lua OBJECT ${MEMORIES_LUA_LIBRARY} src/pc/mods/lua_runtime.c src/pc/mods/lua_sandbox.c
+    add_library(memories_lua OBJECT ${MEMORIES_LUA_LIBRARY} src/pc/mods/lua_runtime.c src/pc/mods/lua_sandbox.c src/pc/mods/lua_library.c
         src/pc/mods/lua_yfm.c src/pc/mods/lua_game.c)
     target_include_directories(memories_lua PRIVATE src)
     # mod_libc.c lends mods the indirect-branch thunks (src/pc/guest/branch_thunks.c).
@@ -2041,6 +2041,10 @@ if(Python3_Interpreter_FOUND)
     if(BUILD_TESTING)
         add_test(NAME pc_mod_cache
             COMMAND "${Python3_EXECUTABLE}" tools/pc/test_mod_cache.py
+            WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}")
+        # The functions of the game that draw frames, which a script cannot call inside one, are those of the game's C.
+        add_test(NAME pc_script_frames
+            COMMAND "${Python3_EXECUTABLE}" tools/pc/script_functions.py --frames --check
             WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}")
         # What build_mod.py says when the 64-bit targets cannot be built, and
         # the llvm-mingw it points to (no compiler needed).

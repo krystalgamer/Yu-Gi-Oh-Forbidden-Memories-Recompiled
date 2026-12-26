@@ -165,6 +165,27 @@ int MemoriesLua_InFrame(const MemoriesLua *lua);
 void MemoriesLua_Charge(lua_State *L);
 /* The same for a host function that goes through `bytes` of the script's: an instruction for each 16. */
 void MemoriesLua_ChargeBytes(lua_State *L, size_t bytes);
+/* The same for bytes read of a file or the disc, or written, which count in a work only: its share is what keeps the frame short. */
+void MemoriesLua_ChargeRead(lua_State *L, size_t bytes);
+
+/* Long works (yfm.work): a function run as a coroutine a part at a time, suspended by the count of its instructions and by
+ * nothing else, so that it takes the same frames in every run. BeginWork takes the stack's places of the function and of
+ * the one its results go to, or nil, and gives a number for EndWork; both are for a function of yfm's. */
+/* For Lua's own functions in a work (lua_library.c): count instructions; whether L could be suspended here; and around the
+ * resuming of a coroutine, whether it came back suspended with the work, so that who resumed it has to be too. */
+void MemoriesLua_Count(lua_State *L, long count);
+int MemoriesLua_CanSuspend(lua_State *L);
+void *MemoriesLua_Resuming(lua_State *L, lua_State *co);
+int MemoriesLua_Resumed(lua_State *L, void *before);
+int MemoriesLua_BeginWork(lua_State *L, int function, int done);
+void MemoriesLua_EndWork(lua_State *L, int id);
+int MemoriesLua_Works(const MemoriesLua *lua);
+/* Once a frame: `share` instructions for each of the works under way. 0 when one failed, the script ending. */
+int MemoriesLua_Work(MemoriesLua *lua, long share);
+/* All of them end, as a save state is loaded: no state has them, so a play of a recording could not go on with them. */
+void MemoriesLua_EndWorks(MemoriesLua *lua);
+/* Whether the call running now is a work's. */
+int MemoriesLua_InWork(const MemoriesLua *lua);
 
 /* How the script stands: never disabled without a reason. */
 const MemoriesLuaStatus *MemoriesLua_Status(const MemoriesLua *lua);
@@ -183,5 +204,10 @@ size_t MemoriesLua_DefaultLimit(void);
  * overlay) and a script's top level, which may build tables. */
 #define MEMORIES_LUA_CALLBACK_BUDGET 200000L
 #define MEMORIES_LUA_LOAD_BUDGET 20000000L
+/* What the works of all scripts have together in a frame, shared evenly. The same on every system: a recording made with
+ * another number would not play the same. */
+#define MEMORIES_LUA_WORK_SHARE 25000L
+/* What the works that a jump inside a replay begins again have before its first frame (Mods_StateLoaded), all together. */
+#define MEMORIES_LUA_FINISH_BUDGET 20000000L
 
 #endif

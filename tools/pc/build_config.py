@@ -201,6 +201,7 @@ NOT_LENT_TO_MODS = {"SoftGpu_VramRaw", "SoftGpu_SettleObserver", "SoftGpu_SetDef
                     "ReplaySeek_Count", "ReplaySeek_UniqueBytes", "ReplaySeek_Newest", "ReplaySeek_At",
                     "ReplaySeek_Counts", "ReplaySeek_Report", "ReplaySeek_Free", "ReplaySeek_ThinPass", "ReplaySeek_Thin",
                     "ReplaySeek_LeftOut", "LibDs_MovieStreaming", "DeckMenu_Pending",
+                    "Mods_WorksUnderWay", "Mods_StateLoaded", "Recorder_JumpLoads", "ReplaySeek_Held",
                     # The play's files as a checkpoint had them (replay_folders.h), the card's acknowledgment a seek puts
                     # back (libmcrd.c), the restart of a seek before the first checkpoint (replay_file.h, platform.h).
                     "ReplayFolders_Each", "ReplayFolders_Take", "ReplayFolders_Keep", "ReplayFolders_Release",

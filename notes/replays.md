@@ -911,6 +911,11 @@ and the player's remote (S3: the pad, File > Replay; below, "The remote") are in
   - while the deck slot list is up (`DeckMenu_HoldsPads`): a host screen whose state is only partly in a state; nor while an `A`
     line has asked for it and it has not opened yet (`DeckMenu_Pending`): a state does not keep the request, so the list of a
     play put back there would never open;
+  - while a script's long work is under way (`yfm.work`, `Mods_WorksUnderWay`): no state has it. One that does not end holds a due
+    checkpoint back for three intervals and no longer. After the load of a jump (`Recorder_JumpLoads`; not the start state's, where both
+    sides begin alike, nor of one that was held back so long that it was made with a work under way, `ReplayCheckpointInfo.works`) the works that the scripts' `reset()` began are run to their end before the first frame (`Mods_StateLoaded`,
+    20,000,000 instructions at most), so an answer that was there at the checkpoint is there again (`replay_seek_test.py`,
+    `a_scripts_answer_after_a_jump`);
   - after the save has failed three times in a row (a build with no state, such as macOS arm64 without the translated
     backend, or memory that does not come back): each one is left out with a line, then one more line, and no more are
     tried that play;

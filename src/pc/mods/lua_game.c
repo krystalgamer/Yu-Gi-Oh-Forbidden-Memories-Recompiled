@@ -186,6 +186,17 @@ static const char *function_types(lua_State *L, int index)
 static const struct { const char *name; int packet, image; } drawing[] = {
     {"DrawSync", 0, 0}, {"GsSortPoly", 1, 0}, {"Graphics_SubmitDrawModePacket", 1, 0}, {"Graphics_SubmitMaskWritePacket", 1, 0},
     {"Graphics_SubmitTextureWindowPacket", 1, 0}, {"LoadImage", 0, 1}, {"StoreImage", 0, 1}};
+/* What draws frames of its own: not from where one is just being drawn, or the game stops (GsSortOt). */
+static const char *const frames[] = {
+#include "script_frames.inc"
+};
+static int draws_frames(const char *name, const void *at)
+{
+    const int old = !types_of(name); /* a name of an earlier release */
+    for (size_t i = 0; i < sizeof(frames) / sizeof(frames[0]); i++)
+        if (old ? game_host->lookup(frames[i]) == at : !strcmp(frames[i], name)) return 1;
+    return 0;
+}
 static int (*packets_begin)(MemoriesScriptPackets *, int);
 static void (*packets_end)(const MemoriesScriptPackets *);
 void LuaGame_SetPackets(int (*begin)(MemoriesScriptPackets *, int), void (*end)(const MemoriesScriptPackets *))
@@ -203,10 +214,15 @@ static int game_call(lua_State *L)
     const int count = (int)(sizeof(drawing) / sizeof(drawing[0]));
     MemoriesScriptPackets kept;
     while (which < count && strcmp(lua_tostring(L, 1), drawing[which].name)) which++;
+    if (game_host->no_frame() && draws_frames(lua_tostring(L, 1), at.pointer))
+        return luaL_error(L, "%s: draws frames, which cannot be done while one is drawn: not in frame(), overlay(), reset(), a work or its done, "
+                             "nor in a handler that they reach", lua_tostring(L, 1));
     if (which == count) return call_native(L, at.function, types, 2);
     if (MemoriesLua_InOverlay(lua))
         return luaL_error(L, "%s: in frame() or an event, not in overlay(), which may run twice for a frame or not at all", drawing[which].name);
     if (drawing[which].image) image_fits(L);
+    if (drawing[which].packet && MemoriesLua_InWork(lua))
+        return luaL_error(L, "%s: in frame() or an event, not in a work, which is drawn in one frame and not in the next", drawing[which].name);
     if (!drawing[which].packet) return call_native(L, at.function, types, 2);
     for (int i = 1; types[i]; i++) null |= !word(L, i + 1, types[i]) && types[i] == 'p'; /* a wrong argument is an error here, before the cursor is moved */
     /* As the game starts, its tables are not there yet, and a pointer to one is null. */

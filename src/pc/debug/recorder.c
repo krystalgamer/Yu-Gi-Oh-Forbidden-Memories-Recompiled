@@ -1876,9 +1876,12 @@ static void fill_cursors(ReplayCursors *cursors)
  *    open yet (an A line's request: a state does not keep it, so a load of one taken then would never open it);
  *  - a play from boot is still in the logos and the movie (the mode byte is 0), which no resume was tried in. A
  *    play that began at a start state has none of that to wait out.
+ *  - a script's long work is under way (yfm.work): no state has it, and a jump back would bring its answer late. One
+ *    that does not end holds a checkpoint back for REPLAY_SEEK_HOLDS intervals and no longer.
  * A play that has parted keeps taking them: a checkpoint is this play's state, matching the file or not. */
 static void take_checkpoint(unsigned index, unsigned frame)
 {
+
     ReplayCheckpointInfo info;
     ReplayCursors cursors;
     ReplayFolders *files;
@@ -1891,6 +1894,7 @@ static void take_checkpoint(unsigned index, unsigned frame)
         if (!gMain_bActiveModeState) return;
         checkpoint_mode_seen = 1;
     }
+    if (ReplaySeek_Held(index, Mods_WorksUnderWay())) return;
     clock_gettime(CLOCK_MONOTONIC, &began);
     errno = 0;
     result = Memories_StateSaveToMemory(&checkpoint_state);
@@ -1902,6 +1906,7 @@ static void take_checkpoint(unsigned index, unsigned frame)
     info.frame = frame;
     info.presented = Memories_PresentedFrames();
     info.mode = gMain_bActiveModeState;
+    info.works = Mods_WorksUnderWay();
     info.time_us = elapsed_us(&began, &serialized);
     if (result) {
         /* Left out, and the next is due `every` VBlanks on. A save that keeps failing (a build whose state cannot be
@@ -2201,6 +2206,10 @@ static void seek_cut(const char *what)
     fprintf(stderr, "memories-pc: replay: seek to frame %u cut short at frame %u VBlank %u: %s ended the replay\n", seek.target,
             point_frame, point_index, what);
 }
+
+/* A jump's load from a checkpoint where every work was at its end: not one that had waited too long for that, whose works
+ * would be run far ahead of the recording's. At the start state both sides begin alike. */
+int Recorder_JumpLoads(void) { return seek.active && seek.loaded && !seek_from.info.start && !seek_from.info.works; }
 
 /* Load checkpoint `slot`: the recorder's statics are set to its record first (the load does not return), with the play
  * on again when it had ended. Returns only when the load was refused: the statics as they were, -1 with why. */

@@ -16,6 +16,8 @@ static StatePages *store;
 static ReplayCheckpoint *list;
 static unsigned char *alive;              /* the thinning's flags, as long as the list: no allocation when memory has run out */
 static size_t count, room;
+static int holding;                 /* one is due and held back (ReplaySeek_Held), */
+static unsigned held_from;          /* ...since this VBlank */
 static int have_last;                     /* a checkpoint was kept, or left out, at last_index */
 static unsigned last_index;
 static unsigned taken, thinned, skipped;
@@ -80,6 +82,13 @@ int ReplaySeek_Due(unsigned index)
      * after newer ones). */
     if (index < last_index) return 0;
     return index - last_index >= every;
+}
+
+int ReplaySeek_Held(unsigned index, int works)
+{
+    if (!works) return holding = 0;
+    if (!holding) holding = 1, held_from = index;
+    return index - held_from < REPLAY_SEEK_HOLDS * every;
 }
 
 /* The thinning. */
@@ -203,6 +212,7 @@ void ReplaySeek_LeftOut(const ReplayCheckpointInfo *info, const char *why)
 {
     have_last = 1;
     last_index = info->index;
+    holding = 0;
     skipped++;
     fprintf(stderr, "memories-pc: replay: the checkpoint at VBlank %u frame %u was left out: %s (%llu kept, %llu unique bytes)\n",
             info->index, info->frame, why, (unsigned long long)count, (unsigned long long)ReplaySeek_UniqueBytes());
@@ -215,6 +225,7 @@ int ReplaySeek_Add(const uint8_t *data, size_t size, const ReplayCheckpointInfo 
     const unsigned long long began = microseconds();
     have_last = 1;     /* kept or left out, the next is due `every` VBlanks on */
     last_index = info->index;
+    holding = 0;
     if (!store) store = StatePages_Create();
     /* Room in the list first: when it cannot grow, thinning to half makes some, as it does for the pages below. */
     if (store && (grow_list() || thin_store(store_unique(NULL) / 2))) {
@@ -324,6 +335,7 @@ int ReplaySeek_Image(size_t slot, const uint8_t **data, size_t *size, unsigned *
     if (!got) return -1;
     *data = assembled;
     *size = got;
+    holding = 0; /* it is to be loaded: what is under way there is another matter */
     return 0;
 }
 
@@ -391,6 +403,7 @@ void ReplaySeek_Free(void)
     count = room = times_count = times_room = 0;
     have_last = over_told = reported = 0;
     last_index = taken = thinned = skipped = 0;
+    holding = 0;
 }
 
 /* The play's clock (replay_seek.h): grown by half again each time, so the H lines of an hour of play (about 216,000) are a

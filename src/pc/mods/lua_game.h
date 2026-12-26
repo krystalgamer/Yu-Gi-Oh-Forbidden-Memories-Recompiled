@@ -10,6 +10,7 @@ typedef struct {
     void (*unhook)(MemoriesLua *lua, int token);
     int (*allowed)(MemoriesLua *lua); /* the mod asked for it: "script_game" in its mod.json */
     void (*failed)(MemoriesLua *lua); /* a replacement ended the script: the player is told why */
+    int (*no_frame)(void); /* whether the game cannot draw a frame now: one is being drawn, or a state loaded */
 } LuaGameHost;
 void LuaGame_SetHost(const LuaGameHost *host);
 /* `ready`: whether a script may run now: not from the VBlank, where nothing may be allocated. */

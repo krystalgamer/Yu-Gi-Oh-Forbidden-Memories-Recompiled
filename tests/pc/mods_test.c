@@ -79,6 +79,7 @@ static int library_calls, library_depth;
 static short library_rect[4];
 static int fake_load(void *rect, void *pixels) { library_calls |= pixels ? 1 : 0; memcpy(library_rect, rect, sizeof(library_rect)); return 11; }
 static int fake_store(void *rect, void *pixels) { library_calls |= rect && pixels ? 2 : 0; return 12; }
+static void fake_advance(void) { library_calls |= 16; }
 static int fake_sync(int mode) { library_calls |= mode ? 0 : 4; return 13; }
 static void fake_sort(void *packet, void *table, unsigned short depth) { library_calls |= packet && table ? 8 : 0; library_depth = depth; }
 const MemoriesModExport Memories_ModExports[] = {
@@ -86,6 +87,7 @@ const MemoriesModExport Memories_ModExports[] = {
     {"Duel_DrawFieldCards", exported_function},
     {"GsSortPoly", (void *)(uintptr_t)fake_sort},
     {"LoadImage", (void *)(uintptr_t)fake_load},
+    {"Main_AdvanceFrame", (void *)(uintptr_t)fake_advance},
     {"StoreImage", (void *)(uintptr_t)fake_store},
     {"gDuel_wSceneStateFlags", &exported_variable},
     {"gRuntime_pSharedWorkBase", (void *)0x80010000u},

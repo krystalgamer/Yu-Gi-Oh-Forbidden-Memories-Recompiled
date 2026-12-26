@@ -3,7 +3,7 @@
 /* The `yfm` table a script mod sees (lua_yfm.c): the host functions of a C
  * mod, as Lua.
  *
- *   yfm.version                    the Lua API's version (3)
+ *   yfm.version                    the Lua API's version (4)
  *   yfm.api                        the game's C mod API (MEMORIES_MOD_API)
  *   yfm.id                         the mod's id
  *   yfm.log(fmt, ...)              a line in the log, as host->log

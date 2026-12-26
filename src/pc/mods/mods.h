@@ -270,6 +270,11 @@ int Mods_RedrawOverlayIn(struct MenuCanvas *canvas, int scale,
 /* Drop everything cached from the running game: a resumed save state is
  * another game. */
 void Mods_Reset(void);
+/* After it: the mods are told (LOAD, AFTER). With `finish`, a jump inside a replay, the works that reset() began run to their
+ * end, but for one that takes too long: the checkpoint was made with none under way (recorder.c). */
+void Mods_StateLoaded(int finish);
+/* The scripts' long works (yfm.work) that have not come to their end. */
+int Mods_WorksUnderWay(void);
 
 /* Data overrides, from the drive model (libds.c): replace the 2048 bytes of
  * user data a sector delivers. Interrupt context, so this reads its tables

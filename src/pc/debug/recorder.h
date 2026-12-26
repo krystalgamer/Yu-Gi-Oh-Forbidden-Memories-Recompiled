@@ -226,6 +226,9 @@ int Recorder_BootRequest(const char *path, char *why, size_t why_size);
 int Recorder_BootRestart(char *why, size_t why_size);
 /* A player's replay is playing (or has ended, the game paused). */
 int Recorder_PlayingReplay(void);
+/* Whether the state being loaded is a checkpoint of a jump inside the replay with no script's work under way as it was made; not
+ * the start state. */
+int Recorder_JumpLoads(void);
 /* The game's pads are a recording's (a play of any kind, up to its end or a stop) or are recorded: what the port
  * does with them must not depend on anything the file does not hold (a notice shown, title_menu.c). */
 int Recorder_PadsInReplay(void);
