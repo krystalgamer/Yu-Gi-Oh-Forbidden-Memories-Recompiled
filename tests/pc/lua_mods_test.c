@@ -736,6 +736,39 @@ static void script_reads(void)
     MemoriesLuaView_Set(NULL);
 }
 
+/* The recorder's turn with a mod's own folder (a play puts the replay's files there): before the script's first line, and once,
+ * as a script that starts again has written there since. */
+static char told[200];
+static void replay_puts_data(const char *id, int opt_out)
+{
+    char path[1200];
+    FILE *file;
+    snprintf(told + strlen(told), sizeof(told) - strlen(told), "%s%d ", id, opt_out);
+    snprintf(path, sizeof(path), "%s/mod-data", root);
+    mkdir(path, 0777);
+    snprintf(path, sizeof(path), "%s/mod-data/%s", root, id);
+    mkdir(path, 0777);
+    snprintf(path, sizeof(path), "%s/mod-data/%s/pick.txt", root, id);
+    assert((file = fopen(path, "wb")) && fputs("the replay's", file) >= 0 && !fclose(file));
+}
+static void script_replay_data(void)
+{
+    const int mod = find("events"), late = find("private");
+    Mods_ReplayDataHook(replay_puts_data);
+    script("pick = yfm.save.read('pick.txt') assert(pick == \"the replay's\") yfm.save.write('pick.txt', 'its own')");
+    if (Mods_Failed(mod)) fprintf(stderr, "%s\n", Mods_Status(mod));
+    assert(!Mods_Failed(mod) && !strcmp(told, "events0 "));
+    script("assert(yfm.save.read('pick.txt') == 'its own')");
+    assert(!Mods_Failed(mod) && !strcmp(told, "events0 "));
+    Mods_SetEnabled(find("plain"), 0); /* no code: no folder */
+    Mods_SetEnabled(find("plain"), 1);
+    Mods_SetEnabled(late, 1); /* turned on later, and it keeps its folder out of replays */
+    assert(!Mods_Failed(late) && !strcmp(told, "events0 private1 "));
+    Mods_ReplayDataHook(NULL);
+    Mods_SetEnabled(late, 0);
+    Mods_SetEnabled(mod, 0);
+}
+
 int main(void)
 {
     char settings[1024], line[1024];
@@ -783,6 +816,9 @@ int main(void)
                ", \"settings\": [{\"key\": \"first\", \"label\": \"First\", \"type\": \"int\", \"min\": 0, \"max\": 9, \"default\": 1}, {\"key\": \"second\", \"label\": \"Second\", \"type\": \"int\", \"min\": 0, \"max\": 9, \"default\": 1}] }");
     write_text("mods/reach/main.lua", "");
     write_text("mods/events/main.lua", "");
+    make_dir("mods/private");
+    write_text("mods/private/mod.json", "{ \"id\": \"private\", \"enabled\": false, \"script\": \"main.lua\", \"replay_data\": false }");
+    write_text("mods/private/main.lua", "assert(yfm.save.read('pick.txt'))");
     /* The example as it ships. */
     make_dir("mods/lua-rules");
     copy_text_file("examples/mods/lua-rules/mod.json", "mods/lua-rules/mod.json");
@@ -837,6 +873,7 @@ int main(void)
     script_menus();
     script_input();
     script_area();
+    script_replay_data();
     Mods_Shutdown();
     printf("lua mods: ok\n");
     return 0;
