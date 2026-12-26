@@ -28,6 +28,17 @@ unsigned Mods_EventsGeneration(void) { return generation; }
 static volatile int mutating;
 static State states[MODS_MAX];
 static unsigned dispatching;
+void (*Mods_ModelsForget)(void); /* mods.h */
+void (*Mods_ModelsReturned)(int mod);
+static int calls[MODS_MAX];
+void Mods_CallBegins(int mod) { calls[mod]++; }
+void Mods_CallEnds(int mod)
+{
+    if (calls[mod] > 0) calls[mod]--;
+    if (Mods_ModelsReturned) Mods_ModelsReturned(mod);
+}
+int Mods_CallsUnderWay(int mod) { return mod >= 0 && mod < MODS_MAX ? calls[mod] : 0; }
+void Mods_CallsForgotten(void) { memset(calls, 0, sizeof(calls)); }
 #define PROVIDED_MAX 1024
 static struct { int owner; char name[64]; void *pointer; } provided[PROVIDED_MAX];
 static int provided_count;
@@ -201,8 +212,10 @@ void Mods_Dispatch(MemoriesModEvent *event)
                     break;
             if (j == count)
                 continue;
+            Mods_CallBegins(snapshot[i].owner);
             if (snapshot[i].callback) snapshot[i].callback(event);
             else snapshot[i].with(snapshot[i].context, event);
+            Mods_CallEnds(snapshot[i].owner);
             event->type = before.type;
             event->phase = before.phase;
             if (before.phase == MEMORIES_AFTER)

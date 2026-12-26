@@ -99,6 +99,16 @@ void Mods_Shutdown(void);
  * (libetc.c) so mods see the control client's bits and, while a recording
  * plays, the recording's (pc/debug/recorder.h). */
 extern unsigned short (*Mods_PadSource)(int port);
+/* The model service's (pc/models/model_service.c), once it has been asked for anything: a save state was loaded, called
+ * before any mod's reset; and mod `mod`'s callback has returned, or, with -1, the frame's first is about to be made. */
+extern void (*Mods_ModelsForget)(void);
+extern void (*Mods_ModelsReturned)(int mod);
+/* Around a callback of mod `mod`'s, and how many of its are under way: one may be inside another, and a pass is ended with
+ * the one it was begun in. */
+void Mods_CallBegins(int mod);
+void Mods_CallEnds(int mod);
+int Mods_CallsUnderWay(int mod);
+void Mods_CallsForgotten(void); /* a loaded state: whatever was under way is not */
 /* What tells a mod's own MIPS in a model's control modules (notes/modding.md,
  * "Attack code: C, not MIPS"): `mips`, how many of the six control modules in
  * a MODEL.MRG record's module stages (44 sectors from its sector 180) are a

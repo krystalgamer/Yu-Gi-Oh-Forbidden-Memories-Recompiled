@@ -34,6 +34,8 @@
 struct MemoriesState;
 int BattleModels_Check(int slot);
 void BattleModels_Parsed(const void *hmd, int packet_bytes, int normals);
+/* The packet bytes of all the polygons of the model parsed last, any model. */
+int BattleModels_LastCount(void);
 void BattleModels_TooManyParts(void);
 void BattleModels_Page(unsigned authored);
 int BattleModels_Image(int clut, int slot, int x, int y, int w, int h);

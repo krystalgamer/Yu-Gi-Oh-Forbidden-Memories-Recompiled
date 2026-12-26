@@ -6,51 +6,23 @@
  * monster attacks another, the two also stand on the big cards of the battle
  * presentation, turned towards each other (draw_battle).
  *
- * The console could not do this: one monster's MODEL.MRG record is a quarter
- * of its RAM and a quarter of its VRAM, and the duel already has both. The
- * port has neither limit, so each monster gets a private arena (mapped
- * outside guest RAM, at a negative address so the pointer-sign idioms in the
- * model code still hold) and a private texture bank in the software GPU
- * (src/pc/render/soft_gpu.h), which is VRAM-shaped memory a primitive selects
- * with bits the hardware leaves unused in its texture-page word.
+ * The models are the port's model service's (src/pc/models/model_service.h):
+ * loading them, keeping them, moving them and drawing them, their attack's
+ * effects and what they cover on the screen are its. What is here is which
+ * monster stands where, how big, and what it does. They are drawn into the
+ * game's own model ordering table, the one the battle presentation draws its
+ * two duellists into, so they are layered where the game would layer them:
+ * over the field, under the hand and the rest of the interface, and against
+ * each other by depth. With the mod off nothing here runs at all.
  *
- * The monsters are sorted into the game's own model ordering table, the one
- * the battle presentation draws its two duellists into, so they are layered
- * where the game would layer them: over the field, under the hand and the
- * rest of the interface, and against each other by depth.
- *
- * Everything the game owns is borrowed and returned inside the pass: model
- * slot 0 (the duel field itself only uses slot 2, the arena), the packet work
- * base and, while a monster is being loaded, the loader's staging buffer and
- * the model area of VRAM. With the mod off nothing here runs at all.
- *
- * How a monster is loaded, all of it synchronous and beside the game's
- * streaming (Memories_DiscReadSectors), so the duel's own transfers are not
- * disturbed:
- *
- * - `Model_LoadMonsterMerge`'s id arithmetic picks the MODEL.MRG record;
- * - the record's seventeen phases are what `Model_LoadMonsterMergeStage` programs, so its
- *   copies are replayed here against this monster's arena instead of the two
- *   fixed duel arenas. The phases that a slot flagged `0x80` skips (the
- *   sequence bank and the 50-sector block) are skipped here too;
- * - the phases that upload to VRAM upload for real, because the palette phase
- *   of the setup below reads them back through the GPU. The duel's pixels are
- *   put back afterwards and the monster's block is kept in its bank;
- * - `Model_AdvanceSlotLoad` then runs the same eleven setup phases the game runs,
- *   including `Model_InitSlot`'s parse of the HMD data in the arena. With the
- *   three command words at -1 (which the `0x80` flag leaves behind) no
- *   per-monster control module is ever called, so none is loaded.
- *
- * Drawing is `Model_DrawSlot` and `Model_UpdateSlotAnimation`, the pair the Library's card
- * model view already drives, with the slot placed by `Model_SetSlotRootTransform` at the
- * card's own field coordinates (`gDuel_aCardSlotGroundPositions`, the table the duel projects its
- * card sprites from).
+ * A monster stands at the card's own field coordinates
+ * (`gDuel_aCardSlotGroundPositions`, the table the duel projects its card
+ * sprites from).
  */
 #include "types.h"
 #include "psyq/libgte.h"
 #include "psyq/libgpu.h"
 #include "psyq/libgs.h"
-#include "psyq/libhmd.h"
 #include "ygo_types.h"
 #include "game/model.h"
 #include "game/duel_card.h"
@@ -61,26 +33,12 @@
 #include "game/ordering_tables.h"
 #include "game/view_state_orbit.h"
 #include "game/main.h"
-#include "game/graphics_frame_buffer.h"
-#define MODEL_SLOT_SETUP_EXPLICIT_TRANSFER_ARGS
-#include "game/model_slot_setup.h"
-#include "game/model_scene_runtime.h"
-#include "game/model_slot_control.h"
-#include "game/model_slot_support.h"
-#include "game/model_slot_getters.h"
-#include "game/file_transfer.h"
-#include "game/file_package_staging.h"
-#include "game/shared_work_base.h"
-#include "game/high_memory_addresses.h"
 #include "game/display_object.h"
 #include "game/display_object_layout.h"
 #include "game/display_object_work_slots.h"
 #include "game/duel_effect_object_pool.h"
-#include "game/model_camera_effects.h"
 #include "game/fade.h"
-#include "pc/compat/gte.h"
-#include "pc/render/packets.h"
-#include "pc/render/soft_gpu.h"
+#include "pc/models/model_service.h"
 #include "pc/mods/modapi.h"
 #include "pc/cards/cards.h"
 #include "pc/cards/damage_number.h"
@@ -91,35 +49,8 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-#ifdef MEMORIES_TRANSLATED
-#include "pc/guest/translated_runtime.h"
-#endif
 
 extern u8 gDuel_bActiveSide;          /* the side the view belongs to */
-extern u32 gGraphics_pPacketWorkCursor;         /* GsSetWorkBase */
-
-/* One monster's private RAM. 96 sectors of model data, then the module
- * destinations the record's phases write and the two data words
- * Model_InitSlot stores in the slot, which is everything the two duel arenas
- * hold for a slot. Mapped where a guest pointer is negative, as PS1 code
- * expects of a real address. */
-#define ARENA_VARIANT 0x30000u
-#define ARENA_PRIMARY 0x35000u
-#define ARENA_DATA_A 0x36000u
-#define ARENA_DATA_B 0x37000u
-#define ARENA_SIZE 0x40000u
-#define ARENA_BASE 0x90000000u
-
-/* The model area of VRAM for slot 0: the texture block below the two display
- * buffers, and the palette rows beside them. The record also puts one
- * 256-pixel row aside at (0x200, 0xF2). */
-#define BLOCK_X 0
-#define BLOCK_Y 0xF0
-#define BLOCK_W 0x100
-#define BLOCK_H (0x200 - 0xF0)
-#define ROW_X 0x200
-#define ROW_Y 0xF2
-#define ROW_W 0x100
 
 /* The size a monster is drawn at: the middle one stands TALL_PIXELS high in
  * the middle of the field, on a 240-line picture, and the rest spread around
@@ -129,7 +60,7 @@ extern u32 gGraphics_pPacketWorkCursor;         /* GsSetWorkBase */
  * across the models this way; only the spread around it depends on this. */
 #define MIDDLING_PIXELS 110
 /* How many ordering-table entries a monster is moved towards the camera so
- * that it is drawn over the card it stands on (sort_monster). */
+ * that it is drawn over the card it stands on (ModelPose.nearer). */
 #define DEPTH_STEPS 3
 #define SCALE_SMALLEST 0x100
 #define SCALE_LARGEST 0x1800
@@ -144,31 +75,23 @@ static const struct {
     {458, MODEL_FIXED_ONE * 3 / 5}, /* Kaminari Attack */
 };
 
-#define SECTOR 2048
-#define RECORD_SECTORS MODEL_MRG_SECTOR_COUNT
-#define META_SECTOR 275     /* the record's last sector: sounds, then the */
-#define META_COMMANDS 0x110 /* command words, the stance variants' and the primary's */
-/* Models kept loaded, least recently drawn replaced first. The field has
- * ten monster zones, and with fewer entries than that a field of nine or ten
- * different monsters missed on every draw: all of them were loaded again from
- * the disc every frame (about 40 ms at ten), and each came back at the first
- * frame of its animation, standing still. Each entry has its own texture bank
- * (bank = index + 1, below SOFT_GPU_BANKS) and arena. acquire() marks an
- * entry used the moment a zone takes it, so every model a frame asks for (ten
- * at most) stays put until that frame is drawn. */
-#define CACHE 12
+/* Models kept loaded, least recently drawn replaced first: as many as the
+ * service gives one mod. The field has ten monster zones, and with fewer
+ * entries than that a field of nine or ten different monsters missed on every
+ * draw: all of them were loaded again from the disc every frame (about 40 ms
+ * at ten), and each came back at the first frame of its animation, standing
+ * still. acquire() marks an entry used the moment a zone takes it, so every
+ * model a frame asks for (ten at most) stays put until that frame is drawn. */
+#define CACHE MODEL_SERVICE_MODELS_EACH
 
 typedef struct {
     int card;      /* one-based card id; 0 when the entry is free */
     int position;  /* 0 face-up attack, 1 face-up defence */
     int tag;       /* 0 on the field; side + 1 on a big card the attack plays on */
     unsigned used; /* frame number of the last draw, for replacement */
-    int bank;      /* its texture bank in the software GPU */
-    u8 *arena;
-    ModelSlot slot;
-    int stepped;   /* the animation is advanced once a frame, not once a draw */
+    int model;     /* the service's handle, 0 none */
     /* Where the body sits around the model's own origin, and the scale it is
-     * drawn at; both from measure(), once, when it is loaded. */
+     * drawn at; both from fit(), once, when it is loaded. */
     int raw_x, raw_y, raw_z;    /* where its body sits around its origin */
     int body_x, body_y, body_z; /* the same, at the scale it is drawn */
     int scale;
@@ -177,17 +100,13 @@ typedef struct {
     int battle_scale, battle_yaw, battle_pixels;
     int battle_x, battle_y, battle_z;
     int battle_ox, battle_oy; /* its outline's middle and foot on the screen */
-    int fade;      /* 0 opaque to 255 gone, as it is drawn now */
-    s32 commands[3]; /* its control modules' command words (effect_begin) */
-    u32 packet_bytes; /* the most its packets have taken in one sort */
 } Monster;
 
 static const MemoriesModHost *host;
+static int self = -1; /* this mod, as the service's owner */
 static Monster cache[CACHE];
-static u8 *record;             /* one MODEL.MRG record, read whole */
-static int mrg_start = -2;
 static unsigned frame;
-static int inside;
+static int view; /* the camera of the pass under way, which fit measures a new monster through */
 static DisplayObject *dimmed[DUEL_SIDE_COUNT]; /* the big cards draw_battle dimmed */
 
 /* The summon (summon_on), per monster zone, side * 5 + zone: the card id it
@@ -206,7 +125,6 @@ typedef struct {
 } Summon;
 static Summon summons[SUMMON_ZONES];
 static void attack_finish(void);
-static void module_dropped(void);
 /* The field fight has the duel camera, which was as in fight_view
  * (draw_fighters). */
 static int fight_moved;
@@ -220,31 +138,30 @@ static ViewState fight_view;
  * there from its recording (notes/replays.md). A fight is not in it: a load
  * into one drops it, as reset does. No pointers, and the same layout in every
  * build: a state's bytes are the file's. */
-#define SAVED_VERSION 1
+#define SAVED_VERSION 2
 typedef struct {
     s32 card, position;          /* 0 for a free entry */
+    s32 model;                   /* its handle, which its polygons in the state go by */
     u32 used, packet_bytes;
     s32 scale, natural, raw[3], body[3];
 } SavedMonster;
 typedef struct {
     u32 made;                    /* 1 once a save filled it */
     u32 frame, art_frame;
-    SavedMonster monsters[CACHE]; /* by cache entry, which is the arena and the bank */
+    SavedMonster monsters[CACHE]; /* by cache entry */
     struct { s32 card, landed, y; u32 settled, elapsed; } summons[SUMMON_ZONES];
 } Saved;
 static Saved saved;
-_Static_assert(sizeof(Saved) == 12 + CACHE * 48 + SUMMON_ZONES * 20, "the saved state has padding");
+_Static_assert(sizeof(Saved) == 12 + CACHE * 52 + SUMMON_ZONES * 20, "the saved state has padding");
 
 static void reset(void)
 {
-    int i;
-    for (i = 0; i < CACHE; i++) {
-        cache[i].card = 0;
-    }
+    /* The models go, and the state brought its own RAM where a module ran. */
+    ModelService_Forget(self);
+    memset(cache, 0, sizeof(cache));
     dimmed[0] = dimmed[1] = NULL; /* a state was loaded over them */
     memset(summons, 0, sizeof(summons));
     fight_moved = 0; /* the state brought its own camera */
-    module_dropped();  /* and its own RAM where a module ran */
     attack_finish();
     FieldArt_Reset();
 }
@@ -292,277 +209,15 @@ static u32 isqrt(u64 value)
     return (u32)root;
 }
 
-/* The first sector of a model's record, as host->disc_read reads it, or -1.
- * A mod's model is read from its own file (pc/cards/cards.h); one of the
- * disc is in MODEL.MRG by Model_LoadMonsterMerge's own arithmetic: the three
- * id ranges with no record are rejected and every id above one is biased
- * down. */
-static int record_sector(int model)
-{
-    if (model >= CARDS_MODEL_MOD_FIRST) {
-        /* A mod's model, read from its file; one bigger than a record, or
-           whose file is gone or changed, has none: its base stands in, as
-           it fights in the battle. */
-        int sector = Cards_ModelSector(model);
-        return sector >= 0 ? sector : record_sector(Cards_ModelStatsIndex(model));
-    }
-    if (model < 0 || model >= MODEL_MRG_ID_END ||
-        (model >= MODEL_MRG_FIRST_GAP_START && model < MODEL_MRG_FIRST_GAP_END) ||
-        (model >= MODEL_MRG_SECOND_GAP_START && model < MODEL_MRG_SECOND_GAP_END) ||
-        model == MODEL_MRG_SINGLE_GAP_ID) {
-        return -1;
-    }
-    if (model >= MODEL_MRG_LAST_ID) {
-        model--;
-    }
-    if (model >= MODEL_MRG_SECOND_GAP_END) {
-        model -= MODEL_MRG_GAP_SIZE;
-    }
-    if (model >= MODEL_MRG_FIRST_GAP_END) {
-        model -= MODEL_MRG_GAP_SIZE;
-    }
-    if (mrg_start == -2) {
-        mrg_start = host->disc_file_start(host, "\\DATA\\MODEL.MRG;1");
-        say("MODEL.MRG starts at sector %d\n", mrg_start);
-    }
-    return mrg_start < 0 ? -1 : mrg_start + model * RECORD_SECTORS;
-}
-
-static u16 scratch_pixels[BLOCK_W * BLOCK_H];
-static u16 saved_block[BLOCK_W * BLOCK_H], saved_row[ROW_W];
-
-static void bank_put(u16 *bank, int x, int y, int w, int h, const u16 *pixels)
-{
-    int row;
-    for (row = 0; row < h; row++) {
-        memcpy(bank + (size_t)(y + row) * SOFT_GPU_WIDTH + x, pixels + (size_t)row * w, (size_t)w * 2);
-    }
-}
-
-static void load_rect(int x, int y, int w, int h, const void *pixels)
-{
-    RECT rect;
-    rect.x = (short)x;
-    rect.y = (short)y;
-    rect.w = (short)w;
-    rect.h = (short)h;
-    LoadImage(&rect, (u32 *)pixels);
-}
-
-static void store_rect(int x, int y, int w, int h, void *pixels)
-{
-    RECT rect;
-    rect.x = (short)x;
-    rect.y = (short)y;
-    rect.w = (short)w;
-    rect.h = (short)h;
-    StoreImage(&rect, (u32 *)pixels);
-}
-
-/* The record's image phases: one 64x16 block a sector, filling the texture
- * band from the top and stepping a column to the right at its end. This is
- * the file-transfer runtime's phase-2 advance with the x-advance bit clear,
- * which is how the MODEL phases program it. */
-static const u8 *upload_blocks(const u8 *at, int sectors, int x)
-{
-    int y = 0x100, i;
-    for (i = 0; i < sectors; i++, at += SECTOR) {
-        load_rect(x, y, 0x40, 0x10, at);
-        y += 0x10;
-        if ((y & 0xFF) == 0) {
-            y = (y ^ 0x100) & 0x100;
-            x += 0x40;
-        }
-    }
-    return at;
-}
-
-/* Replay Model_LoadMonsterMergeStage's seventeen phases for slot 0 into this monster's
- * arena. `position` is the record's alternate selector, which chooses between
- * the two stance variants. */
-/* `slot_index` chooses the VRAM column (slot 1's block sits 0x100 to the
- * right) and, when `full`, the sequence bank goes to its slot block too. */
-static void run_record_slot(Monster *monster, const u8 *at, int position, int slot_index, int full)
-{
-    FileTransferDescriptor descriptor;
-    u8 *arena = monster->arena;
-    int xbase = slot_index << 8;
-
-    memcpy(arena, at, 96 * SECTOR);                       /* 0: model data */
-    at += 96 * SECTOR;
-    at = upload_blocks(at, 48, xbase);                    /* 1: textures */
-    memcpy(gFile_abPackageStagingBuffer, at, 2 * SECTOR);                   /* 2: palette stage */
-    at += 2 * SECTOR;
-    load_rect(xbase, 0xF8, 0x100, 8, gFile_abPackageStagingBuffer);         /* 3: palettes */
-    memcpy(gModel_abTexturePaletteStaging, at, SECTOR);
-    at += SECTOR;
-    if (position == 0) {                                  /* 4: stance 0 */
-        load_rect(ROW_X, ROW_Y, ROW_W, 1, gModel_abTexturePaletteStaging);
-        at = upload_blocks(at, 16, xbase + 0xC0);
-    } else {
-        at += 16 * SECTOR;
-    }
-    memcpy(gFile_abPackageStagingBuffer, at, SECTOR);                       /* 5 */
-    at += SECTOR;
-    if (position == 1) {                                  /* 6: stance 1 */
-        load_rect(ROW_X, ROW_Y, ROW_W, 1, gFile_abPackageStagingBuffer);
-        at = upload_blocks(at, 16, xbase + 0xC0);
-    } else {
-        at += 16 * SECTOR;
-    }
-    if (position == 0) {                                  /* 7: stance-0 module */
-        memcpy(arena + ARENA_VARIANT, at, 10 * SECTOR);
-    }
-    at += 10 * SECTOR;
-    at += 10 * SECTOR;                                    /* 8: the other slot */
-    if (position == 1) {                                  /* 9: stance-1 module */
-        memcpy(arena + ARENA_VARIANT, at, 10 * SECTOR);
-    }
-    at += 10 * SECTOR;
-    at += 10 * SECTOR;                                    /* 10 */
-    memcpy(arena + ARENA_PRIMARY, at, 2 * SECTOR);        /* 11: primary module */
-    at += 2 * SECTOR;
-    at += 2 * SECTOR;                                     /* 12 */
-    if (full) {                                           /* 13: sequence bank */
-        memcpy((void *)(uintptr_t)(0x801A8000u + (unsigned)slot_index * 0x800u), at, SECTOR);
-    }
-    at += SECTOR;
-    at += 50 * SECTOR;                                    /* 14: voices */
-    memcpy(gFile_abPackageStagingBuffer, at, SECTOR);                       /* 15: metadata */
-
-    memset(&descriptor, 0, sizeof(descriptor));
-    descriptor.position = (u32)position;
-    descriptor.callback_data = (void *)(uintptr_t)slot_index;
-    Model_LoadMonsterMergeStage(&descriptor, 16);                       /* 16: into the slot */
-}
-
-static void run_record(Monster *monster, const u8 *at, int position)
-{
-    run_record_slot(monster, at, position, 0, 0);
-}
-
-/* The model runtime's own setup phases, which end with the slot ready. */
-static int run_setup(void)
-{
-    int guard;
-    for (guard = 0; guard < 64; guard++) {
-        if (Model_GetSlotReadiness(0) == 1) {
-            return 1;
-        }
-        Model_AdvanceSlotLoad(0);
-    }
-    return 0;
-}
-
-/* Take the block of VRAM the record filled into this monster's bank, so that
- * every monster on the field keeps its textures at once. Their coordinates
- * are the ones the model's primitives already carry: a bank is VRAM-shaped. */
-static void keep_textures(Monster *monster)
-{
-    u16 *bank = SoftGpu_Bank(monster->bank);
-    if (!bank) {
-        return;
-    }
-    store_rect(BLOCK_X, BLOCK_Y, BLOCK_W, BLOCK_H, scratch_pixels);
-    bank_put(bank, BLOCK_X, BLOCK_Y, BLOCK_W, BLOCK_H, scratch_pixels);
-    store_rect(ROW_X, ROW_Y, ROW_W, 1, scratch_pixels);
-    bank_put(bank, ROW_X, ROW_Y, ROW_W, 1, scratch_pixels);
-}
-
-/* Put the duel's staging buffer and its pixels back. */
-static void give_back(const u8 *staging, size_t length)
-{
-    memcpy(gFile_abPackageStagingBuffer, staging, length);
-    load_rect(BLOCK_X, BLOCK_Y, BLOCK_W, BLOCK_H, saved_block);
-    load_rect(ROW_X, ROW_Y, ROW_W, 1, saved_row);
-}
-
-static int load_monster(Monster *monster, int card, int position)
-{
-    uint64_t started, finished;
-    ModelSlot *slot = &gModel_aSlots[0];
-    static u8 staging[0x2000]; /* the loader's own scratch, put back after */
-    u8 *payload_base;
-    int first = record_sector(card - 1), sectors;
-
-    if (first < 0) {
-        return 0;
-    }
-    started = host->now_us(host);
-    if (!record && !(record = malloc(RECORD_SECTORS * SECTOR))) {
-        return 0;
-    }
-    sectors = host->disc_read(host, first, RECORD_SECTORS, record);
-    if (sectors != RECORD_SECTORS) {
-        say("card %d: read %d of %d sectors\n", card, sectors, RECORD_SECTORS);
-        return 0;
-    }
-
-    /* The slot is reset exactly as Model_LoadMonsterMerge resets it, with the
-     * flag that skips the sound bank and leaves the three control-module
-     * command words at -1 so no module is ever called. */
-    Model_InitSlot(0, 0, 0, 4);
-    slot->model_id = (u16)(card - 1);
-    slot->skip_sound_setup = 0x80;
-    slot->attack_compare_override = 0;
-    slot->defense_compare_override = 0;
-    slot->guardian_star_selection = (u8)position;
-    slot->defense_position = 0;
-    slot->load_step = 0;
-
-    /* The record's phases fill the loader's staging buffer and the model area
-     * of VRAM, both of which belong to the duel. Keep what is in them. */
-    memcpy(staging, gFile_abPackageStagingBuffer, sizeof(staging));
-    store_rect(BLOCK_X, BLOCK_Y, BLOCK_W, BLOCK_H, saved_block);
-    store_rect(ROW_X, ROW_Y, ROW_W, 1, saved_row);
-    run_record(monster, record, position);
-
-    /* Model_AdvanceSlotLoad's first phase takes the payload from the slot-0 arena
-     * word; point it at this monster's. The call is synchronous, so nothing
-     * else can see the substitution. */
-    payload_base = gRuntime_pSharedWorkBase;
-    gRuntime_pSharedWorkBase = monster->arena;
-    if (!run_setup()) {
-        gRuntime_pSharedWorkBase = payload_base;
-        give_back(staging, sizeof(staging));
-        say("card %d: setup did not finish (phase %d)\n", card, slot->load_step);
-        return 0;
-    }
-    gRuntime_pSharedWorkBase = payload_base;
-
-    slot->primary_module_data_address = (s32)(uintptr_t)(monster->arena + ARENA_DATA_A);   /* the arena is below 4 GB (map_fixed) */
-    slot->variant_module_data_address = (s32)(uintptr_t)(monster->arena + ARENA_DATA_B);
-    /* The quiet load leaves the slot's command words at -1, so no module
-     * runs; the record's own are kept for the attack's effects. */
-    memcpy(monster->commands, record + META_SECTOR * SECTOR + META_COMMANDS, sizeof(monster->commands));
-    monster->slot = *slot;
-    monster->card = card;
-    monster->position = position;
-    keep_textures(monster);
-    give_back(staging, sizeof(staging));
-    finished = host->now_us(host);
-    say("card %d stance %d loaded in %d us: %d units, %d parts, animation %d\n", card, position,
-        (int)(finished - started),
-        slot->hmd_unit_count, slot->animation_sequence_count, slot->current_animation_row);
-    return 1;
-}
-
 static void fit(Monster *monster);
 
-/* The entry's own arena and bank. 0 without an arena. */
-static int own_room(Monster *monster)
+static void forget(Monster *monster)
 {
-    if (!monster->arena) {
-        uintptr_t wanted = ARENA_BASE + (unsigned)(monster - cache) * ARENA_SIZE;
-        u8 *got = host->map_fixed(host, wanted, ARENA_SIZE);
-        if (!got) {
-            say("no arena at %p\n", (void *)wanted);
-            return 0;
-        }
-        monster->arena = got;
+    if (monster->model) {
+        ModelService_Free(self, monster->model);
     }
-    monster->bank = (int)(monster - cache) + 1;
-    return 1;
+    monster->model = 0;
+    monster->card = 0;
 }
 
 static Monster *acquire(int card, int position, int tag)
@@ -584,16 +239,15 @@ static Monster *acquire(int card, int position, int tag)
             monster = &cache[i];
         }
     }
-    if (!own_room(monster)) {
-        return NULL;
-    }
-    monster->card = 0;
+    forget(monster);
     monster->tag = tag;
     monster->battle_scale = 0;
-    monster->packet_bytes = 0;
-    if (!load_monster(monster, card, position)) {
+    monster->model = ModelService_Load(self, card, position);
+    if (!monster->model) {
         return NULL;
     }
+    monster->card = card;
+    monster->position = position;
     fit(monster);
     /* Taken for this frame: another zone missing before the draws must not
      * pick this entry again and leave the first zone the later monster. */
@@ -601,324 +255,31 @@ static Monster *acquire(int card, int position, int tag)
     return monster;
 }
 
-/* Every unit's world matrix is cached against the frame counter, so the same
- * monster standing on two cards would otherwise be drawn twice in one place. */
-static void forget_coordinates(ModelSlot *slot)
+static ModelPose pose_at(int view, int x, int y, int z, int yaw, int scale)
 {
-    int i;
-    for (i = 0; i < slot->hmd_unit_count; i++) {
-        GsCOORDUNIT *unit = (GsCOORDUNIT *)(uintptr_t)slot->hmd_units[i].coord;
-        while (unit && unit->flg) {
-            unit->flg = 0;
-            unit = unit->super;
-        }
-    }
+    ModelPose pose;
+    ModelService_Pose(&pose);
+    pose.view = view;
+    pose.x = x;
+    pose.y = y;
+    pose.z = z;
+    pose.yaw = yaw;
+    pose.scale = scale;
+    /* Its own depth, but this much nearer: over the card it stands on. */
+    pose.nearer = tunable("depth", DEPTH_STEPS);
+    pose.leave_out = 1; /* a full frame goes without it, as it always has */
+    return pose;
 }
 
-/* `height` of its scale upright (MODEL_FIXED_ONE is all of it). */
-static void place_flat(ModelSlot *slot, int x, int y, int z, int yaw, int scale, int height)
+/* The body around the model's own origin turned by `yaw`, at 1:1: the x and z
+ * of its parts on average, and its feet. */
+static void measure_turned(const Monster *monster, int yaw, int *x, int *y, int *z)
 {
-    VECTOR size;
-    forget_coordinates(slot);
-    Model_SetSlotRootTransform(slot, x, y, z, yaw);
-    size.vx = size.vz = scale;
-    size.vy = scale * height / MODEL_FIXED_ONE;
-    size.pad = 0;
-    Model_UpdateCoordinateUnitMatrix(slot->root_coordinate, &size);
-}
-
-static void place(ModelSlot *slot, int x, int y, int z, int yaw, int scale)
-{
-    place_flat(slot, x, y, z, yaw, scale, MODEL_FIXED_ONE);
-}
-
-/* Point a run of freshly sorted packets at a monster's texture bank: bits
- * 11-14 of a primitive's texture-page word, which the hardware ignores and
- * retail always leaves zero. The page word is the second corner's texture
- * word; the palette word beside it needs nothing, because a bank holds the
- * palettes at their own coordinates too. */
-static void stamp_bank(const u32 *from, const u32 *to, int bank, int fade)
-{
-    while (from < to) {
-        unsigned words = *from >> 24, at = 1;
-        while (at <= words) {
-            u32 command = from[at];
-            unsigned op = command >> 24, length = Memories_GpuCommandWords(command), corner;
-            if (!length || at + length > words + 1) {
-                break;
-            }
-            if (op >= 0x24 && op <= 0x3f && (op & 4)) {
-                unsigned corners = (op & 8) ? 4 : 3, index = at + 1;
-                for (corner = 0; corner < corners; corner++) {
-                    if ((op & 0x10) && corner) {
-                        index++;
-                    }
-                    index++;
-                    if (corner == 1) {
-                        ((u32 *)from)[index] |= (u32)bank << 27;
-                    } else if (corner == 2) {
-                        /* The spare half beside the third corner's texels:
-                         * how far the polygon fades (soft_gpu.h). */
-                        ((u32 *)from)[index] = (from[index] & 0xffffu) |
-                                               ((fade ? SOFT_GPU_FADE | (u32)fade : 0u) << 16);
-                    }
-                    index++;
-                }
-            }
-            at += length;
-        }
-        from += words + 1;
-    }
-}
-
-/* The measuring table: the packet area of the frame buffer that is about to
- * be cleared for the next frame, which is free until then. Its packets are
- * read for their screen coordinates and never drawn. */
-#define TAGS_BYTES 0x10000
-#define TABLE_AT TAGS_BYTES
-#define PACKETS_AT (TAGS_BYTES + 0x20)
-static u8 *scratch;
-
-/* Sorting a monster into the game's own model ordering table is all the
- * drawing there is: the frame it belongs to has not been sent to the GPU yet.
- * gGraphics_apOrderingTables[2] is the table Model_DrawSlot uses for slots 0 and 1 (its own
- * name for it is D_800E9D98[0], the same word), which the
- * battle presentation draws its duellists into.
- *
- * The field's cards and a model measure depth differently in that table: a
- * card is sorted at a sixteenth of its distance (Duel_RenderFieldCard3D), a model's
- * primitives at a quarter of theirs. So the monster is sorted at the model's
- * own depth scale into a table of its own (the scratch area; nothing else is
- * in it), which keeps its parts in the order the battle presentation draws
- * them, and that run of packets goes into the game's table whole, at a
- * quarter of its nearest entry -- the card's scale -- and DEPTH_STEPS
- * nearer, which draws it on the card rather than under it. Quartering the
- * GTE's Z factors instead, as the first version did, put a monster's parts
- * four to an entry, and parts sharing an entry draw in the order they were
- * sorted rather than by depth: limbs and cloth showed through the body and
- * flickered as the animation carried them across entries.
- *
- * The run goes into `into` at entry `at`, or, when `at` is negative, at the
- * depth just described; draw_battle puts it over a big card that way. */
-#define LINK_MASK 0xFFFFFFu
-#define LINK_END LINK_MASK
-#define GUEST_LINK(link) ((u32 *)(uintptr_t)(0x80000000u | (link)))
-
-/* A monster's packets go at the end of the game's own packet buffer for the
- * frame, and nothing stops them at its end: the second buffer is followed by
- * the display environment, the ordering-table pointers and the frame service
- * callbacks, so writing past it crashes the next frame. Ten monsters on the
- * field under Raigeki's lightning came to 584 bytes too many. A monster is
- * left out of a frame that has no room for the most its packets have taken
- * yet (measured first by fit()), a quarter as much again, and PACKET_SLACK.
- * The models here take 4 to 11 KB each. */
-#define PACKET_SLACK 0x400u
-#define PACKET_FLOOR 0x1000u
-
-static u32 packet_room(void)
-{
-    u32 base = (u32)(uintptr_t)gGraphics_abPacketBuffers, at = gGraphics_pPacketWorkCursor;
-    u32 end = base + (at < base + GRAPHICS_PACKET_BUFFER_SIZE ? 1 : 2) * GRAPHICS_PACKET_BUFFER_SIZE;
-    return at < base || at >= end ? 0 : end - at;
-}
-
-static int packets_fit(const Monster *monster)
-{
-    static unsigned said = ~0u;
-    u32 need = monster->packet_bytes > PACKET_FLOOR ? monster->packet_bytes : PACKET_FLOOR;
-    need += need / 4 + PACKET_SLACK;
-    if (packet_room() >= need) {
-        return 1;
-    }
-    if (said != frame) {
-        said = frame;
-        say("card %d left out: %u bytes of packets left, it needs %u\n", monster->card, packet_room(), need);
-    }
-    return 0;
-}
-
-/* The attacker whose control module plays its effects (effect_run, with the
- * fight below), run right after its model is sorted, while the scratch table
- * is live, so the effects' packets go with the model's and draw from its
- * texture bank. */
-static Monster *effect_monster;
-static void effect_run(void);
-
-static void sort_monster(Monster *monster, GsOT *into, int at)
-{
-    const u32 *from = (const u32 *)(uintptr_t)gGraphics_pPacketWorkCursor;
-    GsOT *live = gGraphics_apOrderingTables[2];
-    GsOT *table = (GsOT *)(scratch + TABLE_AT);
-    u32 *tags = (u32 *)scratch, *entry, *last = NULL, first = LINK_END, end;
-#ifdef MEMORIES_TRANSLATED
-    int entries, nearest = 0;
-#else
-    int entries, nearest = 0, i;
-#endif
-
-    if (!packets_fit(monster)) {
-        return;
-    }
-    table->length = 14;
-    table->org = (GsOT_TAG *)scratch;
-    table->offset = 0;
-    table->point = 0;
-    GsClearOt(0, 0, table);
-    end = tags[0] & LINK_MASK; /* what entry 0 leads to: the table's tail */
-    gGraphics_apOrderingTables[2] = table;
-    Model_DrawSlot(0);
-    if (monster == effect_monster) {
-        effect_run();
-    }
-    gGraphics_apOrderingTables[2] = live;
-    if (gGraphics_pPacketWorkCursor - (u32)(uintptr_t)from > monster->packet_bytes) {
-        monster->packet_bytes = gGraphics_pPacketWorkCursor - (u32)(uintptr_t)from;
-    }
-    entries = TAGS_BYTES / 4; /* Model_DrawSlot leaves the length at 12 */
-
-    /* The table's entries run from the far end down to entry 0; chain the
-     * packets through them, leaving the empty entries out. */
-#ifdef MEMORIES_TRANSLATED
-    u32 last_guest;
-    unsigned closest;
-    GuestRuntime_FlattenOt(tags, (unsigned)entries, end, &first, &last_guest, &closest);
-    last = (u32 *)(uintptr_t)last_guest;
-    nearest = (int)closest;
-#else
-    for (i = entries - 1; i >= 0; i--) {
-        u32 link = tags[i] & LINK_MASK;
-        u32 stop = i ? (u32)(uintptr_t)&tags[i - 1] & LINK_MASK : end;
-        while (link != stop) {
-            u32 *packet = GUEST_LINK(link);
-            if (last) {
-                *last = (*last & ~LINK_MASK) | link;
-            } else {
-                first = link;
-            }
-            last = packet;
-            nearest = i;
-            link = *packet & LINK_MASK;
-        }
-    }
-#endif
-    if (!last) {
-        return;
-    }
-    if (at < 0) {
-        at = nearest / 4 - tunable("depth", DEPTH_STEPS);
-    }
-    at = at < 0 ? 0 : at >= (1 << into->length) ? (1 << into->length) - 1 : at;
-    entry = (u32 *)into->org + at;
-    *last = (*last & ~LINK_MASK) | (*entry & LINK_MASK);
-    *entry = (*entry & ~LINK_MASK) | first;
-    stamp_bank(from, (const u32 *)(uintptr_t)gGraphics_pPacketWorkCursor, monster->bank, monster->fade);
-}
-
-
-static int packet_height(const u32 *from, const u32 *to);
-
-static int sort_aside(Monster *monster)
-{
-    GsOT *table = (GsOT *)(scratch + TABLE_AT);
-    GsOT *live = gGraphics_apOrderingTables[2];
-    u32 base = gGraphics_pPacketWorkCursor;
-    int height;
-    table->length = 14;
-    table->org = (GsOT_TAG *)scratch;
-    table->offset = 0;
-    table->point = 0;
-    GsClearOt(0, 0, table);
-    GsSetWorkBase((PACKET *)(scratch + PACKETS_AT));
-    gGraphics_apOrderingTables[2] = table;
-    Model_DrawSlot(0);
-    height = packet_height((const u32 *)(scratch + PACKETS_AT), (const u32 *)(uintptr_t)gGraphics_pPacketWorkCursor);
-    if (gGraphics_pPacketWorkCursor - (u32)(uintptr_t)(scratch + PACKETS_AT) > monster->packet_bytes) {
-        monster->packet_bytes = gGraphics_pPacketWorkCursor - (u32)(uintptr_t)(scratch + PACKETS_AT);
-    }
-    gGraphics_apOrderingTables[2] = live;
-    gGraphics_pPacketWorkCursor = base;
-    return height;
-}
-
-/* How many scan lines the packets just sorted aside cover. This is the only
- * thing that answers "how big is this monster": a model's parts say where its
- * joints are, not how far its skin reaches, and Korogashi is one big ball
- * around a single joint. */
-static struct {
-    int left, top, right, bottom;
-} bounds; /* what packet_height last covered, in screen pixels */
-
-static int packet_height(const u32 *from, const u32 *to)
-{
-    int top = 0x7fff, bottom = -0x7fff, left = 0x7fff, right = -0x7fff;
-    while (from < to) {
-        unsigned words = *from >> 24, at = 1;
-        while (at <= words) {
-            u32 command = from[at];
-            unsigned op = command >> 24, length = Memories_GpuCommandWords(command), corner;
-            if (!length || at + length > words + 1) {
-                break;
-            }
-            if (op >= 0x20 && op <= 0x3f) {
-                unsigned corners = (op & 8) ? 4 : 3, index = at + 1;
-                for (corner = 0; corner < corners; corner++) {
-                    int x, y;
-                    if ((op & 0x10) && corner) {
-                        index++; /* every further corner of a shaded polygon */
-                    }
-                    x = (short)(from[index] & 0xffff);
-                    y = (short)(from[index] >> 16);
-                    left = x < left ? x : left;
-                    right = x > right ? x : right;
-                    top = y < top ? y : top;
-                    bottom = y > bottom ? y : bottom;
-                    index++;
-                    if (op & 4) {
-                        index++; /* texture coordinates */
-                    }
-                }
-            }
-            at += length;
-        }
-        from += words + 1;
-    }
-    bounds.left = left;
-    bounds.top = top;
-    bounds.right = right;
-    bounds.bottom = bottom;
-    return bottom > top && right > left ? bottom - top : 0;
-}
-
-/* Where the body sits around the model's own origin. A duel model is built
- * around the point between the two duellists, so slot 0's body stands some
- * 250 units up the field from the origin Model_SetSlotRootTransform places, and nothing in
- * the record says by how much -- the parts do, once their world matrices are
- * built. y is the feet, which is y at its largest because it grows downwards. */
-static void measure_body(Monster *monster)
-{
-    ModelSlot *slot = &gModel_aSlots[0];
-    s32 feet = -0x7fffffff, sum_x = 0, sum_z = 0;
-    int parts = 0, i;
-
-    *slot = monster->slot;
-    place(slot, 0, 0, 0, 0, MODEL_FIXED_ONE);
-    for (i = 0; i < slot->hmd_unit_count; i++) {
-        GsCOORDUNIT *unit = (GsCOORDUNIT *)(uintptr_t)slot->hmd_units[i].coord;
-        MATRIX world;
-        if (!unit) {
-            continue;
-        }
-        GsGetLwUnit(unit, &world);
-        feet = world.t[1] > feet ? world.t[1] : feet;
-        sum_x += world.t[0];
-        sum_z += world.t[2];
-        parts++;
-    }
-    if (parts) {
-        monster->raw_x = sum_x / parts;
-        monster->raw_y = feet;
-        monster->raw_z = sum_z / parts;
-    }
+    ModelBody body;
+    ModelService_Body(self, monster->model, yaw, &body);
+    *x = body.x;
+    *y = body.feet;
+    *z = body.z;
 }
 
 static void scale_body(Monster *monster)
@@ -934,22 +295,24 @@ static void scale_body(Monster *monster)
  * until it is about TALL_PIXELS high in the middle of the field, then the
  * square root of that answer is taken against the middle size, which keeps
  * the order -- a dragon still towers over Sangan -- while bringing the range
- * in. The monster is sorted but never drawn: the packets are read and thrown
- * away. */
+ * in. The monster is measured but never drawn; one first seen on a big card
+ * is measured through that camera, and keeps the size. */
 static void fit(Monster *monster)
 {
-    ModelSlot *slot = &gModel_aSlots[0];
+    ModelBounds bounds;
+    ModelSaved size;
     int target = tunable("pixels", TALL_PIXELS), attempt, wide, height = 0;
 
     monster->scale = MODEL_FIXED_ONE / 2;
     monster->natural = MIDDLING_PIXELS;
-    measure_body(monster);
+    measure_turned(monster, 0, &monster->raw_x, &monster->raw_y, &monster->raw_z);
     for (attempt = 0; attempt < 5; attempt++) {
+        ModelPose pose;
         int wanted;
         scale_body(monster);
-        *slot = monster->slot;
-        place(slot, -monster->body_x, -monster->body_y, -monster->body_z, 0, monster->scale);
-        height = sort_aside(monster);
+        pose = pose_at(view, -monster->body_x, -monster->body_y, -monster->body_z, 0, monster->scale);
+        ModelService_Bounds(self, monster->model, &pose, &bounds);
+        height = bounds.bottom - bounds.top;
         if (height <= 0) {
             break;
         }
@@ -980,8 +343,9 @@ static void fit(Monster *monster)
     }
     monster->scale = monster->scale * tunable("scale", MODEL_FIXED_ONE) / MODEL_FIXED_ONE;
     scale_body(monster);
+    ModelService_Save(self, monster->model, &size);
     say("card %d fits %d pixels at %d/4096, body at %d,%d,%d, %u bytes of packets\n", monster->card, height,
-        monster->scale, monster->body_x, monster->body_y, monster->body_z, (unsigned)monster->packet_bytes);
+        monster->scale, monster->body_x, monster->body_y, monster->body_z, (unsigned)size.packets);
 }
 
 /* How far above its card a monster floats, in field units (y is down).
@@ -1002,25 +366,20 @@ static int lift(void)
 static void draw_monster(Monster *monster, int x, int z, int yaw, int share, int fade, int lifted, int at,
                          int height)
 {
-    ModelSlot *slot = &gModel_aSlots[0];
+    ModelPose pose;
     int turned = yaw == MODEL_ANGLE_HALF_TURN;
     int body_x = monster->body_x * share / MODEL_FIXED_ONE;
     int body_y = monster->body_y * share / MODEL_FIXED_ONE * height / MODEL_FIXED_ONE;
     int body_z = monster->body_z * share / MODEL_FIXED_ONE;
 
-    *slot = monster->slot;
     /* The body offset was measured facing up the field, so turning the
      * monster turns it too. */
-    place_flat(slot, turned ? x + body_x : x - body_x, -body_y - lifted,
-               turned ? z + body_z : z - body_z, yaw, monster->scale * share / MODEL_FIXED_ONE, height);
-    monster->fade = fade;
-    sort_monster(monster, gGraphics_apOrderingTables[2], at);
-    monster->fade = 0;
-    if (!monster->stepped) {
-        Model_UpdateSlotAnimation(0);
-        monster->stepped = 1;
-    }
-    monster->slot = *slot;
+    pose = pose_at(MODEL_VIEW_FIELD, turned ? x + body_x : x - body_x, -body_y - lifted,
+                   turned ? z + body_z : z - body_z, yaw, monster->scale * share / MODEL_FIXED_ONE);
+    pose.height = height;
+    pose.fade = fade;
+    pose.depth = at;
+    ModelService_Draw(self, monster->model, &pose, NULL);
     monster->used = frame;
 }
 
@@ -1127,9 +486,9 @@ typedef struct {
 #define BATTLE_DIM 50             /* percent */
 #define CARD_COLOUR 0x808080u
 /* The screen the pass projects through: a camera looking straight at the
- * cards, BATTLE_DISTANCE units in front of them. */
-#define BATTLE_PROJECTION 0x200
-#define BATTLE_DISTANCE 0x800
+ * cards (MODEL_VIEW_SCREEN), BATTLE_DISTANCE units in front of them. */
+#define BATTLE_PROJECTION MODEL_SCREEN_PROJECTION
+#define BATTLE_DISTANCE MODEL_SCREEN_DISTANCE
 #define BATTLE_SCALE_LARGEST 0x6000
 /* How far each monster is turned from facing the camera towards the other
  * card: a little short of a quarter turn, so the two face each other and the
@@ -1141,7 +500,6 @@ extern u16 gDuel_awSavedRecordFlags[2];      /* the two cards' saved flags */
 extern s8 gDuel_bPresentationCursor;          /* the side whose card is destroyed */
 extern u8 gDuel_bAnimatedBattleRequested;          /* the battle goes on to the 3D arena */
 extern s16 gDuel_wSelectedTrapCardId;         /* the trap that springs, 0 none */
-extern MATRIX GsWSMATRIX_ORG, gGraphics_LightSourceMatrix; /* GsLIGHTWSMATRIX, GsWSMATRIX */
 /* What the field fight needs to end the battle itself (fight_conclude). */
 extern u16 gDuel_awSavedStatModifiers[2];      /* the two cards' saved stat modifiers */
 extern s16 gDuel_awSavedDefenseModifier[2];
@@ -1173,28 +531,6 @@ static int fight_on(void)
 static int fight_alone(void)
 {
     return (tunable("attack", 0) & (ATTACK_CARDS | ATTACK_FIELD)) == ATTACK_FIELD;
-}
-
-/* The battle sets up its projection once and draws its damage numbers and
- * glows through it for the rest of the presentation, so this pass puts the
- * GTE and the world-screen matrices back as it found them. */
-static u8 saved_gte[512];
-static MATRIX saved_world_screen, saved_light_world;
-
-static void keep_geometry(int restore)
-{
-    unsigned size;
-    void *registers = Gte_StateData(&size);
-    size = size < sizeof(saved_gte) ? size : sizeof(saved_gte);
-    if (restore) {
-        memcpy(registers, saved_gte, size);
-        gGraphics_LightSourceMatrix = saved_world_screen;
-        GsWSMATRIX_ORG = saved_light_world;
-    } else {
-        memcpy(saved_gte, registers, size);
-        saved_world_screen = gGraphics_LightSourceMatrix;
-        saved_light_world = GsWSMATRIX_ORG;
-    }
 }
 
 static u32 dim_colour(void)
@@ -1229,46 +565,6 @@ static void screen_to_world(int x, int y, int *wx, int *wy)
     *wy = (y - 0x78) * BATTLE_DISTANCE / BATTLE_PROJECTION;
 }
 
-static void battle_camera(void)
-{
-    GsRVIEW2 view;
-    memset(&view, 0, sizeof(view));
-    view.vpz = -BATTLE_DISTANCE;
-    view.super = WORLD;
-    GsSetRefView2(&view);
-    SetGeomScreen(BATTLE_PROJECTION);
-    SetGeomOffset(0xA0, 0x78);
-    SetFarColor(0, 0, 0);
-    SetFogNearFar(BATTLE_DISTANCE * 4, BATTLE_DISTANCE * 5, BATTLE_PROJECTION);
-}
-
-/* Where the body sits around the origin turned by `yaw`, at 1:1: the x and z
- * of its parts on average, and its feet. */
-static void measure_turned(Monster *monster, int yaw, int *x, int *y, int *z)
-{
-    ModelSlot *slot = &gModel_aSlots[0];
-    s32 feet = -0x7fffffff, sum_x = 0, sum_z = 0;
-    int parts = 0, i;
-
-    *slot = monster->slot;
-    place(slot, 0, 0, 0, yaw, MODEL_FIXED_ONE);
-    for (i = 0; i < slot->hmd_unit_count; i++) {
-        GsCOORDUNIT *unit = (GsCOORDUNIT *)(uintptr_t)slot->hmd_units[i].coord;
-        MATRIX world;
-        if (!unit) {
-            continue;
-        }
-        GsGetLwUnit(unit, &world);
-        feet = world.t[1] > feet ? world.t[1] : feet;
-        sum_x += world.t[0];
-        sum_z += world.t[2];
-        parts++;
-    }
-    *x = parts ? sum_x / parts : 0;
-    *y = parts ? feet : 0;
-    *z = parts ? sum_z / parts : 0;
-}
-
 /* `size` times the square root of natural / MIDDLING_PIXELS, from
  * BATTLE_SMALLEST to BATTLE_LARGEST tenths of `size`. */
 static int battle_box(int size, int natural)
@@ -1290,7 +586,7 @@ static int battle_box(int size, int natural)
  * the card's middle, its lowest point on the card's feet line. */
 static void battle_pose(Monster *monster, int yaw)
 {
-    ModelSlot *slot = &gModel_aSlots[0];
+    ModelBounds bounds;
     int pixels = tunable("battle_pixels", BATTLE_PIXELS), raw_x, raw_y, raw_z, scale = monster->scale,
         attempt, wx, wy, box_w, box_h;
 
@@ -1302,12 +598,13 @@ static void battle_pose(Monster *monster, int yaw)
     box_h = box_h > BATTLE_TALLEST ? BATTLE_TALLEST : box_h;
     measure_turned(monster, yaw, &raw_x, &raw_y, &raw_z);
     screen_to_world(0xA0, 0x78, &wx, &wy);
+    memset(&bounds, 0, sizeof(bounds));
     for (attempt = 0; attempt < 6; attempt++) {
         int height, width, wanted;
-        *slot = monster->slot;
-        place(slot, wx - raw_x * scale / MODEL_FIXED_ONE, wy - raw_y * scale / MODEL_FIXED_ONE,
-              -raw_z * scale / MODEL_FIXED_ONE, yaw, scale);
-        height = sort_aside(monster);
+        ModelPose pose = pose_at(MODEL_VIEW_SCREEN, wx - raw_x * scale / MODEL_FIXED_ONE,
+                                 wy - raw_y * scale / MODEL_FIXED_ONE, -raw_z * scale / MODEL_FIXED_ONE, yaw, scale);
+        ModelService_Bounds(self, monster->model, &pose, &bounds);
+        height = bounds.bottom - bounds.top;
         width = bounds.right - bounds.left;
         if (height <= 0) {
             break;
@@ -1402,7 +699,6 @@ static int battle_lost(int side)
 #define ROW_WITHSTAND 5
 #define ROW_HIT 6
 #define ROW_GUARD 8
-#define MODEL_ROW_STOPPED 0x23    /* field_E16 of a row that has stopped */
 #define ATTACK_HOLD_LIMIT 1200    /* the most frames the battle is held */
 /* Percent of the arena's own speed (8 units of a row a VBlank there and
  * here alike). The arena's blows take 1.3 to 4.5 seconds to land and a
@@ -1425,10 +721,9 @@ typedef struct {
     int still[DUEL_SIDE_COUNT];     /* destroyed: held on its hit row's last frame */
     int measured[DUEL_SIDE_COUNT];  /* rest and speed taken */
     int rest[DUEL_SIDE_COUNT][3];   /* the body's mean at rest, 1:1 */
-    int speed[DUEL_SIDE_COUNT];     /* the slot's own field_E0D */
     int row[DUEL_SIDE_COUNT];       /* the row it plays, 0 none */
     int want[DUEL_SIDE_COUNT];      /* the row to start next, 0 none */
-    int last[DUEL_SIDE_COUNT];      /* its field_E06 last frame, -1 before the row has begun */
+    int last[DUEL_SIDE_COUNT];      /* its place in it last frame, -1 before the row has begun */
     /* On the field: */
     int record[DUEL_SIDE_COUNT];    /* the card's record, -1 none */
     int home[DUEL_SIDE_COUNT][2];   /* its zone's x and z */
@@ -1449,11 +744,9 @@ typedef struct {
     int head[DUEL_SIDE_COUNT][2];   /* the top middle of its outline on the screen, last drawn */
     int headed[DUEL_SIDE_COUNT];    /* head has been measured */
     int conclude;                   /* update_battle ends the battle at its next call */
-    /* The attacker's module (effect_begin, with `effects`): */
-    int effect_started;             /* it has been set going */
-    int effect_hit;                 /* it has said the blow lands */
-    int effect_done;                /* it has said it is over */
-    int effect_frames;              /* frames it has been called since it started */
+    /* The attacker's effects, while they are on (ModelService_Effect, with
+     * `effects`): */
+    int effect;                     /* its model's handle, 0 none */
 } Attack;
 static Attack attack;
 
@@ -1472,28 +765,23 @@ static int attack_outcome(void)
     return gDuel_abBattleOutcome[1] == -1 ? CASE_DESTROYED : CASE_BLOCKED;
 }
 
-/* The mean world translation of the slot's parts, placed at the origin at 1:1
- * turned by `yaw`: where its body is in the animation's current frame. */
-static void body_mean(ModelSlot *slot, int yaw, int mean[3])
+/* The mean place of the model's parts, at the origin at 1:1 turned by `yaw`:
+ * where its body is in the animation's current frame. */
+static void body_mean(const Monster *monster, int yaw, int mean[3])
 {
-    s32 sum[3] = {0, 0, 0};
-    int parts = 0, i, axis;
-    place(slot, 0, 0, 0, yaw, MODEL_FIXED_ONE);
-    for (i = 0; i < slot->hmd_unit_count; i++) {
-        GsCOORDUNIT *unit = (GsCOORDUNIT *)(uintptr_t)slot->hmd_units[i].coord;
-        MATRIX world;
-        if (!unit) {
-            continue;
-        }
-        GsGetLwUnit(unit, &world);
-        for (axis = 0; axis < 3; axis++) {
-            sum[axis] += world.t[axis];
-        }
-        parts++;
-    }
-    for (axis = 0; axis < 3; axis++) {
-        mean[axis] = parts ? sum[axis] / parts : 0;
-    }
+    ModelBody body;
+    ModelService_Body(self, monster->model, yaw, &body);
+    mean[0] = body.x;
+    mean[1] = body.y;
+    mean[2] = body.z;
+}
+
+/* The row of the monster's own attack, in its stance. */
+static int attack_row(const Monster *monster)
+{
+    ModelAnimation now;
+    ModelService_Animation(self, monster->model, &now);
+    return now.attack;
 }
 
 /* The last blow has landed, and no other is coming (a monster that was hit
@@ -1511,23 +799,21 @@ static void attack_struck(void)
     }
 }
 
-/* Start `row` on side `side`'s slot, which is in gModel_aSlots[0]. */
-static void attack_play(int side, ModelSlot *slot, int row)
+/* Start `row` for side `side`. */
+static void attack_play(int side, const Monster *monster, int row)
 {
-    int speed = tunable("attack_speed", ATTACK_SPEED), step;
+    int speed = tunable("attack_speed", ATTACK_SPEED);
     speed = speed < 25 ? 25 : speed > 400 ? 400 : speed;
-    if (row == ROW_ATTACK) {
-        row = slot->guardian_star_selection + 3;
-    }
     if (row == ROW_IDLE) {
-        Model_ControlSlotAnimation(0, 0, 0);
-        Model_SeekSlotAnimation(0, ROW_IDLE, 0);
-        slot->playback_speed = (u8)attack.speed[side];
+        ModelService_Play(self, monster->model, ROW_IDLE, 100, 0);
         attack.row[side] = 0;
         say("attack: side %d back to rest\n", side);
         return;
     }
-    if (!slot->animation_duration_rows[row].max) {
+    if (row == ROW_ATTACK) {
+        row = attack_row(monster);
+    }
+    if (!ModelService_Play(self, monster->model, row, speed, 1)) {
         attack.row[side] = 0;
         if (attack.phase == ATTACK_COUNTER && side == 1) {
             attack_struck(); /* no attack row to answer with */
@@ -1535,33 +821,30 @@ static void attack_play(int side, ModelSlot *slot, int row)
         }
         return;
     }
-    step = attack.speed[side] * speed / 100;
-    slot->playback_speed = (u8)(step > 0 ? step : 1);
-    Model_ControlSlotAnimation(0, row, 1);
     attack.row[side] = row;
     attack.last[side] = -1;
-    say("attack: side %d plays row %d (%d frames)\n", side, row, slot->animation_duration_rows[row].max);
+    say("attack: side %d plays row %d (%d frames)\n", side, row, ModelService_RowFrames(self, monster->model, row));
 }
 
 /* How far the row a side plays has got: 0 not yet half way, 1 past its
- * midpoint, 2 over (it ran to its end, wrapped round, or the slot left it). */
-static int attack_progress(int side, const ModelSlot *slot)
+ * midpoint, 2 over (it ran to its end, wrapped round, or the model left it). */
+static int attack_progress(int side, const Monster *monster)
 {
-    int row = attack.row[side], length, at = slot->animation_position, progress;
+    int row = attack.row[side], progress;
+    ModelAnimation now;
     if (!row) {
         return 0;
     }
-    if (slot->current_animation_row != row) {
+    ModelService_Animation(self, monster->model, &now);
+    if (now.row != row) {
         return attack.last[side] >= 0 ? 2 : 0;
     }
-    length = slot->animation_duration_rows[row].max << 4;
     /* The hit row stops itself a step short of its end (Model_UpdateSlotAnimation). */
-    progress = at >= length || slot->playback_state == MODEL_ROW_STOPPED ||
-                       (attack.last[side] >= 0 && at < attack.last[side])
+    progress = now.position >= now.length || now.stopped || (attack.last[side] >= 0 && now.position < attack.last[side])
                    ? 2
-               : at >= length / 2 ? 1
-                                  : 0;
-    attack.last[side] = at;
+               : now.position >= now.length / 2 ? 1
+                                                : 0;
+    attack.last[side] = now.position;
     return progress;
 }
 
@@ -1616,27 +899,22 @@ static void sounds_begin(Monster *const fighters[DUEL_SIDE_COUNT])
     int side;
     for (side = 0; side < DUEL_SIDE_COUNT; side++) {
         const Monster *monster = fighters[side];
-        int first = monster ? record_sector(monster->card - 1) : -1;
         unsigned rows = 1u << ROW_WITHSTAND | 1u << ROW_HIT | 1u << ROW_GUARD;
         if (monster) {
-            rows |= 1u << (monster->slot.guardian_star_selection + 3);
+            rows |= 1u << attack_row(monster);
         }
-        FightSounds_Load(side,
-                         first >= 0 && tunable("sounds", 1) ? first : -1,
-                         monster ? monster->slot.sound_entries : NULL, rows);
+        FightSounds_Load(side, self, monster && tunable("sounds", 1) ? monster->model : 0, rows);
     }
 }
 
 /* Once the big cards are up at step 7 with the attacker drawn. */
 static void attack_begin(Monster *const monsters[DUEL_SIDE_COUNT])
 {
-    const ModelSlot *slot;
     if (attack.phase != ATTACK_IDLE || !attack_on() || (gDuel_bSceneSubStep & 0xF) != BATTLE_STEP_EXCHANGE ||
         !monsters[0] || (gDisplayObject_apWorkSlots.slots[1] && !monsters[1])) {
         return;
     }
-    slot = &monsters[0]->slot;
-    if (!slot->animation_duration_rows[slot->guardian_star_selection + 3].max) {
+    if (!ModelService_RowFrames(self, monsters[0]->model, MODEL_ROW_ATTACK)) {
         return; /* no attack row: the battle goes on as ever */
     }
     memset(&attack, 0, sizeof(attack));
@@ -1649,31 +927,33 @@ static void attack_begin(Monster *const monsters[DUEL_SIDE_COUNT])
     say("attack: case %d\n", attack.outcome);
 }
 
-/* One side's turn in the pass, its slot in gModel_aSlots[0]. */
-static void attack_side(int side, ModelSlot *slot, int yaw)
+/* One side's turn in the pass, before it is drawn. */
+static void attack_side(int side, const Monster *monster, int yaw)
 {
     int progress, striking;
+    ModelAnimation now;
     if (attack.phase == ATTACK_IDLE) {
         return;
     }
     if (!attack.measured[side]) {
-        body_mean(slot, yaw, attack.rest[side]);
-        attack.speed[side] = slot->playback_speed;
+        body_mean(monster, yaw, attack.rest[side]);
         attack.measured[side] = 1;
     }
     if (attack.want[side]) {
-        attack_play(side, slot, attack.want[side]);
+        attack_play(side, monster, attack.want[side]);
         attack.want[side] = 0;
     }
-    progress = attack_progress(side, slot);
+    progress = attack_progress(side, monster);
     striking = ((attack.phase == ATTACK_FIRST && side == 0) || (attack.phase == ATTACK_COUNTER && side == 1)) &&
-               attack.row[side] == slot->guardian_star_selection + 3;
+               attack.row[side] == attack_row(monster);
     if (striking) {
         /* With the attacker's module playing, its first blow lands when the
          * module says so, or at the end of the row if it never does. */
         int due = progress >= 1;
-        if (side == 0 && attack.phase == ATTACK_FIRST && attack.stage == STAGE_FIELD && effect_monster) {
-            due = attack.effect_hit || progress == 2;
+        if (side == 0 && attack.phase == ATTACK_FIRST && attack.stage == STAGE_FIELD && attack.effect) {
+            ModelEffect effect;
+            ModelService_EffectState(self, attack.effect, &effect);
+            due = effect.hit || progress == 2;
         }
         if (due && !attack.landed) {
             attack.landed = 1;
@@ -1692,15 +972,16 @@ static void attack_side(int side, ModelSlot *slot, int yaw)
     } else if (progress == 2 && attack.row[side] == ROW_HIT) {
         /* A monster that was hit is destroyed: it holds its last frame until
          * its card burns and it goes. */
-        Model_SeekSlotAnimation(0, ROW_HIT, slot->animation_duration_rows[ROW_HIT].max - 1);
-        slot->playback_speed = 0;
+        ModelService_Seek(self, monster->model, ROW_HIT, ModelService_RowFrames(self, monster->model, ROW_HIT) - 1);
+        ModelService_Speed(self, monster->model, 0);
         attack.still[side] = 1;
     } else if (progress == 2 && side == 1 && attack.phase == ATTACK_FIRST && attack.outcome == CASE_COUNTER) {
         attack_counter();
     } else if (progress == 2 && !attack.want[side]) {
         attack.want[side] = ROW_IDLE;
     }
-    FightSounds_Update(side, slot, attack.row[side] && slot->current_animation_row == attack.row[side]);
+    ModelService_Animation(self, monster->model, &now);
+    FightSounds_Update(side, &now, attack.row[side] && now.row == attack.row[side]);
 }
 
 /* What to add to a side's placement so that only `attack_drift` percent of
@@ -1709,7 +990,7 @@ static void attack_side(int side, ModelSlot *slot, int yaw)
  * small monster stands on its card several times enlarged, so a reaction
  * threw it off the screen. The attacker still lunges towards the other card
  * and the one hit still recoils, both near their own. */
-static void attack_drift(int side, ModelSlot *slot, int yaw, int scale, int keep, int limit, int drift[3])
+static void attack_drift(int side, const Monster *monster, int yaw, int scale, int keep, int limit, int drift[3])
 {
     int now[3], axis;
     drift[0] = drift[1] = drift[2] = 0;
@@ -1717,7 +998,7 @@ static void attack_drift(int side, ModelSlot *slot, int yaw, int scale, int keep
         return;
     }
     keep = keep < 0 ? 0 : keep > 100 ? 100 : keep;
-    body_mean(slot, yaw, now);
+    body_mean(monster, yaw, now);
     for (axis = 0; axis < 3; axis++) {
         int full = (now[axis] - attack.rest[side][axis]) * scale / MODEL_FIXED_ONE;
         int kept = full * keep / 100;
@@ -1742,17 +1023,15 @@ static void fight_restore(void)
 
 /* When the presentation is over, or the big cards take over from the field:
  * the fighters' entries go, and the next fight starts afresh. */
-static void effect_end(void);
-
 static void attack_finish(void)
 {
     int i;
-    effect_end();
+    ModelService_EffectEnd(self);
     fight_restore();
     FightSounds_Release();
     for (i = 0; i < CACHE; i++) {
         if (cache[i].tag) {
-            cache[i].card = 0;
+            forget(&cache[i]);
         }
     }
     memset(&attack, 0, sizeof(attack));
@@ -1871,11 +1150,9 @@ static void update_battle(void)
 /* The pass for the battle presentation; 0 when it is not up. */
 static int draw_battle(void)
 {
-    static ModelSlot borrowed;
     DisplayObject *cards[DUEL_SIDE_COUNT];
     Monster *monsters[DUEL_SIDE_COUNT];
     static int outro = -1; /* frames into the last step */
-    u32 work_base;
     int side, count = 0, fade = 0;
 
     /* The battle's last step fades the cards out, each from its colour, by 8
@@ -1921,19 +1198,14 @@ static int draw_battle(void)
         attack_finish();
     }
     frame++;
-    inside = 1;
-    borrowed = gModel_aSlots[0];
-    work_base = gGraphics_pPacketWorkCursor;
-    scratch = &gGraphics_abPacketBuffers[GsGetActiveBuff() * GRAPHICS_PACKET_BUFFER_SIZE];
-    keep_geometry(0);
-    battle_camera();
-
-    count = 0;
+    view = MODEL_VIEW_SCREEN;
+    if (!ModelService_Begin(self, view, 1)) {
+        return 1;
+    }
     for (side = 0; side < DUEL_SIDE_COUNT; side++) {
         if (cards[side] && battle_lost(side)) {
             dim(side, cards[side]);
         } else if (cards[side] && (monsters[side] = battle_monster(side)) != NULL) {
-            monsters[side]->stepped = 0;
             if (outro < 0) {
                 dim(side, cards[side]);
             }
@@ -1944,45 +1216,34 @@ static int draw_battle(void)
     attack_begin(monsters);
     for (side = 0; side < DUEL_SIDE_COUNT; side++) {
         Monster *monster = monsters[side];
-        ModelSlot *slot = &gModel_aSlots[0];
+        ModelPose pose;
         /* The attacker is on the left and turns right; the defender turns left. */
         int yaw = side == 0 ? MODEL_ANGLE_FULL_TURN - BATTLE_TURN : BATTLE_TURN, wx, wy, at, drift[3];
-        GsOT *table = gGraphics_apOrderingTables[cards[side]->ot_index];
+        GsOT *table;
         if (!monster) {
             continue;
         }
+        table = gGraphics_apOrderingTables[cards[side]->ot_index];
         battle_pose(monster, yaw);
         screen_to_world(cards[side]->xy.h.x + BATTLE_CARD_WIDTH / 2 - monster->battle_ox +
                             (side == 0 ? -BATTLE_BACK : BATTLE_BACK),
                         cards[side]->xy.h.y + BATTLE_CARD_FEET - monster->battle_oy, &wx, &wy);
-        *slot = monster->slot;
-        attack_side(side, slot, yaw);
-        attack_drift(side, slot, yaw, monster->battle_scale, tunable("attack_drift", ATTACK_DRIFT),
+        attack_side(side, monster, yaw);
+        attack_drift(side, monster, yaw, monster->battle_scale, tunable("attack_drift", ATTACK_DRIFT),
                      BATTLE_CARD_WIDTH / 2 * BATTLE_DISTANCE / BATTLE_PROJECTION, drift);
-        place(slot, wx - monster->battle_x + drift[0], wy - monster->battle_y + drift[1],
-              -monster->battle_z + drift[2], yaw, monster->battle_scale);
+        pose = pose_at(MODEL_VIEW_SCREEN, wx - monster->battle_x + drift[0], wy - monster->battle_y + drift[1],
+                       -monster->battle_z + drift[2], yaw, monster->battle_scale);
         at = cards[side]->ot_depth - (int)table->offset - BATTLE_DEPTH_STEPS;
-        monster->fade = fade;
-        sort_monster(monster, table, at < 0 ? 0 : at);
-        monster->fade = 0;
-        if (!monster->stepped) {
-            Model_UpdateSlotAnimation(0);
-            monster->stepped = 1;
-        }
-        monster->slot = *slot;
+        pose.fade = fade;
+        pose.table = cards[side]->ot_index;
+        pose.depth = at < 0 ? 0 : at;
+        ModelService_Draw(self, monster->model, &pose, NULL);
         monster->used = frame;
-        count++;
     }
     if (attack.phase != ATTACK_IDLE) {
         attack.frames++;
     }
-
-    gModel_aSlots[0] = borrowed;
-    if (!count) {
-        gGraphics_pPacketWorkCursor = work_base;
-    }
-    keep_geometry(1);
-    inside = 0;
+    ModelService_End(self);
     return 1;
 }
 
@@ -1993,6 +1254,11 @@ static void applied(int on)
         undim(1);
         memset(summons, 0, sizeof(summons));
         attack_finish();
+        /* Its places go to other mods, and no state loaded meanwhile leaves
+         * it a model it does not know of. */
+        ModelService_FreeOwner(self);
+        memset(cache, 0, sizeof(cache));
+        FieldArt_Reset();
     }
 }
 
@@ -2175,258 +1441,33 @@ static int fight_turn(int dx, int dz)
     return turn * share / 100;
 }
 
-/* The attacker's own effects (`effects`, on the field fight). The arena's
- * beams, flashes and particles come from each monster's control module, a
- * retail MIPS overlay the port interprets (notes/pc-build.md, MIPS-only
- * effects). Its primary goes to 0x8013A000 and its stance's variant to
- * 0x8013B000, the addresses slot 0's copies are linked for; what was there
- * is kept and put back when the fight is over. Its contexts are in its
- * arena. It draws from the arena's effect sheet, which the duel's card
- * thumbnails cover in VRAM, so the sheet goes into the attacker's bank.
- *
- * It is called the arena's way (Model_UpdateSlotControl), but told the arena's world:
- * - time: on each frame its animation index moves it adds Model_GetFrameStep,
- *   the VBlanks a frame took: 2 in the 30 fps arena, 1 on the 60 fps field,
- *   where it ran at half speed and Blue-Eyes never fired. It is handed 2.
- * - space: it works at the arena's scale around slot 0's arena pose, aims at
- *   the other slot's body center (field_DD0, through
- *   Model_CopySlotPosition) and draws camera-facing billboards sized in
- *   view space. So for the call the attacker stands at that pose, both body
- *   centers are carried into it through the inverse of its field root matrix
- *   T (field_D18: rotation times its scale s, and its position), and the
- *   world-screen matrix (GsWSMATRIX, which GsGetLs reads too) is WS T scaled
- *   by 1/s: the field's screen positions at the arena's depth, so everything
- *   comes out s times its arena size, as the monster does.
- * - camera: its camera requests are refused (gModel_bCameraHoldState and gModel_bHandlerCallbackState).
- * Its answer (field_E0E) times the fight: 4, 3 or 1, the blow lands; 2, it
- * is over. The reactions it starts in slot 1 go with the copy put there for
- * the call: the fight plays the defender's own. */
-#define MODULE_AREA 0x8013A000u
-#define MODULE_SPAN 0x6000u
-#define MODULE_PRIMARY_BYTES 0x1000u  /* to MODULE_AREA */
-#define MODULE_VARIANT_BYTES 0x5000u  /* to MODULE_AREA + MODULE_PRIMARY_BYTES */
-#define SU_STAGE_RECORD 0x88          /* stage 0's record in SU.MRG */
-#define SHEET_PALETTE 83              /* its effect sheet: the palette sector, */
-#define SHEET_SECTORS 33              /* then 32 of texels */
-#define SHEET_X 0x380
-#define SHEET_PALETTE_X 0x200
-#define SHEET_PALETTE_Y 0xF4
-#define ARENA_STEP 2
-#define EFFECT_LIMIT 900              /* the most frames the fight waits for a module */
-#define EFFECT_OVER 2                 /* field_E0E: the module is done, or not going */
-#define EFFECT_SETUP 6                /* field_E0E before the attack row */
+/* At fight_begin: the attacker's own effects (`effects`, on the field fight),
+ * the arena's beams, flashes and particles, aimed at the defender or at the
+ * zone across. The reactions they would start in the defender are dropped:
+ * the fight plays the defender's own. */
+#define EFFECT_LIMIT 900              /* the most frames the fight waits for them */
 
-static u8 module_saved[MODULE_SPAN];
-static int module_held;
-static u8 effect_sheet[SHEET_SECTORS * SECTOR];
-static int effect_sheet_state; /* 0 not read yet, 1 read, -1 not there */
-static Monster *effect_defender;
-
-/* gGraphics_bFrameStep (graphics headers): the VBlanks the last frame took, Model_GetFrameStep */
-
-/* A loaded state brought its own RAM: what was kept is not put back. */
-static void module_dropped(void)
+static void effect_begin(const Monster *attacker, const Monster *defender)
 {
-    module_held = 0;
-}
-
-static void effect_end(void)
-{
-    if (module_held) {
-        memcpy((void *)(uintptr_t)MODULE_AREA, module_saved, MODULE_SPAN);
-        module_held = 0;
-    }
-    effect_monster = effect_defender = NULL;
-}
-
-static int effect_sheet_ready(void)
-{
-    int su;
-    if (effect_sheet_state) {
-        return effect_sheet_state > 0;
-    }
-    su = host->disc_file_start(host, "\\DATA\\SU.MRG;1");
-    effect_sheet_state = su >= 0 && host->disc_read(host, su + SU_STAGE_RECORD + SHEET_PALETTE, SHEET_SECTORS,
-                                                    effect_sheet) == SHEET_SECTORS ? 1 : -1;
-    say("effect sheet %s\n", effect_sheet_state > 0 ? "read" : "missing");
-    return effect_sheet_state > 0;
-}
-
-/* At fight_begin: the attacker's modules into place, its commands on, its
- * contexts cleared and the effect sheet in its bank. */
-/* The slot's signed command words at +0xD08 through +0xD10 (the decomp's
- * ModelControlCommandView before upstream dropped it). */
-typedef struct {
-    u8 prefix[0xD08];
-    s32 commands[3];
-} ModelControlCommandView;
-
-static void effect_begin(Monster *attacker, Monster *defender)
-{
-    ModelControlCommandView *view = (ModelControlCommandView *)&attacker->slot;
-    u16 *bank = SoftGpu_Bank(attacker->bank);
-    int i;
-
-    if (!tunable("effects", 1) || attacker->commands[attacker->position] < 0 || !bank || !effect_sheet_ready()) {
-        return;
-    }
-    if (!module_held) {
-        memcpy(module_saved, (const void *)(uintptr_t)MODULE_AREA, MODULE_SPAN);
-        module_held = 1;
-    }
-    memcpy((void *)(uintptr_t)MODULE_AREA, attacker->arena + ARENA_PRIMARY, MODULE_PRIMARY_BYTES);
-    memcpy((void *)(uintptr_t)(MODULE_AREA + MODULE_PRIMARY_BYTES), attacker->arena + ARENA_VARIANT,
-           MODULE_VARIANT_BYTES);
-    memset(attacker->arena + ARENA_DATA_A, 0, ARENA_SIZE - ARENA_DATA_A);
-    for (i = 0; i < 3; i++) {
-        view->commands[i] = attacker->commands[i];
-    }
-    bank_put(bank, SHEET_PALETTE_X, SHEET_PALETTE_Y, 0x100, 2, (const u16 *)effect_sheet);
-    for (i = 0; i < SHEET_SECTORS - 1; i++) {
-        bank_put(bank, SHEET_X + (i / 16) * 0x40, (i % 16) * 0x10, 0x40, 0x10,
-                 (const u16 *)(effect_sheet + (i + 1) * SECTOR));
-    }
-    effect_monster = attacker;
-    effect_defender = defender;
-    say("effect: card %d, commands %d %d %d\n", attacker->card, attacker->commands[0], attacker->commands[1],
-        attacker->commands[2]);
-}
-
-/* A field point into the attacker's arena space: T^-1, with T rotation times
- * uniform scale, then its position. */
-static void effect_to_arena(const MATRIX *t, s16 *p)
-{
-    s64 d[3], s2 = 0, out;
-    int i, k;
-    for (i = 0; i < 3; i++) {
-        d[i] = (s64)p[i] - t->t[i];
-        s2 += (s64)t->m[i][0] * t->m[i][0];
-    }
-    for (i = 0; i < 3; i++) {
-        out = 0;
-        for (k = 0; k < 3; k++) {
-            out += t->m[k][i] * d[k];
-        }
-        p[i] = (s16)(s2 > 0 ? out * 4096 / s2 : out / 4096);
+    if (tunable("effects", 1) && ModelService_Effect(self, attacker->model, defender ? defender->model : 0,
+                                                     attack.home[1][0], attack.home[1][1])) {
+        attack.effect = attacker->model;
     }
 }
 
-/* `value` over the square root of `s2`, towards zero; over 4096 when `s2`
- * is 0 (no scale to take out). */
-static int over_root(s64 value, u64 s2)
-{
-    u64 magnitude = value < 0 ? (u64)-value : (u64)value;
-    int whole;
-    if (!s2) {
-        return (int)(value / 4096);
-    }
-    while (magnitude >> 32) { /* so that its square fits */
-        magnitude >>= 1;
-        s2 = s2 >> 2 ? s2 >> 2 : 1;
-    }
-    whole = (int)isqrt(magnitude * magnitude / s2);
-    return value < 0 ? -whole : whole;
-}
-
-/* The world-screen matrix the module is handed: WS T, scaled by 1/s. */
-static void effect_view(const MATRIX *ws, const MATRIX *t, MATRIX *m)
-{
-    u64 s2 = 0;
-    int i, j, n;
-    for (i = 0; i < 3; i++) {
-        s2 += (s64)t->m[i][0] * t->m[i][0];
-    }
-    for (i = 0; i < 3; i++) {
-        s64 tt = 0;
-        for (j = 0; j < 3; j++) {
-            s64 v = 0;
-            for (n = 0; n < 3; n++) {
-                v += (s64)ws->m[i][n] * t->m[n][j];
-            }
-            m->m[i][j] = (s16)over_root(v, s2);
-            tt += (s64)ws->m[i][j] * t->t[j];
-        }
-        m->t[i] = over_root(tt + (s64)ws->t[i] * 4096, s2);
-    }
-}
-
-static void effect_run(void)
-{
-    static ModelSlot kept; /* slot 1, put back after the call */
-    ModelSlot *slot = &gModel_aSlots[0], *other = &gModel_aSlots[1];
-    GsCOORDUNIT *root = (GsCOORDUNIT *)(uintptr_t)slot->root_coordinate;
-    MATRIX field_root, ws = gGraphics_LightSourceMatrix;
-    SVECTOR field_rot;
-    s16 own[4];
-    u8 camera = gModel_bCameraHoldState, camera_too = gModel_bHandlerCallbackState, step = gGraphics_bFrameStep;
-    int i, state;
-
-    if (!root || attack.stage != STAGE_FIELD || attack.phase == ATTACK_IDLE) {
-        return;
-    }
-    kept = *other;
-    *other = effect_defender ? effect_defender->slot : *slot;
-    if (!effect_defender) {
-        other->cached_position[0] = (s16)attack.home[1][0]; /* the zone across, at its height */
-        other->cached_position[2] = (s16)attack.home[1][1];
-    }
-    field_root = root->matrix;
-    field_rot = root->rot;
-    for (i = 0; i < 4; i++) {
-        own[i] = slot->cached_position[i];
-    }
-    effect_view(&ws, &field_root, &gGraphics_LightSourceMatrix);
-    effect_to_arena(&field_root, slot->cached_position);
-    effect_to_arena(&field_root, other->cached_position);
-    forget_coordinates(slot);
-    Model_SetSlotRootTransform(slot, 0, 0, 0, 0);
-    gModel_bCameraHoldState = gModel_bHandlerCallbackState = 1;
-    gGraphics_bFrameStep = ARENA_STEP;
-
-    Model_UpdateSlotControl(0);
-
-    gGraphics_bFrameStep = step;
-    gModel_bCameraHoldState = camera;
-    gModel_bHandlerCallbackState = camera_too;
-    gGraphics_LightSourceMatrix = ws;
-    root->rot = field_rot;
-    root->matrix = field_root;
-    forget_coordinates(slot);
-    for (i = 0; i < 4; i++) {
-        slot->cached_position[i] = own[i];
-    }
-    *other = kept;
-
-    state = slot->animation_control_state;
-    if (state != EFFECT_OVER && state != EFFECT_SETUP && !attack.effect_started) {
-        attack.effect_started = 1;
-    }
-    if (!attack.effect_started) {
-        return;
-    }
-    attack.effect_frames++;
-    if (!attack.effect_hit && (state == 4 || state == 3 || state == 1)) {
-        attack.effect_hit = 1;
-        say("effect: card %d lands after %d frames\n", effect_monster->card, attack.effect_frames);
-    }
-    if (!attack.effect_done && state == EFFECT_OVER) {
-        attack.effect_done = 1;
-        say("effect: card %d over after %d frames\n", effect_monster->card, attack.effect_frames);
-    }
-}
-
-/* The fight waits for the attacker's module: until it is over, it has run
- * EFFECT_LIMIT frames, or the attack row ended without it ever starting. */
+/* The fight waits for the attacker's effects: until they are over, they have
+ * run EFFECT_LIMIT frames, or the attack row ended without them ever
+ * starting. */
 static int effect_busy(void)
 {
-    return effect_monster && attack.stage == STAGE_FIELD && !attack.effect_done &&
-           attack.effect_frames < EFFECT_LIMIT && (attack.effect_started || attack.phase != ATTACK_OVER);
+    ModelEffect effect;
+    return attack.effect && attack.stage == STAGE_FIELD && ModelService_EffectState(self, attack.effect, &effect) &&
+           !effect.done && effect.frames < EFFECT_LIMIT && (effect.started || attack.phase != ATTACK_OVER);
 }
 
 /* At the call step 2 makes the big cards in, with the field up. */
 static void fight_begin(void)
 {
-    const ModelSlot *slot;
     Monster *attacker, *defender, *fighters[DUEL_SIDE_COUNT];
     int side, dx, dz, length, reach;
 
@@ -2446,8 +1487,7 @@ static void fight_begin(void)
     }
     attacker = fighter(0);
     defender = attack.record[1] >= 0 ? fighter(1) : NULL;
-    slot = attacker ? &attacker->slot : NULL;
-    if (!slot || !slot->animation_duration_rows[slot->guardian_star_selection + 3].max || (gDisplayObject_apWorkSlots.slots[1] && !defender)) {
+    if (!attacker || !ModelService_RowFrames(self, attacker->model, MODEL_ROW_ATTACK) || (gDisplayObject_apWorkSlots.slots[1] && !defender)) {
         memset(&attack, 0, sizeof(attack));
         attack.stage = STAGE_FIELD; /* not this battle: the cards go on as ever */
         attack.phase = ATTACK_OVER;
@@ -2537,40 +1577,32 @@ static void fight_camera(void)
  * its outline's top came out on the screen is kept, for its number. */
 static void draw_fighter(int side, Monster *monster, int x, int z, int share, int fade, int lifted, int facing)
 {
-    ModelSlot *slot = &gModel_aSlots[0];
+    ModelBounds bounds;
+    ModelPose pose;
     int yaw = attack.yaw[side], scale = monster->scale * share / MODEL_FIXED_ONE, drift[3];
     int c = rcos(facing), s = rsin(facing);
     int body_x = monster->body_x * share / MODEL_FIXED_ONE;
     int body_y = monster->body_y * share / MODEL_FIXED_ONE;
     int body_z = monster->body_z * share / MODEL_FIXED_ONE;
 
-    *slot = monster->slot;
-    attack_side(side, slot, yaw);
-    if (attack.row[side] && attack.row[side] == slot->guardian_star_selection + 3) {
-        attack_drift(side, slot, yaw, scale, 100, attack.gap, drift);
+    attack_side(side, monster, yaw);
+    if (attack.row[side] && attack.row[side] == attack_row(monster)) {
+        attack_drift(side, monster, yaw, scale, 100, attack.gap, drift);
     } else {
-        attack_drift(side, slot, yaw, scale, tunable("attack_drift", ATTACK_DRIFT), FIGHT_DRIFT, drift);
+        attack_drift(side, monster, yaw, scale, tunable("attack_drift", ATTACK_DRIFT), FIGHT_DRIFT, drift);
     }
     /* The body offset was measured facing the player's edge; it turns with
      * the monster. */
-    place(slot, x - (c * body_x + s * body_z) / MODEL_FIXED_ONE + drift[0], -body_y - lifted + drift[1],
-          z - (c * body_z - s * body_x) / MODEL_FIXED_ONE + drift[2], facing, scale);
-    monster->fade = fade;
-    {
-        const u32 *start = (const u32 *)(uintptr_t)gGraphics_pPacketWorkCursor;
-        sort_monster(monster, gGraphics_apOrderingTables[2], -1);
-        if (fight_alone() && packet_height(start, (const u32 *)(uintptr_t)gGraphics_pPacketWorkCursor) > 0) {
-            attack.head[side][0] = (bounds.left + bounds.right) / 2;
-            attack.head[side][1] = bounds.top;
-            attack.headed[side] = 1;
-        }
+    pose = pose_at(MODEL_VIEW_FIELD, x - (c * body_x + s * body_z) / MODEL_FIXED_ONE + drift[0],
+                   -body_y - lifted + drift[1], z - (c * body_z - s * body_x) / MODEL_FIXED_ONE + drift[2], facing,
+                   scale);
+    pose.fade = fade;
+    ModelService_Draw(self, monster->model, &pose, fight_alone() ? &bounds : NULL);
+    if (fight_alone() && bounds.bottom > bounds.top) {
+        attack.head[side][0] = (bounds.left + bounds.right) / 2;
+        attack.head[side][1] = bounds.top;
+        attack.headed[side] = 1;
     }
-    monster->fade = 0;
-    if (!monster->stepped) {
-        Model_UpdateSlotAnimation(0);
-        monster->stepped = 1;
-    }
-    monster->slot = *slot;
     monster->used = frame;
 }
 
@@ -2578,16 +1610,9 @@ static void draw_fighter(int side, Monster *monster, int x, int z, int share, in
  * world-screen matrix (the camera the mat was drawn with). */
 static void fight_screen(int side, int *sx, int *sy)
 {
-    SVECTOR v;
-    PSXLONG sxy, p, flag;
-    v.vx = (short)(side ? attack.home[1][0] : attack.at[0]);
-    v.vy = (short)-lift();
-    v.vz = (short)(side ? attack.home[1][1] : attack.at[1]);
-    v.pad = 0;
-    GsSetLsMatrix(&gGraphics_LightSourceMatrix);
-    RotTransPers(&v, &sxy, &p, &flag);
-    *sx = (short)((u32)sxy & 0xFFFF);
-    *sy = (short)(((u32)sxy >> 16) & 0xFFFF);
+    *sx = *sy = 0;
+    ModelService_Project(self, MODEL_VIEW_FIELD, side ? attack.home[1][0] : attack.at[0], -lift(),
+                         side ? attack.home[1][1] : attack.at[1], sx, sy, NULL);
 }
 
 /* Where a number goes: over the head of the monster it is for, all of it on
@@ -2714,9 +1739,6 @@ static int draw_fighters(void)
     along = fight_along();
     for (side = 0; side < DUEL_SIDE_COUNT; side++) {
         monsters[side] = attack.record[side] >= 0 ? fighter(side) : NULL;
-        if (monsters[side]) {
-            monsters[side]->stepped = 0;
-        }
     }
     for (side = 0; side < DUEL_SIDE_COUNT; side++) {
         int x = attack.home[side][0], z = attack.home[side][1], its_share = share, its_fade = fade;
@@ -2779,15 +1801,10 @@ static int draw_fighters(void)
 
 static void draw_frame(void)
 {
-    static ModelSlot borrowed;
     Standing standing[DUEL_SIDE_COUNT * MONSTER_ZONES];
-    u32 work_base;
     int count = 0, i, side, zone, summoning, frames, field, overhead, board_share = MODEL_FIXED_ONE;
     int height = MODEL_FIXED_ONE;
 
-    if (inside) {
-        return;
-    }
     if (attack.stage == STAGE_FIELD &&
         (gDuel_wSceneStateFlags & DUEL_SCENE_PHASE_MASK) != DUEL_SCENE_BATTLE) {
         attack_finish(); /* the battle is over */
@@ -2813,7 +1830,6 @@ static void draw_frame(void)
         return;
     }
     frame++;
-    inside = 1;
     if (overhead) {
         int from = tunable("pitch", FIELD_PITCH), pitch = gViewState_Current.orbit_angle;
         int size = tunable("board_size", BOARD_SIZE), toward;
@@ -2822,18 +1838,13 @@ static void draw_frame(void)
                                                          : (pitch - from) * MODEL_FIXED_ONE / (TILT_PITCH - from);
         board_share = MODEL_FIXED_ONE - (MODEL_FIXED_ONE - size * MODEL_FIXED_ONE / 100) * toward / MODEL_FIXED_ONE;
         height = MODEL_FIXED_ONE - (MODEL_FIXED_ONE - BOARD_HEIGHT) * toward / MODEL_FIXED_ONE;
-        keep_geometry(0); /* the pass never used to draw here: leave the GTE as found */
     }
-    borrowed = gModel_aSlots[0];
-    work_base = gGraphics_pPacketWorkCursor;
-    scratch = &gGraphics_abPacketBuffers[GsGetActiveBuff() * GRAPHICS_PACKET_BUFFER_SIZE];
-
-    /* The projection the duel draws its own field with. */
-    GsSetRefView2(&gViewState_Current.view);
-    SetGeomScreen(gViewState_Current.projection);
-    SetGeomOffset(0xA0, 0x6C);
-    SetFarColor(0, 0, 0);
-    SetFogNearFar(0x28A, 0x320, gViewState_Current.projection);
+    /* The pass never used to draw on the overhead field: the geometry
+     * registers are left there as found. */
+    view = MODEL_VIEW_FIELD;
+    if (!ModelService_Begin(self, view, overhead)) {
+        return;
+    }
 
     summoning = summon_on();
     frames = summon_frames();
@@ -2916,9 +1927,6 @@ static void draw_frame(void)
     }
 
     for (i = 0; i < count; i++) {
-        standing[i].monster->stepped = 0;
-    }
-    for (i = 0; i < count; i++) {
         Summon *summon = &summons[standing[i].summon];
         int share = MODEL_FIXED_ONE, fade = 0, lifted = lift();
         if (summoning && summon->elapsed < (unsigned)frames) {
@@ -2938,19 +1946,10 @@ static void draw_frame(void)
     }
     if (field) {
         fight_begin();
-        count += draw_fighters();
+        draw_fighters();
     }
 
-    gModel_aSlots[0] = borrowed;
-    if (!count) {
-        gGraphics_pPacketWorkCursor = work_base;
-    }
-    if (overhead) {
-        keep_geometry(1);
-    } else {
-        SetGeomOffset(0, 0);
-    }
-    inside = 0;
+    ModelService_End(self);
 }
 
 /* The card under a summoned monster. Duel_DrawFieldCards draws each field
@@ -3014,11 +2013,14 @@ static void keep(void)
     for (i = 0; i < CACHE; i++) {
         const Monster *monster = &cache[i];
         SavedMonster *to = &saved.monsters[i];
+        ModelSaved model;
         if (!monster->card || monster->tag) continue;   /* a fighter's goes with its fight */
+        if (!ModelService_Save(self, monster->model, &model)) continue;
         to->card = monster->card;
         to->position = monster->position;
+        to->model = monster->model;
         to->used = monster->used;
-        to->packet_bytes = monster->packet_bytes;
+        to->packet_bytes = model.packets;
         to->scale = monster->scale;
         to->natural = monster->natural;
         to->raw[0] = monster->raw_x, to->raw[1] = monster->raw_y, to->raw[2] = monster->raw_z;
@@ -3039,28 +2041,35 @@ static void keep(void)
  * those are the state's, drawn by its next frame. */
 static void restore(void)
 {
-    static ModelSlot borrowed; /* the loader works in the game's slot 0 */
-    int i;
+    int i, any;
     if (!saved.made) return;
-    borrowed = gModel_aSlots[0];
+    /* Each with the handle it had, then those whose own another mod holds: none takes one a later one had. */
+    for (any = 0; any < 2; any++) {
+        for (i = 0; i < CACHE; i++) {
+            const SavedMonster *from = &saved.monsters[i];
+            ModelSaved model = {.handle = any ? 0 : from->model, .model = from->card, .stance = from->position != 0,
+                                .packets = from->packet_bytes};
+            if (from->card > 0 && from->scale > 0 && !cache[i].model && (any || from->model > 0)) {
+                cache[i].model = ModelService_Restore(self, &model);
+            }
+        }
+    }
     for (i = 0; i < CACHE; i++) {
         const SavedMonster *from = &saved.monsters[i];
         Monster *monster = &cache[i];
-        if (from->card <= 0 || from->scale <= 0 || !own_room(monster) ||
-            !load_monster(monster, from->card, from->position != 0)) {
-            monster->card = 0;   /* drawn again, it is read then, as it always was */
-            continue;
+        if (!monster->model) {
+            continue;   /* drawn again, it is read then, as it always was */
         }
+        monster->card = from->card;
+        monster->position = from->position != 0;
         monster->tag = 0;
         monster->battle_scale = 0;
         monster->used = from->used;
-        monster->packet_bytes = from->packet_bytes;
         monster->scale = from->scale;
         monster->natural = from->natural;
         monster->raw_x = from->raw[0], monster->raw_y = from->raw[1], monster->raw_z = from->raw[2];
         monster->body_x = from->body[0], monster->body_y = from->body[1], monster->body_z = from->body[2];
     }
-    gModel_aSlots[0] = borrowed;
     for (i = 0; i < SUMMON_ZONES; i++) {
         summons[i].card = saved.summons[i].card;
         summons[i].landed = saved.summons[i].landed;
@@ -3081,14 +2090,15 @@ static void state_event(MemoriesModEvent *event)
 int MemoriesModInit(const MemoriesModHost *from, MemoriesMod *mod)
 {
     if (from->api < 2) {
-        return 0;   /* map_fixed and now_us arrived in mod API 2 */
+        return 0;   /* now_us arrived in mod API 2 */
     }
     host = from;
+    self = ModelService_Owner(from->id);
     mod->api = MEMORIES_MOD_API;
     mod->frame = draw_frame;
     mod->reset = reset;
     mod->applied = applied;
-    FieldArt_Init(from);
+    FieldArt_Init(from, self);
     FightSounds_Init(from);
     if (from->api >= 3 && (!from->register_state(from, &saved, sizeof(saved), SAVED_VERSION) ||
                            !from->subscribe(from, MEMORIES_EVENT_SAVE, 0, state_event) ||

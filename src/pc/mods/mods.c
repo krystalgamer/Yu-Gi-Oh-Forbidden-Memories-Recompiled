@@ -7166,8 +7166,12 @@ static void lua_ended(int i)
 static void lua_call_script(int i, const char *name)
 {
     MemoriesLua *const lua = mods[i].lua;
-    if (!mods[i].active || !lua || MemoriesLua_Call(lua, name, MEMORIES_LUA_CALLBACK_BUDGET)) return;
-    if (mods[i].lua == lua) lua_ended(i); /* else it ended in a call inside this one, and another may run by now */
+    int ran;
+    if (!mods[i].active || !lua) return;
+    Mods_CallBegins(i);
+    ran = MemoriesLua_Call(lua, name, MEMORIES_LUA_CALLBACK_BUDGET);
+    Mods_CallEnds(i);
+    if (!ran && mods[i].lua == lua) lua_ended(i); /* else it ended in a call inside this one, and another may run by now */
 }
 /* Its stop(), as its mod is turned off or the game quits, while it still runs and the mod is still applied. */
 static void lua_stop_script(int i)
@@ -7284,8 +7288,13 @@ void Mods_DrawFrame(void)
     if (shut_down) return;
     no_frame = 1;
     started = callback_start();
+    if (Mods_ModelsReturned) Mods_ModelsReturned(-1); /* one left open in a game function's hook */
     for (i = 0; i < mod_count; i++) {
-        if (mods[i].active && mods[i].initialized && mods[i].hooks.frame) mods[i].hooks.frame();
+        if (mods[i].active && mods[i].initialized && mods[i].hooks.frame) {
+            Mods_CallBegins(i);
+            mods[i].hooks.frame();
+            Mods_CallEnds(i);
+        }
         lua_call_script(i, "frame");
     }
     run_works();
@@ -7301,6 +7310,8 @@ void Mods_Reset(void)
      * drew the canvas stays true, as no load puts the blocks here back (SESSION_HEAP_UNITS, tools/pc/build_arm64.py). */
     drawn_valid = 0;
     no_frame = 1; /* whatever it was: a load does not come back to where it was asked for */
+    Mods_CallsForgotten();
+    if (Mods_ModelsForget) Mods_ModelsForget();
     for (i = 0; i < mod_count; i++) {
         if (mods[i].active && mods[i].initialized && mods[i].hooks.reset) mods[i].hooks.reset();
         if (mods[i].lua) MemoriesLua_EndWorks(mods[i].lua); /* reset() begins them again */
