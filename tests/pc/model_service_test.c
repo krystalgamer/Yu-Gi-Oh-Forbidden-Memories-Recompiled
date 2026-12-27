@@ -318,6 +318,7 @@ static int effect_packets; /* the polygons a control module draws */
 static int takes; /* a hook of the game's drawing that takes a piece of the packet area for itself */
 static s32 dark; /* the light a module gives the field */
 static int sprays; /* polygons of the module's own */
+static int with_edges; /* and three the drivers leave out for the picture (PgxpEdge): beyond all, in among them, before all */
 #define DEEP 400
 void Model_DrawSlot(s32 index)
 {
@@ -340,6 +341,12 @@ void Model_DrawSlot(s32 index)
         }
         if (!posing) sort_packet(packet, word - 1, gGraphics_apOrderingTables[2], (unsigned)(DEEP + (k & 1) * 8));
         packet += word;
+    }
+    for (k = 0; k < 3 && with_edges && !posing; k++) {
+        static const int entries[3] = {DEEP + 30, DEEP + 8, 3};
+        const u32 words[7] = {0x24808080u, 0, 0x12340000u | (u32)k, 0, 0x00950000u, 0, 0};
+        float places[4][3] = {{0}};
+        Pgxp_Edge(((u32 *)gGraphics_apOrderingTables[2]->org)[entries[k]], words, 7, places, 3);
     }
     if (posing) {
         const int bounds[5] = {x, y, x + size, y + size, DEEP};
@@ -972,6 +979,40 @@ static void room_for_it(void)
     EXPECT(i == 288);
     for (i = 0; i < 288 && (u32)(uintptr_t)packets[i] - before < 134 * ONE_COPY + 400; i++) {}
     EXPECT(i == 288);
+    /* The polygons for the picture alone go along, sorted there and moved, or where they stay: before the first of its
+     * packets, before what headed their entry then, and after the last; with its bank. None is left of what is only measured. */
+    Pgxp_Positions = with_edges = 1;
+    for (int k = 0; k < 2; k++) {
+        const PgxpEdge *list;
+        const u32 other[7] = {0};
+        float places[4][3] = {{0}};
+        u32 link;
+        size_t place = 0;
+        models[0].packets = 0;
+        sprays = 0;
+        new_frame();
+        Pgxp_Edge(0xffffffu, other, 7, places, 3); /* the game's own, before it */
+        if (!k) gGraphics_pPacketWorkCursor = (u32)(uintptr_t)BUFFER_END - 12000;
+        EXPECT(ModelService_Bounds(A, one, &pose, &bounds) && Pgxp_Edges() == 1);
+        models[0].packets = 0; /* as if not measured: it is tried */
+        EXPECT(ModelService_Draw(A, one, &pose, NULL) && Pgxp_Edges() == 4);
+        EXPECT(Pgxp_EdgeAt(1)->packet[5] >> 16 == (0x95u | SOFT_GPU_BANK_TPAGE(1)));
+        EXPECT(Pgxp_EdgesBegin());
+        for (i = (1 << 14) - 1; i > 0; i--) {
+            const u32 stop = (u32)(uintptr_t)&scene_tags[i - 1] & LINK_MASK;
+            for (link = scene_tags[i] & LINK_MASK; link != stop; link = *GUEST_LINK(link) & LINK_MASK) {
+                Pgxp_EdgesNode(link, place);
+                place += *GUEST_LINK(link) >> 24;
+            }
+            Pgxp_EdgesNode(stop, place);
+        }
+        Pgxp_EdgesNode(LINK_END, place);
+        EXPECT(Pgxp_EdgesEnd(&list) == 4 && (list[0].packet[3] & 0xffffu) == 0 && list[0].before == 0);
+        EXPECT((list[1].packet[3] & 0xffffu) == 1 && list[1].before == 0);
+        EXPECT((list[2].packet[3] & 0xffffu) == 2 && list[2].before == 134 * 19 && list[3].before == place);
+    }
+    Pgxp_Positions = with_edges = 0;
+    sprays = 20;
     Pgxp_Active = 0;
     /* More of them than there is room for: the model without them, though they would run past the scratch area behind it. */
     models[0].packets = 0;

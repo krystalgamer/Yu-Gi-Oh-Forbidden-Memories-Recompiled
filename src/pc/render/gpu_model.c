@@ -1003,6 +1003,7 @@ static int put_in_order(void)
                 pose->order[n++] = kept[i].polygon;
             } else {
                 pose->edges[pose->edge_count].polygon = edges[i - AN_EDGE].polygon;
+                pose->edges[pose->edge_count].entry = edges[i - AN_EDGE].entry;
                 pose->edges[pose->edge_count++].before = n;
             }
         }
@@ -1062,6 +1063,7 @@ static void put_marker(uint32_t tags, uint32_t end, int entry, int first, int co
     s->first = first;
     s->count = count;
     s->at = at;
+    s->entry = entry;
     stats.markers++;
 }
 
@@ -1089,6 +1091,19 @@ const GpuModelPose *GpuModel_Pose(const uint32_t data[GPU_MODEL_MARK_WORDS])
     const GpuModelPose *p = poses && data[0] ? &poses[data[0] % POSES] : NULL;
     return p && p->number == data[0] && p->mesh->generation == p->generation && data[1] < (uint32_t)p->count && data[2] &&
                    data[2] <= (uint32_t)p->count - data[1] ? p : NULL;
+}
+
+int GpuModel_FirstEdge(const GpuModelPose *from, uint32_t first)
+{
+    int entry = -1, i;
+    if (!first) return 0;
+    for (i = 0; i < from->stretch_count; i++)
+        if (from->stretches[i].first == (int)first) entry = from->stretches[i].entry;
+    for (i = 0; i < from->edge_count; i++) {
+        const struct GpuModelEdge *e = &from->edges[i];
+        if (e->before > (int)first || (e->before == (int)first && e->entry <= entry)) break;
+    }
+    return i;
 }
 
 int GpuModel_Slot(const GpuModelPose *from) { return (int)(from->mesh - meshes); }

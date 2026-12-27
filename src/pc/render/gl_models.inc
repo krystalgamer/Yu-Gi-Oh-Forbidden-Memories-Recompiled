@@ -507,7 +507,7 @@ static void model_draw(const uint32_t *data)
     GlModelMesh *g = NULL;
     uint32_t clut = 0, page = 0, i;
     size_t first, room;
-    int slot, row, t, edge = 0;
+    int slot, row, t, edge, last_edge;
     if (!p) return;
     slot = GpuModel_Slot(p);
     /* A window the game left set is every polygon's until one of the model's own takes it away; and cards that began to
@@ -534,13 +534,12 @@ static void model_draw(const uint32_t *data)
         model_order = more;
         model_order_room = room;
     }
-    while (edge < p->edge_count && (uint32_t)p->edges[edge].before < data[1]) edge++;
-    for (i = data[1]; i < data[1] + data[2]; i++) {
-        for (; edge < p->edge_count && (uint32_t)p->edges[edge].before == i; edge++) model_polygon(g, p->edges[edge].polygon);
-        model_polygon(g, p->order[i]);
+    edge = GpuModel_FirstEdge(p, data[1]);
+    last_edge = data[1] + data[2] == (uint32_t)p->count ? p->edge_count : GpuModel_FirstEdge(p, data[1] + data[2]);
+    for (i = data[1]; i <= data[1] + data[2]; i++) {
+        for (; edge < last_edge && (uint32_t)p->edges[edge].before <= i; edge++) model_polygon(g, p->edges[edge].polygon);
+        if (i < data[1] + data[2]) model_polygon(g, p->order[i]);
     }
-    if (i == (uint32_t)p->count)
-        for (; edge < p->edge_count; edge++) model_polygon(g, p->edges[edge].polygon);
     if (model_order_count > first) {
         const int subtractive = p->semi && p->page_bits == 0x40u;
         model_run(row, slot, p->bank, first, model_order_count - first, subtractive, -1);

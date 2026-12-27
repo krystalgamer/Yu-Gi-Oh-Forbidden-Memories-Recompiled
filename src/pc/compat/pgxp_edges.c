@@ -8,12 +8,17 @@ static PgxpEdge edges[EDGES], edges_out[EDGES];
 static unsigned edge_count;
 static size_t edges_placed;
 static int edge_next[EDGES];
+/* Of edges before the same link the higher is drawn first, and of one rank the
+ * last sorted. Ranks rise with each table that is made one chain, and in it with
+ * the entry of an edge that was alone there. */
+static unsigned edge_rank[EDGES], next_rank;
 static struct { uint32_t before; int first; } edge_heads[2 * EDGES];
 
 void Pgxp_Edge(uint32_t before, const uint32_t *words, unsigned count, float xyw[4][3], unsigned corners)
 {
     PgxpEdge *edge;
     if (!Pgxp_Positions || edge_count == EDGES || count > 14) return;
+    edge_rank[edge_count] = next_rank;
     edge = &edges[edge_count++];
     edge->before = before & 0xffffffu;
     edge->packet[0] = count << 24;
@@ -39,7 +44,9 @@ void Pgxp_EdgesFlat(unsigned from, const uint32_t *tags, unsigned count, uint32_
         uint32_t *before = &edges[from].before, entry = (*before - first) / 4;
         if (*before == end) {
             *before = PGXP_EDGE_LAST;
+            edge_rank[from] = next_rank + 1;
         } else if (*before - first < count * 4) { /* its entry was empty: what the nearer ones have */
+            edge_rank[from] = next_rank + entry + 2;
             for (;; entry--) {
                 const uint32_t link = tags[entry] & 0xffffffu;
                 if (link != (entry ? first + (entry - 1) * 4 : end)) {
@@ -53,6 +60,7 @@ void Pgxp_EdgesFlat(unsigned from, const uint32_t *tags, unsigned count, uint32_
             }
         }
     }
+    next_rank += count + 2;
 }
 
 void Pgxp_EdgesLast(unsigned from, uint32_t next)
@@ -76,11 +84,13 @@ int Pgxp_EdgesBegin(void)
     edges_placed = 0;
     if (!edge_count) return 0;
     memset(edge_heads, 0xff, sizeof(edge_heads));
-    for (i = 0; i < edge_count; i++) { /* the last sorted is the first drawn */
+    for (i = 0; i < edge_count; i++) {
         const unsigned at = edge_head(edges[i].before);
-        edge_next[i] = edge_heads[at].first;
+        int *to = &edge_heads[at].first;
         edge_heads[at].before = edges[i].before;
-        edge_heads[at].first = (int)i;
+        while (*to >= 0 && edge_rank[*to] > edge_rank[i]) to = &edge_next[*to];
+        edge_next[i] = *to;
+        *to = (int)i;
     }
     return 1;
 }
@@ -96,7 +106,7 @@ void Pgxp_EdgesNode(uint32_t link, size_t words)
 
 size_t Pgxp_EdgesEnd(const PgxpEdge **list)
 {
-    edge_count = 0;
+    edge_count = next_rank = 0;
     *list = edges_out;
     return edges_placed;
 }
