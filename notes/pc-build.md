@@ -5342,7 +5342,7 @@ at 2x and up.
 pixels, and what is done about it:
 
 - *Parts of a model do not meet at almost the same place.* In the monsters
-  looked at (the model service's, ten at a time, and eight battles) corners of
+  looked at (the model service's, ten at a time, and five battles) corners of
   two parts are either the very same place, taken from one result of the
   pre-pass or by the same sum, or well apart: none lay between 0 and 0.1 units
   of each other. So nothing is joined, and no word is compared with another.
