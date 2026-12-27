@@ -61,7 +61,7 @@ void *Memories_Resolve(MemoriesMemory *memory, uint32_t address, size_t length, 
 static s32 disc_commands[3]; /* of every record */
 static int under_way; /* callbacks of any mod's */
 int Mods_CallsUnderWay(int mod) { (void)mod; return under_way; }
-int Pgxp_Active;
+int Pgxp_Active, Pgxp_Positions;
 static u32 exact_at[512], exact_word[512], exacts, moved_exact;
 int Pgxp_FindAt(uint32_t address, uint32_t word, float *x, float *y, float *w)
 {

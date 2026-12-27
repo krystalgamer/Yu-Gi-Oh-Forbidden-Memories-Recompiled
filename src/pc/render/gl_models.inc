@@ -112,6 +112,7 @@ static const char *model_vertex_source = MODEL_VERSION
     "#endif\n"
     "#ifdef CHECK\n"
     "uniform vec2 check_size;\n"
+    "uniform int check_place;\n"
     "flat out uvec4 checked;\n"
     "#endif\n"
     "int half_low(uint w) { return int(w << 16) >> 16; }\n"
@@ -139,6 +140,25 @@ static const char *model_vertex_source = MODEL_VERSION
     "    d = (128 + d * u) >> 8;\n"
     "    n = (n * (d >> 8) + ((n * (d & 255) + 32768) >> 8)) >> 8;\n"
     "    return min(n, 131071);\n"
+    "}\n"
+    /* Pgxp_Exactly (pc/compat/pgxp.h): where it is to the side and ahead, in 1/16, to 1/256 of a pixel. */
+    "int sixteenths(ivec3 m, ivec3 v, int t) {\n"
+    "    ivec3 p = m * v, hi = p >> 12, lo = p & 4095;\n"
+    "    return ((t + hi.x + hi.y + hi.z) << 4) + ((lo.x + lo.y + lo.z) >> 8);\n"
+    "}\n"
+    "int exactly(int side, int ahead, uint h, int offset) {\n"
+    "    uint n = uint(abs(side)), d = uint(max(ahead, 1));\n"
+    "    for (; h > 2047u; h >>= 1) d >>= 1;\n"
+    "    n *= h;\n"
+    "    d = max(d, 1u);\n"
+    "    n = ((n / d) << 8) + ((n % d) << 8) / d;\n"
+    "    return (side < 0 ? -int(n) : int(n)) + (offset >> 8);\n"
+    "}\n"
+    "ivec2 place(ivec4 v, uvec4 view) {\n"
+    "    uvec4 a = pose_at(v.w, 0), b = pose_at(v.w, 1);\n"
+    "    int ahead = sixteenths(ivec3(half_low(a.w), half_high(a.w), half_low(b.x)), v.xyz, int(b.w));\n"
+    "    return ivec2(exactly(sixteenths(ivec3(half_low(a.x), half_high(a.x), half_low(a.y)), v.xyz, int(b.y)), ahead, view.x, int(view.y)),\n"
+    "                 exactly(sixteenths(ivec3(half_high(a.y), half_low(a.z), half_high(a.z)), v.xyz, int(b.z)), ahead, view.x, int(view.z)));\n"
     "}\n"
     /* RTPS: where the corner stands, in whole pixels of the console; and its depth, as PGXP has it. */
     "ivec2 project(ivec4 v, uvec4 view, out float depth) {\n"
@@ -194,15 +214,19 @@ static const char *model_vertex_source = MODEL_VERSION
     "        if (rule == 1) bounds.w--;\n"
     "        if (rule == 2) bounds.y++;\n"
     "    }\n"
-    /* The tint (GpuModel_Page, GpuModel_Blends): look.y has 1 it blends, 2 it says how, 4 the solid palettes, 8 depths. */
+    /* The tint (GpuModel_Page, GpuModel_Blends): look.y has 1 it blends, 2 it says how, 4 the solid palettes, 8 depths, 16 exact places. */
     "    int tpage = words.z, clut = (look.y & 4u) != 0u ? words.y : words.x, bits = int(look.z);\n"
     "    if ((kind & 16) == 0) tpage |= bits;\n"
     "    else if ((look.y & 2u) != 0u) tpage = (tpage & ~96) | bits;\n"
     "    bool semi = (kind & 16) != 0 || (look.y & 1u) != 0u, precise = (look.y & 8u) != 0u;\n"
     "    int deep = (tpage >> 7) & 3;\n"
     "    ivec2 t = own == 0 ? t0 : own == 1 ? t1 : own == 2 ? t2 : t3;\n"
-    "    at += ivec2(half_low(view.w) + aside, half_high(view.w));\n"
+    "    ivec2 offset = ivec2(half_low(view.w) + aside, half_high(view.w));\n"
+    "    at += offset;\n"
     "    vec2 position = vec2(at * scale) + shift;\n"
+    "    if ((look.y & 16u) != 0u)\n"
+    "        position = vec2(place(own == 0 ? corner0 : own == 1 ? corner1 : own == 2 ? corner2 : corner3, view) + offset * 256) *\n"
+    "                   (float(scale) / 256.0) + shift;\n"
     "    q = precise ? 1.0 / depth : 1.0;\n"
     "    uv = precise ? vec2(t) * q : vec2(t);\n"
     "    ppos = position;\n"
@@ -224,6 +248,7 @@ static const char *model_vertex_source = MODEL_VERSION
     "    ivec3 lit = ivec3(rgb + 0.5);\n"
     "    checked = uvec4(uint(at.x & 65535) | uint(at.y & 65535) << 16, uint(lit.x | lit.y << 8 | lit.z << 16),\n"
     "                    uint(bounds.x | bounds.y << 8 | bounds.z << 16) | uint(bounds.w) << 24, uint(tpage) | uint(clut) << 16);\n"
+    "    if (check_place != 0) checked = uvec4(place(own == 0 ? corner0 : own == 1 ? corner1 : own == 2 ? corner2 : corner3, view), 0, 0);\n"
     "    gl_PointSize = 1.0;\n"
     "    gl_Position = vec4((vec2(gl_VertexID & 1023, gl_VertexID >> 10) + 0.5) / check_size * 2.0 - 1.0, 0.0, 1.0);\n"
     "#endif\n"
@@ -402,7 +427,7 @@ static void pose_texels(const GpuModelPose *p, int offset_x, int offset_y, uint3
     memcpy(&texels[POSE_VIEW + 2][1], p->back, 3 * sizeof(uint32_t));
     texels[POSE_VIEW + 3][0] = p->rgb;
     texels[POSE_VIEW + 3][1] = (p->semi ? 1u : 0u) | (p->active ? 2u : 0u) | (p->solid ? 4u : 0u) |
-                               (Settings_Get(SET_PGXP) ? 8u : 0u) | (uint32_t)p->bank << 8 | (uint32_t)p->fade << 16;
+                               (Settings_Get(SET_PGXP) ? 8u : 0u) | (p->exact ? 16u : 0u) | (uint32_t)p->bank << 8 | (uint32_t)p->fade << 16;
     texels[POSE_VIEW + 3][2] = p->page_bits;
     texels[POSE_VIEW + 3][3] = 0;
 }
@@ -455,6 +480,24 @@ static void model_run(int row, int slot, int bank, size_t first, size_t count, i
 
 static void gp0(const uint32_t *words, size_t count);
 
+/* A polygon's triangles into the flush's order. */
+static void model_polygon(const GlModelMesh *g, uint16_t which)
+{
+    const uint16_t v = g->first[which & 0x3fff];
+    uint16_t *to = model_order + model_order_count;
+    if (which & 0x4000) {
+        *to++ = v;
+        *to++ = (uint16_t)(v + 1);
+        *to++ = (uint16_t)(v + 2);
+    }
+    if (which & 0x8000) {
+        *to++ = (uint16_t)(v + 1);
+        *to++ = (uint16_t)(v + 2);
+        *to++ = (uint16_t)(v + 3);
+    }
+    model_order_count = (size_t)(to - model_order);
+}
+
 /* The marker whose data words are at `data`, into the picture and the
  * widescreen target. */
 static void model_draw(const uint32_t *data)
@@ -464,7 +507,7 @@ static void model_draw(const uint32_t *data)
     GlModelMesh *g = NULL;
     uint32_t clut = 0, page = 0, i;
     size_t first, room;
-    int slot, row, t;
+    int slot, row, t, edge = 0;
     if (!p) return;
     slot = GpuModel_Slot(p);
     /* A window the game left set is every polygon's until one of the model's own takes it away; and cards that began to
@@ -484,28 +527,20 @@ static void model_draw(const uint32_t *data)
         row = model_row(p);
     }
     first = model_order_count;
-    if (first + data[2] * 6 > model_order_room) {
+    if (first + (data[2] + (uint32_t)p->edge_count) * 6 > model_order_room) {
         uint16_t *more;
-        for (room = model_order_room ? model_order_room : 16384; room < first + data[2] * 6;) room *= 2;
+        for (room = model_order_room ? model_order_room : 16384; room < first + (data[2] + (uint32_t)p->edge_count) * 6;) room *= 2;
         if (!(more = realloc(model_order, room * sizeof(*more)))) return;
         model_order = more;
         model_order_room = room;
     }
+    while (edge < p->edge_count && (uint32_t)p->edges[edge].before < data[1]) edge++;
     for (i = data[1]; i < data[1] + data[2]; i++) {
-        const uint16_t which = p->order[i], v = g->first[which & 0x3fff];
-        uint16_t *to = model_order + model_order_count;
-        if (which & 0x4000) {
-            *to++ = v;
-            *to++ = (uint16_t)(v + 1);
-            *to++ = (uint16_t)(v + 2);
-        }
-        if (which & 0x8000) {
-            *to++ = (uint16_t)(v + 1);
-            *to++ = (uint16_t)(v + 2);
-            *to++ = (uint16_t)(v + 3);
-        }
-        model_order_count = (size_t)(to - model_order);
+        for (; edge < p->edge_count && (uint32_t)p->edges[edge].before == i; edge++) model_polygon(g, p->edges[edge].polygon);
+        model_polygon(g, p->order[i]);
     }
+    if (i == (uint32_t)p->count)
+        for (; edge < p->edge_count; edge++) model_polygon(g, p->edges[edge].polygon);
     if (model_order_count > first) {
         const int subtractive = p->semi && p->page_bits == 0x40u;
         model_run(row, slot, p->bank, first, model_order_count - first, subtractive, -1);
@@ -580,7 +615,6 @@ static int model_compare(const GlModelMesh *g, const GpuModelPose *p, int row, i
     if (!es) glDisable(0x8642);
     glPixelStorei(GL_PACK_ALIGNMENT, 4);
     glReadPixels(0, 0, 1024, need, GL_RGBA_INTEGER, GL_UNSIGNED_INT, got);
-    gl_UseProgram(program);
     for (i = 0; i < p->count; i++) {
         const GpuModelPolygon *polygon = &p->mesh->polygons[p->order[i] & 0x3fff];
         const int corners = polygon->kind & GPU_MODEL_QUAD ? 4 : 3, first = g->first[p->order[i] & 0x3fff];
@@ -613,6 +647,29 @@ static int model_compare(const GlModelMesh *g, const GpuModelPose *p, int row, i
         wrong[0] += (unsigned)place;
         wrong[1] += (unsigned)light;
         wrong[2] += (unsigned)texels;
+    }
+    /* And where they exactly are (Pgxp_Exactly), whether it is asked for or not. */
+    gl_Uniform1i(gl_GetUniformLocation(model_check.name, "check_place"), 1);
+    glBindVertexArray_(g->array);
+    if (!es) glEnable(0x8642);
+    glDrawArrays(GL_POINTS, 0, count);
+    if (!es) glDisable(0x8642);
+    glBindVertexArray_(vertex_array);
+    gl_Uniform1i(gl_GetUniformLocation(model_check.name, "check_place"), 0);
+    glReadPixels(0, 0, 1024, need, GL_RGBA_INTEGER, GL_UNSIGNED_INT, got);
+    gl_UseProgram(program);
+    for (i = 0; i < p->count; i++) {
+        const GpuModelPolygon *polygon = &p->mesh->polygons[p->order[i] & 0x3fff];
+        const int corners = polygon->kind & GPU_MODEL_QUAD ? 4 : 3, first = g->first[p->order[i] & 0x3fff];
+        int place = 0;
+        for (k = 0; k < corners; k++) {
+            const uint32_t *at = got + (size_t)(first + k) * 4;
+            int32_t exact[2];
+            if (points[polygon->vertex[k]].error) continue;
+            GpuModel_Exactly(p, polygon->vertex[k], exact);
+            place |= at[0] != (uint32_t)exact[0] || at[1] != (uint32_t)exact[1];
+        }
+        wrong[0] += (unsigned)place;
     }
     return 1;
 }

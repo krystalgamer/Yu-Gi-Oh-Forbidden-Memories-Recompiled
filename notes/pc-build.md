@@ -5276,8 +5276,8 @@ viewer and was not reached.
 
 ### Precise geometry (PGXP)
 
-Precise geometry (PGXP) has a Video menu option, *Off*/*Textures*
-(`MENU_ITEM_PGXP`, `menu.c`), disabled where it cannot draw: below Internal
+Precise geometry (PGXP) has a Video menu option, *Off*/*Textures*/*Textures
+and positions* (`MENU_ITEM_PGXP`, `menu.c`), disabled where it cannot draw: below Internal
 2x, or without the OpenGL picture pass. It affects the OpenGL picture only,
 at 2x and up.
 
@@ -5287,18 +5287,7 @@ at 2x and up.
 - **Rounded vertices** (`pgxp=2`, *Textures and positions*). The GTE's
   perspective transform rounds each vertex to a whole console pixel, which
   makes 3D polygons wobble as they move. Polygons are also drawn at the
-  vertices' precise positions. A model's parts are projected each with its
-  own matrix, and where they meet, the vertices lie up to about a console
-  pixel apart; the console's rounding closes those seams. So a frame word
-  that carries two different precise positions keeps its whole-pixel one
-  (`snap_seams` in `libgpu.c`; its depth stays precise).
-
-  The `pgxp` setting is clamped to 1 for now: level 2 is not offered from
-  the menu yet, pending a fix to `snap_seams` (a small model or part that
-  happens to land on the same screen word as an unrelated one can be
-  wrongly treated as a seam) and independent testing across more than one
-  OS/GPU driver combination. Level 1 has none of that seam logic and is not
-  affected.
+  vertices' precise positions ("Steady corners", below).
 
 **How it works** (`src/pc/compat/pgxp.c`):
 
@@ -5331,9 +5320,9 @@ at 2x and up.
    happens later, after the next frame has begun projecting.
 5. The matches go with the batch to the OpenGL pass (`SoftGpu_SetPrecise`,
    the recorder's `precise`, arena op `OP_PRECISE`). There `polygon()`
-   places each vertex at its precise position. Below level 2, `DrawOTag`
-   puts the word's own whole-pixel position there first, so only the depth
-   is new.
+   places each vertex at its precise position. Below level 2, and for one
+   found by its value at any level, `DrawOTag` puts the word's own
+   whole-pixel position there first, so only the depth is new.
 6. A textured triangle whose three vertices all have their depths
    interpolates uv / w and 1 / w and divides back per pixel (flag 32). Every
    other triangle takes the path it took before, so with PGXP off the
@@ -5348,8 +5337,48 @@ at 2x and up.
   rest is 2D drawn without the GTE. `MEMORIES_TRACE=frames` logs the counts
   (by address, by value). The main menu and Options come out identical
   with PGXP on: their 2D is not projected.
-- One limit: vertices `GsSortPoly` moves by its offsets no longer match
-  their word and stay rounded.
+
+**Steady corners** (`pgxp=2`). What opens gaps when corners leave the whole
+pixels, and what is done about it:
+
+- *Parts of a model do not meet at almost the same place.* In the monsters
+  looked at (the model service's, ten at a time, and eight battles) corners of
+  two parts are either the very same place, taken from one result of the
+  pre-pass or by the same sum, or well apart: none lay between 0 and 0.1 units
+  of each other. So nothing is joined, and no word is compared with another.
+- *The game leaves out polygons that are nearly edge-on.* Its facing test
+  (NCLIP) works on the whole pixels, where a thin polygon is flat or turned
+  away though it faces us. On the console its neighbours close over it, their
+  corners being the same whole pixels; at the exact places there is a gap where
+  it should be. Ten monsters on the field have about 850 such polygons a
+  frame, and nearly all gaps came of them. The drivers look at the exact places
+  too (`left_out` in `model_polygon_drivers.c`, `Model_FogLeftOut` for the
+  game's fog drivers in `sorted_entry_render.c`), and hand such a polygon to the
+  picture alone: a `PgxpEdge` (`pgxp_edges.c`), with its words, its exact
+  corners and what headed its table entry at that moment. `DrawOTag` finds its
+  place in the list as it is collected (`Memories_GpuNode`), and the OpenGL
+  picture draws it there (`OP_EDGES`, `edge_draw`). No packet, table entry or
+  GTE register is another for it (`Memories_GteHold`). The model service moves
+  and chains its edges with its packets (`Pgxp_EdgesFlat`). The other way round,
+  a model's polygon that only the whole pixels turn to us is given no size in
+  the picture.
+- *A triangle flat in whole pixels* has no pixels on the console; at exact
+  places it is drawn if it has any area there (`triangle()`).
+- *Equal words are not equal corners.* A polygon stands at its exact places only
+  if the game's code stored all its corners in it, or at the same places of
+  what it is a copy of (`laid_out` in `pgxp.c` goes by the addresses);
+  otherwise it stays at whole pixels, with its depths. One place that copies
+  corners by hand says so (`Pgxp_Copied`, the ring round a battle's arena).
+
+The places are in 1/256 of a console pixel and come of whole-number sums
+(`Pgxp_Exactly`), which the shader of the models drawn by the GPU does too: a
+model is the same whoever draws it.
+
+What stays at whole pixels: lines (the wires at a duel's start, the Library's
+globe), sprites placed on a projected point, polygons an effect builds from
+corners it projected into a list of its own, and what a mod's C code sorts by
+itself. The fog drivers' polygons (the duel's field, the map) that only whole
+pixels turn to us are still drawn, as thin as they are.
 
 **The big card (`card_precise`).** The game's big card (`func_800291E0`: the
 inspect view, and what a mod draws with it, such as Mulligan's hand) drawn

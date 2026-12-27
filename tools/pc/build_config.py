@@ -236,6 +236,7 @@ COMMON_FILES = [
     "compat/fs.c",
     "compat/gte.c",
     "compat/pgxp.c",
+    "compat/pgxp_edges.c",
     "compat/libgs_ot.c",
     "render/packets.c",
     "render/gl_mesh.c",

@@ -60,6 +60,8 @@ static const uint16_t *display_words(int w, int h)
 #define MAX_FRAME_PRECISE 65536
 static PgxpVertex frame_precise[MAX_FRAME_PRECISE];
 static size_t pending_precise;
+static const PgxpEdge *frame_edges;
+static size_t pending_edges;
 
 int ResetGraph(int mode)
 {
@@ -555,6 +557,8 @@ __attribute__((noinline)) static int draw_pending(void)
     SoftGpu_PanelCut = SoftGpu_PanelName && HdText_PanelCut();
     SoftGpu_SetPrecise(frame_precise, pending_precise);
     pending_precise = 0;
+    SoftGpu_SetEdges(frame_edges, pending_edges);
+    pending_edges = 0;
     SoftGpu_PictureOnlyFrame(Mods_PictureOnlyFrame());
     SoftGpu_SetModVramUsers(Mods_VramUsers());
     SoftGpu_Gp0(frame_words, count);
@@ -614,56 +618,17 @@ __attribute__((noinline)) static int draw_pending(void)
     return 1;
 }
 
-/* A model's parts are each projected with their own matrix, and where they
- * meet the vertices differ by up to a pixel or so: the console closes the
- * seam by rounding them into the same whole pixel. So a frame word that
- * carries two different precise positions keeps its whole-pixel one on
- * each of its vertices (the depth stays precise). */
-#define SEAM_TABLE (2 * MAX_FRAME_PRECISE)
-static void snap_seams(void)
-{
-    static struct {
-        uint32_t word, stamp;
-        float x, y;
-        int seam;
-    } table[SEAM_TABLE];
-    static uint32_t stamp;
-    size_t i, pass;
-    if (++stamp == 0) {
-        memset(table, 0, sizeof(table));
-        stamp = 1;
-    }
-    for (pass = 0; pass < 2; pass++) {
-        for (i = 0; i < pending_precise; i++) {
-            PgxpVertex *vertex = &frame_precise[i];
-            uint32_t word = frame_words[PGXP_VERTEX_WORD(*vertex)];
-            unsigned at = (word * 2654435761u) >> 15; /* 17 bits: SEAM_TABLE */
-            while (table[at].stamp == stamp && table[at].word != word) at = (at + 1) & (SEAM_TABLE - 1);
-            if (!pass) {
-                if (table[at].stamp != stamp) {
-                    table[at].word = word;
-                    table[at].stamp = stamp;
-                    table[at].x = vertex->x;
-                    table[at].y = vertex->y;
-                    table[at].seam = 0;
-                } else if (table[at].x != vertex->x || table[at].y != vertex->y) {
-                    table[at].seam = 1;
-                }
-            } else if (table[at].seam) {
-                vertex->x = (float)(int16_t)(word & 0xffffu);
-                vertex->y = (float)(int16_t)(word >> 16);
-            }
-        }
-    }
-}
-
 void DrawOTag(u32 *list)
 {
     size_t count;
+    int edges;
     MemoriesGpuResult result;
     flush_drawing();
+    edges = Pgxp_EdgesBegin();
+    if (edges) Memories_GpuNode = Pgxp_EdgesNode;
     result = Memories_GpuCollectAt(IMAGE, (uint32_t)(uintptr_t)list, frame_words, frame_addresses, MAX_FRAME_WORDS,
                                    MAX_CHAIN_HOPS, &count);
+    Memories_GpuNode = NULL;
     if (result != MEMORIES_GPU_OK) {
         char detail[160];
         snprintf(detail, sizeof(detail), "DrawOTag(%p): %s", (void *)list, Memories_GpuResultName(result));
@@ -671,6 +636,8 @@ void DrawOTag(u32 *list)
         exit(70);
     }
     pending_words = count;
+    if (edges) Pgxp_EdgesNode(0xffffffu, count); /* those before the list's end */
+    pending_edges = Pgxp_EdgesEnd(&frame_edges);
     /* The list's words are copied out: the mods' packet area is free for the
      * next frame's polygons (memory.h). */
     Memories_ModPacketsFrame();
@@ -679,15 +646,16 @@ void DrawOTag(u32 *list)
      * last DrawOTag, with where they really are: those the game's drawing
      * wrote by address, the rest by value; then the next frame's. Below
      * level 2 a vertex keeps the console's whole-pixel position and only its
-     * depth is used (textures in perspective); at level 2 the seams between
-     * a model's parts stay closed (snap_seams). */
+     * depth is used (textures in perspective), and so does one found by its
+     * value at level 2: that it is the vertex projected there is a guess. */
     pending_precise = 0;
     /* The big card's pieces (Pgxp_CardBegin) are looked for even with the
      * setting off: only those kept by its scope, at their exact positions. */
     if (Pgxp_Active || Pgxp_CardSeen()) {
-        static unsigned frames, placed, matched;
+        static unsigned frames, placed, matched, edge_on;
         int positions = Settings_Get(SET_PGXP) >= 2;
         size_t i;
+        edge_on += (unsigned)pending_edges;
         for (i = 0; i < count && pending_precise < MAX_FRAME_PRECISE; i++) {
             PgxpVertex *vertex = &frame_precise[pending_precise];
             int at;
@@ -703,24 +671,27 @@ void DrawOTag(u32 *list)
             } else {
                 continue;
             }
-            if (!positions && at != 2) {
+            if ((!positions && at != 2) || !at) {
                 vertex->x = (float)(int16_t)(frame_words[i] & 0xffffu);
                 vertex->y = (float)(int16_t)(frame_words[i] >> 16);
             }
             vertex->index = (uint32_t)i | (at == 2 ? PGXP_VERTEX_KEPT : 0);
             pending_precise++;
         }
-        if (positions) snap_seams();
         if (++frames == 120) {
             LOG(LOG_FRAMES, "pgxp: %u precise vertex words per DrawOTag (%u by address, %u by value)",
                 (placed + matched) / 120, placed / 120, matched / 120);
-            frames = placed = matched = 0;
+            if (positions) {
+                LOG(LOG_FRAMES, "pgxp: %u polygons nearly edge-on per DrawOTag, for the picture alone", edge_on / 120);
+            }
+            frames = placed = matched = edge_on = 0;
         }
     }
     Pgxp_NextFrame();
     /* Only the OpenGL picture draws the precise vertices (SoftGpu_Gp0 hands
      * them to its recorder): without one at 2x and up, nothing is tracked. */
     Pgxp_Active = Settings_Get(SET_PGXP) && !SoftGpu_WideRastered();
+    Pgxp_Positions = Pgxp_Active && Settings_Get(SET_PGXP) >= 2;
     Pgxp_CardAllowed = Settings_Get(SET_CARD_PRECISE) && !SoftGpu_WideRastered();
 }
 

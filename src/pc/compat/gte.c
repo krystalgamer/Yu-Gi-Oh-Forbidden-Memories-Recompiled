@@ -380,6 +380,11 @@ static void rtp(unsigned index, unsigned shift, int lm, int last)
         double slack = ((double)gte.h + far) / (double)gte.sz[3];
         int32_t wx = gte.sxy[2][0], wy = gte.sxy[2][1];
         if (sx > wx - 1 - slack && sx < wx + 2 + slack && sy > wy - 1 - slack && sy < wy + 2 + slack) {
+            if (Pgxp_Positions && shift == 12 && z >> 28 == 0 && row_sums[0] >> 27 == row_sums[0] >> 63 &&
+                row_sums[1] >> 27 == row_sums[1] >> 63) {
+                sx = Pgxp_Exactly((int32_t)(row_sums[0] >> 8), (int32_t)(z >> 8), gte.h, gte.ofx) / 256.0;
+                sy = Pgxp_Exactly((int32_t)(row_sums[1] >> 8), (int32_t)(z >> 8), gte.h, gte.ofy) / 256.0;
+            }
             precise[2].x = (float)sx;
             precise[2].y = (float)sy;
             precise[2].w = (float)depth;
@@ -594,7 +599,20 @@ void Memories_GteStore(unsigned index, void *address)
         unsigned slot = (index & 31) == 15 ? 2 : (index & 31) - 12;
         float xyw[3];
         int known = Memories_GtePrecise(slot, &xyw[0], &xyw[1], &xyw[2]);
-        Pgxp_Stored(value, known ? xyw : 0);
+        Pgxp_Stored((uint32_t)(uintptr_t)address, value, known ? xyw : 0);
+    }
+}
+
+void Memories_GteHold(int on)
+{
+    static Gte kept;
+    static Precise kept_precise[3];
+    if (on) {
+        kept = gte;
+        memcpy(kept_precise, precise, sizeof(precise));
+    } else {
+        gte = kept;
+        memcpy(precise, kept_precise, sizeof(precise));
     }
 }
 

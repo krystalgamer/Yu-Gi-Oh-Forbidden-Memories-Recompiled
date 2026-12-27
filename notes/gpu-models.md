@@ -32,7 +32,12 @@ polygons) and `src/pc/render/gl_models.inc` (OpenGL).
   of its own. Fades, tints and blending therefore go polygon by polygon, as they
   always did. The vertex shader is RTPS and NCCS in 32-bit whole numbers. The
   fragment shader is `fragment_source` compiled with `MODEL`: xBR,
-  anti-aliasing, precise geometry and widescreen are the picture's.
+  anti-aliasing, precise geometry and widescreen are the picture's. With
+  *Textures and positions* the corners' exact places are worked out in the
+  shader (`place`, the sum of `Pgxp_Exactly` in `pc/compat/pgxp.h`), and the pose
+  has its *edges*: polygons the drivers leave out that face us exactly
+  (notes/pc-build.md, "Steady corners"). They are the picture's alone, no part of
+  the marker's stretch, of its bytes or of what is made polygons.
 - **Is this driver up to it?** Nothing else would tell of one that is not. So
   once a context, as soon as a mod is there that may draw models, a sample is drawn
   (`models_try`): every number the vertex shader makes of a made-up mesh is read

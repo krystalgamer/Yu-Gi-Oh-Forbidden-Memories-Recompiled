@@ -323,6 +323,9 @@ typedef struct SoftGpuRecorder {
      * SoftGpu_CopyTaken: a recorder made with an older header (a mod's) ends
      * before it, and is never read this far. */
     void (*patch)(int x, int y, int w, int h, const uint16_t *words);
+    /* The polygons the picture has beside those of the batch recorded next
+     * (PgxpEdge); `before` counts in its words. Read only as `patch` is. */
+    void (*edges)(const PgxpEdge *edges, size_t count);
 } SoftGpuRecorder;
 /* The game read w x h of the picture at sx,sy (StoreImage) and loaded it,
  * as good as unchanged, at dx,dy to draw with (LoadImage): the recorder
@@ -334,6 +337,8 @@ void SoftGpu_SetRecorder(const SoftGpuRecorder *recorder);
 /* The precise vertices of the next SoftGpu_Gp0's words (PGXP), handed to
  * the recorder with them; the software GPU itself draws as ever. */
 void SoftGpu_SetPrecise(const PgxpVertex *vertices, size_t count);
+/* The same for the polygons nearly edge-on (PgxpEdge). */
+void SoftGpu_SetEdges(const PgxpEdge *edges, size_t count);
 void SoftGpu_StateWords(uint32_t words[6]);
 
 /* Save states: VRAM (index 0) and the drawing state (index 1). */

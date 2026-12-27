@@ -125,6 +125,7 @@ memories_game_text(src/game/duel_card_stat_rules.c duel_calc_guardian_star_match
 add_library(memories_pc_core STATIC
     src/pc/compat/gte.c
     src/pc/compat/pgxp.c
+    src/pc/compat/pgxp_edges.c
     src/pc/compat/libgs_ot.c
     src/pc/memory.c
     src/pc/mod_packets.c
@@ -1788,7 +1789,7 @@ if(BUILD_TESTING)
     # the console's addresses: a 32-bit program, on Linux, where they are always free.
     if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
         add_executable(memories_model_service_test tests/pc/model_service_test.c src/pc/models/model_handles.c
-            src/pc/render/packets.c src/pc/mod_packets.c)
+            src/pc/render/packets.c src/pc/mod_packets.c src/pc/compat/pgxp_edges.c)
         target_include_directories(memories_model_service_test PRIVATE src)
         target_compile_definitions(memories_model_service_test PRIVATE MEMORIES_PC _LANGUAGE_C LANGUAGE_C)
         set_target_properties(memories_model_service_test PROPERTIES C_EXTENSIONS ON)
@@ -1799,7 +1800,8 @@ if(BUILD_TESTING)
         # The models the GPU draws (src/pc/render/gpu_model.c): what a pose stands for against the game's own polygon
         # drivers and the software GPU, over records made up of every kind.
         add_executable(memories_gpu_model_test tests/pc/gpu_model_test.c src/pc/render/gpu_model.c
-            src/pc/render/soft_gpu.c src/pc/compat/gte.c src/pc/compat/pgxp.c src/pc/overrides/model_polygon_drivers.c)
+            src/pc/render/soft_gpu.c src/pc/compat/gte.c src/pc/compat/pgxp.c src/pc/compat/pgxp_edges.c
+            src/pc/overrides/model_polygon_drivers.c)
         target_include_directories(memories_gpu_model_test PRIVATE src)
         target_compile_definitions(memories_gpu_model_test PRIVATE MEMORIES_PC _LANGUAGE_C LANGUAGE_C)
         set_target_properties(memories_gpu_model_test PROPERTIES C_EXTENSIONS ON)

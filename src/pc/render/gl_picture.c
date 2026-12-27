@@ -126,7 +126,7 @@ static int load_functions(void)
 }
 
 /* --- the record ---------------------------------------------------------- */
-enum { OP_GP0 = 1, OP_LOAD, OP_MOVE, OP_FILL, OP_RESYNC, OP_PRECISE, OP_CAPTURE };
+enum { OP_GP0 = 1, OP_LOAD, OP_MOVE, OP_FILL, OP_RESYNC, OP_PRECISE, OP_CAPTURE, OP_EDGES };
 #define ARENA_WORDS (8u << 20) /* 32 MiB: a frame's list is at most 10 MiB (sdk/libgpu.c, MAX_FRAME_WORDS) */
 static uint32_t *arena;
 static volatile size_t arena_used;
@@ -155,6 +155,17 @@ static void record_precise(const PgxpVertex *vertices, size_t count)
     at[0] = OP_PRECISE;
     at[1] = (uint32_t)count;
     memcpy(at + 2, vertices, count * sizeof(PgxpVertex));
+}
+
+/* ...and the polygons it draws beside that batch's (PgxpEdge). */
+#define EDGE_WORDS (sizeof(PgxpEdge) / 4)
+static void record_edges(const PgxpEdge *edges, size_t count)
+{
+    uint32_t *at = reserve(2 + count * EDGE_WORDS);
+    if (!at) return;
+    at[0] = OP_EDGES;
+    at[1] = (uint32_t)count;
+    memcpy(at + 2, edges, count * sizeof(PgxpEdge));
 }
 
 static void record_gp0(const uint32_t *words, size_t count)
@@ -231,7 +242,7 @@ static void record_resync(int scale, const uint32_t state[6])
 
 static void apply_patch(int x, int y, int w, int h, const uint16_t *words); /* replay: GL (below) */
 static const SoftGpuRecorder recorder = {record_gp0, record_load, record_move, record_fill, record_resync,
-                                          record_precise, record_capture, apply_patch};
+                                          record_precise, record_capture, apply_patch, record_edges};
 
 /* --- GL objects ---------------------------------------------------------- */
 /* What the replays cost the GPU beyond the primitives, summed over 120 of
@@ -1400,7 +1411,7 @@ static Run *runs;
 static size_t run_count, run_room;
 
 /* The drawing state, as soft_gpu.c keeps it, across batches and frames. */
-static struct {
+static struct DrawState {
     int clip_x1, clip_y1, clip_x2, clip_y2;
     int offset_x, offset_y;
     int page_x, page_y, blend, depth, bank;
@@ -1432,6 +1443,9 @@ typedef struct Vertex {
 static const uint32_t *batch_words;
 static const PgxpVertex *batch_precise;
 static size_t batch_precise_count;
+static const PgxpEdge *batch_edges;
+static size_t batch_edge_count;
+static int positions; /* corners stand at their exact places (`pgxp` 2) */
 static size_t batch_precise_next; /* where the last search ended: the next is usually just past it */
 
 /* The precise position of the vertex whose position word is `word`, if the
@@ -1582,7 +1596,13 @@ static void triangle(const Vertex *a, const Vertex *b, const Vertex *c, int flag
     int min_x, max_x, min_y, max_y, i;
     GlVertex *out;
     int64_t area = (int64_t)(b->x - a->x) * (c->y - a->y) - (int64_t)(b->y - a->y) * (c->x - a->x);
-    if (area == 0) return;
+    /* Flat in whole pixels, a triangle at exact places need not be. */
+    if (positions && a->precise && b->precise && c->precise) {
+        const float at[3][2] = {{a->fx, a->fy}, {b->fx, b->fy}, {c->fx, c->fy}};
+        if (Pgxp_Area(at[0], at[1], at[2]) == 0) return;
+    } else if (area == 0) {
+        return;
+    }
     min_x = a->x < b->x ? (a->x < c->x ? a->x : c->x) : (b->x < c->x ? b->x : c->x);
     max_x = a->x > b->x ? (a->x > c->x ? a->x : c->x) : (b->x > c->x ? b->x : c->x);
     min_y = a->y < b->y ? (a->y < c->y ? a->y : c->y) : (b->y < c->y ? b->y : c->y);
@@ -2293,13 +2313,15 @@ static int plain_wanted(void);
 #include "gl_models.inc"
 #include "gl_scene.inc"
 
-static void gp0(const uint32_t *words, size_t count)
+static void edge_draw(const PgxpEdge *edge);
+static void commands(const uint32_t *words, size_t count)
 {
-    size_t at = 0;
-    mesh_sweep();
+    const size_t edges = words == batch_words ? batch_edge_count : 0; /* none beside a marker's polygons */
+    size_t at = 0, edge = 0;
     while (at < count) {
         uint32_t word = words[at], command = word >> 24;
         size_t used = 1;
+        for (; edge < edges && batch_edges[edge].before <= at; edge++) edge_draw(&batch_edges[edge]);
         if (command == 0x00 && GlMesh_DataWords(word)) {
             /* A mesh of the port's own (gl_mesh.h): drawn where the table puts it, in the picture and
              * again, shifted, in the widescreen target as a polygon is. */
@@ -2400,6 +2422,45 @@ static void gp0(const uint32_t *words, size_t count)
         if (!used) break;
         at += used;
     }
+    for (; edge < edges; edge++) edge_draw(&batch_edges[edge]);
+}
+
+/* A polygon of the picture's alone (PgxpEdge): its words as any other's, its
+ * corners where they are, and the state as it was for what comes after it. */
+static void edge_draw(const PgxpEdge *edge)
+{
+    const uint32_t *words = edge->packet + 1, *was_words = batch_words;
+    const PgxpVertex *was_precise = batch_precise;
+    const size_t count = edge->packet[0] >> 24, was_count = batch_precise_count, was_next = batch_precise_next;
+    const uint32_t at = words[0] >> 24 == 0xe2, op = words[at] >> 24;
+    const size_t was_edges = batch_edge_count;
+    const struct DrawState was = state;
+    PgxpVertex corner[4];
+    uint32_t k;
+    if (scale < 2 || op < 0x20 || op > 0x3f) return;
+    for (k = 0; k < (op & 8 ? 4u : 3u); k++) {
+        corner[k].index = at + 1 + k * (1u + (op & 4 ? 1u : 0u) + (op & 16 ? 1u : 0u));
+        corner[k].x = edge->xyw[k][0];
+        corner[k].y = edge->xyw[k][1];
+        corner[k].w = edge->xyw[k][2];
+    }
+    batch_words = words;
+    batch_precise = corner;
+    batch_precise_count = k;
+    batch_precise_next = batch_edge_count = 0;
+    commands(words, count);
+    state = was;
+    batch_words = was_words;
+    batch_edge_count = was_edges;
+    batch_precise = was_precise;
+    batch_precise_count = was_count;
+    batch_precise_next = was_next;
+}
+
+static void gp0(const uint32_t *words, size_t count)
+{
+    mesh_sweep();
+    commands(words, count);
 }
 
 /* --- replay: GL ---------------------------------------------------------- */
@@ -4061,7 +4122,8 @@ int GlPicture_Replay(void)
         resync(SoftGpu_Scale(), words);
         count = 0;
     }
-    batch_precise_count = 0; /* a list left from a record cut short */
+    batch_precise_count = batch_edge_count = 0; /* a list left from a record cut short */
+    positions = Settings_Get(SET_PGXP) >= 2;
     for (at = 0; at + 1 < count;) {
         const uint32_t *op = taken + at;
         size_t used = 1;
@@ -4073,6 +4135,12 @@ int GlPicture_Replay(void)
             batch_precise_count = op[1];
             batch_precise_next = 0;
             break;
+        case OP_EDGES:
+            used = 2 + (size_t)op[1] * EDGE_WORDS;
+            if (at + used > count) { at = count; break; }
+            batch_edges = (const PgxpEdge *)(op + 2);
+            batch_edge_count = positions ? op[1] : 0;
+            break;
         case OP_GP0:
             used = 2 + op[1];
             if (at + used > count) { at = count; break; }
@@ -4081,7 +4149,7 @@ int GlPicture_Replay(void)
             gp0(op + 2, op[1]);
             scene_batch(0);
             batch_words = NULL;
-            batch_precise_count = 0;
+            batch_precise_count = batch_edge_count = 0;
             if (scale < 2) vertex_count = run_count = 0; /* the state words still count */
             break;
         case OP_LOAD:
@@ -4110,7 +4178,7 @@ int GlPicture_Replay(void)
             at = count; /* not a record: stop */
             continue;
         }
-        if (op[0] != OP_PRECISE) batch_precise_count = 0; /* only for the batch right after it */
+        if (op[0] != OP_PRECISE && op[0] != OP_EDGES) batch_precise_count = batch_edge_count = 0; /* only for the batch right after them */
         at += used;
     }
     if (scale >= 2) {
