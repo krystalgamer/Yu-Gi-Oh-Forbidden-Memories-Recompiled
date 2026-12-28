@@ -257,6 +257,7 @@ static struct {
     unsigned plain_subtracted, plain_fetched; /* and of these the subtractive in two passes, and those in framebuffer fetch's runs */
     unsigned flushes; /* that drew something, and the banks' bytes they compared and uploaded */
     size_t bank_compared, bank_uploaded;
+    unsigned passes, halves, parted; /* anti-aliased on OpenGL ES: times drawing went on in another target; a list half drawn was gone on with; and that in another pass */
     double resolve_px, blit_px, copy_px, quad_px;
 } stats;
 static int scale;                 /* of the picture in the framebuffer, 0 before the first resync */
@@ -278,6 +279,23 @@ static int samples, samples_scale;
  * multisampled buffer did not fit, and a new scale tries again with these. */
 static int samples_given;
 static GLuint picture_ms_fbo, picture_ms_buffer;
+/* On OpenGL ES with GL_EXT_multisampled_render_to_texture (Mali, Adreno and
+ * PowerVR have it) those framebuffers have the textures themselves, drawn
+ * into with samples that live in the GPU's tiles for one pass and leave them
+ * resolved: a renderbuffer's go out to memory and back each time. Then
+ * there is no buffer (picture_ms_buffer, GlWide.ms_buffer 0), nothing to
+ * resolve, and a pass that comes after another begins with each pixel's
+ * samples alike. MEMORIES_GL_TILE_MSAA=0: renderbuffers, as without the
+ * extension; =old: those, and all of the picture resolved for each frame
+ * shown, as until December 2026, to compare; =drop: the samples and the
+ * depths are lost whenever a pass ends, which a driver may do or not
+ * (target_bind), to test (notes/pc-build.md). */
+static int tile_msaa, tile_drop, msaa_whole;
+static int tile_samples; /* how many it gave for `samples`, 4 for 2, say: asked for by that number the picture and a depth buffer agree */
+static int tile_used; /* some framebuffer has its samples there, in this context */
+static void (APIENTRY *tile_texture)(GLenum, GLenum, GLenum, GLuint, GLint, GLsizei);
+static void (APIENTRY *tile_storage)(GLenum, GLsizei, GLenum, GLsizei, GLsizei);
+static PFNGLGETRENDERBUFFERPARAMETERIVPROC tile_parameter;
 /* A replay drew into the multisampled picture since it was last resolved
  * whole: its texture is current only where a resolve has reached since. */
 static int picture_unresolved;
@@ -1092,10 +1110,56 @@ static GLuint make_framebuffer(GLuint texture)
 
 static void wide_free(void); /* widescreen's targets (below) */
 
-/* A multisampled framebuffer w x h pixels of `samples` samples; 0 if none. */
-static GLuint make_multisampled(int w, int h, GLuint *buffer_out)
+/* The texture's own framebuffer of `samples` samples in the tiles, or 0: also
+ * where a scene's depth buffer (gl_scene.inc) would not go with it. */
+static GLuint make_tiled(GLuint texture)
+{
+    static const GLenum kinds[2] = {GL_DEPTH_COMPONENT24, GL_DEPTH_COMPONENT16};
+    static int told;
+    GLuint fbo, depth;
+    GLenum status;
+    GLint given = 0;
+    int i;
+    framebuffers_made++;
+    while (glGetError() != GL_NO_ERROR) continue;
+    gl_GenRenderbuffers(1, &depth);
+    gl_BindRenderbuffer(GL_RENDERBUFFER, depth);
+    tile_storage(GL_RENDERBUFFER, samples, kinds[0], 16, 16);
+    tile_parameter(GL_RENDERBUFFER, GL_RENDERBUFFER_SAMPLES, &given);
+    tile_samples = given > samples ? given : samples;
+    gl_GenFramebuffers(1, &fbo);
+    gl_BindFramebuffer(GL_FRAMEBUFFER, fbo);
+    tile_texture(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, texture, 0, tile_samples);
+    status = gl_CheckFramebufferStatus(GL_FRAMEBUFFER);
+    for (i = 0; i < 2 && status == GL_FRAMEBUFFER_COMPLETE; i++) {
+        tile_storage(GL_RENDERBUFFER, tile_samples, kinds[i], 16, 16);
+        gl_FramebufferRenderbuffer(GL_FRAMEBUFFER, GL_DEPTH_ATTACHMENT, GL_RENDERBUFFER, depth);
+        status = gl_CheckFramebufferStatus(GL_FRAMEBUFFER);
+    }
+    gl_FramebufferRenderbuffer(GL_FRAMEBUFFER, GL_DEPTH_ATTACHMENT, GL_RENDERBUFFER, 0);
+    gl_BindRenderbuffer(GL_RENDERBUFFER, 0);
+    gl_DeleteRenderbuffers(1, &depth);
+    gl_BindFramebuffer(GL_FRAMEBUFFER, 0);
+    if (glGetError() == GL_NO_ERROR && status == GL_FRAMEBUFFER_COMPLETE) {
+        if (told != samples * 100 + tile_samples) fprintf(stderr, "memories-pc: OpenGL picture: %dx anti-aliasing in the tiles, %d samples\n", samples, tile_samples);
+        told = samples * 100 + tile_samples;
+        tile_used = 1;
+        return fbo;
+    }
+    fprintf(stderr, "memories-pc: OpenGL picture: no %dx anti-aliasing in the tiles (framebuffer status 0x%x); in renderbuffers\n",
+            tile_samples, (unsigned)status);
+    gl_DeleteFramebuffers(1, &fbo);
+    return 0;
+}
+
+/* A multisampled framebuffer w x h pixels of `samples` samples, whose picture
+ * the texture gets, by itself or where it is resolved; 0 if none. */
+static GLuint make_multisampled(GLuint texture, int w, int h, GLuint *buffer_out)
 {
     GLuint fbo, buffer;
+    *buffer_out = 0;
+    if (tile_msaa && (fbo = make_tiled(texture))) return fbo;
+    tile_msaa = 0; /* until another context: not tried each time */
     framebuffers_made++;
     gl_GenRenderbuffers(1, &buffer);
     gl_BindRenderbuffer(GL_RENDERBUFFER, buffer);
@@ -1129,10 +1193,15 @@ static void free_multisampled(GLuint *fbo, GLuint *buffer)
     *fbo = *buffer = 0;
 }
 
-/* Pixels x,y,w,h of a multisampled framebuffer into its texture's. */
-static void resolve(GLuint from, GLuint to, int x, int y, int w, int h)
+/* Pixels x,y,w,h of a multisampled framebuffer into its texture's; with no
+ * buffer of its own (tile_msaa) they are there once it is not drawn into. */
+static void resolve(GLuint from, GLuint buffer_of, GLuint to, int x, int y, int w, int h)
 {
     glDisable(GL_SCISSOR_TEST);
+    if (!buffer_of) {
+        gl_BindFramebuffer(GL_FRAMEBUFFER, 0);
+        return;
+    }
     gl_BindFramebuffer(GL_READ_FRAMEBUFFER, from);
     gl_BindFramebuffer(GL_DRAW_FRAMEBUFFER, to);
     gl_BlitFramebuffer(x, y, x + w, y + h, x, y, x + w, y + h, GL_COLOR_BUFFER_BIT, GL_NEAREST);
@@ -1144,7 +1213,7 @@ static void resolve(GLuint from, GLuint to, int x, int y, int w, int h)
 /* Words x,y,w,h of the picture into its texture, before they are read. */
 static void picture_resolve(int x, int y, int w, int h)
 {
-    if (picture_ms_fbo) resolve(picture_ms_fbo, picture_fbo, x * scale, y * scale, w * scale, h * scale);
+    if (picture_ms_fbo) resolve(picture_ms_fbo, picture_ms_buffer, picture_fbo, x * scale, y * scale, w * scale, h * scale);
 }
 
 /* Pixels x,y,w,h of the picture into its texture, before something outside
@@ -1157,7 +1226,7 @@ static void picture_resolve_pixels(int x, int y, int w, int h)
     if (y < 0) y = 0;
     if (x1 > SOFT_GPU_WIDTH * scale) x1 = SOFT_GPU_WIDTH * scale;
     if (y1 > SOFT_GPU_HEIGHT * scale) y1 = SOFT_GPU_HEIGHT * scale;
-    if (x1 > x && y1 > y) resolve(picture_ms_fbo, picture_fbo, x, y, x1 - x, y1 - y);
+    if (x1 > x && y1 > y) resolve(picture_ms_fbo, picture_ms_buffer, picture_fbo, x, y, x1 - x, y1 - y);
 }
 
 /* All of it: before the texture is read whole, or the multisampled
@@ -1172,6 +1241,30 @@ static void picture_resolve_all(void)
 static GLuint picture_draw(void)
 {
     return picture_ms_fbo ? picture_ms_fbo : picture_fbo;
+}
+
+static void scene_pass_begins(GLuint fbo); /* gl_scene.inc */
+static unsigned pass_count;
+
+/* A target's framebuffer bound to be drawn into. With the samples in the
+ * tiles the binding of another ends the pass, and that of the same one may,
+ * by the extension's letter: it is left out. */
+static void target_bind(GLuint fbo)
+{
+    if (es && samples) { /* asking costs a desktop's driver more than a phone's */
+        GLint now = 0;
+        glGetIntegerv(GL_DRAW_FRAMEBUFFER_BINDING, &now);
+        if ((GLuint)now == fbo) {
+            if (tile_used) return;
+        } else {
+            pass_count++;
+            stats.passes++;
+        }
+        gl_BindFramebuffer(GL_FRAMEBUFFER, fbo);
+        if ((GLuint)now != fbo && tile_used) scene_pass_begins(fbo);
+        return;
+    }
+    gl_BindFramebuffer(GL_FRAMEBUFFER, fbo);
 }
 
 /* The scale a start of the picture was refused at (0: none) and why
@@ -1216,7 +1309,7 @@ static int fail_from(void)
 /* The multisampled buffer at the picture's size, or 0 (also past the largest
  * renderbuffer, which make_multisampled would only learn from a GL error). A
  * buffer that does not fit costs the picture its samples, not its scale. */
-static GLuint make_multisampled_fitting(int w, int h, GLuint *buffer_out)
+static GLuint make_multisampled_fitting(GLuint texture, int w, int h, GLuint *buffer_out)
 {
     GLint largest = 0;
     glGetIntegerv(GL_MAX_RENDERBUFFER_SIZE, &largest);
@@ -1230,7 +1323,7 @@ static GLuint make_multisampled_fitting(int w, int h, GLuint *buffer_out)
                 samples);
         return 0;
     }
-    return make_multisampled(w, h, buffer_out);
+    return make_multisampled(texture, w, h, buffer_out);
 }
 
 /* The picture's colour targets, freed (what a failed start must not keep:
@@ -1295,7 +1388,7 @@ static int make_picture(int wanted)
         return 0;
     }
     samples = samples_given; /* what the last scale could not make, this one may */
-    if (samples && !(picture_ms_fbo = make_multisampled_fitting(w, h, &picture_ms_buffer)))
+    if (samples && !(picture_ms_fbo = make_multisampled_fitting(picture_texture, w, h, &picture_ms_buffer)))
         samples = 0; /* no room: drawn without, until the setting or the scale changes */
     scale = wanted;
     models_lapse();
@@ -1366,6 +1459,19 @@ int GlPicture_Init(void)
     if (es && (fetch_ext || has_extension("GL_ARM_shader_framebuffer_fetch"))) {
         fetch_allowed = !fetch || strcmp(fetch, "0");
         if (!fetch_allowed) fprintf(stderr, "memories-pc: OpenGL picture: framebuffer fetch off (MEMORIES_GL_FETCH=0)\n");
+    }
+    {
+        const char *tiles = getenv("MEMORIES_GL_TILE_MSAA");
+        tile_texture = (void (APIENTRY *)(GLenum, GLenum, GLenum, GLuint, GLint, GLsizei))SDL_GL_GetProcAddress("glFramebufferTexture2DMultisampleEXT");
+        tile_storage = (void (APIENTRY *)(GLenum, GLsizei, GLenum, GLsizei, GLsizei))SDL_GL_GetProcAddress("glRenderbufferStorageMultisampleEXT");
+        tile_parameter = (PFNGLGETRENDERBUFFERPARAMETERIVPROC)SDL_GL_GetProcAddress("glGetRenderbufferParameteriv");
+        tile_msaa = es && tile_texture && tile_storage && tile_parameter && has_extension("GL_EXT_multisampled_render_to_texture");
+        tile_used = 0;
+        msaa_whole = tiles && !strcmp(tiles, "old");
+        tile_drop = tiles && !strcmp(tiles, "drop");
+        if (tile_msaa && tiles && (msaa_whole || !strcmp(tiles, "0"))) tile_msaa = 0;
+        if (es) fprintf(stderr, "memories-pc: OpenGL picture: anti-aliasing, if on, is in %s%s%s\n", tile_msaa ? "the tiles" : "renderbuffers",
+                        tiles ? ", MEMORIES_GL_TILE_MSAA=" : "", tiles ? tiles : "");
     }
     if (!make_program(Settings_Get(SET_XBR) != 0)) return refuse();
     if (fetch_program) fprintf(stderr, "memories-pc: OpenGL picture: framebuffer fetch on (GL_%s_shader_framebuffer_fetch)\n", fetch_ext ? "EXT" : "ARM");
@@ -2236,7 +2342,7 @@ static void wide_copy(const GlWide *wt, int x, int y, int w, int h)
 /* Words x (of the target's own), y, w, h of a target in a color. */
 static void wide_clear(const GlWide *wt, int x, int y, int w, int h, float r, float g, float b)
 {
-    gl_BindFramebuffer(GL_FRAMEBUFFER, wt->ms_fbo ? wt->ms_fbo : wt->fbo);
+    target_bind(wt->ms_fbo ? wt->ms_fbo : wt->fbo);
     glEnable(GL_SCISSOR_TEST);
     glClearColor(r, g, b, 0.0f);
     glScissor(x * scale, (y - wt->y1) * scale, w * scale, h * scale);
@@ -2248,7 +2354,7 @@ static void wide_clear(const GlWide *wt, int x, int y, int w, int h, float r, fl
 /* The target's sides in rows y to y + h, in a color. */
 static void wide_sides(const GlWide *wt, int y, int h, float r, float g, float b)
 {
-    gl_BindFramebuffer(GL_FRAMEBUFFER, wt->ms_fbo ? wt->ms_fbo : wt->fbo);
+    target_bind(wt->ms_fbo ? wt->ms_fbo : wt->fbo);
     glEnable(GL_SCISSOR_TEST);
     glClearColor(r, g, b, 0.0f);
     glScissor(0, (y - wt->y1) * scale, wt->margin * scale, h * scale);
@@ -2317,7 +2423,7 @@ static int wide_target(void)
         wt->width = width;
         wt->height = height;
     }
-    if (samples && !wt->ms_fbo) wt->ms_fbo = make_multisampled(width, height, &wt->ms_buffer);
+    if (samples && !wt->ms_fbo) wt->ms_fbo = make_multisampled(wt->texture, width, height, &wt->ms_buffer);
     if (samples && !wt->ms_fbo) samples = 0; /* no room: the picture's is dropped too, below */
     if (!samples && picture_ms_fbo) {
         flush_runs();
@@ -2332,7 +2438,7 @@ static int wide_target(void)
     wt->margin = margin;
     wt->drawn = 0;
     wt->stamp = ++wide_clock;
-    gl_BindFramebuffer(GL_FRAMEBUFFER, wt->ms_fbo ? wt->ms_fbo : wt->fbo);
+    target_bind(wt->ms_fbo ? wt->ms_fbo : wt->fbo);
     glDisable(GL_SCISSOR_TEST);
     glClearColor(0.0f, 0.0f, 0.0f, 0.0f);
     glClear(GL_COLOR_BUFFER_BIT);
@@ -3713,6 +3819,28 @@ static void fetch_use(int on)
     fetch_swap();
 }
 
+/* A target bound for a list's primitives. Going on with a list half drawn is
+ * counted, and that in another pass: with the samples in the tiles, what lies
+ * under an edge there shows through where the next polygon meets it. In the
+ * same pass a driver may end it all the same, if a texture that it samples was
+ * changed since, say: `drop` has it end (tile_drop). */
+static void target_begin(int target)
+{
+    static struct {
+        unsigned list, pass;
+    } drawn[WIDE_TARGETS + 1];
+    const GLuint fbo = target_draw(target);
+    target_bind(fbo);
+    if (!scene_in_batch || !es || !samples) return;
+    if (drawn[target + 1].list == list_count) {
+        stats.halves++;
+        if (drawn[target + 1].pass != pass_count) stats.parted++;
+        else if (tile_used && tile_drop) scene_pass_begins(fbo);
+    }
+    drawn[target + 1].list = list_count;
+    drawn[target + 1].pass = pass_count;
+}
+
 /* The primitives gathered so far, in order, into the picture. */
 static void flush_runs(void)
 {
@@ -3771,15 +3899,16 @@ static void flush_runs(void)
             /* The picture, or a widescreen target: the whole picture's
              * coordinates, moved so the target's area lands on its texture. */
             if (run->wide < 0) {
-                gl_BindFramebuffer(GL_FRAMEBUFFER, picture_draw());
+                target_begin(-1);
                 glViewport(0, 0, SOFT_GPU_WIDTH * scale, SOFT_GPU_HEIGHT * scale);
                 origin_x = origin_y = 0;
             } else {
-                gl_BindFramebuffer(GL_FRAMEBUFFER, wide[run->wide].ms_fbo ? wide[run->wide].ms_fbo : wide[run->wide].fbo);
+                target_begin(run->wide);
                 origin_x = wide[run->wide].x1;
                 origin_y = wide[run->wide].y1;
                 glViewport(-origin_x * scale, -origin_y * scale, SOFT_GPU_WIDTH * scale, SOFT_GPU_HEIGHT * scale);
             }
+            scene_go_on(i, origin_x, origin_y);
             scene_bound(i, origin_x, origin_y);
         }
         if (flush_fetching) fetch_use(run->fetch); /* before the run's uniforms: they are its program's */
@@ -3854,7 +3983,7 @@ static void copy_quad_into(GLuint fbo, int origin_x, int origin_y, int op, int x
     quad[3].x = x0; quad[3].y = y0;
     quad[4].x = x1; quad[4].y = y1;
     quad[5].x = x0; quad[5].y = y1;
-    gl_BindFramebuffer(GL_FRAMEBUFFER, fbo);
+    target_bind(fbo);
     glViewport(-origin_x, -origin_y, SOFT_GPU_WIDTH * scale, SOFT_GPU_HEIGHT * scale);
     gl_UseProgram(program);
     gl_Uniform1i(u_op, op);
@@ -3991,7 +4120,7 @@ static void apply_fill(int x, int y, int w, int h, uint32_t rgb24)
         GLuint value[4] = {word, 0, 0, 0};
         gl_ClearBufferuiv(GL_COLOR, 0, value);
     }
-    gl_BindFramebuffer(GL_FRAMEBUFFER, picture_draw());
+    target_bind(picture_draw());
     glScissor(x * scale, y * scale, w * scale, h * scale);
     glClearColor((float)((r << 3) | (r >> 2)) / 255.0f, (float)((g << 3) | (g >> 2)) / 255.0f,
                  (float)((b << 3) | (b >> 2)) / 255.0f, 0.0f);
@@ -4201,11 +4330,12 @@ static void set_samples(int wanted)
     scene_lapsed = 0; /* the player chose another: what had no room may have it now */
     scene_lapse();
     if (!samples || scale < 2) return;
-    picture_ms_fbo = make_multisampled_fitting(SOFT_GPU_WIDTH * scale, SOFT_GPU_HEIGHT * scale, &picture_ms_buffer);
+    picture_ms_fbo = make_multisampled_fitting(picture_texture, SOFT_GPU_WIDTH * scale, SOFT_GPU_HEIGHT * scale, &picture_ms_buffer);
     if (!picture_ms_fbo) {
         samples = 0; /* no room: drawn without, until the setting or the scale changes */
         return;
     }
+    if (!picture_ms_buffer) return; /* drawn into the texture, which has the picture */
     /* What the picture shows now, drawn in. */
     gl_ActiveTexture(GL_TEXTURE1);
     glBindTexture(GL_TEXTURE_2D, picture_texture);
@@ -4405,6 +4535,11 @@ int GlPicture_Replay(void)
                 stats.blit_px / 120e6, stats.copies / 120.0, stats.copy_px / 120e6, stats.quads / 120.0,
                 stats.quad_px / 120e6, stats.draws / 120.0, stats.triangles / 120.0, stats.plain / 120.0, stats.deep / 120.0,
                 stats.plain_subtracted / 120.0, stats.plain_fetched / 120.0);
+            if (es && samples) {
+                LOG(LOG_FRAMES, "OpenGL picture's anti-aliasing per replay, in %s: %.2f passes; a list half drawn gone on with %.2f times, %.2f of them in another pass",
+                    picture_ms_fbo && !picture_ms_buffer ? "the tiles" : "renderbuffers", stats.passes / 120.0,
+                    stats.halves / 120.0, stats.parted / 120.0);
+            }
             /* VRAM is 1024 x 512 16-bit words; the maps 16 and 32 bits a word. */
             LOG(LOG_FRAMES,
                 "OpenGL picture uploads per replay: VRAM %.2f MB, texture pack maps %.2f MB (%u in 120), "
@@ -4477,7 +4612,7 @@ int GlPicture_Scale(void) { return on ? scale : 0; }
 /* A target's multisampled picture into its texture, before it is read. */
 static void wide_resolve(GlWide *wt)
 {
-    if (wt->ms_fbo && wt->unresolved) resolve(wt->ms_fbo, wt->fbo, 0, 0, wt->width, wt->height);
+    if (wt->ms_fbo && wt->unresolved) resolve(wt->ms_fbo, wt->ms_buffer, wt->fbo, 0, 0, wt->width, wt->height);
     wt->unresolved = 0;
 }
 
@@ -4612,6 +4747,7 @@ int GlPicture_CopyInto(unsigned from, int x, int y, int w, int h, unsigned to)
     int from_w = 0, from_h = 0, t, ok;
     if (!on || scale < 2 || !to || w <= 0 || h <= 0) return 0;
     if (!from || from == picture_texture) {
+        if (msaa_whole) picture_resolve_all();
         read = picture_fbo;
         from_w = SOFT_GPU_WIDTH * scale;
         from_h = SOFT_GPU_HEIGHT * scale;
