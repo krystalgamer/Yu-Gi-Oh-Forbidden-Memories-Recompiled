@@ -440,15 +440,13 @@ static u32 *draw(u32 *scratch, const Driver *kind)
             shade[0] = (shade[0] & 0x00ffffffu) | (color & 0xff000000u);
         }
     emit:
-        /* The other way round, one that only whole pixels turn to us has no size in the picture. */
+        /* The other way round, one that only whole pixels turn to us is not for the picture (PgxpVertex, w under 0).
+         * A bent quad is, when either half faces us: the game drew it. */
         if (Pgxp_Positions && kind->cull) {
             int known = 1;
             for (i = 0; i < (unsigned)corners; i++) known &= exact[i].known;
-            if (known && !faces_us(exact, corners, kind->shared && kind->quad)) {
-                for (i = 1; i < (unsigned)corners; i++) {
-                    exact[i].xyw[0] = exact[0].xyw[0];
-                    exact[i].xyw[1] = exact[0].xyw[1];
-                }
+            if (known && !faces_us(exact, corners, kind->quad)) {
+                for (i = 0; i < (unsigned)corners; i++) exact[i].xyw[2] = -exact[i].xyw[2];
             }
         }
         unmirror_field_centre(uv, vertices, vertex, corners);

@@ -563,12 +563,13 @@ static int64_t exact_area(int a, int b, int c)
            (int64_t)(exact[b][1] - exact[a][1]) * (exact[c][0] - exact[a][0]);
 }
 
-/* Whether a polygon faces us at its corners' exact places (faces_us, model_polygon_drivers.c). */
-static int faces_us(const GpuModelPolygon *p)
+/* Whether a polygon faces us at its corners' exact places (faces_us, model_polygon_drivers.c).
+ * `second`: a quad does with either half. */
+static int faces_us(const GpuModelPolygon *p, int second)
 {
     const uint16_t *v = p->vertex;
     return !(p->kind & GPU_MODEL_CULL) || exact_area(v[0], v[1], v[2]) > 0 ||
-           ((p->kind & GPU_MODEL_SHARED) && (p->kind & GPU_MODEL_QUAD) && exact_area(v[3], v[1], v[2]) < 0);
+           (second && (p->kind & GPU_MODEL_QUAD) && exact_area(v[3], v[1], v[2]) < 0);
 }
 
 /* Whether one the drivers do not send faces us all the same (left_out there). */
@@ -578,7 +579,7 @@ static int on_edge(const GpuModelPolygon *p, const GpuModelPoint *at)
     const int quad = p->kind & GPU_MODEL_QUAD, shared = p->kind & GPU_MODEL_SHARED;
     if (!(p->kind & GPU_MODEL_CULL) || (shared ? at[v[0]].error_last || at[v[1]].error_last : at[v[0]].error || at[v[1]].error) ||
         at[v[2]].error_last || (quad && at[v[3]].error_last)) return 0;
-    return faces_us(p);
+    return faces_us(p, shared);
 }
 
 /* Whether a triangle has pixels: neither flat nor past the console's sizes. */
@@ -597,7 +598,7 @@ static int has_pixels(int of_a, int of_b, int of_c)
 /* The marks of its triangles that have (GpuModelPose.order). */
 static uint16_t with_pixels(int which, const GpuModelPolygon *p)
 {
-    if (pose->exact && !faces_us(p)) return (uint16_t)which; /* only whole pixels turn it to us */
+    if (pose->exact && !faces_us(p, 1)) return (uint16_t)which; /* only whole pixels turn it to us */
     return (uint16_t)(which | (has_pixels(p->vertex[0], p->vertex[1], p->vertex[2]) ? 0x4000 : 0) |
                       (p->kind & GPU_MODEL_QUAD && has_pixels(p->vertex[1], p->vertex[2], p->vertex[3]) ? 0x8000 : 0));
 }

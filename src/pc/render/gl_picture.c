@@ -1432,6 +1432,7 @@ static int burn_count;
 typedef struct Vertex {
     int x, y, r, g, b, u, v;
     int precise;     /* PGXP: fx, fy and q hold where the vertex really is */
+    int hidden;      /* ...of a polygon that is not drawn, if all its corners say so */
     int kept;        /* ...and it is the big card's, drawn at its exact place (Pgxp_CardBegin) */
     float fx, fy, q;
     int sized;       /* HD text drawn at the size shown: su, sv are the texel, not u, v */
@@ -1454,7 +1455,7 @@ static void find_precise(Vertex *vertex, const uint32_t *word)
 {
     size_t low = 0, high = batch_precise_count;
     uint32_t index;
-    vertex->precise = vertex->kept = 0;
+    vertex->precise = vertex->hidden = vertex->kept = 0;
     if (!batch_precise_count || !batch_words || word < batch_words) return;
     index = (uint32_t)(word - batch_words);
     /* The words are read in order, so the vertex sought is mostly the one
@@ -1471,12 +1472,13 @@ static void find_precise(Vertex *vertex, const uint32_t *word)
         else high = middle;
     }
     batch_precise_next = low < batch_precise_count && PGXP_VERTEX_WORD(batch_precise[low]) == index ? low + 1 : low;
-    if (low < batch_precise_count && PGXP_VERTEX_WORD(batch_precise[low]) == index && batch_precise[low].w > 0) {
+    if (low < batch_precise_count && PGXP_VERTEX_WORD(batch_precise[low]) == index && batch_precise[low].w != 0) {
         vertex->precise = 1;
         vertex->kept = (batch_precise[low].index & PGXP_VERTEX_KEPT) != 0;
         vertex->fx = batch_precise[low].x + (float)state.offset_x;
         vertex->fy = batch_precise[low].y + (float)state.offset_y;
-        vertex->q = 1.0f / batch_precise[low].w;
+        vertex->hidden = batch_precise[low].w < 0;
+        vertex->q = 1.0f / (vertex->hidden ? -batch_precise[low].w : batch_precise[low].w);
     }
 }
 /* The texels of the primitive being read (GlVertex's bounds). */
@@ -1943,8 +1945,10 @@ static size_t polygon(const uint32_t *words, size_t count)
     /* Both halves of a quad or neither, or its diagonal would show. */
     if (textured && v[0].precise && v[1].precise && v[2].precise && (!quad || v[3].precise)) flags |= 32;
     state.card = exact;
-    triangle(&v[0], &v[1], &v[2], flags);
-    if (quad) triangle(&v[1], &v[2], &v[3], flags);
+    if (!(v[0].hidden && v[1].hidden && v[2].hidden && (!quad || v[3].hidden))) {
+        triangle(&v[0], &v[1], &v[2], flags);
+        if (quad) triangle(&v[1], &v[2], &v[3], flags);
+    }
     state.card = 0;
     state.boost = 0;
     state.fade = 0;
