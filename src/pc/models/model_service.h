@@ -34,11 +34,14 @@ int ModelService_Owner(const char *mod_id);
 
 /* A model loaded, standing still at the start of its resting row. `model` is
  * the card's whose model it is (Cards_ModelId: 1 up, a mod's own from its
- * "models"; one too big for a record stands as its base), `stance` 0 attack,
- * 1 defence. It reads the disc at once, beside the game's own transfers, and
- * takes about a VBlank of its clock: the loader polls it, as the game's own
- * does. Returns its handle, or 0. */
-int ModelService_Load(int owner, int model, int stance);
+ * "models"; one too big for a record stands as its base), `star` which of the
+ * card's two Guardian Stars it was put down with, 0 the first and 1 the
+ * second (DUEL_CARD_FLAG_USE_GUARDIAN_STAR_2): each has an attack of its own,
+ * with its effects and textures. A card in defence keeps its star's. It reads
+ * the disc at once, beside the game's own transfers, and takes about a VBlank
+ * of its clock: the loader polls it, as the game's own does. Returns its
+ * handle, or 0. */
+int ModelService_Load(int owner, int model, int star);
 /* A picture of `w` x `h` (256 x 224 at most) texels, a byte each, rows
  * padded to an even width, and its 256 colors as the PlayStation has them:
  * 15 bits, 0 clear, bit 15 for a color that blends when the picture does. */
@@ -57,7 +60,7 @@ void ModelService_Forget(int owner);
 /* What a save state needs to have a model back: 9 words, no pointers. */
 typedef struct {
     int32_t handle;            /* asks for the same one; 0 for any */
-    int32_t model, stance;
+    int32_t model, stance;     /* `stance` is ModelService_Load's star, under the name it began with */
     int32_t row, position, speed; /* row 0: from the start, as loaded */
     int32_t shown_row, shown;     /* where it was last drawn, 0 for not yet; less than 0: where it is, and drawn or
                                      measured there -shown_row times already */
@@ -72,7 +75,7 @@ int ModelService_Restore(int owner, const ModelSaved *from);
 
 /* --- animation ----------------------------------------------------------
  * A model has rows 1 to 9, some empty; 1 is its rest and MODEL_ROW_ATTACK the
- * attack of its stance. It moves on once a pass (below), after it has been
+ * attack of its star. It moves on once a pass (below), after it has been
  * drawn, however many times it is drawn in it. */
 #define MODEL_ROW_ATTACK (-1)
 #define MODEL_ROW_REST 1
@@ -90,7 +93,7 @@ typedef struct {
     int row;              /* the one it is in: a row played starts at the next frame drawn */
     int position, length; /* in sixteenths of a frame */
     int stopped;          /* it reached the end of a row that ends */
-    int attack;           /* which row is this stance's attack */
+    int attack;           /* which row is its star's attack */
 } ModelAnimation;
 int ModelService_Animation(int owner, int handle, ModelAnimation *out);
 

@@ -3979,7 +3979,7 @@ pictures at once, all the mods together 24 and 48.
 
 | | |
 |---|---|
-| `yfm.model.load(card[, stance])` | the model of a card, by its number; of a mod's [`models`](#battle-models-monsters-the-disc-does-not-have), by its name; or of a file of the script's own mod, `"models/dragon.mrg"`, below: a number, or `nil` and why. A name is looked for among the mod's own `models`, then its files, then the other mods' `models` (the later mod's of two); `"mod-id:dragon"` is that mod's. `stance` is `"attack"` (without it) or `"defense"`, each with an attack of its own. It takes some milliseconds, and counts as 12,000 instructions: one a frame is best |
+| `yfm.model.load(card[, star])` | the model of a card, by its number; of a mod's [`models`](#battle-models-monsters-the-disc-does-not-have), by its name; or of a file of the script's own mod, `"models/dragon.mrg"`, below: a number, or `nil` and why. A name is looked for among the mod's own `models`, then its files, then the other mods' `models` (the later mod's of two); `"mod-id:dragon"` is that mod's. `star` is 1 (without it) or 2: which of its two Guardian Stars the card was put down with. Each star has an attack of its own; standing in defense changes nothing. Of a card on the field, `flags & 0x200 ~= 0` is star 2 (`flags` is the `"u16"` at 0x16 of its record in `gDuel_aCardRecords`; in a battle read `gDuel_awSavedRecordFlags`, the attacker's and the defender's). `"attack"` and `"defense"` are other words for 1 and 2. It takes some milliseconds, and counts as 12,000 instructions: one a frame is best |
 | `yfm.model.free(model)` | lets go of a model, or of a picture (below) |
 | `yfm.model.has(model)` | whether the script has a model, or a picture, of that number: after a load one may not have come back |
 | `yfm.model.field()` | whether the duel's field is what the game shows, seen across or from above: when a model on it makes sense |
@@ -3993,7 +3993,7 @@ pictures at once, all the mods together 24 and 48.
 | `yfm.model.settle(model)` | before drawing or measuring it a second time in a frame, below |
 | `yfm.model.sounds(model)`, `.record(model, first, sectors)` | the sounds of its rows, a list of `{row, note, when, voice}` (`when` as `position` above); and bytes of the record it came from ([The record](#the-record)), whose bank and samples they are; a call counts as 128 instructions a sector, but as 35,000 for a model of a mod's, whose file is read whole each time |
 
-Rows are 1 to 9, some of them empty in some models: 1 or `"rest"`, `"attack"` for the stance's own (3 or 4), 5 to 8 the
+Rows are 1 to 9, some of them empty in some models: 1 or `"rest"`, `"attack"` for its star's own (3 or 4), 5 to 8 the
 reactions to a blow. A row moves on once a frame, and only in frames that draw the model, however many times they do.
 
 `where` is a table, and every field may be left out:
@@ -4287,7 +4287,9 @@ Yamyi Mods, 2,300 lines of C, in 700: it draws a box with the game's own font an
 its video memory, keeps a file that the player edits, and shows a table over the Library, the same pixels as the C mod's. It
 needs version 3 of the script API. `examples/mods/lua-3d-monsters` is 3D Monsters,
 3,000 lines of C, with all its settings and the same picture: `yfm.model`, the battle held by a hook, and sounds unpacked
-from the disc a part each frame. It is long: read `lua-companion` first.
+from the disc a part each frame. One thing differs: here a monster fights with
+the attack of the Guardian Star it was put down with, as in the 3D battle; the C mod takes the first star's in attack position and
+the second's in defense. It is long: read `lua-companion` first.
 
 ### Long work
 

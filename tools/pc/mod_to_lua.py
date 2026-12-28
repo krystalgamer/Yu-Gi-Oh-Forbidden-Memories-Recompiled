@@ -3056,9 +3056,9 @@ class Converter:
         if asked.kind != "CallExpr" or callee(asked)[1] != "Cards_ModelId":
             raise Gap(node, "ModelService_Load of a model's number: yfm.model.load(card) takes the card and finds its model itself")
         self.settled.add(asked)  # yfm.model.load does that
-        card, stance = self.several([lambda: self.integer(asked.inner[1]), lambda: self.integer(args[1])])
+        card, star = self.several([lambda: self.integer(asked.inner[1]), lambda: self.integer(args[1])])
         card = E(self.kept(card, "card"))
-        return E(f"({card.s} > 0 and yfm.model.load({card.s}, {stance.within(COMPARE + 1)} ~= 0 and \"defense\" or \"attack\") or 0)")
+        return E(f"({card.s} > 0 and yfm.model.load({card.s}, {star.within(COMPARE + 1)} ~= 0 and 2 or 1) or 0)")
 
     def model_Free(self, node, args):
         model = self.kept(self.integer(args[0]), "model")

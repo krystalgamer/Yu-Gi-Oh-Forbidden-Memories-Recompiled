@@ -18,6 +18,16 @@ for each call. This note is what it does not say.
   the life of the process, and texture bank 1 to 12 or 19 to 30
   (`soft_gpu.h` lists who has the rest). Two pictures share a bank with a
   model: they take its rows above 0xF0, the model those below.
+- **The star.** A record has two attacks, rows 3 and 4, each with textures and
+  a control module of its own. The game picks by the Guardian Star that the
+  card was put down with (`guardian_star_selection`, flag 0x200 of the card's
+  record; in a battle, of `gDuel_awSavedRecordFlags`), and so does
+  `ModelService_Load`'s last argument. It was called the stance and read as
+  attack or defence position, which has no say in it: `ModelSaved.stance` and
+  the log's "stance" keep that name, and the numbers mean what they did. The
+  script `lua-3d-monsters` passes the star; `mods/3d-monsters`, in C, still
+  passes the position (`tests/pc/lua_monster_stars_test.py` compares the
+  script's fights with the 3D battle's).
 - **A pass** borrows the game's model slot 0 and sets the camera once;
   `ModelService_Begin` and `_End` are only that. A model moves on once a pass.
   With `restore` 0 the geometry registers keep the field's camera, which is

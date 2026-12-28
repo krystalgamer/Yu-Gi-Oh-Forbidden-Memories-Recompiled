@@ -26,14 +26,14 @@ local function new(settings)
     local function known(m) if not g.models[m] then error("there is no model " .. tostring(m), 3) end return g.models[m] end
     local M = {}
     function M.field() return true end
-    function M.load(card, stance)
-        assert(stance == "attack" or stance == "defense")
+    function M.load(card, star)
+        assert(star == 1 or star == 2)
         costs(12000)
         g.asked = (g.asked or 0) + 1
         if g.refuse and g.refuse(card) then return nil, "none" end
         for i = 1, 12 do
             if not g.models[i] then
-                g.models[i], g.loads = {card = card, row = 1, at = 0}, g.loads + 1
+                g.models[i], g.loads = {card = card, star = star, row = 1, at = 0}, g.loads + 1
                 return i
             end
         end
@@ -53,14 +53,19 @@ local function new(settings)
         known(m)
         assert(where.table == nil or where.table == "face")
         if g.fails then error("drawing failed") end
-        g.drawn[#g.drawn + 1] = {card = g.models[m].card, where = where}
+        g.drawn[#g.drawn + 1] = {card = g.models[m].card, star = g.models[m].star, where = where}
         g.models[m].at = g.models[m].at + 1
         if g.models[m].at >= 40 then g.models[m].row, g.models[m].at = 1, 0 end
         return 100, 50, 140, 90, 250.25
     end
-    function M.at(m) known(m) return g.models[m].row, g.models[m].at, 40.0, false, 3 end
+    function M.at(m) known(m) return g.models[m].row, g.models[m].at, 40.0, false, 2 + g.models[m].star end
     function M.frames(m) known(m) return 40 end
-    function M.play(m, row) known(m).row = row == "rest" and 1 or row g.models[m].at = 0 return true end
+    function M.play(m, row)
+        known(m).row = row == "rest" and 1 or row
+        g.models[m].at = 0
+        if row == 3 or row == 4 then g.struck = g.struck or {} g.struck[g.models[m].card] = row end
+        return true
+    end
     function M.seek(m, row, frame) known(m).row, g.models[m].at = row == "rest" and 1 or row, frame return true end
     function M.speed(m) known(m) end
     function M.keep_view(on) assert(type(on) == "boolean") end
@@ -130,6 +135,7 @@ local function attack(g, direct)
     g.put("gDuel_wSceneStateFlags", 0, 9) g.put("gDuel_bSceneSubStep", 0, 2)
     for side = 0, 1 do
         local card = OBJECTS + (side == 0 and 5 or 20) * 256
+        g.put("gDuel_awSavedRecordFlags", side * 2, g.get(RECORDS + (side == 0 and 5 or 20) * 0x1C, 0x16)) -- what the 3D battle goes by
         g.put(card, 0x6A, side == 0 and 5 or 20) g.put(card, 8, 0xC0)
         g.put("gDisplayObject_apWorkSlots", side * 4, side == 1 and direct and 0 or card)
     end
@@ -217,6 +223,33 @@ fight({attack = 2, sounds = 0, effects = 0}, 500)
 assert(not g.sounds)
 fight({attack = 3, battle = 1}, 500)
 assert(g.get("gDuel_wSceneStateFlags") == 9) -- the big cards go on
+-- Each fights with the attack of the star it was put down with, in attack and in defense, on the field and on the big cards; so
+-- the 3D battle does (guardian_star_selection + 3). The two never have the same, so that one side's flags for the other's show.
+for _, ways in ipairs{{attack = 2}, {attack = 1, battle = 1}} do
+    for case = 0, 7 do
+        local star, first, second = case & 1, case & 2 ~= 0 and 0x800 or 0, case & 4 ~= 0 and 0x800 or 0
+        g = new(with(ways))
+        g.strength = -700 -- the attacked strikes back, unless it is in defense
+        stand(g, 5, 10, 0x8000 | first | star * 0x200) stand(g, 20, 30, 0x8000 | second | (1 - star) * 0x200)
+        frames(g, 1)
+        assert(#g.drawn == 2 and g.drawn[1].star == star + 1 and g.drawn[2].star == 2 - star, "the star of one that stands")
+        attack(g)
+        for _, index in ipairs{5, 20} do g.put(RECORDS + index * 0x1C, 0x16, 0) end -- the 3D battle does not ask them
+        if ways.attack == 1 then
+            for side = 0, 1 do
+                local big = OBJECTS + (30 + side) * 256
+                g.put(big, 8, 0xC0) g.put("gDisplayObject_apWorkSlots", (side + 2) * 4, big)
+                g.put("gCardPreview_Resources", side * 0x40 + 0x30, side == 0 and 10 or 30)
+            end
+            g.put("gDuel_abBattleOutcome", 0, second == 0 and -1 or 0)
+            g.put("gDuel_bSceneSubStep", 0, 7)
+        end
+        frames(g, 200, function() for _, one in ipairs(g.drawn) do assert(one.star == (one.card == 10 and star + 1 or 2 - star), "the star of one that fights") end end)
+        local struck = g.struck or {}
+        assert(struck[10] == star + 3, "the attacker's row")
+        assert(struck[30] == (second == 0 and 4 - star or nil), "the row of the one that strikes back")
+    end
+end
 -- A record that cannot be read: its voices are heard, and it is not read again.
 g = new(with{attack = 2})
 g.no_record = true

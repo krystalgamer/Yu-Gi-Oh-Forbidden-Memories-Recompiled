@@ -2265,6 +2265,12 @@ if(Python3_Interpreter_FOUND)
             COMMAND "${Python3_EXECUTABLE}" tests/pc/mod_jumps_test.py --script
             WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}")
         set_tests_properties(pc_mod_jumps_script PROPERTIES SKIP_RETURN_CODE 77 TIMEOUT 1800)
+        # The attack that 3D Monsters as a script plays is that of the card's star, as in
+        # the game's own 3D battle. Needs the game and MEMORIES_DISC.
+        add_test(NAME pc_lua_monster_stars
+            COMMAND "${Python3_EXECUTABLE}" tests/pc/lua_monster_stars_test.py
+            WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}")
+        set_tests_properties(pc_lua_monster_stars PROPERTIES SKIP_RETURN_CODE 77 TIMEOUT 1800)
         # A control client is answered while the game is paused: info, step 0, peek
         # and quit; the rest waits (notes/agent-control.md). Needs the game and
         # MEMORIES_DISC; skipped without them, as on CI.

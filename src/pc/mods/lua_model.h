@@ -15,7 +15,7 @@
 typedef struct MemoriesLuaModels {
     int (*find)(int card); /* the model of a card, 0 for none */
     int (*of_mod)(int place); /* the model at a place of Mods_ModelNamed or Mods_ModelFile */
-    int (*load)(int owner, int model, int stance);
+    int (*load)(int owner, int model, int star);
     int (*picture)(int owner, const uint8_t *texels, const uint16_t *colors, int w, int h);
     int (*card_picture)(int owner, int card, int *w, int *h);
     int (*free)(int owner, int handle);

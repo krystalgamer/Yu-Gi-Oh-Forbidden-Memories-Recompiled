@@ -379,6 +379,15 @@ static void moments(void)
     assert(held[0].stance == 1);
     frames(1);
     well();
+    /* The star: 1 without it. */
+    script("local M = yfm.model\nyfm.on('damage', function() a, b, c, d = M.load(7), M.load(7, 1), M.load(7, 2), M.load(7, 'attack')\n"
+           "local function row(m) return (select(5, M.at(m))) end\n"
+           "assert(row(a) == 3 and row(b) == 3 and row(c) == 4 and row(d) == 3)\n"
+           "for _, bad in ipairs{0, 3, -1, 'star', true} do local ok, why = pcall(M.load, 7, bad) assert(not ok, tostring(bad)) end\n"
+           "local ok, why = pcall(M.load, 7, 3) assert(why:find('\"star\" is 1 to 2'), why) end)");
+    Mods_DamageLife(1, 8000, 1, 0);
+    well();
+    assert(held[0].stance == 0 && held[1].stance == 0 && held[2].stance == 1 && held[3].stance == 0);
 }
 
 /* One pass a frame, whatever is drawn, and it ends with the frame. */

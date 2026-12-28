@@ -138,7 +138,7 @@ extern MATRIX GsWSMATRIX_ORG, gGraphics_LightSourceMatrix; /* GsLIGHTWSMATRIX, G
 
 typedef struct {
     int id;          /* one-based; 0 when it holds none */
-    int stance;      /* 0 attack, 1 defence */
+    int stance;      /* ModelService_Load's star, 0 or 1: the game's guardian_star_selection */
     u8 *arena;
     ModelSlot slot;
     int speed;       /* the slot's own playback_speed */
@@ -317,8 +317,8 @@ static const u8 *upload_blocks(const u8 *at, int sectors, int x)
 }
 
 /* Replay Model_LoadMonsterMergeStage's seventeen phases for slot 0 into this
- * model's arena. `position` is the record's alternate selector, which chooses
- * between the two stance variants. */
+ * model's arena. `position` is the record's alternate selector, the Guardian
+ * Star, which chooses between the two variants. */
 static void run_record(Model *model, const u8 *at, int position)
 {
     FileTransferDescriptor descriptor;
@@ -534,9 +534,9 @@ static int load(int owner, int id, int stance, int wanted)
     return 0;
 }
 
-int ModelService_Load(int owner, int model, int stance)
+int ModelService_Load(int owner, int model, int star)
 {
-    return load(owner, model, stance, 0);
+    return load(owner, model, star, 0);
 }
 
 static u16 *picture_place(int entry, int *bank, int *x)
