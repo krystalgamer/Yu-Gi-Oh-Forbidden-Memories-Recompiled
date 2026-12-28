@@ -4895,6 +4895,9 @@ frames, up to 150 pixels of the model. The test says so and lets that much pass
 Its last scenes are the battles of cards 37 and 272, the plain programs against the
 picture's own. With `--gles` they try framebuffer fetch by `GL_EXT_shader_framebuffer_fetch`,
 which Mesa has and not ARM's: `MEMORIES_GL_FETCH=ext` takes it, for the test only.
+They may differ in 40 pixels of a million by those 2 levels, not 10: the effects lie in
+seven layers and more, and each can round (6 pixels of a frame, with master's plain programs too).
+A texture window, a bank or 16-bit texels in a subtractive run or one of framebuffer fetch's is in none of the scenes.
 
 ### Fast HD pack drawing
 
