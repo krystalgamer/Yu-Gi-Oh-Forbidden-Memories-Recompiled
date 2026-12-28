@@ -25,7 +25,8 @@ polygons) and `src/pc/render/gl_models.inc` (OpenGL).
   table's order. A model has one, or as many as an attack's effects part its
   polygons in. It lies where the stretch's first polygon would, and the rest of
   their room stays free, so a save state is written with the polygons
-  themselves (`GpuModel_InPackets`), and put back as it was after: no state has a marker. Most attacks'
+  themselves (`GpuModel_InPackets`), and put back as it was after: no list in a state has a marker (words of one can be
+  left in a buffer already drawn, where nothing leads). Most attacks'
   effects lie nearer than all of the model; of cards 1 to 40, those of 11 lie
   among its polygons (card 37's part it in up to seven or so).
 - **OpenGL.** The stretch is a run of the picture's own pass, drawn in the
