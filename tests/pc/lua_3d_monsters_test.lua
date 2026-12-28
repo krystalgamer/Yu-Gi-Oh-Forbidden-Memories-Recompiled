@@ -1,5 +1,5 @@
--- 3D Monsters as a script (examples/mods/lua-3d-monsters/main.lua) over a stand-in of yfm: a few numbers of the game's memory, and models
--- that only remember what was asked. What it looks like is compared with the C mod in the game; here are the paths that a duel seldom takes.
+-- 3D Monsters (mods/3d-monsters/main.lua) over a stand-in of yfm: a few numbers of the game's memory, and models
+-- that only remember what was asked. What it looks like is compared in the game (tests/pc/smoke, tests/pc/replays); here are the paths that a duel seldom takes.
 -- lua_script_test THIS main.lua script_functions.inc
 local MAIN, FUNCTIONS = ...
 local BUDGET = 200000
@@ -152,7 +152,9 @@ for name in source:gmatch('%f[%w]%l+%("([%w_]+)"') do
 end
 assert(names > 12)
 local json = text((MAIN:gsub("main%.lua$", "mod.json")))
-assert(json:find('"conflicts"%s*:%s*%[%s*"3d%-monsters"') and json:find('"script_game"%s*:%s*true'))
+-- The id, the old key and no library: a player's settings go on, and a compiled one left beside it is not loaded.
+assert(json:find('"id"%s*:%s*"3d%-monsters"') and json:find('"legacy_setting"%s*:%s*"3d_monsters"') and json:find('"script_game"%s*:%s*true'))
+assert(json:find('"enabled"%s*:%s*true') and not json:find('"librar') and not json:find('"conflicts"'))
 
 -- Ten monsters stand, five on each side facing the other; the same models go on, and two cards of one model share it.
 local g = new(with())

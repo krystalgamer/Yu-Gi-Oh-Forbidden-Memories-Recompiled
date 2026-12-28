@@ -1,14 +1,14 @@
 #!/usr/bin/env python3
-"""A monster of the script 3D Monsters (examples/mods/lua-3d-monsters) fights with the attack that the game's own 3D battle
+"""A monster of 3D Monsters (mods/3d-monsters) fights with the attack that the game's own 3D battle
 plays for the same card and Guardian Star: CTest's. Skipped (77) without the game (YFM_EXECUTABLE, else
-tmp/pc/game32/memories-pc[.exe]) or the disc (MEMORIES_DISC).
+tmp/pc/game32/memories-pc[.exe]), its mods or the disc (MEMORIES_DISC).
 
 A card has two attacks, rows 3 and 4 of its model, one for each of its stars (guardian_star_selection + 3). A Blue-Eyes White
 Dragon is put down with each star the way a player does it, stands in attack and in defense, and attacks another, which has
 either star, stands in either position and is weaker, or stronger and strikes back. Each of those battles is fought from one
 save state as the 3D battle (Square) and by the script on the field, on the big cards and on both.
 
---shots FOLDER keeps pictures of the two attacks on the field. --mod FOLDER takes the script from elsewhere."""
+--shots FOLDER keeps pictures of the two attacks on the field. --mod FOLDER plays another copy of the mod, as one in a player's mods folder."""
 
 from __future__ import annotations
 
@@ -140,15 +140,16 @@ def by_the_script(game: yfm_control.Game, shots: Path | None) -> tuple[dict[int,
     return rows, loaded(log)
 
 
-def play(way: str | None, star: int, work: Path, mod: Path, shots: Path | None,
+def play(way: str | None, star: int, work: Path, mod: Path | None, shots: Path | None,
          wrong: list[str]) -> dict[tuple, dict[int, set[int]]]:
     """Every battle of a monster of this star, `way` the script's or None for the 3D battle: the rows of each. In a game of
     its own: the script goes on with the models that it has, and here it is to load them."""
     out, result = work / f"{way or '3D battle'} {star}".replace(" ", "-"), {}
-    shutil.copytree(mod, out / "user/mods/lua-3d-monsters")
-    settings = {"mod.3d-monsters": 0, "mod.hand-camera": 0, "mod.lua-3d-monsters": 1, "mod.lua-3d-monsters.battle": 1,
-                "mod.lua-3d-monsters.attack": WAYS.get(way, 0), "mod.lua-3d-monsters.effects": 1,
-                "mod.lua-3d-monsters.board": 1}    # they stand seen from above too, where a card is turned to defense
+    if mod:
+        shutil.copytree(mod, out / "user/mods/3d-monsters")
+    settings = {"mod.hand-camera": 0, "mod.3d-monsters": 1, "mod.3d-monsters.battle": 1,
+                "mod.3d-monsters.attack": WAYS.get(way, 0), "mod.3d-monsters.effects": 1,
+                "mod.3d-monsters.board": 1}    # they stand seen from above too, where a card is turned to defense
     with yfm_control.Game(EXECUTABLE, out=out, settings=settings, env={"SDL_AUDIODRIVER": "dummy", "MEMORIES_TRACE": "mods"}) as game:
         state = out / f"star{star}.state"
         own, foe = put_down(game, star, state, shots if way == "on the field" else None, wrong)
@@ -178,13 +179,13 @@ def play(way: str | None, star: int, work: Path, mod: Path, shots: Path | None,
 def main() -> int:
     parser = argparse.ArgumentParser()
     parser.add_argument("--shots", type=Path)
-    parser.add_argument("--mod", type=Path, default=ROOT / "examples/mods/lua-3d-monsters")
+    parser.add_argument("--mod", type=Path)
     options = parser.parse_args()
     if options.shots:
         options.shots = options.shots.resolve()    # a relative path is one in the game's folder
         options.shots.mkdir(parents=True, exist_ok=True)
-    if not EXECUTABLE.is_file() or not os.environ.get("MEMORIES_DISC"):
-        print("lua_monster_stars_test: skipped: needs the game and MEMORIES_DISC")
+    if not (EXECUTABLE.parent / "mods/3d-monsters").is_dir() or not EXECUTABLE.is_file() or not os.environ.get("MEMORIES_DISC"):
+        print("lua_monster_stars_test: skipped: needs the game, its mods and MEMORIES_DISC")
         return 77
     wrong: list[str] = []
     with tempfile.TemporaryDirectory(prefix="memories-stars-") as folder, ThreadPoolExecutor(4) as pool:

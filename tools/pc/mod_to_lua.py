@@ -69,7 +69,7 @@ HINTS = {
     "Cards_NameText": "yfm.cards.get(id).name", "Cards_BaseId": "yfm.duelists.get(id).base for a duelist; a card's is not told to scripts",
 }
 # The port's model functions a C mod calls (src/pc/models/model_service.h) and yfm.model (script API 4) has: Converter.model_*. Of the rest,
-# what MODEL_NAMES finds is a todo that says so, with a word of advice where there is one. mods/3d-monsters is the mod to hold it to.
+# what MODEL_NAMES finds is a todo that says so, with a word of advice where there is one.
 MODEL_HINTS = {
     "ModelService_Save": "nothing to do: the models of a script with a yfm.state are in its save states by themselves",
     "ModelService_Restore": "nothing to do: the models of a script with a yfm.state are back, under their numbers, before reset()",

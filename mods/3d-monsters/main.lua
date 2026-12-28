@@ -1,6 +1,6 @@
--- 3D Monsters (mods/3d-monsters, in C) as a script: the face-up monsters of the duel's field stand on their cards, as the models of
+-- 3D Monsters, which comes with the game: the face-up monsters of the duel's field stand on their cards, as the models of
 -- the 3D battle or as cutouts of their art. When one attacks another they can fight on the field, on the big cards, or both.
--- Each fights with the attack of the Guardian Star its card was put down with, as in the 3D battle (the C mod goes by its position).
+-- Each fights with the attack of the Guardian Star its card was put down with, as in the 3D battle.
 -- The models are yfm.model's; where the monsters stand, and holding the battle while they fight, needs the game itself
 -- ("script_game" in mod.json), by the decompilation's names. For a first look at yfm.model read lua-companion: this is a whole mod.
 -- The settings test, battle_test, battle_test_step, attack_test, attack_drift, fight_reach, fight_turn and fight_zoom are for
