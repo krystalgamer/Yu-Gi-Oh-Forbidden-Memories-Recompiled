@@ -97,6 +97,14 @@ subtracts, a mod's model in either slot, or parts hidden by a mask. A C mod that
 walks the Library's table 2 between the drawing and `DrawOTag` finds nothing of
 the monster there, and one that walks the list a marker.
 
+**Off and on can differ, with Precise geometry.** With the setting off, one frame of
+382 in the Library (Blue-Eyes, every frame looked at) has the card's art beside the
+monster drawn a little wrong: 208 pixels at 2x. On, that frame's card is as in the
+frames round it. A corner whose place is not known by address takes the depth of what
+was projected to the same screen word (`Pgxp_Find`), and most likely a corner of the
+monster was; the GPU's models are not projected there. The test looks at every eighth
+frame and does not meet it (`--every 1 --set pgxp=2` does).
+
 ## Still polygons
 
 Decided before the drivers run, so a frame has one way or the other whole:
