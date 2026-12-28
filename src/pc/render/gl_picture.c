@@ -4367,6 +4367,7 @@ int GlPicture_Replay(void)
     /* Whether the next frames' models can be markers; those of this record are drawn. */
     GpuModel_SetPicture(scale >= 2 && Settings_Get(SET_GPU_MODELS) && GpuModel_Wanted() && models_ready());
     GpuModel_Replayed();
+    models_sweep();
     scene_replayed();
     if (!SoftGpu_Widescreen() && wide[0].fbo + wide[1].fbo + wide[2].fbo + wide[3].fbo) wide_free();
     {

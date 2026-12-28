@@ -41,6 +41,7 @@ static int part, failed, fresh, first_unit; /* fresh: the unit has no part yet *
 #define POSES 512u
 static GpuModelPose *poses;
 static uint32_t pose_numbers, replayed;
+static uint32_t listed, handed;   /* the last pose made before the last list was copied out, and before the one before it: that one was drawn */
 static GpuModelPose *pose;      /* between Begin and End */
 static unsigned frames;
 
@@ -123,8 +124,17 @@ void GpuModel_SetPicture(int on) { able = on; }
 void GpuModel_Want(void) { wanted = 1; }
 int GpuModel_Wanted(void) { return wanted; }
 int GpuModel_Active(void) { return phase == TAKING || phase == POSING; }
-void GpuModel_Frame(void) { frames++; }
-void GpuModel_Replayed(void) { replayed = pose_numbers; }
+void GpuModel_Frame(void)
+{
+    frames++;
+    handed = listed;
+    listed = pose_numbers;
+}
+void GpuModel_FrameOver(void)
+{
+    frames++;
+    later_tags = 0;
+}
 int GpuModel_Behind(void) { return pose_numbers - replayed > POSES / 2; }
 
 /* --- meshes --------------------------------------------------------------- */
@@ -155,10 +165,22 @@ void GpuModel_Forget(int model)
 
 void GpuModel_StateLoaded(void)
 {
-    GpuModel_LinkDrop();
+    GpuModel_FrameOver();
     GpuModel_Forget(GPU_MODEL_SLOT(0));
     GpuModel_Forget(GPU_MODEL_SLOT(1));
 }
+
+void GpuModel_Replayed(void)
+{
+    int i;
+    replayed = pose_numbers;
+    for (i = 0; i < GPU_MODEL_MESHES; i++) {
+        GpuModelMesh *m = &meshes[i];
+        if (m->generation && !m->model && m->last_pose <= handed && !(m->last_pose && SoftGpu_HoldsModels(m->last_pose))) drop(m);
+    }
+}
+
+unsigned GpuModel_Generation(int slot) { return meshes[slot].generation; }
 
 static GpuModelMesh *mesh_of(int model)
 {
@@ -295,7 +317,8 @@ static int own_vector(int normal, uint32_t base, uint32_t number)
     uint32_t name = address ^ ((uint32_t)(part + 1) * 0x9e3779b1u) ^ 1u;
     int *index = place(normal, name, 0);
     if (index) {
-        if (normal && mesh->normal_kept[*index] != number) failed = 1; /* another section's: its light is kept elsewhere */
+        /* Another section's: its light is kept elsewhere. A mod's model keeps none. */
+        if (normal && mesh->vram && mesh->normal_kept[*index] != number) failed = 1;
         return *index;
     }
     if (!(index = place(normal, name, 1))) {
@@ -1194,7 +1217,6 @@ void GpuModel_Link(uint32_t tags, unsigned count, uint32_t end)
 }
 
 void GpuModel_LinkLater(uint32_t tags) { later_tags = pose && pose->number ? tags : 0; }
-void GpuModel_LinkDrop(void) { later_tags = 0; }
 
 void GpuModel_LinkNow(void)
 {
@@ -1300,7 +1322,8 @@ int GpuModel_Leaves(const uint32_t data[GPU_MODEL_MARK_WORDS], uint32_t *clut, u
 }
 
 /* --- save states -------------------------------------------------------------- */
-/* Whether the pose's markers are where they were put. */
+/* Whether the pose's markers are where they were put, to the last word: a packet of a newer frame can begin on the
+ * count, and its tag is not to be taken for the old marker's. */
 static int in_buffers(const GpuModelPose *p)
 {
     int i;
@@ -1308,7 +1331,8 @@ static int in_buffers(const GpuModelPose *p)
     for (i = 0; i < p->stretch_count; i++) {
         const uint8_t *marker = AT(p->stretches[i].at, 4 * (2 + GPU_MODEL_MARK_WORDS));
         if (word_at(marker) >> 24 != 1 + GPU_MODEL_MARK_WORDS || word_at(marker + 4) != (GPU_MODEL_MARK | GPU_MODEL_MARK_WORDS) ||
-            word_at(marker + 8) != p->number || word_at(marker + 12) != (uint32_t)p->stretches[i].first) return 0;
+            word_at(marker + 8) != p->number || word_at(marker + 12) != (uint32_t)p->stretches[i].first ||
+            word_at(marker + 16) != (uint32_t)p->stretches[i].count) return 0;
     }
     return 1;
 }

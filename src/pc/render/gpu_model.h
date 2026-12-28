@@ -55,11 +55,12 @@ int GpuModel_Bound(int which);
  * polygons, so in an entry of both it comes first. */
 void GpuModel_Link(uint32_t tags, unsigned count, uint32_t end);
 /* The same for a table of the game's own at `tags`, when the list is about to be drawn: whatever else goes into the
- * table until then lies among the polygons as it would. Now: DrawOTag, another model, a state. Drop: that list never
- * will be, its table is another frame's. */
+ * table until then lies among the polygons as it would. Now: DrawOTag, another model, a state. */
 void GpuModel_LinkLater(uint32_t tags);
 void GpuModel_LinkNow(void);
-void GpuModel_LinkDrop(void);
+/* The game begins another frame: the last one's list was drawn, or it never will be, and its tables and packets are
+ * another's from here on. */
+void GpuModel_FrameOver(void);
 /* The model in that place is another, or none. What was sorted of it before is
  * still drawn. */
 void GpuModel_Forget(int model);
@@ -183,7 +184,7 @@ typedef struct GpuModelStretch {
 } GpuModelStretch;
 typedef struct GpuModelPose {
     uint32_t number;     /* 0: an empty place */
-    unsigned frame;      /* GpuModel_Frame's count when it was made */
+    unsigned frame;      /* the count of GpuModel_Frame and GpuModel_FrameOver when it was made */
     const GpuModelMesh *mesh;
     unsigned generation; /* the mesh's: another, and the pose is of nothing */
     uint32_t h, zsf, dqa, dqb, ofx, ofy, color[5], back[3];
@@ -234,8 +235,9 @@ const GpuModelPose *GpuModel_Sample(const GpuModelPoint **points, const uint32_t
 /* The marker's data words `data`: its pose, or NULL when it is gone since, with
  * the stretch checked against it. */
 const GpuModelPose *GpuModel_Pose(const uint32_t data[GPU_MODEL_MARK_WORDS]);
-/* Its mesh's place, 0 to GPU_MODEL_MESHES - 1. */
+/* Its mesh's place, 0 to GPU_MODEL_MESHES - 1; and the number of the mesh that is in a place, 0 none. */
 int GpuModel_Slot(const GpuModelPose *pose);
+unsigned GpuModel_Generation(int slot);
 /* The polygons of a marker, in the order the table gives them: GP0 words in
  * *out, their count returned. Each caller that can be in the middle of one when
  * another begins has a room of its own; none is allocated here. */
@@ -268,8 +270,8 @@ void GpuModel_Frame(void);
 /* Before a state is written (1): the packets the markers stand for, in the
  * packet buffers, word for word the drivers'; after (0), the markers again. */
 void GpuModel_InPackets(int polygons);
-/* The replay has drawn what was recorded, and whether so many poses were made
- * since that it should do so before the first is written over. */
+/* The replay has drawn what was recorded (a mesh of a model that is gone goes too, once its last pose was among that
+ * and is not held), and whether so many poses were made since that it should do so before the first is written over. */
 void GpuModel_Replayed(void);
 int GpuModel_Behind(void);
 

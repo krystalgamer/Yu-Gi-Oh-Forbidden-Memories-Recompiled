@@ -30,6 +30,9 @@ first LIBRARY cards, each turning for a while. There the plain programs' roundin
 models off as well, as polygons (29 pixels in 247 frames, the same ones), so that scene has a fourth run, off and by the
 picture's own program: with each program the pictures off and on must be the same byte for byte, and the roundings are
 only told. Scene `library-kept` is the same with the light kept, as a 3D battle's monsters have it.
+Scene `library-states` saves a state in every one of STATES frames of each monster's view, and walks the lists of the frame
+being made in it, as the game would once it is loaded: every link leads to a packet, none is a marker, and the words are the
+polygons' that the setting off leaves. Every STATE_LOADS-th is loaded.
 
 --sweep goes through every model of the disc, ten at a time, without a window's
 picture: the polygons of each against the game's own drivers', word for word.
@@ -45,8 +48,10 @@ import json
 from pathlib import Path
 import re
 import shutil
+import struct
 import subprocess
 import sys
+import zlib
 
 from model_oracle import OUTCOMES, PROPERTIES
 from yfm_control import Game
@@ -59,6 +64,7 @@ LEVELS, PIXELS = 2, 10
 KNOWN = {"attack-14": (0.4, 600)}  # with depths: the part of the frames, and the pixels of a million in one
 TURNED = 1350  # the ten monsters stand from frame 1110 or so
 LIBRARY = 5
+STATES, STATE_LOADS = 60, 10
 LIGHTS = 0xE11  # ModelSlot.draw_mode_request: 1 lights the model once and keeps that, as a battle does; 4 lights it always
 BATTLES = (37, 272)  # the attackers: subtractive in two passes with fetch too, and in fetch's runs
 BATTLE_FRAMES = 500, 2900  # the summons, the attack and the loser's death
@@ -107,11 +113,74 @@ def looks_mod(out, executable):
                    stdout=subprocess.DEVNULL)
 
 
-def library(game, cards, kept):
+def chunk(state, tag):
+    """A part of a save state by its name (state_io.c, Memories_StateChunk): 16 bytes of name, the size, the bytes."""
+    at = 16
+    while at + 20 <= len(state):
+        size = struct.unpack_from("<I", state, at + 16)[0]
+        if state[at:at + 16].rstrip(b"\0").decode() == tag:
+            return state[at + 20:at + 20 + size]
+        at += 20 + size
+    return b""
+
+
+def lists_of(state, tables):
+    """What the frame's four ordering tables, at guest address `tables`, lead to: a sum of the words, or what is wrong."""
+    ram, mods = chunk(state, "memory")[:0x200000], chunk(state, "mod-packets")
+    if len(ram) < 0x200000:
+        sys.exit("the state has no memory to walk: the scene library-states is the 32-bit game's")
+    first, mods = struct.unpack_from("<I", mods)[0] if mods else 0, mods[4:]
+
+    def word(at):
+        at &= 0xFFFFFF
+        if at + 4 <= len(ram):
+            return struct.unpack_from("<I", ram, at)[0]
+        if first <= at and at - first + 4 <= len(mods):
+            return struct.unpack_from("<I", mods, at - first)[0]
+        raise IndexError(at)
+
+    said = 0
+    for table in range(4):
+        at, met = word(word(tables + 4 * table) + 16) & 0xFFFFFF, set()
+        while at != 0xFFFFFF:
+            if at in met or at & 3 or not at:
+                return f"table {table}: a link to {at:#x}"
+            met.add(at)
+            try:
+                tag = word(at)
+                words = [word(at + 4 + 4 * i) for i in range(tag >> 24)]
+            except IndexError:
+                return f"table {table}: a link to {at:#x}"
+            if words and words[0] >> 16 == 0xD2:
+                return f"table {table}: a marker at {at:#x}"
+            if any(one >> 24 & 0xFC == 0x30 for one in words[:2]):  # the shadow's: the top byte of its later colours is no one's
+                words = [one & 0xFFFFFF for one in words]
+            said = zlib.crc32(struct.pack(f"<{len(words)}I", *words), said)
+            at = tag & 0xFFFFFF
+    return said
+
+
+def save_each(game, notes):
+    """STATES frames from here, each saved; some of them loaded."""
+    tables = game.locate("gGraphics_apOrderingTables")
+    if not isinstance(tables, int):
+        sys.exit("the game's tables are not at an address of its memory")
+    for frame in range(STATES):
+        game.step(1)
+        said = lists_of(game.save("each.state").read_bytes(), tables)
+        notes.append(said)
+        if frame % STATE_LOADS == STATE_LOADS - 1 and isinstance(said, int):  # one that leads nowhere ends the game
+            game.load("each.state")
+            game.step(2)
+
+
+def library(game, cards, kept, saved=None):
     """Each of the first `cards` cards from the grid to its model view, and back. `kept`: its light is kept for a while there."""
     for card in range(cards):
         game.press("cross", after=100)  # the card, and its model is loaded
         game.press("cross", after=50)
+        if saved is not None:
+            save_each(game, saved)
         if kept:
             game.poke("gModel_aSlots", bytes([1]), LIGHTS)
         game.step(50)
@@ -125,7 +194,7 @@ def library(game, cards, kept):
             game.press("right", after=20)
 
 
-def play(executable, out, scale, settings, env, first, frames, turns, every, looks, cards=0, kept=False):
+def play(executable, out, scale, settings, env, first, frames, turns, every, looks, cards=0, kept=False, states=False):
     """The hashes of the frames looked at and the log; the pictures go to `out`."""
     seen, notes = [], []
     if looks:
@@ -164,7 +233,7 @@ def play(executable, out, scale, settings, env, first, frames, turns, every, loo
         game.step = step
         step(frames)
         if cards:
-            library(game, cards, kept)
+            library(game, cards, kept, notes if states else None)
         for turn in range(turns):
             game.play_card(0, face_up=True)
             game.wait_turn(("field",))
@@ -184,7 +253,7 @@ def play(executable, out, scale, settings, env, first, frames, turns, every, loo
 
 
 def compare(arguments, settings, env, name, first, frames, turns, looks=False, parted=False, turned=False,
-            cards=0, kept=False):
+            cards=0, kept=False, states=False):
     if arguments.only and name not in arguments.only:
         return True
     if turned:
@@ -198,10 +267,18 @@ def compare(arguments, settings, env, name, first, frames, turns, looks=False, p
     shutil.rmtree(out, ignore_errors=True)
     with ThreadPoolExecutor(2) as pool:
         off, on, full, *polygons = pool.map(lambda way: play(arguments.executable, out / way, arguments.scale, settings, {**env, **ways[way]},
-                                                  first, frames, turns, arguments.every, looks, cards, kept), ways)
+                                                  first, frames, turns, arguments.every, looks, cards, kept, states), ways)
     problems = []
-    if off[1] != on[1] or len(off[0]) != len(on[0]):
-        problems.append(f"the two went apart: {len(off[0])} and {len(on[0])} frames, {off[1]} {on[1]}")
+    if states:
+        broken = [one for one in on[1] if not isinstance(one, int)]
+        unlike = sum(a != b for a, b in zip(off[1], on[1]))
+        print(f"{name}: {len(on[1])} states saved, {len(broken)} with a broken list or a marker, {unlike} not as off", flush=True)
+        if broken or unlike or len(set(on[1])) < 10:
+            problems.append(f"states whose list is not the polygons': {len(broken)} broken, {unlike} not as off, {broken[:3]} first")
+    elif off[1] != on[1]:
+        problems.append(f"the two went apart: {off[1]} {on[1]}")
+    if len(off[1]) != len(on[1]) or len(off[0]) != len(on[0]):
+        problems.append(f"the two went apart: {len(off[0])} and {len(on[0])} frames")
     hashes = sum(a != b for a, b in zip(off[0], on[0]))
     pictures = [i for i in range(min(len(off[0]), len(on[0])))
                 if (out / "off" / f"{i:04d}.png").read_bytes() != (out / "on" / f"{i:04d}.png").read_bytes()]
@@ -368,6 +445,8 @@ def main():
         ok = compare(arguments, settings, env, "duel", 0, 0, arguments.turns) and ok
     ok = compare(arguments, settings, env, "library", 0, 8, 0, cards=LIBRARY) and ok
     ok = compare(arguments, settings, env, "library-kept", 0, 8, 0, cards=LIBRARY, kept=True) and ok
+    if Path(arguments.executable).read_bytes()[4] == 1 or arguments.only:  # what walks the states knows the 32-bit game's
+        ok = compare(arguments, settings, env, "library-states", 0, 8, 0, cards=LIBRARY, states=True) and ok
     ok = compare(arguments, settings, env, "looks", 0, 160, 0, looks=True) and ok
     for first, many, frames in ((37, 1, 400), (14, 4, 1000)):
         attacks = {**settings, "mod.model-looks.attack": first, "mod.model-looks.attacks": many}

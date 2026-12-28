@@ -394,7 +394,12 @@ static size_t collect(u32 *out)
     u32 link = flat & LINK;
     while (link != END) {
         const u32 *p = (const u32 *)(uintptr_t)(0x80000000u | link);
-        const unsigned words = p[0] >> 24;
+        unsigned words;
+        if ((0x80000000u | link) - (u32)(uintptr_t)RAM >= RAM_SIZE) {
+            EXPECT(!"the list's links lead to its packets");
+            return n;
+        }
+        words = p[0] >> 24;
         if (n + words > LIST_WORDS) {
             EXPECT(!"the list ends");
             return n;
@@ -846,6 +851,189 @@ static void take_model(int model)
     } while (bytes <= 0);
 }
 
+static int meshes_there(void)
+{
+    int i, n = 0;
+    for (i = 0; i < GPU_MODEL_MESHES; i++) n += GpuModel_Generation(i) != 0;
+    return n;
+}
+
+/* The model sorted as a pose from `at` on, its markers in the table; the bytes of it. */
+static int pose_at(int model, u32 at)
+{
+    int bytes;
+    clear_table();
+    gGraphics_pPacketWorkCursor = at;
+    EXPECT(begin(model, bank_now, 0, 0, 0) == 2);
+    draw_model();
+    bytes = GpuModel_End();
+    EXPECT(bytes > 0);
+    if (bank_now) GpuModel_Link((u32)(uintptr_t)TAGS, ENTRIES, END);
+    else GpuModel_LinkLater((u32)(uintptr_t)TAGS), GpuModel_LinkNow();
+    return bytes;
+}
+
+/* A state while a frame's list lies where an older one's packets were, 16 bytes further on: the new one's first marker begins
+ * on the last word of the old one's, whose other four are as they were. And with a packet of the game's own there. The list in
+ * the state is what the drivers leave, and after it all is as it was. */
+static void check_overlaid(int model)
+{
+    static u8 before[PACKETS_SIZE];
+    static u32 table[ENTRIES];
+    int way, i;
+    for (way = 0; way < 2; way++) {
+        size_t words, now;
+        u32 old, *live;
+        if (bank_now) {
+            GpuModel_Forget(model);
+            clear_table();
+            gGraphics_pPacketWorkCursor = (u32)(uintptr_t)PACKETS;
+            tint(0x808080, 0);
+            begin(model, bank_now, 0, 0, 0);
+            draw_model();
+            GpuModel_End();
+        } else {
+            take_model(model);
+        }
+        /* What the drivers leave there. */
+        extra_count = 0;
+        clear_table();
+        gGraphics_pPacketWorkCursor = (u32)(uintptr_t)PACKETS + 16;
+        draw_model();
+        if (bank_now) stamp((u32)(uintptr_t)PACKETS + 16, gGraphics_pPacketWorkCursor, bank_now, 0, 0);
+        flatten();
+        words = collect(list_as_ever);
+        /* The old one, drawn. */
+        pose_at(model, (u32)(uintptr_t)PACKETS);
+        for (i = ENTRIES - 1; (TAGS[i] & LINK) == ((u32)(uintptr_t)&TAGS[i - 1] & LINK); i--) {}
+        old = 0x80000000u | (TAGS[i] & LINK);
+        EXPECT(((u32 *)(uintptr_t)old)[1] == (GPU_MODEL_MARK | GPU_MODEL_MARK_WORDS));
+        GpuModel_Frame();
+        GpuModel_FrameOver();
+        if (way) { /* the game's packet: a flat triangle */
+            clear_table();
+            live = (u32 *)(uintptr_t)(old + 16);
+            live[0] = 4u << 24 | (TAGS[70] & LINK);
+            live[1] = 0x20ff8040u;
+            live[2] = pair(60, 40);
+            live[3] = pair(140, 60);
+            live[4] = pair(70, 170);
+            TAGS[70] = (u32)(uintptr_t)live & LINK;
+            memcpy(list_as_ever, live + 1, 16);
+            words = 4;
+        } else {
+            pose_at(model, (u32)(uintptr_t)PACKETS + 16);
+        }
+        flatten();
+        memcpy(before, PACKETS, PACKETS_SIZE);
+        memcpy(table, TAGS, sizeof(table));
+        GpuModel_InPackets(1);
+        now = collect(list_now);
+        EXPECT(now == words && !memcmp(list_now, list_as_ever, words * 4));
+        GpuModel_InPackets(0);
+        EXPECT(!memcmp(PACKETS, before, PACKETS_SIZE) && !memcmp(TAGS, table, sizeof(table)));
+        GpuModel_Frame();
+        GpuModel_FrameOver();
+        GpuModel_Replayed();
+    }
+}
+
+/* A frame that is never drawn, in which a state was saved, and another state in the next: its markers are of no list. */
+static void check_undrawn(int model)
+{
+    static u8 before[PACKETS_SIZE], during[PACKETS_SIZE];
+    static u32 table[ENTRIES];
+    size_t words;
+    int i, changed = 0;
+    take_model(model);
+    clear_table();
+    gGraphics_pPacketWorkCursor = (u32)(uintptr_t)PACKETS;
+    EXPECT(begin(model, 0, 0, 0, 0) == 2);
+    draw_model();
+    EXPECT(GpuModel_End() > 0);
+    GpuModel_LinkLater((u32)(uintptr_t)TAGS);
+    GpuModel_InPackets(1);
+    GpuModel_InPackets(0);
+    GpuModel_FrameOver();
+    clear_table();
+    gGraphics_pPacketWorkCursor = (u32)(uintptr_t)PACKETS + 0x80000;
+    extra_count = 6;
+    for (i = 0; i < extra_count; i++) extras[i].entry = 200 + i * 100, extras[i].color = (u32)i * 0x1234;
+    draw_extras();
+    flatten();
+    words = collect(list_as_ever);
+    memcpy(before, PACKETS, PACKETS_SIZE);
+    memcpy(table, TAGS, sizeof(table));
+    GpuModel_InPackets(1);
+    memcpy(during, PACKETS, PACKETS_SIZE);
+    EXPECT(!memcmp(TAGS, table, sizeof(table)));
+    EXPECT(collect(list_now) == words && !memcmp(list_now, list_as_ever, words * 4));
+    GpuModel_InPackets(0);
+    EXPECT(!memcmp(PACKETS, before, PACKETS_SIZE) && !memcmp(TAGS, table, sizeof(table)));
+    for (i = 0; i < (int)PACKETS_SIZE; i++) changed += during[i] != before[i];
+    EXPECT(changed > 0 && changed <= 12 * 4 * (1 + GPU_MODEL_MARK_WORDS)); /* the markers' own words, no polygon */
+    extra_count = 0;
+    GpuModel_Frame();
+    GpuModel_Replayed();
+}
+
+/* A model that is gone: its mesh goes once its last pose was listed, drawn and is held no more, not before. */
+static void check_gone(int model)
+{
+    size_t words;
+    int there;
+    u32 state[6];
+    GpuModel_Forget(model);
+    for (there = 0; there < 3; there++) GpuModel_Frame(), GpuModel_Replayed();
+    there = meshes_there();
+    take_model(model);
+    sort_as_ever(0, 0, 0, 1);
+    draw_list(list_as_ever, collect(list_as_ever), vram_as_ever, state);
+    words = posed_list(model, list_now);
+    GpuModel_Forget(model);
+    GpuModel_Replayed(); /* the picture, in the middle of the frame */
+    EXPECT(meshes_there() > there && GpuModel_Pose(list_now + 1));
+    GpuModel_Frame(); /* its list is copied out, and not yet drawn */
+    GpuModel_FrameOver();
+    GpuModel_Replayed();
+    EXPECT(GpuModel_Pose(list_now + 1) != NULL);
+    SoftGpu_SetDeferred(1, 0);
+    clear_screen();
+    SoftGpu_Gp0(list_now, words);
+    EXPECT(SoftGpu_HoldsModels(~0u));
+    GpuModel_Frame();
+    GpuModel_Replayed();
+    EXPECT(GpuModel_Pose(list_now + 1) != NULL); /* held: it is still to be rastered */
+    EXPECT(!memcmp(SoftGpu_Vram(), vram_as_ever, sizeof(vram_of)));
+    GpuModel_Replayed();
+    EXPECT(meshes_there() == there && !GpuModel_Pose(list_now + 1));
+    SoftGpu_SetDeferred(0, 0);
+}
+
+/* A normal that two blocks of a part count from different places: only where lights are kept by its number is it no model. */
+static void check_two_bases(void)
+{
+    static const int modes[2] = {BANK, 0};
+    int way, i;
+    make_model(0);
+    memset(units[0].records[0], 0, 0x28);
+    put16(units[0].records[0] + 6, 0x10);
+    put16(units[0].records[0] + 0x14 + 6, 0x10);
+    put16(units[0].records[0] + 12, 1); /* the first's: normal 1 from the first on; the second's: 0 from the second on */
+    for (way = 0; way < 2; way++) {
+        const int model = way ? GPU_MODEL_SLOT(1) : 7;
+        GpuModel_Forget(model);
+        EXPECT(begin(model, modes[way], 0, 0, 0) == 1);
+        EXPECT(GpuModel_Unit(4, 0x24808080u, 0x2c808080u, 0x34808080u, 0x3c808080u, 0, 0, 0, (u32)(uintptr_t)TAGS, 0, 0));
+        for (i = 0; i < 2; i++)
+            EXPECT(GpuModel_Block(0, 1, 0x14, (u32)(uintptr_t)PACKETS, (u32)(uintptr_t)units[0].records[0] + (u32)i * 0x14,
+                                  (u32)(uintptr_t)units[0].vertices, (u32)(uintptr_t)units[0].normals[i], 0) == -1);
+        EXPECT(GpuModel_End() == -1);
+        EXPECT(begin(model, modes[way], 0, 0, 0) == (way ? 0 : 2));
+        GpuModel_End();
+    }
+}
+
 static void check_vram_models(void)
 {
     static u32 lists[2][2][LIST_WORDS]; /* the drivers' and the markers', of two poses */
@@ -1068,7 +1256,7 @@ static void check_vram_models(void)
         EXPECT(GpuModel_End() > 0);
         GpuModel_LinkLater((u32)(uintptr_t)TAGS);
         if (i) GpuModel_StateLoaded();
-        else GpuModel_LinkDrop();
+        else GpuModel_FrameOver();
         clear_table();
         GpuModel_LinkNow();
         flatten();
@@ -1076,6 +1264,10 @@ static void check_vram_models(void)
     }
     EXPECT(begin(model, 0, 0, 0, 0) == 1); /* and its mesh is of another model */
     GpuModel_End();
+    check_overlaid(model);
+    check_undrawn(model);
+    check_gone(model);
+    check_two_bases();
     /* More of them than a mesh keeps: polygons. */
     few_looks = 0;
     for (i = 0, x = 0; i < 12; i++) { /* the larger of them have */
@@ -1088,6 +1280,24 @@ static void check_vram_models(void)
     }
     EXPECT(x > 2);
     bank_now = BANK;
+    for (i = 0; i < 6; i++) { /* a mod's model too; of its own tries, as some subtract */
+        do {
+            make_model(0);
+            pose_near();
+            GpuModel_Forget(9);
+            clear_table();
+            gGraphics_pPacketWorkCursor = (u32)(uintptr_t)PACKETS;
+            begin(9, BANK, 0, 0, 0);
+            draw_model();
+            GpuModel_End();
+            clear_table();
+            gGraphics_pPacketWorkCursor = (u32)(uintptr_t)PACKETS;
+            x = begin(9, BANK, 0, 0, 0) == 2;
+            draw_model();
+            x = x ? GpuModel_End() : 0;
+        } while (x <= 0);
+        check_overlaid(9);
+    }
     no_low_pages = 0;
 }
 

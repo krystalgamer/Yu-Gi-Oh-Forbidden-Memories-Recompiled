@@ -90,7 +90,7 @@ static void begin_frame(int k)
 void BattleModels_BeginFrame(void)
 {
     begun[0] = begun[1] = 0;
-    GpuModel_LinkDrop(); /* the tables are cleared with it */
+    GpuModel_FrameOver();
 }
 
 static s32 room(int k)

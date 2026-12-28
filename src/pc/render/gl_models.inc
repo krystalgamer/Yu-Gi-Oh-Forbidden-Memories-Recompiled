@@ -1051,6 +1051,14 @@ static void model_run_draw(const Run *run)
     models_look(1);
 }
 
+/* After a replay: the vertices of the meshes that are gone. */
+static void models_sweep(void)
+{
+    int i;
+    for (i = 0; i < GPU_MODEL_MESHES; i++)
+        if (gl_meshes[i].generation && gl_meshes[i].generation != GpuModel_Generation(i)) model_drop(&gl_meshes[i]);
+}
+
 static void models_flushed(void)
 {
     model_row_count = 0;

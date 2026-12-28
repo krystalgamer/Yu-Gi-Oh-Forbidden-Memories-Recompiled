@@ -97,13 +97,23 @@ subtracts, a mod's model in either slot, or parts hidden by a mask. A C mod that
 walks the Library's table 2 between the drawing and `DrawOTag` finds nothing of
 the monster there, and one that walks the list a marker.
 
-**Off and on can differ, with Precise geometry.** With the setting off, one frame of
-382 in the Library (Blue-Eyes, every frame looked at) has the card's art beside the
-monster drawn a little wrong: 208 pixels at 2x. On, that frame's card is as in the
-frames round it. A corner whose place is not known by address takes the depth of what
+**Off and on differ in a frame here and there, with Precise geometry** (on by default
+in a new install). With the setting off, the card's art beside the monster is drawn a
+little wrong in them: 208 pixels in one frame of 382 at 2x, 31 to 158 in 3 of 200 at 4x,
+others at other moments. Master has them with the setting off all the same. On, the
+card is as in the frames round it. A corner whose place is not known by address takes the depth of what
 was projected to the same screen word (`Pgxp_Find`), and most likely a corner of the
 monster was; the GPU's models are not projected there. The test looks at every eighth
-frame and does not meet it (`--every 1 --set pgxp=2` does).
+frame and does not meet it; one that looks at every frame will (`--every 1 --set pgxp=2`).
+
+**In a state** a marker of a frame already drawn is made nothing (`blank_markers`), as its
+words may be left in a buffer. It is one only if all five of its words are there
+(`in_buffers`): a newer packet can begin on the last of them, and blanking its tag cuts
+the list, which ends the game that loads the state. A frame ends as the game begins the
+next (`GpuModel_FrameOver`), drawn or not.
+
+**A mesh goes** once its model has, its last pose was listed and drawn, and the software
+GPU holds none of it (`GpuModel_Replayed`); its vertices in the GPU's memory with it.
 
 ## Still polygons
 
@@ -149,7 +159,8 @@ Tests: `tests/pc/gpu_model_test.c` (records of every kind through the real
 drivers, against the packets, the list and VRAM), `tests/pc/model_service_test.c`
 (the service sees no difference), `tools/pc/test_gpu_models.py` (the game with a
 disc, on and off, and with the picture's program alone; `--set pgxp=1` with depths;
-scenes `library` and `library-kept` for the game's own). In a 3D battle
+scenes `library` and `library-kept` for the game's own, and `library-states`, which saves
+a state in every frame and walks its lists). In a 3D battle
 `MEMORIES_GPU_MODELS_CHECK=packets` compares both monsters too, with no marker made.
 
 That a marker in the ordering table is what the replay draws in its place comes
