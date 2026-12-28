@@ -810,17 +810,17 @@ static void undo(void)
         for (k = 0; k < words; k++) put_word(packet + 4 + k * 4, made[k]);
         put_word(entry, (pose->at + kept[i].at) & LINK_MASK);
     }
-    /* The pre-pass's results that polygons still to come may pick up. */
+    /* The pre-pass's results that polygons still to come may pick up: of the game's own model they are there. */
     for (i = 0; i < next_block; i++) {
         const GpuModelBlock *b = &mesh->blocks[i];
-        if (b->kind || !part_done[b->part]) continue;
+        if (!pose->bank || b->kind || !part_done[b->part]) continue;
         for (k = 0; k < (int)b->count; k++) {
             const GpuModelPoint *s = &points[b->first + k];
             uint8_t *result = AT(b->normals + (uint32_t)k * 8, 8);
             put_word(result, (uint16_t)s->x | (uint32_t)(uint16_t)s->y << 16);
             put_word(result + 4, s->error_last ? 0xffffffffu : s->z);
         }
-        for (k = 0; !pose->kept && k < (int)b->stride; k++) put_word(AT(b->colors + (uint32_t)k * 8, 4), room->lights[b->polygon + (uint32_t)k]);
+        for (k = 0; k < (int)b->stride; k++) put_word(AT(b->colors + (uint32_t)k * 8, 4), room->lights[b->polygon + (uint32_t)k]);
     }
     if (SoftGpu_HoldClock) SoftGpu_HoldClock(0);
 }
@@ -1061,7 +1061,7 @@ int GpuModel_Shared(unsigned vertices, uint32_t vertex_source, uint32_t vertex_r
         undo();
         return 0;
     }
-    return checking() != CHECK_PACKETS;
+    return checking() != CHECK_PACKETS && pose->bank;
 }
 
 void GpuModel_Unknown(void)
@@ -1178,6 +1178,7 @@ void GpuModel_Link(uint32_t tags, unsigned count, uint32_t end)
 {
     int e, far_entry, near_entry, first = 0, last = 0, entry;
     if (!pose || !pose->number || !pose->count || pose->stretch_count || count > TABLE_ENTRIES) return;
+    pose->tags = tags;
     entry = far_entry = kept[kept_order[0]].entry;
     near_entry = pose->bounds[GPU_MODEL_NEAREST];
     /* An entry that has something else in it parts the polygons before it from those in it and after. */
@@ -1344,6 +1345,32 @@ static void blank_markers(const GpuModelPose *p)
     }
 }
 
+/* The polygons of a stretch in the game's own table, linked as the drivers link them: through each entry's tag, where
+ * the service's table is one chain by now. The entries but the marker's are empty (GpuModel_Link), and in that one there
+ * may be only what parted this stretch from the last. */
+static void link_entries(const GpuModelPose *p, const GpuModelStretch *s, const GpuModelPoint *at, const uint32_t *offsets)
+{
+    int k, entry = entry_of(p, &p->mesh->polygons[p->order[s->first] & 0x3fff], at);
+    if (entry != s->entry) {
+        uint32_t last = p->tags + (uint32_t)s->entry * 4;
+        while ((word_at(AT(last, 4)) & LINK_MASK) != (s->at & LINK_MASK)) last = PACKET(word_at(AT(last, 4)) & LINK_MASK);
+        if (!keep_bytes(last, 4)) return;
+        put_word(AT(last, 4), (word_at(AT(last, 4)) & ~LINK_MASK) | ((p->tags + (uint32_t)(s->entry - 1) * 4) & LINK_MASK));
+        put_word(AT(p->tags + (uint32_t)entry * 4, 4), s->at & LINK_MASK);
+    }
+    for (k = s->first; k < s->first + s->count; k++) {
+        const uint32_t from = p->at + offsets[p->order[k] & 0x3fff];
+        const int next = k + 1 < s->first + s->count ? entry_of(p, &p->mesh->polygons[p->order[k + 1] & 0x3fff], at) : -1;
+        const uint32_t to = next == entry ? p->at + offsets[p->order[k + 1] & 0x3fff] : p->tags + (uint32_t)(entry - 1) * 4;
+        uint8_t *packet = AT(from, 4);
+        put_word(packet, (word_at(packet) & ~LINK_MASK) | (to & LINK_MASK));
+        if (next >= 0 && next != entry) {
+            entry = next;
+            put_word(AT(p->tags + (uint32_t)entry * 4, 4), (p->at + offsets[p->order[k + 1] & 0x3fff]) & LINK_MASK);
+        }
+    }
+}
+
 /* A pose of the frame being made: its room is its own until that is drawn. */
 static void put_packets(const GpuModelPose *p)
 {
@@ -1376,6 +1403,8 @@ static void put_packets(const GpuModelPose *p)
             for (w = 0; w < words; w++) put_word(packet + 4 + w * 4, made[w]);
         }
     }
+    if (!p->bank && keep_bytes(p->tags, OWN_TABLE * 4))
+        for (i = 0; i < p->stretch_count; i++) link_entries(p, &p->stretches[i], room->points, offsets);
     free(offsets);
 }
 

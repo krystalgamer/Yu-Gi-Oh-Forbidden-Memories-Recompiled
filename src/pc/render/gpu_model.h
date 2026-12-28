@@ -100,7 +100,8 @@ enum {
  * the first record, and the arrays its corners' numbers count in. */
 int GpuModel_Block(unsigned kind, unsigned count, unsigned stride, uint32_t at, uint32_t polygon, uint32_t vertices,
                    uint32_t normals, uint32_t colors);
-/* The shared-vertex pre-pass's two runs. 1: their results are not wanted. */
+/* The shared-vertex pre-pass's two runs. 1: their results are not wanted. Those of
+ * the game's own model are: they lie in its memory, which is as it was. */
 int GpuModel_Shared(unsigned vertices, uint32_t vertex_source, uint32_t vertex_result, unsigned normals,
                     uint32_t normal_source, uint32_t normal_result);
 /* A driver this unit knows nothing of (the outlines). */
@@ -193,6 +194,7 @@ typedef struct GpuModelPose {
     unsigned shift;
     int bank, fade, solid;
     uint32_t at;         /* the packet cursor's address before it */
+    uint32_t tags;       /* the table its markers are in */
     int bytes, bounds[5];
     int count;           /* its polygons in the order they are drawn: the polygon's */
     uint16_t *order;     /* number | 0x4000 its first triangle has pixels | 0x8000 its second */

@@ -92,6 +92,8 @@ static const struct Driver { u32 *(*draw)(u32 *); int shape; } drivers[] = {
 #define PACKETS (RAM + 0x10020)
 #define PACKETS_SIZE 0xF0000u
 #define ARENA (RAM + 0x140000)
+#define BANK 5
+static int bank_now = BANK; /* 0: VRAM's textures, as the game's own monsters have them, and nothing stamps their packets */
 #define LINK 0xffffffu
 #define OWN 0x1000 /* the entries of the game's own table */
 #define END LINK
@@ -368,6 +370,10 @@ static void flatten(void)
     u32 *last = &flat;
     int i;
     flat = END;
+    if (!bank_now) { /* the game's own table stays one: the list goes through every entry */
+        flat = (u32)(uintptr_t)&TAGS[ENTRIES - 1] & LINK;
+        return;
+    }
     for (i = ENTRIES - 1; i >= 0; i--) {
         const u32 stop = i ? (u32)(uintptr_t)&TAGS[i - 1] & LINK : END;
         u32 link = TAGS[i] & LINK;
@@ -401,8 +407,6 @@ static size_t collect(u32 *out)
 }
 
 /* --- the GPU ---------------------------------------------------------------- */
-#define BANK 5
-static int bank_now = BANK; /* 0: VRAM's textures, as the game's own monsters have them, and nothing stamps their packets */
 /* As the service begins a drawing: the models lie in the arena. */
 static int begin(int model, int bank, int fade, int solid, int verify)
 {
@@ -457,6 +461,8 @@ static void fill_vram(void)
 }
 
 static u8 packets_as_ever[PACKETS_SIZE];
+static u32 tags_as_ever[ENTRIES], results_as_ever[UNITS * VECTORS * 4]; /* the table, and what the pre-pass left */
+static unsigned tables_same;
 static u32 list_as_ever[LIST_WORDS], list_now[LIST_WORDS];
 static u16 vram_as_ever[1024 * 512];
 static unsigned posed_models, markers, polygons;
@@ -519,6 +525,8 @@ static void check_drawing(int model, int color, int blend, int fade, int hold)
     }
     ever = sort_as_ever(fade, solid, 1, 1);
     memcpy(packets_as_ever, PACKETS, PACKETS_SIZE);
+    memcpy(tags_as_ever, TAGS, sizeof(tags_as_ever));
+    memcpy(results_as_ever, projected, sizeof(results_as_ever));
     words = collect(list_as_ever);
     /* A texture window the game left set is the polygons' until one of them takes it away. */
     state_words[1] = 0xe2000000u | (any(2) ? 0u : (u32)any(4) | (u32)any(4) << 5 | (u32)any(4) << 10 | (u32)any(4) << 15);
@@ -535,6 +543,7 @@ static void check_drawing(int model, int color, int blend, int fade, int hold)
     }
 
     memset(PACKETS, 0x5a, PACKETS_SIZE);
+    if (!bank_now) memset(projected, 0, (size_t)UNITS * VECTORS * 8);
     clear_table();
     gGraphics_pPacketWorkCursor = (u32)(uintptr_t)PACKETS;
     begun = begin(model, bank_now, fade, solid, any(3));
@@ -568,6 +577,11 @@ static void check_drawing(int model, int color, int blend, int fade, int hold)
         fprintf(stderr, "gpu_model_test: byte %d of %u of the packets: %08x, the drivers' %08x (%d of the model)\n", i,
                 (unsigned)(ever - (u32)(uintptr_t)PACKETS), *(u32 *)(PACKETS + (i & ~3)), *(u32 *)(packets_as_ever + (i & ~3)), bytes);
     EXPECT(PACKETS + i == (u8 *)(uintptr_t)ever);
+    if (!bank_now) { /* all of the game's memory: its table, and what the pre-pass leaves in the model's */
+        EXPECT(!memcmp(TAGS, tags_as_ever, sizeof(tags_as_ever)));
+        EXPECT(!memcmp(projected, results_as_ever, sizeof(results_as_ever)));
+        tables_same += bytes > 0;
+    }
     now = collect(list_now);
     EXPECT(now == words && !memcmp(list_now, list_as_ever, words * 4));
     GpuModel_InPackets(0);
@@ -881,7 +895,7 @@ static void check_vram_models(void)
     s = stats_since();
     printf("gpu_model_test: VRAM's textures: %u of %u drawings as poses, %u markers, %u polygons; %u undone, %u refused; %u with kept lights\n",
            posed_models, drawn, markers, polygons, s.undone, s.refused, kept_poses);
-    EXPECT(kept_poses > 40);
+    EXPECT(kept_poses > 40 && tables_same == posed_models);
     EXPECT(s.taken == 40 && !s.refused);
     EXPECT(posed_models > 200 && markers > posed_models && polygons > 10000);
 
@@ -1010,6 +1024,17 @@ static void check_vram_models(void)
     EXPECT(!posed);
     extra_count = 0;
 
+    /* A texture of 16 bits, which may be a capture's: polygons. */
+    take_model(model);
+    units[0].records[0][(drivers[units[0].driver[0]].shape & 4) + 7] |= 1; /* the page word's depth: 2, or 3 */
+    GpuModel_Forget(model);
+    clear_table();
+    gGraphics_pPacketWorkCursor = (u32)(uintptr_t)PACKETS;
+    EXPECT(begin(model, 0, 0, 0, 0) == 1);
+    draw_model();
+    GpuModel_End();
+    EXPECT(!begin(model, 0, 0, 0, 0));
+
     /* Farther than the game's table reaches (this one's is longer): the drivers', whatever they write there. A mod's
      * model, whose table has all the depths, is posed as far away. */
     for (way = 0; way < 2; way++) {
@@ -1053,12 +1078,15 @@ static void check_vram_models(void)
     GpuModel_End();
     /* More of them than a mesh keeps: polygons. */
     few_looks = 0;
-    make_model(0);
-    GpuModel_Forget(model);
-    EXPECT(begin(model, 0, 0, 0, 0) == 1);
-    draw_model();
-    GpuModel_End();
-    EXPECT(!begin(model, 0, 0, 0, 0));
+    for (i = 0, x = 0; i < 12; i++) { /* the larger of them have */
+        make_model(0);
+        GpuModel_Forget(model);
+        EXPECT(begin(model, 0, 0, 0, 0) == 1);
+        draw_model();
+        GpuModel_End();
+        x += !begin(model, 0, 0, 0, 0);
+    }
+    EXPECT(x > 2);
     bank_now = BANK;
     no_low_pages = 0;
 }

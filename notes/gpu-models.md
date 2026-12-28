@@ -79,6 +79,10 @@ What is different from a mod's model:
   written), among what was sorted since. A polygon past the table's end, in
   entry 0, or in an entry that has something already has the drivers do the
   model (`undone`).
+- **The game's memory.** The shared-vertex pre-pass runs as ever, since its
+  results lie in the model's own memory. A state saved in the frame has the
+  polygons in the table entry by entry, as the drivers link them, where a mod's
+  model is one chain. Only the packets of frames already drawn are not there.
 - **Looked at each time.** Nobody says when its records are written, so they are
   read again before each drawing (`GPU_MODEL_WAS_WRITTEN`).
 - **Lights kept from before** (mode 0, how a battle draws its monsters): the pose
