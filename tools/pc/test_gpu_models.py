@@ -53,6 +53,7 @@ KNOWN = {"attack-14": (0.4, 600)}  # with depths: the part of the frames, and th
 TURNED = 1350  # the ten monsters stand from frame 1110 or so
 BATTLES = (37, 272)  # the attackers: subtractive in two passes with fetch too, and in fetch's runs
 BATTLE_FRAMES = 500, 2900  # the summons, the attack and the loser's death
+BATTLE_PIXELS = 40  # of a million, for PIXELS: their effects lie over each other seven times and more, and each can round
 FIGHTS = {"battle": 1, "attack": 2, "effects": 1, "summon": 1, "board": 1}
 
 
@@ -240,7 +241,7 @@ def battle(arguments, settings, env, card):
         problems.append("VRAM differs: the two battles are not the same one")
     looked = [apart(out / "full" / f"{i:04d}.png", out / "on" / f"{i:04d}.png") for i in range(min(len(full[0]), len(on[0])))]
     several, far = sum(one[0] for one in looked), max((one[1] for one in looked), default=0)
-    if far > LEVELS or any(one[0] * 1000000 > PIXELS * one[2] for one in looked):
+    if far > LEVELS or any(one[0] * 1000000 > BATTLE_PIXELS * one[2] for one in looked):
         problems.append(f"the plain programs' picture is not the picture's own program's: {several} pixels, by {far} levels at most, "
                         f"frames {[i for i, one in enumerate(looked) if one[0]][:5]} first")
     counts = r"with depths, ([\d.]+) subtractive, ([\d.]+) in framebuffer"
@@ -254,7 +255,7 @@ def battle(arguments, settings, env, card):
             problems.append("the plain programs drew nothing of framebuffer fetch's" +
                             (": the driver has no GL_EXT_shader_framebuffer_fetch" if "framebuffer fetch on" not in on[1] else ""))
     print(f"{name}: {len(on[0])} frames, {drawn[0]:.0f} subtractive triangles and {drawn[1]:.0f} of framebuffer fetch's (the sum of the log's averages), "
-          f"{several} pixels apart from the full program's (by {far} at most): {'; '.join(problems) or 'ok'}", flush=True)
+          f"{several} pixels apart from the full program's (by {far} at most, {max((one[0] for one in looked), default=0)} in a frame): {'; '.join(problems) or 'ok'}", flush=True)
     return not problems
 
 
