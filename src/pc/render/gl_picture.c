@@ -2233,6 +2233,18 @@ static void wide_copy(const GlWide *wt, int x, int y, int w, int h)
     gl_BindFramebuffer(GL_FRAMEBUFFER, 0);
 }
 
+/* Words x (of the target's own), y, w, h of a target in a color. */
+static void wide_clear(const GlWide *wt, int x, int y, int w, int h, float r, float g, float b)
+{
+    gl_BindFramebuffer(GL_FRAMEBUFFER, wt->ms_fbo ? wt->ms_fbo : wt->fbo);
+    glEnable(GL_SCISSOR_TEST);
+    glClearColor(r, g, b, 0.0f);
+    glScissor(x * scale, (y - wt->y1) * scale, w * scale, h * scale);
+    glClear(GL_COLOR_BUFFER_BIT);
+    glDisable(GL_SCISSOR_TEST);
+    gl_BindFramebuffer(GL_FRAMEBUFFER, 0);
+}
+
 /* The target's sides in rows y to y + h, in a color. */
 static void wide_sides(const GlWide *wt, int y, int h, float r, float g, float b)
 {
@@ -2249,7 +2261,9 @@ static void wide_sides(const GlWide *wt, int y, int h, float r, float g, float b
 
 /* A transfer into words x,y,w,h, now in the picture, into the centre of
  * every target it overlaps; a fill across a target's whole width fills its
- * sides too (soft_gpu.c, wide_mirror). */
+ * sides too (soft_gpu.c, wide_mirror). With anti-aliasing a fill is made in
+ * the target as it was in the picture: copied, it took a resolve of the
+ * picture and a quad over the target, twice a frame in a duel. */
 static void wide_mirror(int x, int y, int w, int h, int fill, float r, float g, float b)
 {
     int t;
@@ -2258,6 +2272,11 @@ static void wide_mirror(int x, int y, int w, int h, int fill, float r, float g, 
         int x1 = x > wt->x1 ? x : wt->x1, x2 = x + w - 1 < wt->x2 ? x + w - 1 : wt->x2;
         int y1 = y > wt->y1 ? y : wt->y1, y2 = y + h - 1 < wt->y2 ? y + h - 1 : wt->y2;
         if (!wt->fbo || x1 > x2 || y1 > y2) continue;
+        if (fill && wt->ms_fbo) {
+            const int side = x <= wt->x1 && x + w - 1 >= wt->x2 ? wt->margin : 0;
+            wide_clear(wt, x1 - wt->x1 + wt->margin - side, y1, x2 - x1 + 1 + 2 * side, y2 - y1 + 1, r, g, b);
+            continue;
+        }
         wide_copy(wt, x1, y1, x2 - x1 + 1, y2 - y1 + 1);
         if (fill && x <= wt->x1 && x + w - 1 >= wt->x2) wide_sides(wt, y1, y2 - y1 + 1, r, g, b);
     }
