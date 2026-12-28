@@ -1,10 +1,11 @@
 {
     "id": "hand-camera",
     "name": "Hand camera",
-    "version": "1.0",
+    "version": "2.0",
     "author": "DecompRecomp",
     "description": "Turns and zooms the duel camera with the shoulder buttons while the hand is up, where the console left them unused.",
-    "library": "hand-camera",
+    "script": "main.lua",
+    "script_game": true,
     "enabled": true,
     "legacy_setting": "hand_camera",
     "settings": [

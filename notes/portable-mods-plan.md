@@ -20,7 +20,8 @@ from `./build-pc.sh`, and the Windows one is tested under Wine).
   every code mod needs two builds, and building a `.dll` needs this repo's
   toolchain.
 - The two shipped mods are code mods: `mods/3d-monsters/field_models.c`
-  (858 lines) and `mods/hand-camera/hand_camera.c` (67 lines).
+  (858 lines) and `mods/hand-camera/hand_camera.c` (67 lines). (Both are
+  scripts since; `examples/mods/quiet-sounds` is the example in C.)
 
 ## The design in one paragraph
 

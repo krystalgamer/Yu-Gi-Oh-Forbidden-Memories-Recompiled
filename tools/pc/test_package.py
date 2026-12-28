@@ -282,13 +282,15 @@ def check(path, guest_ir_wanted=True):
     assert all(name[:-len(".vars.txt")] + ".txt" in contents for name in tables), \
         f"{sorted(tables)}: not beside the symbol table of its build"
     # Each code mod beside the game has the object for this game's target,
-    # and not another target's.
+    # and not another target's. Those that ship today are scripts and data.
+    code = [path.parent.name for path in (ROOT / "mods").glob("*/mod.json")
+            if json.loads(path.read_text(encoding="utf-8")).get("library")]
     objects = [name for name in contents if name.startswith("mods/") and name.endswith(".o")]
     others = [f".{target}.o" for target in (*TARGETS, "aarch64")]
     if wide:
         others.remove(suffix := ".x86_64-windows.o" if windows else ".x86_64-linux.o")
     ours = [name for name in objects if not name.endswith(tuple(others)) and (not wide or name.endswith(suffix))]
-    assert objects and ours == objects, f"mods/ has another target's objects: {sorted(set(objects) - set(ours))}"
+    assert len(ours) == len(code) and ours == objects, f"mods/ has another target's objects: {sorted(set(objects) - set(ours))}"
     # The SDK's export lists: one per target build_mod.py builds for, so it
     # checks every object it makes (tools/pc/package.py), and for a 32-bit
     # game also exports.txt, the i386 list under the name SDKs had before.

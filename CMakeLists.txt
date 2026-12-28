@@ -2273,6 +2273,11 @@ if(Python3_Interpreter_FOUND)
             COMMAND "${Python3_EXECUTABLE}" tests/pc/lua_monster_stars_test.py
             WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}")
         set_tests_properties(pc_lua_monster_stars PROPERTIES SKIP_RETURN_CODE 77 TIMEOUT 1800)
+        # A mod in C (examples/mods/quiet-sounds) built for the game, loaded and called by it. Needs the game and MEMORIES_DISC.
+        add_test(NAME pc_c_mod
+            COMMAND "${Python3_EXECUTABLE}" tests/pc/c_mod_test.py
+            WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}")
+        set_tests_properties(pc_c_mod PROPERTIES SKIP_RETURN_CODE 77 TIMEOUT 600)
         # A control client is answered while the game is paused: info, step 0, peek
         # and quit; the rest waits (notes/agent-control.md). Needs the game and
         # MEMORIES_DISC; skipped without them, as on CI.
