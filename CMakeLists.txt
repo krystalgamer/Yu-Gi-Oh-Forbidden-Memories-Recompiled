@@ -125,6 +125,7 @@ memories_game_text(src/game/duel_card_stat_rules.c duel_calc_guardian_star_match
 add_library(memories_pc_core STATIC
     src/pc/compat/gte.c
     src/pc/compat/pgxp.c
+    src/pc/compat/pgxp_edges.c
     src/pc/compat/libgs_ot.c
     src/pc/memory.c
     src/pc/mod_packets.c
@@ -1795,7 +1796,7 @@ if(BUILD_TESTING)
     # the console's addresses: a 32-bit program, on Linux, where they are always free.
     if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
         add_executable(memories_model_service_test tests/pc/model_service_test.c src/pc/models/model_handles.c
-            src/pc/render/packets.c src/pc/mod_packets.c)
+            src/pc/render/packets.c src/pc/mod_packets.c src/pc/compat/pgxp_edges.c)
         target_include_directories(memories_model_service_test PRIVATE src)
         target_compile_definitions(memories_model_service_test PRIVATE MEMORIES_PC _LANGUAGE_C LANGUAGE_C)
         set_target_properties(memories_model_service_test PROPERTIES C_EXTENSIONS ON)
@@ -1806,7 +1807,8 @@ if(BUILD_TESTING)
         # The models the GPU draws (src/pc/render/gpu_model.c): what a pose stands for against the game's own polygon
         # drivers and the software GPU, over records made up of every kind.
         add_executable(memories_gpu_model_test tests/pc/gpu_model_test.c src/pc/render/gpu_model.c
-            src/pc/render/soft_gpu.c src/pc/compat/gte.c src/pc/compat/pgxp.c src/pc/overrides/model_polygon_drivers.c)
+            src/pc/render/soft_gpu.c src/pc/compat/gte.c src/pc/compat/pgxp.c src/pc/compat/pgxp_edges.c
+            src/pc/overrides/model_polygon_drivers.c)
         target_include_directories(memories_gpu_model_test PRIVATE src)
         target_compile_definitions(memories_gpu_model_test PRIVATE MEMORIES_PC _LANGUAGE_C LANGUAGE_C)
         set_target_properties(memories_gpu_model_test PROPERTIES C_EXTENSIONS ON)
@@ -1814,6 +1816,17 @@ if(BUILD_TESTING)
         target_link_options(memories_gpu_model_test PRIVATE -m32 -no-pie -Wl,--unresolved-symbols=ignore-in-object-files)
         add_test(NAME pc_gpu_model COMMAND memories_gpu_model_test)
         set_tests_properties(pc_gpu_model PROPERTIES SKIP_RETURN_CODE 77)
+        # What the game's fog drivers leave out for the picture (Model_FogLeftOut), against the drivers themselves.
+        add_executable(memories_fog_edges_test tests/pc/fog_edges_test.c src/pc/compat/gte.c
+            src/pc/compat/pgxp.c src/pc/compat/pgxp_edges.c src/pc/overrides/model_polygon_drivers.c)
+        target_include_directories(memories_fog_edges_test PRIVATE src)
+        memories_link_game_units(memories_fog_edges_test src/game/sorted_entry_render.c)
+        target_compile_definitions(memories_fog_edges_test PRIVATE MEMORIES_PC _LANGUAGE_C LANGUAGE_C)
+        set_target_properties(memories_fog_edges_test PROPERTIES C_EXTENSIONS ON)
+        target_compile_options(memories_fog_edges_test PRIVATE -m32 -g -fno-pie)
+        target_link_options(memories_fog_edges_test PRIVATE -m32 -no-pie)
+        add_test(NAME pc_fog_edges COMMAND memories_fog_edges_test)
+        set_tests_properties(pc_fog_edges PROPERTIES SKIP_RETURN_CODE 77)
         # A mod's own scenes (src/pc/render/gpu_scene.c): the markers in a frame's tables.
         add_executable(memories_gpu_scene_test tests/pc/gpu_scene_test.c src/pc/render/gpu_scene.c)
         target_include_directories(memories_gpu_scene_test PRIVATE src)

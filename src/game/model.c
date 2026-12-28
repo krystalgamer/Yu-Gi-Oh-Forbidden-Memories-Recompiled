@@ -18,6 +18,7 @@
 #endif
 #ifdef MEMORIES_PC
 #include "pc/cards/cards.h"
+#include "pc/compat/pgxp_units.h"
 #endif
 #include "../port_ptr.h"
 
@@ -477,6 +478,12 @@ void Model_DrawBackground(void)
         polygons[1].prim.y2 = (u16)polygons[2].prim.y0;
         polygons[1].prim.x3 = (u16)polygons[2].prim.x1;
         polygons[1].prim.y3 = (u16)polygons[2].prim.y1;
+#ifdef MEMORIES_PC
+        Pgxp_Copied(&polygons[1].w.xy0, &polygons[0].w.xy2);
+        Pgxp_Copied(&polygons[1].w.xy1, &polygons[0].w.xy3);
+        Pgxp_Copied(&polygons[1].w.xy2, &polygons[2].w.xy0);
+        Pgxp_Copied(&polygons[1].w.xy3, &polygons[2].w.xy1);
+#endif
         do {
             if (inner_band_depth >= 0) {
                 GsSortPoly(&polygons[0].prim, gGraphics_apOrderingTables[3],

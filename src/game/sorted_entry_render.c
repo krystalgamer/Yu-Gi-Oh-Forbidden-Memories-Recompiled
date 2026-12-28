@@ -6,6 +6,7 @@
 #include "sorted_entry_render.h"
 #ifdef MEMORIES_PC
 #include "../pc/cards/fields.h"
+#include "../pc/compat/pgxp_units.h"
 #endif
 
 void SortedEntry_Append(s32 dx, s32 dy, s32 dz) {
@@ -170,6 +171,11 @@ u32 *Model_DrawFogTexturedTriangles(GsARGUNIT_NORMAL *arg)
                     addPrim(&arg->tagp->org[z], out.bytes);
                     out.gt3++;
                 }
+#ifdef MEMORIES_PC
+                else if (Pgxp_Positions && (scr[0] | scr[1] | scr[2]) >= 0) {
+                    Model_FogLeftOut(arg->tagp->org, rec, vertop, nortop, &gt->prim, 3, grey);
+                }
+#endif
             } else {
                 gte_ldv0(&vertop[rec[7]]);
                 gte_rtps();
@@ -262,6 +268,11 @@ u32 *Model_DrawFogTexturedTriangles(GsARGUNIT_NORMAL *arg)
                 addPrim(&arg->tagp->org[z], out.bytes);
                 out.gt3++;
             }
+#ifdef MEMORIES_PC
+            else if (Pgxp_Positions && (scr[0] | scr[1] | scr[2]) >= 0) {
+                Model_FogLeftOut(arg->tagp->org, rec, vertop, nortop, &gt->prim, 3, white);
+            }
+#endif
             rec += 11;
             rec++;
         }
@@ -433,6 +444,11 @@ u32 *Model_DrawFogTexturedQuads(GsARGUNIT_NORMAL *arg)
                     addPrim(&arg->tagp->org[z], out.bytes);
                     out.gt4++;
                 }
+#ifdef MEMORIES_PC
+                else if (Pgxp_Positions && (scr[0] | scr[1] | scr[2]) >= 0) {
+                    Model_FogLeftOut(arg->tagp->org, rec, vertop, nortop, &gt->prim, 4, grey);
+                }
+#endif
             } else {
                 gte_ldv0(&vertop[rec[7]]);
                 gte_rtps();
@@ -562,6 +578,11 @@ u32 *Model_DrawFogTexturedQuads(GsARGUNIT_NORMAL *arg)
                 addPrim(&arg->tagp->org[z], out.bytes);
                 out.gt4++;
             }
+#ifdef MEMORIES_PC
+            else if (Pgxp_Positions && (scr[0] | scr[1] | scr[2]) >= 0) {
+                Model_FogLeftOut(arg->tagp->org, rec, vertop, nortop, &gt->prim, 4, white);
+            }
+#endif
             rec += 14;
         }
     }

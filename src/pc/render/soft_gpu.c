@@ -2971,6 +2971,18 @@ void SoftGpu_SetPrecise(const PgxpVertex *vertices, size_t count)
     precise_count = count;
 }
 
+static const PgxpEdge *edges;
+static size_t edge_count;
+
+void SoftGpu_SetEdges(const PgxpEdge *list, size_t count)
+{
+#if defined(MEMORIES_TRANSLATED) && !defined(MEMORIES_INSTRUMENT_SOFTGPU)
+    if (count) list = GuestRuntime_ResolveData((void *)list, count * sizeof(*list));
+#endif
+    edges = list;
+    edge_count = count;
+}
+
 static size_t execute(const uint32_t *words, size_t count);
 
 /* What the last of a marker's polygons leaves, as polygon() and the window
@@ -3043,9 +3055,11 @@ size_t SoftGpu_Gp0(const uint32_t *words, size_t count)
     if (clock_held) hold_clock();
     if (recorder && scale > 1) {
         if (precise_count && recorder->precise) recorder->precise(precise, precise_count);
+        if (edge_count && copy_kept && recorder->edges) recorder->edges(edges, edge_count);
         recorder->gp0(words, count);
     }
     precise_count = 0;
+    edge_count = 0;
     in_batch++;
     at = execute(words, count);
     in_batch--;

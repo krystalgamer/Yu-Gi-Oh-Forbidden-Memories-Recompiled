@@ -16,6 +16,7 @@
 #include "pc/audio/spu.h"
 #include "pc/audio/replace.h"
 #include "pc/compat/gte.h"
+#include "pc/compat/pgxp.h"
 #include "pc/rng.h"
 #include "pc/render/soft_gpu.h"
 #include "pc/render/texture_dump.h"
@@ -292,6 +293,10 @@ void Memories_StateSubsystems(MemoriesState *state)
     /* An attack a model module's C set up is not the loaded state's
      * (model_modules.c): both backends' loads come through here. */
     if (Memories_StateLoading(state)) ModelRows_StateLoaded();
+    if (Memories_StateLoading(state)) { /* the corners and the edges of the frame it replaces */
+        Pgxp_StateLoaded();
+        Pgxp_DropEdges(0);
+    }
     mod_packets(state);
     MemoriesStateField gpu[2], gte[1];
     LanguageChunk language;

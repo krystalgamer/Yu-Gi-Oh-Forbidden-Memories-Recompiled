@@ -1,8 +1,7 @@
 #ifndef MEMORIES_PC_PGXP_H
 #define MEMORIES_PC_PGXP_H
-/* PGXP, precise geometry (currently disabled by the `pgxp` setting's range).
- * The implementation remains available for future use. The GTE's
- * perspective transform rounds a vertex to a whole console pixel and keeps
+/* PGXP, precise geometry (Video > Precise geometry, `pgxp`: 1 textures, 2
+ * positions too; notes/pc-build.md). The GTE's perspective transform rounds a vertex to a whole console pixel and keeps
  * no depth with it, which makes polygons wobble as they move and their
  * textures bend. rtp() (gte.c) keeps where each vertex it projects really
  * falls on the screen and its depth beside its SXY entry
@@ -20,18 +19,53 @@
  * records each vertex keyed by its screen word (x | y << 16), and a frame
  * word equal to one is taken as that vertex (Pgxp_Find). A word two
  * vertices of a frame round to with different precise values is left as it
- * is. Nothing the game or the software GPU sees changes. */
+ * is. Nothing the game or the software GPU sees changes.
+ *
+ * With positions, a polygon stands at its corners' exact places only if the
+ * game's own code put each of them there: by the address it stored them at,
+ * never by a word that is equal (Pgxp_Stored). And a polygon nearly edge-on,
+ * which the game leaves out because its corners' whole pixels turn it from us
+ * or make it flat, goes to the picture beside the game's own (PgxpEdge). */
+#include <stddef.h>
 #include <stdint.h>
 
 /* Set by DrawOTag, from the setting: rtp() records while it is nonzero. */
 extern int Pgxp_Active;
+#ifndef MEMORIES_MOD /* the port's own: not lent to code mods (build_config.py, NOT_LENT_TO_MODS) */
+/* ...and vertices are drawn where they really are. */
+extern int Pgxp_Positions;
+
+/* Where a vertex falls on the screen in 1/256 of a console pixel: its place in
+ * the view to the side (or down) and ahead, both in 1/16, the GTE's H and its
+ * offset. In whole numbers, for the models' vertex shader does the same sum
+ * (gl_models.inc, exactly()): a model is the same whoever draws it. `side` is
+ * under 0x8000 units and `ahead` over H / 2, as in every vertex the GTE takes. */
+static inline int32_t Pgxp_Exactly(int32_t side, int32_t ahead, uint32_t h, int32_t offset)
+{
+    uint32_t n = side < 0 ? 0u - (uint32_t)side : (uint32_t)side, d = (uint32_t)ahead;
+    while (h > 2047u) {
+        h >>= 1;
+        d >>= 1;
+    }
+    n *= h;
+    n = (n / d << 8) + (n % d << 8) / d;
+    return (side < 0 ? -(int32_t)n : (int32_t)n) + (offset >> 8);
+}
+
+/* Twice the area of a, b, c: over 0 when it faces us, as NCLIP has it. The
+ * places are in 1/256 of a pixel, so this is exact. */
+static inline double Pgxp_Area(const float *a, const float *b, const float *c)
+{
+    return ((double)b[0] - a[0]) * ((double)c[1] - a[1]) - ((double)b[1] - a[1]) * ((double)c[0] - a[0]);
+}
+#endif
 
 /* A frame word that is a projected vertex: where it is in the frame, and
  * its precise screen position and depth. */
 typedef struct PgxpVertex {
     uint32_t index; /* the word's place in the frame; PGXP_VERTEX_KEPT too for the big card's own vertex
                      * (Pgxp_CardBegin), whose whole texel footprint is drawn */
-    float x, y, w;
+    float x, y, w;  /* w under 0: the depth is -w, and a polygon with only such corners is not drawn */
 } PgxpVertex;
 #define PGXP_VERTEX_KEPT 0x80000000u
 #define PGXP_VERTEX_WORD(vertex) ((vertex).index & ~PGXP_VERTEX_KEPT)
@@ -49,16 +83,60 @@ void Pgxp_StoreAt(uint32_t address, uint32_t word, const float *xyw);
  * stays exact at any `pgxp` level), -1 when stored without (it stays at
  * whole pixels: not to be looked up by value either), 0 when not stored. */
 int Pgxp_FindAt(uint32_t address, uint32_t word, float *x, float *y, float *w);
-/* The game's own code storing an SXY entry (gte_stsxy), with its precise
- * values or NULL. The next addPrim tags the primitive's words that hold
- * them (Pgxp_AddPrim, from the game units' addPrim: pgxp_game.h). */
+/* An SXY entry stored somewhere, with its precise values or NULL. The next
+ * addPrim tags the primitive's words that hold them (Pgxp_AddPrim, from the game
+ * units' addPrim: pgxp_game.h): those equal to them. For a mod that sorts its own
+ * polygons; its places are taken at its word, with positions too. */
 void Pgxp_Stored(uint32_t word, const float *xyw);
+#ifndef MEMORIES_MOD
+/* The same of the game's own code (gte_stsxy), which says where. The positions of
+ * these are used only if the primitive has all its corners where they were
+ * stored, in it or in what it is a copy of. */
+void Pgxp_StoredTo(uint32_t address, uint32_t word, const float *xyw);
+/* The game copied the vertex word stored at `from` to `to`. */
+void Pgxp_Copied(const void *to, const void *from);
+/* The precise values of the vertex word at `from`, where the game stored it a
+ * moment ago; 0 when it has none. */
+int Pgxp_StoredAt(const void *from, float xyw[3]);
+/* A state was loaded: what is kept is of another frame. So are the edges (Pgxp_DropEdges). */
+void Pgxp_StateLoaded(void);
+#endif
 void Pgxp_AddPrim(const void *packet);
 /* The same for a packet whose vertex words were copied from the stored ones
  * moved by (dx, dy) (LIBGS GsSortPoly adds its buffer offset). */
 void Pgxp_AddPrimMoved(const void *packet, int dx, int dy);
 /* The projections so far were collected: those of the next frame follow. */
 void Pgxp_NextFrame(void);
+
+#ifndef MEMORIES_MOD
+/* A polygon the game left out of its table as not facing us, though at the
+ * exact places of its corners it does: thin as a pixel, but with its neighbours
+ * at their exact places there would be a gap where it is. It is the picture's
+ * alone, drawn before what headed its table entry when the game came to it. */
+typedef struct PgxpEdge {
+    uint32_t before;     /* what headed the entry, a link; from DrawOTag on, the place in the frame's words */
+    uint32_t packet[15]; /* as a packet: the count of words in the top byte, the words */
+    float xyw[4][3];
+} PgxpEdge;
+#define PGXP_EDGE_LAST 0xffffffffu /* before what the model's own table is linked to (Pgxp_EdgesFlat) */
+void Pgxp_Edge(uint32_t before, const uint32_t *words, unsigned count, float xyw[4][3], unsigned corners);
+/* The model service sorts a model into a table of its own, and moves it. Its
+ * edges are those from `from` (Pgxp_Edges before it) on. */
+unsigned Pgxp_Edges(void);
+PgxpEdge *Pgxp_EdgeAt(unsigned index);
+void Pgxp_DropEdges(unsigned from);
+/* The packets at links `at` to `at` + `size` are `by` further on now. */
+void Pgxp_MoveEdges(unsigned from, uint32_t at, uint32_t size, uint32_t by);
+/* The table (`count` tags, entry 0 leads to `end`) is about to be made one
+ * chain; and then that chain was put before `next`. */
+void Pgxp_EdgesFlat(unsigned from, const uint32_t *tags, unsigned count, uint32_t end);
+void Pgxp_EdgesLast(unsigned from, uint32_t next);
+/* DrawOTag: the edges in the order of the list, each with its place in it.
+ * Begin, then Node for each of the list's links (Memories_GpuNode), then End. */
+int Pgxp_EdgesBegin(void);
+void Pgxp_EdgesNode(uint32_t link, size_t words);
+size_t Pgxp_EdgesEnd(const PgxpEdge **list);
+#endif
 
 /* The big card (func_80028B08 and its frame plate) drawn scaled keeps the
  * exact places of its pieces, whatever the `pgxp` setting is: between
@@ -94,8 +172,16 @@ static inline int Pgxp_MaybeVertexWord(uint32_t word)
 /* The precise screen position and depth of SXY0-2 (`slot` 0-2) when an
  * RTPS/RTPT put that entry there with PGXP on; 0 when not (gte.c). */
 int Memories_GtePrecise(unsigned slot, float *x, float *y, float *w);
+#ifndef MEMORIES_MOD
+/* Keeps the GTE as it is (1), and puts it back (0): for sums the game does not make. */
+void Memories_GteHold(int on);
+#endif
 /* Memories_GpuCollect, and each word's physical address into `addresses`
  * (packets.c). */
 MemoriesGpuResult Memories_GpuCollectAt(MemoriesMemory *memory, uint32_t head, uint32_t *words, uint32_t *addresses,
                                         size_t capacity, size_t hop_limit, size_t *count);
+#ifndef MEMORIES_MOD
+/* When not NULL, called for every link of a list as it is collected, with the words so far. */
+extern void (*Memories_GpuNode)(uint32_t link, size_t words);
+#endif
 #endif

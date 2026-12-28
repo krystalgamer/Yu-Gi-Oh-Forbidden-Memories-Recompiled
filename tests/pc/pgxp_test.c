@@ -1,6 +1,149 @@
 #include "pc/compat/pgxp.h"
 #include "pc/compat/gte.h"
 #include <assert.h>
+#include <string.h>
+
+static uint32_t link_of(const void *p) { return (uint32_t)(uintptr_t)p & 0xffffffu; }
+static uint32_t at_of(const void *p) { return (uint32_t)(uintptr_t)p; }
+
+/* With positions (Pgxp_Positions): only what the game stored in place, or in
+ * what the primitive is a copy of, is drawn where it exactly is. */
+static void positions(void)
+{
+    /* A flat triangle, as the game makes it to the side and copies it. */
+    uint32_t made[] = {0x04000000, 0x20000000, 0x0014000a, 0x0014000a, 0x001e000a}, packet[5], next[5], apart = 0x0014000b;
+    uint32_t mods[] = {0x04000000, 0x20000000, 0x00300030, 0x00400030, 0x001e000a};
+    const float a[] = {10.25f, 20.5f, 100}, b[] = {10.75f, 20.25f, 120}, c[] = {10.5f, 30.5f, 90}, d[] = {11.5f, 20.5f, 80};
+    float x, y, w, xyw[3];
+    Pgxp_Active = Pgxp_Positions = 1;
+    Pgxp_NextFrame();
+    Pgxp_StoredTo(at_of(&made[2]), made[2], a);
+    Pgxp_StoredTo(at_of(&made[3]), made[3], b);
+    Pgxp_StoredTo(at_of(&made[4]), made[4], c);
+    memcpy(packet, made, sizeof(packet));
+    Pgxp_AddPrim(packet);
+    /* Two of its corners have one word: each has its own place all the same. */
+    assert(Pgxp_FindAt(link_of(&packet[2]), packet[2], &x, &y, &w) == 1 && x == a[0] && y == a[1] && w == a[2]);
+    assert(Pgxp_FindAt(link_of(&packet[3]), packet[3], &x, &y, &w) == 1 && x == b[0] && w == b[2]);
+    assert(Pgxp_FindAt(link_of(&packet[4]), packet[4], &x, &y, &w) == 1 && y == c[1]);
+    assert(Pgxp_StoredAt(&made[3], xyw) && xyw[0] == b[0]);
+
+    /* The next has one of its corners written by hand: whole pixels for all three, as its neighbours by the same
+     * code have them, and the depths of the words it stored. */
+    memcpy(next, made, sizeof(next));
+    next[2] = apart;
+    Pgxp_StoredTo(at_of(&apart), apart, d);
+    Pgxp_StoredTo(at_of(&next[3]), made[3], b);
+    Pgxp_StoredTo(at_of(&next[4]), made[4], c);
+    Pgxp_AddPrim(next);
+    assert(Pgxp_FindAt(link_of(&next[4]), next[4], &x, &y, &w) == 1 && x == 10 && y == 30 && w == c[2]);
+
+    /* Copied, and the game says from where. */
+    Pgxp_Copied(&next[2], &apart);
+    Pgxp_AddPrim(next);
+    assert(Pgxp_FindAt(link_of(&next[2]), next[2], &x, &y, &w) == 1 && x == d[0]);
+    assert(Pgxp_FindAt(link_of(&next[4]), next[4], &x, &y, &w) == 1 && y == c[1]);
+
+    /* A corner with no place (off the screen, say) keeps its word, the others their places. */
+    Pgxp_StoredTo(at_of(&next[2]), next[2], NULL);
+    Pgxp_AddPrim(next);
+    assert(Pgxp_FindAt(link_of(&next[2]), next[2], &x, &y, &w) == -1);
+    assert(Pgxp_FindAt(link_of(&next[4]), next[4], &x, &y, &w) == 1 && y == c[1]);
+
+    /* A mod's own, which says no place: its words get the places it gave, as with textures alone. */
+    Pgxp_Stored(mods[4], c);
+    Pgxp_AddPrim(mods);
+    assert(Pgxp_FindAt(link_of(&mods[4]), mods[4], &x, &y, &w) == 1 && x == c[0] && y == c[1] && w == c[2]);
+
+    /* A state is loaded: nothing kept is found, neither where it was put nor by its word. */
+    Pgxp_StoredTo(at_of(&next[2]), next[2], d);
+    Pgxp_Project(0x00550055, 85.5, 85.5, 70);
+    assert(Pgxp_Find(0x00550055, &x, &y, &w));
+    Pgxp_StateLoaded();
+    assert(Pgxp_FindAt(link_of(&mods[4]), mods[4], &x, &y, &w) == 0 && !Pgxp_Find(0x00550055, &x, &y, &w));
+    assert(!Pgxp_StoredAt(&next[2], xyw));
+    Pgxp_Positions = 0;
+}
+
+/* Pgxp_Exactly against the sum in full, and Pgxp_Area. */
+static void exactly(void)
+{
+    static const uint32_t hs[] = {200, 300, 512, 1000, 2047, 2048, 60000};
+    const float a[] = {0, 0}, b[] = {0.25f, 0}, c[] = {0, 0.00390625f};
+    uint32_t seed = 1;
+    int i;
+    for (i = 0; i < 200000; i++) {
+        const uint32_t h = hs[i % 7];
+        int32_t side, ahead;
+        double want, got;
+        seed = seed * 1664525u + 1013904223u;
+        side = (int32_t)(seed >> 8) % 0x80000 * (seed & 1 ? -1 : 1);
+        seed = seed * 1664525u + 1013904223u;
+        ahead = (int32_t)(h * 8 + 16 + (seed >> 8) % 0x100000);
+        got = Pgxp_Exactly(side, ahead, h, 160 << 16) / 256.0;
+        want = 160 + (double)h * side / ahead;
+        assert(got - want < 0.0040 + (h > 2047 ? 0.02 * (want < 0 ? 1 - want : want + 1) : 0));
+        assert(want - got < 0.0040 + (h > 2047 ? 0.02 * (want < 0 ? 1 - want : want + 1) : 0));
+    }
+    assert(Pgxp_Area(a, b, c) > 0 && Pgxp_Area(a, c, b) < 0 && Pgxp_Area(a, b, b) == 0);
+}
+
+/* The polygons nearly edge-on, from a table of three entries to their places in
+ * the list: entry 2 leads to 1, 1 to 0, 0 to the end. */
+static void edges(void)
+{
+    uint32_t tags[3], words[14] = {0x24000000}, first, second;
+    float xyw[4][3] = {{0}};
+    const PgxpEdge *list;
+    unsigned from;
+    Pgxp_Positions = 1;
+    tags[0] = 0xffffff;
+    tags[1] = link_of(&tags[0]);
+    tags[2] = link_of(&tags[1]);
+    assert(!Pgxp_EdgesBegin()); /* none */
+    words[1] = 1, Pgxp_Edge(tags[2], words, 7, xyw, 3); /* entry 2, still empty */
+    first = 0x100, second = 0x200;                      /* two packets come after it */
+    tags[2] = second;
+    words[1] = 2, Pgxp_Edge(tags[2], words, 7, xyw, 3);
+    words[1] = 3, Pgxp_Edge(tags[2], words, 7, xyw, 3); /* sorted after 2: drawn before it */
+    words[1] = 4, Pgxp_Edge(tags[0], words, 7, xyw, 3); /* the end */
+    assert(Pgxp_Edges() == 4 && Pgxp_EdgeAt(3)->packet[0] == 7u << 24 && Pgxp_EdgeAt(3)->packet[2] == 4);
+    assert(Pgxp_EdgesBegin());
+    Pgxp_EdgesNode(link_of(&tags[2]), 0);
+    Pgxp_EdgesNode(second, 0);
+    Pgxp_EdgesNode(first, 8);
+    Pgxp_EdgesNode(link_of(&tags[1]), 16);
+    Pgxp_EdgesNode(link_of(&tags[0]), 16);
+    Pgxp_EdgesNode(0xffffff, 16);
+    assert(Pgxp_EdgesEnd(&list) == 4 && Pgxp_Edges() == 0);
+    assert(list[0].packet[2] == 3 && list[0].before == 0 && list[1].packet[2] == 2 && list[1].before == 0);
+    assert(list[2].packet[2] == 1 && list[2].before == 16 && list[3].packet[2] == 4 && list[3].before == 16);
+
+    /* A model's own table, moved and made one chain that goes into the frame's. */
+    words[1] = 5, Pgxp_Edge(0x100, words, 7, xyw, 3); /* another model's, before it */
+    from = Pgxp_Edges();
+    tags[1] = 0x300, tags[2] = link_of(&tags[1]);
+    words[1] = 6, Pgxp_Edge(tags[2], words, 7, xyw, 3); /* entry 2 is empty: what 1 has */
+    words[1] = 7, Pgxp_Edge(0x300, words, 7, xyw, 3);
+    words[1] = 8, Pgxp_Edge(link_of(&tags[0]), words, 7, xyw, 3); /* after all of 1, and 0 is empty: the last */
+    words[1] = 9, Pgxp_Edge(0xffffff, words, 7, xyw, 3);
+    Pgxp_MoveEdges(from, 0x80000300, 0x20, 0x1000);
+    tags[1] = 0x1300;
+    Pgxp_EdgesFlat(from, tags, 3, 0xffffff);
+    assert(Pgxp_EdgeAt(0)->before == 0x100 && Pgxp_EdgeAt(from)->before == 0x1300 && Pgxp_EdgeAt(from + 1)->before == 0x1300);
+    assert(Pgxp_EdgeAt(from + 2)->before == PGXP_EDGE_LAST && Pgxp_EdgeAt(from + 3)->before == PGXP_EDGE_LAST);
+    Pgxp_EdgesLast(from, 0x80000500);
+    assert(Pgxp_EdgeAt(from + 2)->before == 0x500);
+    Pgxp_DropEdges(from);
+    assert(Pgxp_Edges() == 1);
+    /* What it lay before is not in this list: gone with the frame. */
+    assert(Pgxp_EdgesBegin());
+    Pgxp_EdgesNode(0xffffff, 4);
+    assert(Pgxp_EdgesEnd(&list) == 0 && Pgxp_Edges() == 0);
+    Pgxp_Positions = 0;
+    Pgxp_Edge(0xffffff, words, 7, xyw, 3);
+    assert(Pgxp_Edges() == 0);
+}
 
 int main(void)
 {
@@ -8,6 +151,11 @@ int main(void)
     uint32_t address = ((uint32_t)(uintptr_t)packet & 0x00ffffffu) + 8;
     float a[] = {10.25f, 20.5f, 100.0f}, b[] = {10.75f, 20.5f, 120.0f};
     float x, y, w;
+    exactly();
+    edges();
+    positions();
+    Pgxp_NextFrame();
+    Pgxp_NextFrame();
     Pgxp_Active = 1;
     Pgxp_Project(packet[2], a[0], a[1], a[2]);
     Pgxp_Project(packet[2], b[0], b[1], b[2]);

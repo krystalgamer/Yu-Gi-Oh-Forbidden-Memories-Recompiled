@@ -176,8 +176,9 @@ static const SettingInfo info[SET_COUNT] = {
     [SET_GPU_MODELS] = {"gpu_models", NULL, "MEMORIES_GPU_MODELS", NULL, GPU_MODELS_AT_FIRST, 0, 1},
     /* Video > Original console look: console_look[] below over the player's own values. */
     [SET_ORIGINAL_LOOK] = {"original_look", NULL, "MEMORIES_ORIGINAL_LOOK", NULL, 0, 0, 1},
-    /* 0 Off, 1 Textures (fixes affine texture warping; libgpu.c, pgxp.h). */
-    [SET_PGXP] = {"pgxp", NULL, "MEMORIES_PGXP", NULL, 0, 0, 1},
+    /* 0 Off, 1 Textures (fixes affine texture warping), 2 Textures and
+     * positions (corners off the console's whole pixels; libgpu.c, pgxp.h). */
+    [SET_PGXP] = {"pgxp", NULL, "MEMORIES_PGXP", NULL, 0, 0, 2},
 };
 
 /* A key the fixed list does not know: a mod's, or one this build dropped.
