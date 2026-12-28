@@ -54,7 +54,7 @@ local function new(settings)
         assert(where.table == nil or where.table == "face")
         if g.fails then error("drawing failed") end
         g.drawn[#g.drawn + 1] = {card = g.models[m].card, star = g.models[m].star, where = where}
-        g.models[m].at = g.models[m].at + 1
+        g.models[m].at = g.models[m].at + (g.step or 1)
         if g.models[m].at >= 40 then g.models[m].row, g.models[m].at = 1, 0 end
         return 100, 50, 140, 90, 250.25
     end
@@ -225,6 +225,59 @@ fight({attack = 2, sounds = 0, effects = 0}, 500)
 assert(not g.sounds)
 fight({attack = 3, battle = 1}, 500)
 assert(g.get("gDuel_wSceneStateFlags") == 9) -- the big cards go on
+-- A fight that the battle does not wait for any more: the camera is back, and no number of ours is on or asked for beside the game's own
+-- effects, which work in the same buffer: two at once ended the game.
+local NUMBER = 0x3000000
+local function battle() local ran = 0 g.hooks.DuelScene_UpdateBattle(function() ran = ran + 1 end) return ran end
+local function begin(settings, step)
+    g = new(with(settings))
+    stand(g, 5, 10) stand(g, 20, 30) frames(g, 1) attack(g)
+    g.step = step
+end
+local function goes_on(count) frames(g, count, function() assert(battle() == 1 and g.get("gViewState_Current", 0) == 600) end) end
+-- It lasted longer than the limit, which a blow that lands late does at no speed of the setting: it is let go before the blow.
+begin({attack = 2, effects = 0}, 1 / 80)
+frames(g, 1200, function() assert(battle() == 0) end)
+goes_on(1000)
+assert(table.concat(g.log, "\n"):find("blow lands") and not g.called.DuelEffect_AllocateRequest and g.get("gDuel_wSceneStateFlags") == 9)
+-- As slow by the setting: it is waited for, shows its number, and the battle ends there. So it does when the setting goes up meanwhile.
+for _, later in ipairs{25, 400} do
+    begin({attack = 2, effects = 0, attack_speed = 25}, 1 / 80)
+    local waited = 0
+    while waited < 9000 do
+        frames(g, 1)
+        waited = waited + 1
+        if waited == 100 then g.set.attack_speed = later end
+        if battle() > 0 then break end
+    end
+    assert(waited > 1600 and waited < 9000 and g.called.DuelEffect_AllocateRequest == 1 and g.get("gDuel_wSceneStateFlags") == 5, waited)
+end
+-- The style, or where they attack, changed and changed back before the blow and right after its number, while the battle goes on beside it.
+for _, change in ipairs{{"style", 1, 0}, {"attack", 0, 2}} do
+    for _, after in ipairs{false, true} do
+        begin{attack = 2, effects = 0}
+        frames(g, 40, function() assert(battle() == 0) end)
+        local shown = 0
+        while after and not g.called.DuelEffect_AllocateRequest do frames(g, 1) assert(battle() == 0) end
+        if after then g.put(NUMBER, 0x1C, 0xC0) shown = 1 end
+        g.set[change[1]] = change[2]
+        frames(g, 3, function() assert(battle() == 1) end)
+        assert(g.get(NUMBER, 0x1C) == 0, "a number is still on")
+        g.put(NUMBER, 0x1C, 0xC0) -- the game's own by now
+        g.set[change[1]] = change[3]
+        goes_on(200)
+        assert((g.called.DuelEffect_AllocateRequest or 0) == shown and g.get(NUMBER, 0x1C) == 0xC0, "a number beside the game's effect")
+    end
+end
+-- Turned off with its number on, and turned off later.
+for _, held in ipairs{true, false} do
+    begin{attack = 2, effects = 0}
+    repeat frames(g, 1) assert(battle() == 0) until g.called.DuelEffect_AllocateRequest
+    if not held then g.set.style = 1 battle() end
+    g.put(NUMBER, 0x1C, 0xC0)
+    stop()
+    assert(g.get(NUMBER, 0x1C) == (held and 0 or 0xC0))
+end
 -- Each fights with the attack of the star it was put down with, in attack and in defense, on the field and on the big cards; so
 -- the 3D battle does (guardian_star_selection + 3). The two never have the same, so that one side's flags for the other's show.
 for _, ways in ipairs{{attack = 2}, {attack = 1, battle = 1}} do
@@ -342,7 +395,8 @@ stand(g, 5, 10) stand(g, 20, 30) frames(g, 1) attack(g) frames(g, 40)
 stop()
 assert(g.get("gViewState_Current", 0) == 600)
 -- A load into the fight: the fighters go, the monsters stay as they are, and the camera is the duel's own again.
-frames(g, 60)
+g = new(with{attack = 2})
+stand(g, 5, 10) stand(g, 20, 30) frames(g, 1) attack(g) frames(g, 100)
 assert(g.get("gViewState_Current", 0) < 600)
 local size, rest = yfm.state.monsters[1].scale, g.models[1].at
 reset()
