@@ -400,9 +400,15 @@ static void image_fits(lua_State *L)
         luaL_error(L, "%d by %d are %d bytes, and the buffer has %d there", area[2], area[3], area[2] * area[3] * 2, left);
 }
 
+/* As a read gives the same pointer, so that the two can be compared: where the memory is translated a name of the game's may
+ * be found at its word, and what a read gives is the machine's. */
 static int game_address(lua_State *L)
 {
-    lua_pushinteger(L, (lua_Integer)(uintptr_t)named(L, 1));
+    uintptr_t at = (uintptr_t)named(L, 1);
+#ifdef MEMORIES_TRANSLATED
+    if (at <= UINT32_MAX) at = from_word((uint32_t)at, types_of(lua_tostring(L, 1)) ? FUNCTION : POINTER);
+#endif
+    lua_pushinteger(L, (lua_Integer)at);
     return 1;
 }
 
