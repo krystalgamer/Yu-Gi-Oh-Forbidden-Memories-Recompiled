@@ -1185,7 +1185,7 @@ def mods_follow_the_replay(work: Path, fixtures: Path) -> Path:
     lines = recording_lines(file)
     recorded = facts(lines, *MOD_FACTS)
     assert re.search(r"(^| )example-cards=[0-9a-f]{8}/data/1\.0( |$)", recorded["mod-set"]), recorded
-    assert re.search(r"(^| )yamyi-mods=[0-9a-f]{8}/code/1\.0/[A-Za-z0-9_-]+:[0-9a-f]{8}( |$)", recorded["mod-set"]), recorded
+    assert re.search(r"(^| )yamyi-mods=[0-9a-f]{8}/code/2\.0( |$)", recorded["mod-set"]), recorded
     assert "mod.yamyi-mods.drop_rows=7" in recorded["mod-settings"].split(), recorded["mod-settings"]
     assert sorted(recorded["mods"].split()) == ["example-cards", "yamyi-mods"], recorded
     assert re.fullmatch(r"[0-9a-f]{8}", recorded["mod-signature"]), recorded

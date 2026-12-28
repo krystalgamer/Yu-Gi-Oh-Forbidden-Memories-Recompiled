@@ -1050,13 +1050,14 @@ static void script_host(void)
     well(mod);
     Mods_SetMenu(menus_are_up, bar_is_high);
     menus_up = 0;
-    in_event("assert(yfm.menu_open() == false)");
+    in_event("local up, down = yfm.menu_open() assert(up == false and down == false)");
     for (int i = 0; i < 8; i++) { /* the player is in the first of several */
         menus_up = (0xFFu << i) & 0xFF;
         snprintf(text, sizeof(text), "assert(yfm.menu_open() == '%s')", words[i]);
         in_event(text);
         menus_up = 1u << i;
         in_event(text);
+        in_event(i == 6 ? "assert(not select(2, yfm.menu_open()))" : "assert(select(2, yfm.menu_open()))"); /* the bar alone, over a phone's picture */
     }
     script("assert(yfm.draw.menu_height() == 0) function overlay() assert(yfm.draw.menu_height() == 33) end");
     one_overlay();

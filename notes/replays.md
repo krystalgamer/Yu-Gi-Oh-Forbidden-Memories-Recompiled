@@ -1017,7 +1017,7 @@ frames after a jump differ, which the out-of-step check tells. 3D Monsters keeps
 summons in the buffer and reads the models again inside `LOAD/AFTER`, while the game's clock is held. What it does not keep: a
 fight on the field or the attack cards, which the load drops and which begins again, on the field from the duel's own camera (that
 is kept; `pc_mod_jumps` covers stretches without a fight, and the camera). Yamyi Mods keeps the names it has coloured, the colours it put in video memory for
-them, and "RETURN TO TITLE?" with its answer so far (`pc_yamyi_load`). Hand Camera holds nothing of its own. The check tells,
+them, and "RETURN TO TITLE?" with its answer so far (`pc_yamyi_mods`). Hand Camera holds nothing of its own. AI Hard Mode thinks in a `yfm.work`, and no checkpoint is made while one is under way. The check tells,
 and the notice says a jump did it (below, "Verification"). A
 forward jump into ground not yet played never loads, so it is exact with any mod. Both backends do this: the translated arm64
 one (Android, macOS) did not reset the mods nor send them `LOAD/AFTER` (or `SAVE/BEFORE` as it saved) before issue #567's fix.
@@ -1051,12 +1051,10 @@ screen reads the future.
   file (`..., N could not be (<path> could not be removed (<why>)): the jump goes on, and the play may part where the game reads
   one`), and the control channel's answer ends ` files_not_put_back N`. If the game reads that file the play parts, and the notice
   says it came after a jump.
-- **Which shipped mods write mod-data during a play:** only yamyi-mods (its card-name colours write a default
-  `card_name_color.ini` when they load their config and find none; `write_default_ini`). In the battle file's play (§3 case 9)
-  it writes nothing while the play runs straight (nothing asks for its config), but after a jump's load its `reset`
-  (`on_state_loaded`) establishes the config, the first time in that process, and writes the ini,
-  a file the linear play never had; the next jump back removes it (case 9 on yamyi: `0 written, 1 removed`), and the play matches
-  either way. That is the mod-data half's only game test; `pc_replay_seek_unit` is its full one (a changed, a new, a deleted and
+- **Which shipped mods write mod-data during a play:** only yamyi-mods: a default `card_name_color.ini`, when it reads its file and
+  finds none (the colours are on, or a card is under the Library's cursor). In the battle file's play (§3 case 9) nothing asks for
+  the file. (The C mod, before version 2.0, also read it in its `reset`, so a jump's load wrote a file the linear play never had
+  and the next jump back removed it: `0 written, 1 removed`. That was the mod-data half's only game test.) `pc_replay_seek_unit` is its full one (a changed, a new, a deleted and
   an unchanged file, one with a name that is not ASCII, a file a folder stands in the way of, and on Windows a file held open).
 - **Costs** (the i686 Windows game's unit test, a cold disk cache aside): the progress folder of a play (a 128 KiB card, the slots
   and a mod's ini, five files) is listed and hashed in about 3.5 ms (3.2 ms unchanged); with 4 MiB of mod data, nine files, 8.4 ms

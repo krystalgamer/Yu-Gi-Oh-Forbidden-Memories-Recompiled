@@ -3524,23 +3524,28 @@ the reason beside any that failed to load.
 | `mods/drop-missing-cards` | off by default: gives the 82 cards no duelist drops a duelist to win them from, as the old static recomp's option did; a data-only `drops` table |
 | `mods/reward-pool-selector` | off by default: a won duel's cards come from the opponent's pool the player picks, whatever the rank ([card drops](card-drops.md#mods)) |
 
-The first two were part of the executable until they became mods; they are the worked
-examples of a mod that reaches deep into the game. Hand Camera is one in C. 3D Monsters is
-a [script](#script-mods-experimental), `mods/3d-monsters/main.lua`, the same file on every system, and
-the big example of one: read `sdk/examples/mods/lua-companion` first. It was C (3,000 lines) up to
-version 1.0.
+Each is a [script](#script-mods-experimental), one `main.lua` that is the same on every system, but for
+`drop-missing-cards`, which is data. All five were C before their version 2.0. They are the worked examples of a script that
+reaches deep into the game: Hand Camera is 25 lines, 3D Monsters the big one (read `sdk/examples/mods/lua-companion` first).
+A mod in C goes on working as before; `sdk/examples/mods/quiet-sounds` is the example of one that calls the game's functions,
+takes the place of one and reads a variable, and `gameplay-rules` of one that goes by the game's events.
 
-**Over an older install.** The id is still `3d-monsters` and the settings are the same, so what
-a player chose goes on (`mod.3d-monsters...`, and the older `3d_monsters`). A `3d-monsters.o`
-left beside the new `mod.json` is not read: the manifest names no `library`. A copy of the C mod
-in the player's own mods folder wins over the shipped script, as any mod there does, and runs if
-it has the object of that game (without one the monsters are off, with the reason in Game > Mods):
-delete that copy to get the script. A save state made with the C mod on is refused with the
-message for other mods, and the game goes on; one made with 3D Monsters off loads while it is off.
-A replay made with the C mod says that the mod differs. One from boot plays, and may go out of step
-(which it tells, and plays on) from where a monster with its second star or in defense strikes, or one
-changes its position: the C mod had another model for a monster in defense, and loaded it then. One with
-a start state does not begin.
+**Over an older install.** The ids and the settings are the same, so what a player chose goes on
+(`mod.<id>...`, and the older `3d_monsters` and `hand_camera`), and so do the files a player edits
+(`mod-data/yamyi-mods/card_name_color.ini`). An object (`3d-monsters.o`) left beside the new `mod.json` is not
+read: the manifest names no `library`. A copy of a C mod in the player's own mods folder wins over the shipped
+script, as any mod there does, and runs if it has the object of that game (without one the mod is off, with the
+reason in Game > Mods): delete that copy to get the script.
+
+- **Save states.** A state is of one set of mods. One made with any of the five C mods on is refused with the
+  message for other mods, and the game goes on, whether the script is on or off; one made with all of them off loads while
+  they are off. 3D Monsters and Hand Camera come turned on, so a state of a player who changed nothing is refused once; the
+  other three matter only to who turned them on. In-game saves have nothing to do with it.
+- **Replays.** One with a start state (from here) does not begin, for the same reason. One from boot says that the mod
+  differs, and plays. Made with Hand Camera, Yamyi Mods or Reward Pool Selector it is as recorded. With 3D Monsters it may go out
+  of step (which it tells, and plays on) from where a monster with its second star or in defense strikes, or one changes its
+  position: the C mod had another model for a monster in defense, and loaded it then. With AI Hard Mode it goes out of step at
+  the opponent's first decision, which takes a frame or more longer. With the C mod in the player's own folder all of them play.
 
 3D Monsters' knobs
 are its declared settings `style`, `scale`, `pixels`, `lift`, `pitch`, `depth`,
@@ -3628,7 +3633,7 @@ Scores and odds respect other mods' drop-table edits and added cards.
 When sorting by score, each duelist's best scoring rank is shown; other sorts
 use its highest drop weight. A weight of `w/2048` is the chance per win at that rank.
 
-The first Library display creates `mod-data/yamyi-mods/card_name_color.ini`
+The first display of a card in the Library, or the start of a game with the colors on, creates `mod-data/yamyi-mods/card_name_color.ini`
 in the player's directory. Its rarity tiers and duelist/rank multipliers give
 the panel's score; restart after editing it. Lower scores mean rarer cards; an
 explicit zero multiplier is respected. By default, card-name colors come from
@@ -3810,7 +3815,7 @@ reaches the host only through `yfm`:
 | `yfm.model` | 3D models, on the field or the screen, below |
 | `yfm.duelists.count()`, `.get(id)`, `.find(name)`, `.drops(id, pool)`, `.deck(id)` | the duelists of this run, a mod's among them, below |
 | `yfm.limit(name)` | a number the game counts with this run, after every mod's `limits`, by the names `host->limit` takes: `yfm.limit("attack")` is 9999 without a mod. Another name is an error |
-| `yfm.menu_open()` | which menu of the port's is up: `"bar"` (the menu bar's), `"window"` (the Mods, Controls or editor window), `"notice"`, `"save"` (the save slots) or `"decks"` (the deck slots); of several, the one the player is in; `false` for none. For what a script shows, not for the rules: a replay has other menus open |
+| `yfm.menu_open()` | which menu of the port's is up: `"bar"` (the menu bar's), `"window"` (the Mods, Controls or editor window), `"notice"`, `"save"` (the save slots) or `"decks"` (the deck slots); of several, the one the player is in; `false` for none. A second result is `false` where that is the menu bar with none of its menus down, which a phone shows over the picture, and `true` else: `local menu, down = yfm.menu_open()`. For what a script shows, not for the rules: a replay has other menus open |
 | `yfm.hud.hide(...)` | parts of the port's HUD not shown from now on: `"fusion_helper"`, `"rank"`, `"free_duel_progress"`. `hide()` shows them all again, and so does the script's end |
 | `yfm.share(name, value)`, `yfm.shared("mod-id:name")` | values between scripts, below |
 | `yfm.files.read(name)` | the whole of a file in the mod's folder, as text; `nil` without one. Nothing can be written there: `yfm.save` is for that |

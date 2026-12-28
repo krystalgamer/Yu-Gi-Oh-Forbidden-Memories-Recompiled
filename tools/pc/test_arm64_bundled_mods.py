@@ -42,7 +42,7 @@ def camera(args):
             results[str(enabled)] = {"start": start, "turned": turned, "farther": farther}
         log = (folder / "game.log").read_text()
         if enabled:
-            assert "hand-camera: loaded" in log, "packaged camera mod did not load"
+            assert "hand-camera runs main.lua" in log and "script error" not in log, "packaged camera mod did not run"
     return results
 
 
@@ -84,7 +84,7 @@ def back_prompt(args):
                 assert game.resident("main_menu") and game.u8("gMain_bMenuID") == selection
                 assert game.shot(f"closed-{answer}.png").read_bytes() == base
     log = (folder / "game.log").read_text()
-    assert "yamyi-mods: loaded" in log, "packaged Yamyi mod did not load"
+    assert "yamyi-mods runs main.lua" in log and "script error" not in log, "packaged Yamyi mod did not run"
     assert "menu-back-confirm: closed (circle)" in log
     assert log.count("menu-back-confirm: closed (cross)") == 2
 
