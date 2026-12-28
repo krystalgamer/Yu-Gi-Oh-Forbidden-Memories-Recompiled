@@ -818,6 +818,7 @@ static const char *models_try(int depths, int *how)
         with.lights = kept;
         with.lights_stamp = 1;
         model_kept(&g, &with);
+        model_stats.kept = 0; /* none of a model's */
         texels[POSE_VIEW + 3][1] |= 32u;
         try_pose(texels, p->bank);
         if (!model_compare(&g, &with, 0, 0, 0, points, kept, wrong)) why = "no room to try it";

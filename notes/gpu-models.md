@@ -3,7 +3,8 @@
 Video > 3D models on the GPU (`gpu_models`, `MEMORIES_GPU_MODELS`): on by
 default, off on macOS until it has been tried there. With it, the models the
 model service draws for mods (`notes/model-service.md`: 3D Monsters', a
-script's) are drawn by the GPU at Internal 2x and up. Off, they are what the
+script's), and the monster in the Library's model view ("The game's own",
+below), are drawn by the GPU at Internal 2x and up. Off, they are what the
 console would draw: polygons, made and rastered on the CPU. The picture is the
 same; the setting is for whoever wants the original way, or has a driver that
 gets it wrong. Nothing of a mod changes.
@@ -55,6 +56,42 @@ polygons) and `src/pc/render/gl_models.inc` (OpenGL).
   rasters the drivers' polygons, word for word. A bank is compared with its
   copies only when the service has written it (`SoftGpu_BankWritten`).
 
+## The game's own
+
+The monster of the game's slot 0 or 1 is taken and posed by the same drivers, in
+`BattleModels_BeginSort` and `EndSort` (`src/pc/cards/battle_models.c`), as
+`GPU_MODEL_SLOT(slot)`. **For now only in the Library's model view**: it alone
+sets the third frame callback, and nothing else is sorted into the monster's
+table there. A 3D battle's are polygons as ever; there both monsters, their
+shadows and the attacks share a table, and an attack writes over the records.
+What is different from a mod's model:
+
+- **Textures from VRAM.** Its bank is 0, and nothing stamps its packets, so the
+  words beside a polygon's third texel stay the record's. The mesh keeps what it
+  reads: each page, palette and window with the texels spanned
+  (`GpuModelReads`, 64 at the most). The software GPU holds the marker by
+  those as it holds a polygon by its own (`model_rects`): a load over them goes
+  into the undo log or has it rastered first. The OpenGL picture draws it from its
+  copy of VRAM, by a plain program of its own where one will do.
+- **The game's table.** 4096 entries, and markers go in as the list is about to
+  be drawn (`GpuModel_LinkLater`, `LinkNow` in `DrawOTag`, or before a state is
+  written), among what was sorted since. A polygon past the table's end, in
+  entry 0, or in an entry that has something already has the drivers do the
+  model (`undone`).
+- **Looked at each time.** Nobody says when its records are written, so they are
+  read again before each drawing (`GPU_MODEL_WAS_WRITTEN`).
+- **Lights kept from before** (mode 0, how a battle draws its monsters): the pose
+  copies the slot's kept lights, and the vertex shader takes them instead of its
+  own sum. They go to the GPU again only when they change. The Library lights
+  its monster each frame (mode 4), so a player does not meet this yet.
+
+Polygons, besides the cases below: a model with a texture pack's image on a
+texel it reads (looked at again as the marker is drawn, `GpuModel_Painted`), with
+16-bit textures, with more than 64 of those pages and palettes, a tint that
+subtracts, a mod's model in either slot, or parts hidden by a mask. A C mod that
+walks the Library's table 2 between the drawing and `DrawOTag` finds nothing of
+the monster there, and one that walks the list a marker.
+
 ## Still polygons
 
 Decided before the drivers run, so a frame has one way or the other whole:
@@ -98,7 +135,9 @@ On a Galaxy A22 (Mali-G52), ten monsters on the field at 4x: game and present
 Tests: `tests/pc/gpu_model_test.c` (records of every kind through the real
 drivers, against the packets, the list and VRAM), `tests/pc/model_service_test.c`
 (the service sees no difference), `tools/pc/test_gpu_models.py` (the game with a
-disc, on and off, and with the picture's program alone; `--set pgxp=1` with depths).
+disc, on and off, and with the picture's program alone; `--set pgxp=1` with depths;
+scenes `library` and `library-kept` for the game's own). In a 3D battle
+`MEMORIES_GPU_MODELS_CHECK=packets` compares both monsters too, with no marker made.
 
 That a marker in the ordering table is what the replay draws in its place comes
 from pull request #636 (Syzzle07).

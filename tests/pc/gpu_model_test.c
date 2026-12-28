@@ -1010,6 +1010,29 @@ static void check_vram_models(void)
     EXPECT(!posed);
     extra_count = 0;
 
+    /* Farther than the game's table reaches (this one's is longer): the drivers', whatever they write there. A mod's
+     * model, whose table has all the depths, is posed as far away. */
+    for (way = 0; way < 2; way++) {
+        take_model(model);
+        for (i = 0; i < UNITS; i++) units[i].matrix[7] = (u32)between(5200, 9000);
+        clear_table();
+        gGraphics_pPacketWorkCursor = (u32)(uintptr_t)PACKETS;
+        bank_now = way ? BANK : 0;
+        if (way) {
+            GpuModel_Forget(3);
+            begin(3, BANK, 0, 0, 0);
+            draw_model();
+            GpuModel_End();
+            clear_table();
+            gGraphics_pPacketWorkCursor = (u32)(uintptr_t)PACKETS;
+        }
+        EXPECT(begin(way ? 3 : model, bank_now, 0, 0, 0) == 2);
+        draw_model();
+        x = GpuModel_End();
+        EXPECT(way ? x > 0 : x == -1);
+    }
+    bank_now = 0;
+
     /* A list that is never drawn, or whose state was put back: its markers go into no other. */
     take_model(model);
     for (i = 0; i < 2; i++) {
