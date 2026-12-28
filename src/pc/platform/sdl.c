@@ -2070,8 +2070,8 @@ static void gl_quad(GLuint texture, float x, float y, float w, float h)
 static int es_copy_shown(void)
 {
     int w = gl_pass_rect[2], h = gl_pass_rect[3], ok;
-    GLuint from = gl_pass_texture ? gl_pass_texture : (GLuint)GlPicture_Texture(NULL, NULL), to;
-    if (!es_picture || !from || w <= 0 || h <= 0) return 0;
+    GLuint from = gl_pass_texture, to; /* 0: the picture, whose texture is not asked for: that would resolve all of it (gl_picture.h) */
+    if (!es_picture || w <= 0 || h <= 0) return 0;
     if (es_shown && (es_shown_w != w || es_shown_h != h)) {
         SDL_DestroyTexture(es_shown);
         es_shown = NULL;

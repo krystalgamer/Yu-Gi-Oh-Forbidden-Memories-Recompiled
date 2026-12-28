@@ -4591,8 +4591,8 @@ int GlPicture_CopyInto(unsigned from, int x, int y, int w, int h, unsigned to)
 {
     GLuint read = 0;
     int from_w = 0, from_h = 0, t, ok;
-    if (!on || scale < 2 || !from || !to || w <= 0 || h <= 0) return 0;
-    if (from == picture_texture) {
+    if (!on || scale < 2 || !to || w <= 0 || h <= 0) return 0;
+    if (!from || from == picture_texture) {
         read = picture_fbo;
         from_w = SOFT_GPU_WIDTH * scale;
         from_h = SOFT_GPU_HEIGHT * scale;
