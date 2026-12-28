@@ -19,6 +19,11 @@ lie among the attacker's own polygons, which part it in several markers. With
 Precise geometry attack 14 is not the same with the models off and on, whichever
 program draws it: the polygons' depths are guessed by value there. KNOWN is how
 much of it is let pass; more is an error.
+Last, 3D battles of the game's own, whose attacks and deaths subtract over most of
+the screen (BATTLES): the plain programs against the picture's own, no models of the
+GPU's. With --gles framebuffer fetch is tried by GL_EXT_shader_framebuffer_fetch
+(MEMORIES_GL_FETCH=ext), which Mesa has; without it subtractive ones go in two passes.
+And a duel with HD text, by both again.
 
 --sweep goes through every model of the disc, ten at a time, without a window's
 picture: the polygons of each against the game's own drivers', word for word.
@@ -37,6 +42,7 @@ import shutil
 import subprocess
 import sys
 
+from model_oracle import OUTCOMES, PROPERTIES
 from yfm_control import Game
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -46,6 +52,9 @@ DECK = [1, 35, 58, 4, 9, 16, 21, 38, 70, 82] * 4
 LEVELS, PIXELS = 2, 10
 KNOWN = {"attack-14": (0.4, 600)}  # with depths: the part of the frames, and the pixels of a million in one
 TURNED = 1350  # the ten monsters stand from frame 1110 or so
+BATTLES = (37, 272)  # the attackers: subtractive in two passes with fetch too, and in fetch's runs
+BATTLE_FRAMES = 500, 2900  # the summons, the attack and the loser's death
+BATTLE_PIXELS = 40  # of a million, for PIXELS: their effects lie over each other seven times and more, and each can round
 FIGHTS = {"battle": 1, "attack": 2, "effects": 1, "summon": 1, "board": 1}
 
 
@@ -200,6 +209,62 @@ def compare(arguments, settings, env, name, first, frames, turns, looks=False, p
     return not problems
 
 
+def battle(arguments, settings, env, card):
+    """The battle of a card that wins against card 1, by the plain programs and by the picture's own; or, card 0, a duel with
+    HD text, whose letters the picture's program draws right after subtractive primitives: it has to be back in use there."""
+    name = f"battle-{card}" if card else "hd-text"
+    out = OUT / name
+    shutil.rmtree(out, ignore_errors=True)
+    settings = {"menu_scale": 1, "touch_controls": 0, "internal_scale": arguments.scale, "mod.3d-monsters": 0, **settings}
+    env = {"SDL_VIDEODRIVER": "offscreen", "SDL_AUDIODRIVER": "dummy", "MEMORIES_TRACE": "frames", "MEMORIES_DUMP_PICTURE": "1",
+           "MEMORIES_GL_FETCH": "ext" if arguments.gles else "0", **env}
+
+    def fight(way):
+        seen, plain = [], {**env, "MEMORIES_GL_PLAIN": str(int(way == "on"))}
+        if not card:
+            seen, _, log = play(arguments.executable, out / way, arguments.scale, {**settings, "hd_text": 1}, plain, 0, 0,
+                                arguments.turns, arguments.every, False)
+            return seen, log
+        with Game(arguments.executable, out=out / way, settings=settings, env=plain,
+                  headless=False, timeout=300) as game:
+            game.goto("debug")
+            game.step(30)
+            first, second = OUTCOMES["attacker"]
+            game.poke("gMain_aAnimatedBattleModels", PROPERTIES.pack(card, first, 0, 0, 0) + PROPERTIES.pack(1, second, 0, 0, 0))
+            game.poke("gMain_bReturnMode", bytes([0]))
+            game.poke("gMain_bActiveModeState", bytes([1]))
+            game.step(BATTLE_FRAMES[0])
+            for _ in range(BATTLE_FRAMES[0], BATTLE_FRAMES[1], arguments.every):
+                game.step(arguments.every)
+                game.shot(f"{len(seen):04d}.png")
+                seen.append(game.hash())
+        return seen, (out / way / "game.log").read_text(errors="replace")
+
+    with ThreadPoolExecutor(2) as pool:
+        on, full = pool.map(fight, ("on", "full"))
+    problems = []
+    if on[0] != full[0]:
+        problems.append("VRAM differs: the two battles are not the same one")
+    looked = [apart(out / "full" / f"{i:04d}.png", out / "on" / f"{i:04d}.png") for i in range(min(len(full[0]), len(on[0])))]
+    several, far = sum(one[0] for one in looked), max((one[1] for one in looked), default=0)
+    if far > LEVELS or any(one[0] * 1000000 > BATTLE_PIXELS * one[2] for one in looked):
+        problems.append(f"the plain programs' picture is not the picture's own program's: {several} pixels, by {far} levels at most, "
+                        f"frames {[i for i, one in enumerate(looked) if one[0]][:5]} first")
+    counts = r"with depths, ([\d.]+) subtractive, ([\d.]+) in framebuffer"
+    drawn = [sum(map(float, found)) for found in zip(*re.findall(counts, on[1]))] or [0, 0]
+    if any(float(one) for found in re.findall(counts, full[1]) for one in found):
+        problems.append("MEMORIES_GL_PLAIN=0 drew with the plain programs")
+    if not int(settings.get("msaa", 0)) and not int(settings.get("xbr", 0)):
+        if not drawn[0]:
+            problems.append("the plain programs drew nothing subtractive")
+        if card and arguments.gles and not drawn[1]:
+            problems.append("the plain programs drew nothing of framebuffer fetch's" +
+                            (": the driver has no GL_EXT_shader_framebuffer_fetch" if "framebuffer fetch on" not in on[1] else ""))
+    print(f"{name}: {len(on[0])} frames, {drawn[0]:.0f} subtractive triangles and {drawn[1]:.0f} of framebuffer fetch's (the sum of the log's averages), "
+          f"{several} pixels apart from the full program's (by {far} at most, {max((one[0] for one in looked), default=0)} in a frame): {'; '.join(problems) or 'ok'}", flush=True)
+    return not problems
+
+
 def sweep(arguments, first, last):
     """Every model as its polygons are sorted at 1x, ten at a time."""
     def ten(start):
@@ -254,6 +319,8 @@ def main():
     for first, many, frames in ((37, 1, 400), (14, 4, 1000)):
         attacks = {**settings, "mod.model-looks.attack": first, "mod.model-looks.attacks": many}
         ok = compare(arguments, attacks, env, f"attack-{first}", 0, frames, 0, looks=True, parted=True) and ok
+    for card in BATTLES + ((0,) if arguments.turns else ()):
+        ok = battle(arguments, settings, env, card) and ok
     return 0 if ok else 1
 
 
