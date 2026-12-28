@@ -64,7 +64,7 @@ The monster of the game's slot 0 or 1 is taken and posed by the same drivers, in
 `GPU_MODEL_SLOT(slot)`. **For now only in the Library's model view**: it alone
 sets the third frame callback, and nothing else is sorted into the monster's
 table there. A 3D battle's are polygons as ever; there both monsters, their
-shadows and the attacks share a table, and an attack writes over the records.
+shadows and the attacks share a table, and an attack may write over the records.
 What is different from a mod's model:
 
 - **Textures from VRAM.** Its bank is 0, and nothing stamps its packets, so the
