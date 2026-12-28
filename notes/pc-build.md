@@ -4838,6 +4838,9 @@ million pixels differ from the picture's program's, by 1 or 2 levels.
 
 `tools/pc/test_gpu_models.py` plays its scenes with `MEMORIES_GL_PLAIN=0` too
 and allows the plain programs that much; `--set pgxp=1` tries those with depths.
+With that setting its `attack-14` fails, and did before there were such
+programs: in 39 of 125 frames up to 150 pixels of the model come out otherwise
+drawn by the GPU than as polygons (not looked into).
 
 ### Fast HD pack drawing
 
