@@ -791,7 +791,8 @@ static const char *models_try(int depths, int *how)
     /* The plain program draws nearly every model: it is tried too, and
      * without it the one above draws them all. */
     if (!why && model_plain[depths].name) {
-        if (depths) { /* as it draws: with them */
+        if (depths) { /* as it draws: with them. The bank is of one color, so what
+                       * shows is lost light or no pixel, not a wrong division. */
             texels[POSE_VIEW + 3][1] |= 8u;
             gl_ActiveTexture(GL_TEXTURE0 + POSE_UNIT);
             glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, POSE_WIDTH, 1, GL_RGBA_INTEGER, GL_UNSIGNED_INT, texels);

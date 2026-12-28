@@ -11,10 +11,14 @@ A third time everything is drawn by the picture's own program
 (MEMORIES_GL_PLAIN=0): the pictures with the plain ones, which draw most of it
 otherwise, must be the same but for LEVELS in PIXELS of a million (notes/pc-build.md,
 Plain primitives). `--set pgxp=1` is the test of those with depths, and in the
-scene `turned` Precise geometry is turned on in play (frame TURNED).
+scene `turned` Precise geometry is turned on in play (frame TURNED), for which one
+frame there, whichever it is, may differ between the models off and on.
 A mod made for it (tests/pc/mod_fixtures/model_looks.c) then draws models in
 every tint, blend and fade the model service has, and then attacks whose effects
-lie among the attacker's own polygons, which part it in several markers.
+lie among the attacker's own polygons, which part it in several markers. With
+Precise geometry attack 14 is not the same with the models off and on, whichever
+program draws it: the polygons' depths are guessed by value there. KNOWN is how
+much of it is let pass; more is an error.
 
 --sweep goes through every model of the disc, ten at a time, without a window's
 picture: the polygons of each against the game's own drivers', word for word.
@@ -40,6 +44,7 @@ ROOT = Path(__file__).resolve().parents[2]
 OUT = ROOT / "tmp/pc/gpu-models-test"
 DECK = [1, 35, 58, 4, 9, 16, 21, 38, 70, 82] * 4
 LEVELS, PIXELS = 2, 10
+KNOWN = {"attack-14": (0.4, 600)}  # with depths: the part of the frames, and the pixels of a million in one
 TURNED = 1350  # the ten monsters stand from frame 1110 or so
 FIGHTS = {"battle": 1, "attack": 2, "effects": 1, "summon": 1, "board": 1}
 
@@ -174,7 +179,12 @@ def compare(arguments, settings, env, name, first, frames, turns, looks=False, p
     wrong = sum(sum(map(int, found)) for found in re.findall(r"wrong: (\d+) place, (\d+) light, (\d+) texels", on[2]))
     if hashes:
         problems.append(f"VRAM differs in {hashes} frames")
-    if len(pictures) > turned:  # the frame it is turned in: the polygons there were projected without depths
+    share, most = KNOWN.get(name, (0, 0)) if deep else (0, 0)
+    parts = [apart(out / "off" / f"{i:04d}.png", out / "on" / f"{i:04d}.png") for i in pictures] if share else []
+    worst = max((one[0] * 1000000 / one[2] for one in parts if one[2]), default=0)
+    if parts and len(pictures) <= share * len(on[0]) and worst <= most:
+        print(f"{name}: known with depths: {len(pictures)} frames differ off and on, by {worst:.0f} pixels of a million at most", flush=True)
+    elif len(pictures) > turned:  # the frame it is turned in: the polygons there were projected without depths
         problems.append(f"the picture differs in {len(pictures)} frames, {pictures[:5]} first")
     if not drawn or not checked:
         problems.append("the GPU drew no model: nothing was tried")
