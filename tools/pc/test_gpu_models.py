@@ -24,7 +24,7 @@ The game's own monsters, whose textures are VRAM's, are looked at in the Library
 first LIBRARY cards, each turning for a while. There the plain programs' roundings pass PIXELS in a few frames with the
 models off as well, as polygons (29 pixels in 247 frames, the same ones), so that scene has a fourth run, off and by the
 picture's own program: with each program the pictures off and on must be the same byte for byte, and the roundings are
-only told.
+only told. Scene `library-kept` is the same with the light kept, as a 3D battle's monsters have it.
 
 --sweep goes through every model of the disc, ten at a time, without a window's
 picture: the polygons of each against the game's own drivers', word for word.
@@ -53,6 +53,7 @@ LEVELS, PIXELS = 2, 10
 KNOWN = {"attack-14": (0.4, 600)}  # with depths: the part of the frames, and the pixels of a million in one
 TURNED = 1350  # the ten monsters stand from frame 1110 or so
 LIBRARY = 5
+LIGHTS = 0xE11  # ModelSlot.draw_mode_request: 1 lights the model once and keeps that, as a battle does; 4 lights it always
 FIGHTS = {"battle": 1, "attack": 2, "effects": 1, "summon": 1, "board": 1}
 
 
@@ -97,18 +98,25 @@ def looks_mod(out, executable):
                    stdout=subprocess.DEVNULL)
 
 
-def library(game, cards):
-    """Each of the first `cards` cards from the grid to its model view, and back."""
+def library(game, cards, kept):
+    """Each of the first `cards` cards from the grid to its model view, and back. `kept`: its light is kept for a while there."""
     for card in range(cards):
         game.press("cross", after=100)  # the card, and its model is loaded
-        game.press("cross", after=130)
+        game.press("cross", after=50)
+        if kept:
+            game.poke("gModel_aSlots", bytes([1]), LIGHTS)
+        game.step(50)
+        if kept:
+            assert game.u8("gModel_aSlots", LIGHTS) == 0
+            game.poke("gModel_aSlots", bytes([4 if card % 2 else 1]), LIGHTS)  # lit as ever again, or anew
+        game.step(30)
         game.press("circle", after=60)
         game.press("circle", after=60)
         if card + 1 < cards:
             game.press("right", after=20)
 
 
-def play(executable, out, scale, settings, env, first, frames, turns, every, looks, cards):
+def play(executable, out, scale, settings, env, first, frames, turns, every, looks, cards, kept):
     """The hashes of the frames looked at and the log; the pictures go to `out`."""
     seen, notes = [], []
     if looks:
@@ -147,7 +155,7 @@ def play(executable, out, scale, settings, env, first, frames, turns, every, loo
         game.step = step
         step(frames)
         if cards:
-            library(game, cards)
+            library(game, cards, kept)
         for turn in range(turns):
             game.play_card(0, face_up=True)
             game.wait_turn(("field",))
@@ -167,7 +175,7 @@ def play(executable, out, scale, settings, env, first, frames, turns, every, loo
 
 
 def compare(arguments, settings, env, name, first, frames, turns, looks=False, parted=False, turned=False,
-            cards=0):
+            cards=0, kept=False):
     if arguments.only and name not in arguments.only:
         return True
     if turned:
@@ -181,7 +189,7 @@ def compare(arguments, settings, env, name, first, frames, turns, looks=False, p
     shutil.rmtree(out, ignore_errors=True)
     with ThreadPoolExecutor(2) as pool:
         off, on, full, *polygons = pool.map(lambda way: play(arguments.executable, out / way, arguments.scale, settings, {**env, **ways[way]},
-                                                  first, frames, turns, arguments.every, looks, cards), ways)
+                                                  first, frames, turns, arguments.every, looks, cards, kept), ways)
     problems = []
     if off[1] != on[1] or len(off[0]) != len(on[0]):
         problems.append(f"the two went apart: {len(off[0])} and {len(on[0])} frames, {off[1]} {on[1]}")
@@ -227,6 +235,8 @@ def compare(arguments, settings, env, name, first, frames, turns, looks=False, p
     if (totals(on[2], r"(\d+) from VRAM") > 0) != (cards > 0):
         problems.append("the game's own monsters were not drawn by the GPU" if cards else "a mod's model was drawn from VRAM")
     more = totals(on[2], r"poses [^;]*?, (\d+) markers") - totals(on[2], r"(\d+) poses \(")
+    if (totals(on[2], r"(\d+) sets of kept lights") > 0) != kept:
+        problems.append("no light was kept: not what was to be tried" if kept else "lights were kept")
     if parted and more <= 0:
         problems.append("no model was parted by its effects: not what was to be tried")
     if wrong:
@@ -290,6 +300,7 @@ def main():
     if arguments.turns:
         ok = compare(arguments, settings, env, "duel", 0, 0, arguments.turns) and ok
     ok = compare(arguments, settings, env, "library", 0, 8, 0, cards=LIBRARY) and ok
+    ok = compare(arguments, settings, env, "library-kept", 0, 8, 0, cards=LIBRARY, kept=True) and ok
     ok = compare(arguments, settings, env, "looks", 0, 160, 0, looks=True) and ok
     for first, many, frames in ((37, 1, 400), (14, 4, 1000)):
         attacks = {**settings, "mod.model-looks.attack": first, "mod.model-looks.attacks": many}

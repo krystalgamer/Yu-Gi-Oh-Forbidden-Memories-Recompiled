@@ -145,7 +145,8 @@ void Model_GpuUnit(const u32 *ot, u32 shift)
     if (GpuModel_Active()) {
         GpuModel_Unit(gModel_bCurrentDrawMode, gModel_dwPolyFt3Template, gModel_dwPolyFt4Template,
                       gModel_dwPolyGt3Template, gModel_dwPolyGt4Template, gModel_dwTpageBlendRateBits,
-                      gModel_dwSecondPassClutBits, gModel_bBlendRateActive, ot[1], shift & 31);
+                      gModel_dwSecondPassClutBits, gModel_bBlendRateActive, ot[1], shift & 31,
+                      gModel_dwLitColorCacheBase);
     }
 }
 

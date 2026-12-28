@@ -33,6 +33,8 @@ typedef struct ModelVertex {
 typedef struct GlModelMesh {
     unsigned generation;
     GLuint buffer, array;
+    GLuint kept_buffer;  /* a word a vertex: the light kept for its corner (GpuModelPose.kept), */
+    unsigned kept_stamp; /* of this set, 0 none yet */
     uint16_t *first;   /* each polygon's first vertex */
     int deep;          /* some texels are of 16 bits, which plain_fragment_source does not read */
 } GlModelMesh;
@@ -69,6 +71,7 @@ static unsigned model_bank_stamps[SOFT_GPU_BANKS]; /* SoftGpu_BankStamp as each 
 static struct {
     unsigned drawn, polygons, triangles, checked, wrong_place, wrong_light, wrong_texels;
     unsigned draws, plain, deep; /* draws, those of model_plain, and of these the ones with depths */
+    unsigned kept;               /* sets of kept lights put in the GPU's memory */
     unsigned vram;               /* draws of the game's own models, whose textures are VRAM's */
 } model_stats;
 
@@ -96,6 +99,7 @@ static const char *model_vertex_source = MODEL_VERSION
     "in ivec4 uv23;\n"
     "in ivec4 words;\n"
     "in ivec4 window_word;\n"
+    "in ivec4 kept;\n" /* the corner's light, when the pose says it is kept */
     "noperspective out float q;\n"
     "noperspective out vec2 ppos;\n"
     "noperspective out vec2 uv;\n"
@@ -216,7 +220,7 @@ static const char *model_vertex_source = MODEL_VERSION
     "        if (rule == 1) bounds.w--;\n"
     "        if (rule == 2) bounds.y++;\n"
     "    }\n"
-    /* The tint (GpuModel_Page, GpuModel_Blends): look.y has 1 it blends, 2 it says how, 4 the solid palettes, 8 depths, 16 exact places. */
+    /* The tint (GpuModel_Page, GpuModel_Blends): look.y has 1 it blends, 2 it says how, 4 the solid palettes, 8 depths, 16 exact places, 32 kept lights. */
     "    int tpage = words.z, clut = (look.y & 4u) != 0u ? words.y : words.x, bits = int(look.z);\n"
     "    if ((kind & 16) == 0) tpage |= bits;\n"
     "    else if ((look.y & 2u) != 0u) tpage = (tpage & ~96) | bits;\n"
@@ -232,7 +236,7 @@ static const char *model_vertex_source = MODEL_VERSION
     "    q = precise ? 1.0 / depth : 1.0;\n"
     "    uv = precise ? vec2(t) * q : vec2(t);\n"
     "    ppos = position;\n"
-    "    rgb = vec3(light(normal0, view1, view2, look.x));\n"
+    "    rgb = (look.y & 32u) != 0u ? vec3(kept.xyz) : vec3(light(normal0, view1, view2, look.x));\n"
     "    flags = 4 | (semi ? 2 : 0) | (precise ? 32 : 0) | (corner != 0 ? 64 : 0);\n"
     "    page = ivec4((tpage & 15) * 64, ((tpage >> 4) & 1) * 256, (clut & 63) * 16, (clut >> 6) & 511);\n"
     "    mode = ivec4(deep == 3 ? 2 : deep, (tpage >> 5) & 3, int(look.y >> 8) & 255, int(look.y >> 16) & 255);\n"
@@ -264,7 +268,7 @@ static const char *model_check_source = MODEL_VERSION
 static int model_link(ModelProgram *p, const char *fragment, const char *vertex_defines, const char *defines)
 {
     static const char *const others[6] = {"scratch", "entry_map", "place_map", "pack", "glyphs", "captured"}; /* 1, 3 to 7 */
-    static const char *const names[9] = {"corner0", "corner1", "corner2", "corner3", "normal0", "uv01", "uv23", "words", "window_word"};
+    static const char *const names[10] = {"corner0", "corner1", "corner2", "corner3", "normal0", "uv01", "uv23", "words", "window_word", "kept"};
     char view[96];
     GLuint vs, fs, made;
     GLint ok = 0;
@@ -279,7 +283,7 @@ static int model_link(ModelProgram *p, const char *fragment, const char *vertex_
     made = gl_CreateProgram();
     gl_AttachShader(made, vs);
     gl_AttachShader(made, fs);
-    for (i = 0; i < 9; i++) gl_BindAttribLocation(made, (GLuint)i, names[i]);
+    for (i = 0; i < 10; i++) gl_BindAttribLocation(made, (GLuint)i, names[i]);
     gl_LinkProgram(made);
     gl_DeleteShader(vs);
     gl_DeleteShader(fs);
@@ -316,6 +320,7 @@ static int model_link(ModelProgram *p, const char *fragment, const char *vertex_
 static void model_drop(GlModelMesh *g)
 {
     if (g->buffer) gl_DeleteBuffers(1, &g->buffer);
+    if (g->kept_buffer) gl_DeleteBuffers(1, &g->kept_buffer);
     if (g->array) glDeleteVertexArrays_(1, &g->array);
     free(g->first);
     memset(g, 0, sizeof(*g));
@@ -391,6 +396,7 @@ static GlModelMesh *model_mesh(GlModelMesh *g, const GpuModelMesh *m)
         }
     }
     gl_GenBuffers(1, &g->buffer);
+    gl_GenBuffers(1, &g->kept_buffer);
     glGenVertexArrays_(1, &g->array);
     models_quiet();
     glBindVertexArray_(g->array);
@@ -404,6 +410,12 @@ static GlModelMesh *model_mesh(GlModelMesh *g, const GpuModelMesh *m)
     gl_VertexAttribIPointer(6, 4, GL_UNSIGNED_BYTE, sizeof(*out), (const void *)(offsetof(ModelVertex, uv) + 4));
     gl_VertexAttribIPointer(7, 4, GL_UNSIGNED_SHORT, sizeof(*out), (const void *)offsetof(ModelVertex, words));
     gl_VertexAttribIPointer(8, 4, GL_UNSIGNED_BYTE, sizeof(*out), (const void *)offsetof(ModelVertex, window));
+    /* None is kept yet; no program's input is without an array. */
+    memset(out, 0, (size_t)count * sizeof(uint32_t));
+    gl_BindBuffer(GL_ARRAY_BUFFER, g->kept_buffer);
+    gl_BufferData(GL_ARRAY_BUFFER, (GLsizeiptr)((size_t)count * sizeof(uint32_t)), out, GL_STREAM_DRAW);
+    gl_EnableVertexAttribArray(9);
+    gl_VertexAttribIPointer(9, 4, GL_UNSIGNED_BYTE, sizeof(uint32_t), (const void *)0);
     gl_BindBuffer(GL_ELEMENT_ARRAY_BUFFER, model_order_buffer); /* the array keeps it; its words are each flush's */
     glBindVertexArray_(vertex_array);
     gl_BindBuffer(GL_ARRAY_BUFFER, 0);
@@ -414,6 +426,31 @@ static GlModelMesh *model_mesh(GlModelMesh *g, const GpuModelMesh *m)
         return NULL;
     }
     return g;
+}
+
+/* The lights a pose keeps, a word a vertex, when they are not those there already: they change as the game lights the
+ * model anew, once in a battle or so. */
+static void model_kept(GlModelMesh *g, const GpuModelPose *p)
+{
+    static uint32_t *words;
+    static int room;
+    const GpuModelMesh *m = p->mesh;
+    int i, k, count = 0;
+    if (!p->kept || g->kept_stamp == p->lights_stamp) return;
+    for (i = 0; i < m->polygon_count; i++) count += m->polygons[i].kind & GPU_MODEL_QUAD ? 4 : 3;
+    if (count > room) {
+        uint32_t *more = realloc(words, (size_t)count * sizeof(*more));
+        if (!more) return;
+        words = more;
+        room = count;
+    }
+    for (i = 0, count = 0; i < m->polygon_count; i++)
+        for (k = 0; k < (m->polygons[i].kind & GPU_MODEL_QUAD ? 4 : 3); k++) words[count++] = p->lights[m->polygons[i].normal[k]];
+    gl_BindBuffer(GL_ARRAY_BUFFER, g->kept_buffer);
+    gl_BufferData(GL_ARRAY_BUFFER, (GLsizeiptr)((size_t)count * sizeof(*words)), words, GL_STREAM_DRAW);
+    gl_BindBuffer(GL_ARRAY_BUFFER, buffer); /* the runs' vertices, as flush_runs has it */
+    g->kept_stamp = p->lights_stamp;
+    model_stats.kept++;
 }
 
 /* A pose as the vertex shader reads it, drawn with the drawing offset given. */
@@ -429,7 +466,7 @@ static void pose_texels(const GpuModelPose *p, int offset_x, int offset_y, uint3
     memcpy(&texels[POSE_VIEW + 2][1], p->back, 3 * sizeof(uint32_t));
     texels[POSE_VIEW + 3][0] = p->rgb;
     texels[POSE_VIEW + 3][1] = (p->semi ? 1u : 0u) | (p->active ? 2u : 0u) | (p->solid ? 4u : 0u) |
-                               (Settings_Get(SET_PGXP) ? 8u : 0u) | (p->exact ? 16u : 0u) | (uint32_t)p->bank << 8 | (uint32_t)p->fade << 16;
+                               (Settings_Get(SET_PGXP) ? 8u : 0u) | (p->exact ? 16u : 0u) | (p->kept ? 32u : 0u) | (uint32_t)p->bank << 8 | (uint32_t)p->fade << 16;
     texels[POSE_VIEW + 3][2] = p->page_bits;
     texels[POSE_VIEW + 3][3] = 0;
 }
@@ -641,7 +678,7 @@ static int model_compare(const GlModelMesh *g, const GpuModelPose *p, int row, i
         for (k = 0; k < corners; k++) {
             const uint32_t *at = got + (size_t)(first + k) * 4;
             place |= at[0] != ((uint16_t)(v[k].x + offset_x) | (uint32_t)(uint16_t)(v[k].y + offset_y) << 16);
-            light |= at[1] != lights[polygon->normal[k]];
+            light |= at[1] != (lights[polygon->normal[k]] & 0xffffffu);
             texels |= at[2] != ((uint32_t)lo_u | (uint32_t)lo_v << 8 | (uint32_t)hi_u << 16 | (uint32_t)hi_v << 24);
             texels |= at[3] != (GpuModel_Page(p, polygon) | clut << 16);
         }
@@ -685,6 +722,7 @@ static void model_check_row(int row)
     const uint32_t *lights, *list;
     unsigned wrong[3];
     if (!p) return;
+    model_kept(&gl_meshes[GpuModel_Slot(p)], p);
     GpuModel_Expand(whole, GPU_MODEL_ROOM_PICTURE, &list);
     GpuModel_Made(GPU_MODEL_ROOM_PICTURE, &points, &lights);
     if (!model_compare(&gl_meshes[GpuModel_Slot(p)], p, row, model_rows[row].offset_x, model_rows[row].offset_y, points, lights, wrong)) return;
@@ -771,6 +809,24 @@ static const char *models_try(int depths, int *how)
     else if (wrong[0] || wrong[1] || wrong[2] || (env && !strcmp(env, "refuse"))) {
         why = "the vertex shader's sums are not the console's";
         *how = MODELS_NOT_HERE;
+    }
+    if (!why) { /* and with lights that are kept: others than its own */
+        static uint32_t kept[8];
+        GpuModelPose with = *p;
+        for (i = 0; i < 8; i++) kept[i] = lights[7 - i] ^ (0x3c102030u + (uint32_t)i);
+        with.kept = 1;
+        with.lights = kept;
+        with.lights_stamp = 1;
+        model_kept(&g, &with);
+        texels[POSE_VIEW + 3][1] |= 32u;
+        try_pose(texels, p->bank);
+        if (!model_compare(&g, &with, 0, 0, 0, points, kept, wrong)) why = "no room to try it";
+        else if (wrong[0] || wrong[1] || wrong[2]) {
+            why = "the lights that are kept do not come out as they are";
+            *how = MODELS_NOT_HERE;
+        }
+        texels[POSE_VIEW + 3][1] &= ~32u;
+        gl_BindFramebuffer(GL_FRAMEBUFFER, 0);
     }
     if (!why) {
         for (i = 0; i < SIDE * SIDE; i++) bank[i] = TEXEL;
@@ -973,6 +1029,11 @@ static void model_run_draw(const Run *run)
         gl_BlendEquation(GL_FUNC_REVERSE_SUBTRACT);
         glBlendFunc(GL_ONE, GL_ONE);
     }
+    {
+        const uint32_t one[3] = {model_rows[run->model_row].pose, 0, 1};
+        const GpuModelPose *pose = GpuModel_Pose(one);
+        if (pose) model_kept(&gl_meshes[run->model - 1], pose);
+    }
     tested = scene_test_model(run, p->scene_depth, &p->tested);
     glBindVertexArray_(gl_meshes[run->model - 1].array);
     glDrawElements(GL_TRIANGLES, (GLsizei)run->model_count, GL_UNSIGNED_SHORT, (const void *)(run->model_first * sizeof(uint16_t)));
@@ -1016,8 +1077,8 @@ static void models_log(void)
 {
     if (!model_stats.drawn) return;
     LOG(LOG_FRAMES, "OpenGL picture: models on the GPU over 120 replays: %u drawn (%u polygons, %u triangles), "
-        "%u draws, %u of them plain (%u with depths), %u from VRAM", model_stats.drawn, model_stats.polygons, model_stats.triangles,
-        model_stats.draws, model_stats.plain, model_stats.deep, model_stats.vram);
+        "%u draws, %u of them plain (%u with depths), %u from VRAM; %u sets of kept lights", model_stats.drawn, model_stats.polygons, model_stats.triangles,
+        model_stats.draws, model_stats.plain, model_stats.deep, model_stats.vram, model_stats.kept);
     if (model_stats.checked)
         LOG(LOG_FRAMES, "models on the GPU, the shader against the CPU: %u polygons, wrong: %u place, %u light, %u texels",
             model_stats.checked, model_stats.wrong_place, model_stats.wrong_light, model_stats.wrong_texels);

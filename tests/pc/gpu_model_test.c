@@ -107,6 +107,8 @@ typedef struct Unit {
 } Unit;
 static Unit *units;
 static u32 *projected, *lit; /* the pre-pass's results, all the units' */
+static u32 *cache;           /* the lights a slot keeps, by the normal's number (gModel_dwLitColorCacheBase) */
+static int kept_light;       /* mode 0: they are kept from when it was lit (mode 1), as a battle's monsters' are */
 static u32 view[14];
 
 static uint32_t seed = 1;
@@ -303,6 +305,23 @@ static void draw_model(void)
     }
 }
 
+static void light_mode(void)
+{
+    gModel_bCurrentDrawMode = kept_light ? 0 : 4;
+    gModel_dwLitColorCacheBase = kept_light ? (u32)(uintptr_t)cache : 0;
+}
+
+/* The game lights the model and keeps it; nothing is drawn. */
+static void keep_lights(void)
+{
+    const u32 cursor = gGraphics_pPacketWorkCursor;
+    gModel_bCurrentDrawMode = 1;
+    gModel_dwLitColorCacheBase = (u32)(uintptr_t)cache;
+    draw_model();
+    EXPECT(gGraphics_pPacketWorkCursor == cursor);
+    light_mode();
+}
+
 /* As an attack's effects: flat triangles in entries of their own choosing, sorted after the model. */
 static struct { int entry; u32 color; } extras[12];
 static int extra_count;
@@ -485,7 +504,7 @@ static void check_drawing(int model, int color, int blend, int fade, int hold)
     int bounds[4], begun, bytes, i, both, nearest = ENTRIES;
     static u8 markers_kept[PACKETS_SIZE];
     tint((u32)color, blend);
-    gModel_bCurrentDrawMode = 4;
+    light_mode();
 
     ever = sort_as_ever(fade, solid, 0, 0);
     bounds_of((const u32 *)PACKETS, (const u32 *)(uintptr_t)ever, bounds);
@@ -819,7 +838,7 @@ static void check_vram_models(void)
     static u16 first[1024 * 512], news[1024 * 272];
     size_t words[2][2];
     GpuModelStats s;
-    unsigned drawn = 0, held = 0, kept_through = 0, changed = 0, posed = 0;
+    unsigned drawn = 0, kept_poses = 0, held = 0, kept_through = 0, changed = 0, posed = 0;
     int round, frame, way, i, x, y, model;
     stats_since();
     posed_models = markers = polygons = 0;
@@ -829,12 +848,15 @@ static void check_vram_models(void)
         const int wild = round % 4 == 3;
         model = GPU_MODEL_SLOT(round & 1);
         no_low_pages = round % 5 != 4;
+        kept_light = round % 3 == 1;
         make_model(wild);
         make_pose(wild);
         GpuModel_Forget(model);
         fill_vram();
         tint(0x808080, 0);
-        gModel_bCurrentDrawMode = 4;
+        gGraphics_pPacketWorkCursor = (u32)(uintptr_t)PACKETS;
+        if (kept_light) keep_lights();
+        light_mode();
         sort_as_ever(0, 0, 0, 0);
         memcpy(packets_as_ever, PACKETS, PACKETS_SIZE);
         memset(PACKETS, 0x5a, PACKETS_SIZE);
@@ -847,15 +869,19 @@ static void check_vram_models(void)
         for (frame = 0; frame < 12; frame++) {
             if (wild) make_pose(1); /* what is too far or too near for the game's table is undone, and the third time is given up */
             else pose_near();
+            if (kept_light && frame % 3 == 2) keep_lights(); /* lit anew, from where it stands now */
+            x = (int)posed_models;
             check_drawing(model, any(3) ? 0x808080 : any(0x1000000), any(5) ? any(5) : 0, 0, frame & 1);
+            kept_poses += kept_light ? posed_models - (unsigned)x : 0;
             drawn++;
             GpuModel_Frame();
             GpuModel_Replayed();
         }
     }
     s = stats_since();
-    printf("gpu_model_test: VRAM's textures: %u of %u drawings as poses, %u markers, %u polygons; %u undone, %u refused\n",
-           posed_models, drawn, markers, polygons, s.undone, s.refused);
+    printf("gpu_model_test: VRAM's textures: %u of %u drawings as poses, %u markers, %u polygons; %u undone, %u refused; %u with kept lights\n",
+           posed_models, drawn, markers, polygons, s.undone, s.refused, kept_poses);
+    EXPECT(kept_poses > 40);
     EXPECT(s.taken == 40 && !s.refused);
     EXPECT(posed_models > 200 && markers > posed_models && polygons > 10000);
 
@@ -864,9 +890,12 @@ static void check_vram_models(void)
     no_low_pages = 1;
     model = GPU_MODEL_SLOT(0);
     for (round = 0; round < 24; round++) {
+        kept_light = round & 1;
+        light_mode();
         take_model(model);
         for (i = 0; i < 2; i++) {
             pose_near();
+            if (kept_light) keep_lights(); /* the first is held as it was lit, whatever is kept by then */
             sort_as_ever(0, 0, 0, 1);
             words[0][i] = collect(lists[0][i]);
             words[1][i] = posed_list(model, lists[1][i]);
@@ -905,6 +934,8 @@ static void check_vram_models(void)
            held, kept_through, changed);
     EXPECT(held == 24 && kept_through == 24 && changed > 16);
 
+    kept_light = 0;
+    light_mode();
     /* A texture pack's image on one of its texels: the drivers', and a marker made before it came is polygons as it is
      * drawn. On a texel it does not read, nothing. */
     {
@@ -1021,7 +1052,8 @@ int main(void)
     units = (Unit *)ARENA;
     projected = (u32 *)(ARENA + sizeof(Unit) * UNITS);
     lit = projected + UNITS * VECTORS * 2;
-    EXPECT((u8 *)(lit + UNITS * VECTORS * 2) < RAM + RAM_SIZE);
+    cache = lit + UNITS * VECTORS * 2;
+    EXPECT((u8 *)(cache + VECTORS) < RAM + RAM_SIZE);
     SoftGpu_Reset();
     SoftGpu_Bank(BANK);
     fill_bank();

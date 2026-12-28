@@ -71,6 +71,8 @@ static int heads[TABLE_ENTRIES];
 static uint8_t part_done[GPU_MODEL_PARTS];
 static int next_block;
 static uint32_t table_tags;
+static uint32_t cache_at;       /* where the slot keeps its lights, in mode 0 */
+static unsigned kept_stamps;
 static uint32_t later_tags;     /* GpuModel_LinkLater's table; 0: nothing waits */
 static const uint16_t *(*pack_map)(void);
 static unsigned (*pack_generation)(void);
@@ -135,6 +137,8 @@ static void drop(GpuModelMesh *m)
     free(m->normals);
     free(m->vertex_from);
     free(m->normal_from);
+    free(m->normal_kept);
+    free(m->kept);
     free(m->polygons);
     free(m->blocks);
     memset(m, 0, sizeof(*m));
@@ -243,14 +247,16 @@ static int in_arena(uint32_t address, uint32_t size)
     return address >= arena_at && size <= arena_size && address - arena_at <= arena_size - size;
 }
 
-static int add_vector(int normal, uint32_t address)
+/* `light_at`: of a normal, GpuModelMesh.normal_kept. */
+static int add_vector(int normal, uint32_t address, uint32_t light_at)
 {
     GpuModelVector **list = normal ? &mesh->normals : &mesh->vertices, *v;
     uint32_t **sources = normal ? &mesh->normal_from : &mesh->vertex_from;
     int *count = normal ? &mesh->normal_count : &mesh->vertex_count, *room = normal ? &normal_room : &vertex_room;
-    int source_room = *room;
+    int source_room = *room, light_room = *room;
     const uint8_t *from;
     if (!in_arena(address, 8) || *count > 0xfffe || !grow((void **)sources, &source_room, *count + 1, sizeof(**sources)) ||
+        (normal && !grow((void **)&mesh->normal_kept, &light_room, *count + 1, sizeof(*mesh->normal_kept))) ||
         !grow((void **)list, room, *count + 1, sizeof(**list))) {
         failed = 1;
         return 0;
@@ -262,6 +268,7 @@ static int add_vector(int normal, uint32_t address)
     v->z = half(from + 4);
     v->part = (uint16_t)part;
     (*sources)[*count] = address;
+    if (normal) mesh->normal_kept[*count] = light_at;
     return (*count)++;
 }
 
@@ -274,7 +281,7 @@ static void take_shared(int normal, unsigned count, uint32_t source, uint32_t re
             failed = 1;
             return;
         }
-        added = add_vector(normal, source + i * 8);
+        added = add_vector(normal, source + i * 8, result + i * 8 + 4);
         *index = added;
     }
 }
@@ -282,16 +289,20 @@ static void take_shared(int normal, unsigned count, uint32_t source, uint32_t re
 /* A vector a block names by its own address, taken once a unit. Its name is told
  * apart from a result's, and from another unit's, by the part in it (guest
  * addresses are even). */
-static int own_vector(int normal, uint32_t address)
+static int own_vector(int normal, uint32_t base, uint32_t number)
 {
+    const uint32_t address = base + number * 8;
     uint32_t name = address ^ ((uint32_t)(part + 1) * 0x9e3779b1u) ^ 1u;
     int *index = place(normal, name, 0);
-    if (index) return *index;
+    if (index) {
+        if (normal && mesh->normal_kept[*index] != number) failed = 1; /* another section's: its light is kept elsewhere */
+        return *index;
+    }
     if (!(index = place(normal, name, 1))) {
         failed = 1;
         return 0;
     }
-    return *index = add_vector(normal, address);
+    return *index = add_vector(normal, address, number);
 }
 
 /* What a polygon reads of VRAM, into the mesh's list. */
@@ -370,8 +381,8 @@ static void take_polygon(const GpuModelBlock *b, const uint8_t *from, uint32_t f
             p->vertex[i] = (uint16_t)*vertex;
             p->normal[i] = (uint16_t)*normal;
         } else {
-            p->vertex[i] = (uint16_t)own_vector(0, b->vertices + v[i] * 8);
-            p->normal[i] = i && !gouraud ? p->normal[0] : (uint16_t)own_vector(1, b->normals + n[i] * 8);
+            p->vertex[i] = (uint16_t)own_vector(0, b->vertices, v[i]);
+            p->normal[i] = i && !gouraud ? p->normal[0] : (uint16_t)own_vector(1, b->normals, n[i]);
         }
     }
 }
@@ -574,6 +585,14 @@ static void light(const GpuModelPose *from, const GpuModelMesh *m, int which, ui
     }
 }
 
+/* A part's lights as its polygons have them: lit now, or kept. */
+static void lights_of(const GpuModelPose *from, const GpuModelMesh *m, int which, uint32_t *out)
+{
+    const int first = m->part_normal[which], count = m->part_normal[which + 1] - first;
+    if (!from->kept) light(from, m, which, out);
+    else if (count > 0) memcpy(out + first, from->lights + first, (size_t)count * sizeof(*out));
+}
+
 static int nclip(const GpuModelPoint *a, const GpuModelPoint *b, const GpuModelPoint *c)
 {
     return a->x * b->y + b->x * c->y + c->x * a->y - a->x * c->y - b->x * a->y - c->x * b->y;
@@ -682,8 +701,12 @@ static uint32_t *put_polygon(const GpuModelPose *from, const GpuModelPolygon *p,
     if (p->kind & GPU_MODEL_WINDOW) *to++ = p->window;
     for (k = 0; k < corners; k++) {
         const GpuModelPoint *s = &at[p->vertex[k]];
-        if (!k || (p->kind & GPU_MODEL_GOURAUD))
-            *to++ = lights[p->normal[k]] | (k && (p->kind & GPU_MODEL_SHARED) ? 0u : code);
+        if (!k || (p->kind & GPU_MODEL_GOURAUD)) {
+            const uint32_t light = lights[p->normal[k]];
+            /* One kept is the word the slot has, but for the first, which has the packet's command. */
+            if (from->kept) *to++ = k ? light : (p->kind & GPU_MODEL_SHARED ? light : light & 0xffffffu) | code;
+            else *to++ = light | (k && (p->kind & GPU_MODEL_SHARED) ? 0u : code);
+        }
         *to++ = (uint16_t)s->x | (uint32_t)(uint16_t)s->y << 16;
         *to++ = p->uv[k] | beside[k] << 16;
     }
@@ -744,6 +767,7 @@ int GpuModel_Begin(int model, int bank, int fade, int solid, int verify, uint32_
         pose->bounds[GPU_MODEL_RIGHT] = pose->bounds[GPU_MODEL_BOTTOM] = -0x7fff;
         pose->bounds[GPU_MODEL_NEAREST] = 0x7fff;
         pose->exact = Pgxp_Positions;
+        pose->kept = 0;
         pose->edge_count = 0;
         kept_count = edge_count = 0;
         next_block = 0;
@@ -775,7 +799,7 @@ static void undo(void)
     room->pose = 0;
     memset(room->lights, 0, (size_t)mesh->normal_count * sizeof(*room->lights));
     for (i = 0; i < mesh->parts; i++)
-        if (part_done[i]) light(pose, mesh, i, room->lights);
+        if (part_done[i]) lights_of(pose, mesh, i, room->lights);
     for (i = 0; i < kept_count; i++) {
         const GpuModelPolygon *p = &mesh->polygons[kept[i].polygon & 0x3fff];
         const int words = packet_words(p);
@@ -796,7 +820,7 @@ static void undo(void)
             put_word(result, (uint16_t)s->x | (uint32_t)(uint16_t)s->y << 16);
             put_word(result + 4, s->error_last ? 0xffffffffu : s->z);
         }
-        for (k = 0; k < (int)b->stride; k++) put_word(AT(b->colors + (uint32_t)k * 8, 4), room->lights[b->polygon + (uint32_t)k]);
+        for (k = 0; !pose->kept && k < (int)b->stride; k++) put_word(AT(b->colors + (uint32_t)k * 8, 4), room->lights[b->polygon + (uint32_t)k]);
     }
     if (SoftGpu_HoldClock) SoftGpu_HoldClock(0);
 }
@@ -812,8 +836,18 @@ static int one_equation(const GpuModelMesh *m, unsigned bits)
     return 1;
 }
 
+/* Room for the pose's own copy of the lights: what the last one had, for the parts that are not drawn this time. */
+static int kept_room_for(GpuModelPose *p)
+{
+    GpuModelMesh *m = mesh;
+    if (!m->kept && !(m->kept = calloc((size_t)m->normal_count, sizeof(*m->kept)))) return 0;
+    if (!grow((void **)&p->lights, &p->lights_room, m->normal_count, sizeof(*p->lights))) return 0;
+    memcpy(p->lights, m->kept, (size_t)m->normal_count * sizeof(*p->lights));
+    return 1;
+}
+
 int GpuModel_Unit(int mode, uint32_t ft3, uint32_t ft4, uint32_t gt3, uint32_t gt4, uint32_t page_bits,
-                  uint32_t second_clut, int blend_active, uint32_t tags, unsigned shift)
+                  uint32_t second_clut, int blend_active, uint32_t tags, unsigned shift, uint32_t cache)
 {
     const uint32_t rgb = gt3 & 0xffffffu, blends = gt3 & 0x02000000u;
     if (!GpuModel_Active()) return 0;
@@ -821,14 +855,20 @@ int GpuModel_Unit(int mode, uint32_t ft3, uint32_t ft4, uint32_t gt3, uint32_t g
     table_tags = tags;
     if (!first_unit) return 1;
     first_unit = 0;
-    /* Its lights kept from before (0) or only the lights (1), templates that are not one colour's (Model_DrawSlot's
-     * always are), or each polygon drawn twice: not here. */
-    if (mode < 2 || (ft3 & 0x02ffffffu) != (rgb | blends) || (ft4 & 0x02ffffffu) != (rgb | blends) ||
+    /* Only the lights (1), lights that are to be kept (a cache, in another mode than 0) or that should be there and are
+     * not, templates that are not one colour's (Model_DrawSlot's always are), or each polygon drawn twice: not here. */
+    if (mode == 1 || (mode != 0) != (cache == 0) || (ft3 & 0x02ffffffu) != (rgb | blends) || (ft4 & 0x02ffffffu) != (rgb | blends) ||
         (gt4 & 0x02ffffffu) != (rgb | blends) || second_clut) {
         phase = REGULAR;
         return 0;
     }
     if (phase == TAKING) return 1;
+    pose->kept = mode == 0;
+    cache_at = cache;
+    if (pose->kept && !kept_room_for(pose)) {
+        phase = REGULAR;
+        return 0;
+    }
     pose->rgb = rgb;
     pose->semi = blends != 0;
     pose->active = blend_active != 0;
@@ -875,6 +915,10 @@ static void begin_part(int which)
     project(pose, mesh, part, points);
     for (i = (unsigned)mesh->part_vertex[part]; pose->exact && i < (unsigned)mesh->part_vertex[part + 1]; i++)
         if (!points[i].error) exactly(pose, &mesh->vertices[i], exact[i]);
+    for (i = (unsigned)mesh->part_normal[part]; pose->kept && i < (unsigned)mesh->part_normal[part + 1]; i++) {
+        const uint32_t at = mesh->normal_kept[i];
+        pose->lights[i] = word_at(AT(at < 0x10000u ? cache_at + at * 4 : at, 4));
+    }
     part_done[part] = 1;
 }
 
@@ -1086,6 +1130,15 @@ int GpuModel_End(void)
             phase = OFF;
             return -1;
         }
+        if (pose->kept) {
+            const size_t size = (size_t)mesh->normal_count * sizeof(*mesh->kept);
+            if (!mesh->kept_stamp || memcmp(mesh->kept, pose->lights, size)) {
+                memcpy(mesh->kept, pose->lights, size);
+                if (!++kept_stamps) kept_stamps++;
+                mesh->kept_stamp = kept_stamps;
+            }
+            pose->lights_stamp = mesh->kept_stamp;
+        }
         pose->count = kept_count;
         pose->number = pose_numbers;
         mesh->last_pose = pose_numbers;
@@ -1206,7 +1259,7 @@ static void make(Room *room, const GpuModelPose *from)
     room->pose = 0;
     for (i = 0; i < m->parts; i++) {
         project(from, m, i, room->points);
-        light(from, m, i, room->lights);
+        lights_of(from, m, i, room->lights);
     }
     room->pose = from->number;
 }

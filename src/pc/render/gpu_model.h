@@ -90,7 +90,7 @@ static inline uint32_t GpuModel_SolidClut(uint32_t clut)
 int GpuModel_Active(void); /* between Begin and End */
 /* A unit is about to be sorted, the GTE set for it. 0: it is drawn as ever. */
 int GpuModel_Unit(int mode, uint32_t ft3, uint32_t ft4, uint32_t gt3, uint32_t gt4, uint32_t page_bits,
-                  uint32_t second_clut, int blend_active, uint32_t tags, unsigned shift);
+                  uint32_t second_clut, int blend_active, uint32_t tags, unsigned shift, uint32_t cache);
 enum {
     GPU_MODEL_QUAD = 1, GPU_MODEL_GOURAUD = 2, GPU_MODEL_CULL = 4, GPU_MODEL_WINDOW = 8,
     GPU_MODEL_TRANSLUCENT = 16, GPU_MODEL_SHARED = 32
@@ -165,6 +165,9 @@ typedef struct GpuModelMesh {
     int part_vertex[GPU_MODEL_PARTS + 1], part_normal[GPU_MODEL_PARTS + 1];
     GpuModelVector *vertices, *normals;
     uint32_t *vertex_from, *normal_from; /* where each was read */
+    uint32_t *normal_kept; /* where the light kept for each is: its place in the slot's cache, or of a shared one, an address */
+    uint32_t *kept;      /* each normal's light as the last pose that kept them had it, and a number of that set (0: none yet) */
+    unsigned kept_stamp;
     GpuModelPolygon *polygons;
     GpuModelBlock *blocks;
 } GpuModelMesh;
@@ -203,6 +206,10 @@ typedef struct GpuModelPose {
         int entry;
     } *edges;            /* polygons the game leaves out that face us at their exact places (PgxpEdge), the picture's alone */
     int edge_count, edge_room;
+    int kept;            /* mode 0: lit once, as the battle's monsters are when they are loaded */
+    uint32_t *lights;    /* then each normal's word as it was when this was made, */
+    int lights_room;
+    unsigned lights_stamp; /* and the set's number: the same one, the same words */
 } GpuModelPose;
 
 /* One vertex as RTPS leaves it. `error`: the GTE's error flag; `error_last`: as
