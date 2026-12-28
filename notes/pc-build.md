@@ -2820,7 +2820,8 @@ loads every one, `func_800559D4` starts it at the attack row's midpoint, and
 so does the mod. When the battle reaches step 7, before any damage number, the
 mod starts the attack and holds the battle there. A hook on
 `DuelScene_UpdateBattle` skips its update until the last blow lands (and at
-most 1,200 frames). Then the game shows its flash, numbers and flames as
+most 1,200 frames, and as many times more as `attack_speed` is under 200%: at
+25% that is 9,600). Then the game shows its flash, numbers and flames as
 ever, over the reactions. The case comes from the exchange step 3 already
 resolved (`D_8009B1B0[side]`, -1 for a card destroyed and 1 for one hit
 that stays):
@@ -2908,8 +2909,10 @@ The hit row stops itself a step short of its end (`func_800556E8` calls
 `func_80059700(index, 0)` for row 6, which sets `field_E16` to 0x23), so a
 row that has stopped counts as over. The two are cache entries of their own
 (tag `side + 3`), dropped when the big cards' pass takes over or the battle
-ends; anything that lets go early (the 1,200-call limit, a setting changed,
-the mod turned off) puts the camera back, and a loaded state keeps its own.
+ends; anything that lets go early (the limit, a setting changed,
+the mod turned off) puts the camera back and ends the damage numbers, and
+none is shown after it: the game's own effects of the battle work in the same
+buffer as a number, and two at once ended the game. A loaded state keeps its own camera.
 Both on the field and on the cards plays the fight twice. Checked frame by
 frame on the same timeline for every case with `attack_test`: the fight takes
 270 frames there (355 for the counter). The smoke case

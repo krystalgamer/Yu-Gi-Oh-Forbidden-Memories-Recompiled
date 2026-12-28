@@ -4,6 +4,9 @@ Plan written 2026-09-22. Goal: **a mod author makes one mod and it runs on
 both the Windows and the Linux build.** Nobody should have to produce a
 `.so` and a `.dll`.
 
+Done since, and kept as it was written. 3D Monsters, one of the two mods it goes by, was C then; it is a Lua script now
+(`mods/3d-monsters/main.lua`, `notes/modding.md`), and its `field_models.c` is gone.
+
 Read first: `notes/modding.md` (the current system), `src/pc/mods/modapi.h`,
 `src/pc/mods/mods.c`, `tools/pc/build_game32.py` (`build_mods`, the symbol
 table), and the "Windows" section of `notes/pc-build.md` (both builds come
