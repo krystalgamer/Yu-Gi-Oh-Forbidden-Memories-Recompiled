@@ -252,6 +252,17 @@ for _, ways in ipairs{{attack = 2}, {attack = 1, battle = 1}} do
         assert(struck[30] == (second == 0 and 4 - star or nil), "the row of the one that strikes back")
     end
 end
+-- A direct attack: one big card, a monster on it, measured and drawn through the camera of the screen; and none is asked for the other.
+for _, on in ipairs{0, 1} do
+    g = new(with{battle = 1, attack = on})
+    local views, bounds = {}, yfm.model.bounds
+    yfm.model.bounds = function(m, where) views[where.view] = true return bounds(m, where) end
+    attack(g, true)
+    g.put("gDuel_bSceneSubStep", 0, 7) g.put(OBJECTS + 30 * 256, 8, 0xC0)
+    g.put("gDisplayObject_apWorkSlots", 8, OBJECTS + 30 * 256) g.put("gCardPreview_Resources", 0x30, 10)
+    frames(g, 1)
+    assert(#g.drawn == 1 and g.loads == 1 and g.drawn[1].where.view == "screen" and g.drawn[1].where.table == "face" and not views.field)
+end
 -- A record that cannot be read: its voices are heard, and it is not read again.
 g = new(with{attack = 2})
 g.no_record = true
