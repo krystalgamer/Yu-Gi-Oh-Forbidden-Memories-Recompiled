@@ -3370,9 +3370,11 @@ draws the OpenGL picture and widescreen's targets into multisampled
 renderbuffers, which smooths the edges of polygons: the 3D monsters, the
 duel table, the cards laid on it. Sprites and textures are drawn as before.
 Each buffer is resolved into its texture wherever the texture is read: a
-move's source, a target's centre, and the end of each replay, for
-presenting and frame dumps. A GPU cannot copy into a multisampled buffer,
-so the pass draws what it copies in as a quad.
+move's source, a target's centre, and after a replay the area that is shown
+or dumped, and no more of it. A GPU cannot copy into a multisampled buffer,
+so the pass draws what it copies in as a quad; a fill is made in a
+widescreen target as it is in the picture. On a phone there are no such
+buffers ("Anti-aliasing on a phone", below).
 
 Without anti-aliasing a polygon's vertices move half a picture pixel
 right and down, so GL, which tests pixel centres, draws the pixels whose
@@ -3401,6 +3403,74 @@ the picture is identical to before. In widescreen the centre of a target
 is identical to the 4:3 picture, with it on or off.
 
 It changes nothing at 1x, and nothing in the software picture.
+
+#### Anti-aliasing on a phone
+
+A phone's GPU draws the picture tile by tile, in fast memory of its own. A
+multisampled renderbuffer lives outside it: every sample of the area drawn is
+read in and written out in each pass, and read once more to be resolved. On a
+Galaxy A22 (Mali-G52) a duel with ten monsters at 4x fell from 60 to about 21
+frames a second with 2 samples. Three things are done about it (28 December
+2026; the A22 has not measured them yet):
+
+- **Only what is shown is resolved.** OpenGL ES's presenter named the picture by
+  `GlPicture_Texture`, which resolves all of VRAM: 16.8 Msamples a frame at 4x
+  with 2 samples, and 2.5 of them are the shown area. `GlPicture_CopyInto`
+  takes 0 for the picture and resolves the pixels it copies. The desktop
+  has done so since `GlPicture_ShownTexture`.
+- **Widescreen's fills** no longer resolve the picture to copy it: with 2 samples
+  at 4x two resolves and two quads a frame, 4.9 Msamples each way.
+- **The samples stay in the tiles** with `GL_EXT_multisampled_render_to_texture`,
+  where the driver has it (Mali, Adreno and PowerVR do). The framebuffer has the
+  picture's texture itself, attached with a number of samples
+  (`make_tiled`): the GPU keeps them for one pass and writes out one resolved
+  pixel. No renderbuffer is made (64 MB less at 4x with 2 samples), nothing is
+  resolved by a blit, and turning it on or off in play has nothing to copy. A
+  scene's depth buffer takes its samples the same way, as the extension
+  asks for both or neither, and as many: the driver may round the player's 2 up to
+  4 for the one and not for the other (Mesa's Zink does), so both are asked for the
+  number it gave a depth buffer. Without the extension, or when a framebuffer
+  made so is not complete, with a depth buffer or without, renderbuffers are
+  used as before and the log says so. The desktop never asks for it.
+
+What it changes in the picture: when a pass ends, the samples of each pixel
+become alike, its resolved colour. The extension's text lets a driver do that at
+a bind, a read, a copy or a flush, or not. Whatever covers whole pixels
+(sprites, text, fills, copies) is the same. Along a slanted edge:
+
+- a polygon drawn again over itself in a later pass, with nothing drawn under
+  it in between, covers its edge pixels a little more each time (half, then three
+  quarters);
+- where two polygons share an edge and a pass ends between them, a quarter of what
+  lies under them shows along it: a seam. The game draws a frame's 3D in one list,
+  so this takes a flush in the list's middle, with another framebuffer in between or
+  whatever else makes a driver end its pass there. `MEMORIES_TRACE=frames` counts both ("a
+  list half drawn gone on with N times, M of them in another pass"). In a duel, a battle, the map and the Library there was none (2 to 3 passes a
+  frame; up to 6 in widescreen), but for a few in widescreen as one screen follows another.
+  Made to end its pass before each run (a plant), the arena and the map showed
+  such seams, thin dark lines up to 60 levels off, so they would be seen here.
+
+A scene's depths are not to be relied on after their pass at all, so if a
+pass ends in the middle of a list and something is still to be tested, they are drawn
+again (`scene_go_on`; "depths drawn again" in the log).
+
+`MEMORIES_GL_TILE_MSAA`, for OpenGL ES: `0` renderbuffers, resolved only where
+shown; `old` those with all of VRAM resolved for each frame, as it was; `drop` the
+samples and the depths thrown away whenever a pass ends, the most a driver
+may do, for tests. At the start the log says "anti-aliasing, if on, is in the tiles" or "in
+renderbuffers", and with the trace, every 120 replays, which it was, and the
+passes. Framebuffer fetch stays off with anti-aliasing either way: it reads a mix of the
+covered samples.
+
+To try it without a phone: Mesa's llvmpipe does not have the extension. Its
+Zink over lavapipe does (`LIBGL_ALWAYS_SOFTWARE=1 GALLIUM_DRIVER=zink MEMORIES_GLES=1`,
+seen with 26.2.4), and it keeps the samples over a bind but loses them at a read, so
+`drop` reads one pixel as each pass begins. Zink has no framebuffer fetch.
+With `drop` the pictures were byte for byte those of renderbuffers on a duel's field with
+ten monsters, seen across and from above, the map, the Library, three battles and .glb scenes: with
+2 and 4 samples, at 2x and 4x, with `pgxp` 2, widescreen, HD text and xBR. That is what Zink's
+resolve gives; a phone's may round otherwise.
+`tools/pc/test_gpu_scenes.py --gles --set msaa=4` with those variables tries scenes this way.
 
 #### Internal 8x
 
