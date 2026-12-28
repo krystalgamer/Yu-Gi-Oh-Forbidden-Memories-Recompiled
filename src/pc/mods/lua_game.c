@@ -39,13 +39,14 @@ typedef struct {
     int handler, token, busy;
     Native original;
     const char *name, *types;
+    struct Call *call; /* the one it is in */
 } Slot;
 static Slot slots[SLOTS];
 
-typedef struct {
+typedef struct Call {
     Slot *slot;
     const Word *in;
-    Word out;
+    Word out, original; /* `original`: what the original gave */
 } Call;
 
 static const LuaGameHost *game_host;
@@ -54,18 +55,42 @@ static _Thread_local int game_thread; /* the thread scripts are started on, the 
 void LuaGame_SetHost(const LuaGameHost *host) { game_host = host, game_thread = 1; }
 void LuaGame_SetReady(int (*ready)(void)) { game_ready = ready; }
 
+/* Where the game's memory is translated, a place in it has two spellings: the word it has on the console, which is what the
+ * game's code mostly hands on, and the machine's pointer. A script only ever sees the second, so that any two can be compared
+ * and subtracted: what comes to it goes through seen(). What is no pointer (a small number, a mark such as 0xFFFFFFFF) stays
+ * as it is. */
+static Word seen(Word value)
+{
+#ifdef MEMORIES_TRANSLATED
+    void *at = value < MEMORIES_GUEST_SCRATCHPAD_RETAIL ? NULL : GuestRuntime_FindData((void *)value, 1);
+    if (at) return (Word)at;
+#endif
+    return value;
+}
+
+/* And the game gets the word back for its own memory: its code compares a pointer with its variables' words. */
+static Word given(Word value)
+{
+#ifdef MEMORIES_TRANSLATED
+    const MemoriesMemory *memory = GuestRuntime_Memory();
+    if (memory && value - (Word)memory < sizeof(*memory)) return GuestRuntime_EncodePointer((void *)value);
+#endif
+    return value;
+}
+
 /* One value to the game: a number's bits above its own are never looked at, and a pointer has them all. */
 static Word word(lua_State *L, int index, char type)
 {
     if (lua_isboolean(L, index)) return (Word)lua_toboolean(L, index);
-    if (type == 'p' || type == 'l') return (Word)luaL_optinteger(L, index, 0);
+    if (type == 'p') return given((Word)luaL_optinteger(L, index, 0));
+    if (type == 'l') return (Word)luaL_optinteger(L, index, 0);
     return (Word)(uint32_t)luaL_optinteger(L, index, 0);
 }
 
 static void push(lua_State *L, Word value, char type)
 {
     switch (type) {
-    case 'p': lua_pushinteger(L, (lua_Integer)value); break;
+    case 'p': lua_pushinteger(L, (lua_Integer)seen(value)); break;
     case 'l': lua_pushinteger(L, (long)value); break;
     case 'i': lua_pushinteger(L, (int32_t)value); break;
     case 'h': lua_pushinteger(L, (int16_t)value); break;
@@ -76,12 +101,22 @@ static void push(lua_State *L, Word value, char type)
     }
 }
 
-/* Lua's arguments from `first` on, as `types` has them, to the function; its result pushed. */
-static int call_native(lua_State *L, Native function, const char *types, int first)
+/* A pointer that a script hands on as it got it is the very one the game gave (`was`), in its spelling. */
+static Word word_as(lua_State *L, int index, char type, Word was)
 {
-    Word a[ARGUMENTS] = {0};
-    for (int i = 0; types[i + 1]; i++) a[i] = word(L, first + i, types[i + 1]);
-    push(L, function(a[0], a[1], a[2], a[3], a[4], a[5], a[6], a[7]), types[0]);
+    const Word value = word(L, index, type);
+    return type == 'p' && lua_isinteger(L, index) && (Word)lua_tointeger(L, index) == seen(was) ? was : value;
+}
+
+/* Lua's arguments from `first` on, as `types` has them, to the function; its result pushed. `call`: of the hook it is the original of. */
+static int call_native(lua_State *L, Native function, const char *types, int first, Call *call)
+{
+    Word a[ARGUMENTS] = {0}, result;
+    for (int i = 0; types[i + 1]; i++)
+        a[i] = call ? word_as(L, first + i, types[i + 1], call->in[i]) : word(L, first + i, types[i + 1]);
+    result = function(a[0], a[1], a[2], a[3], a[4], a[5], a[6], a[7]);
+    if (call) call->original = result;
+    push(L, result, types[0]);
     return 1;
 }
 
@@ -89,7 +124,7 @@ static int original_upvalue(lua_State *L)
 {
     const Slot *slot = lua_touserdata(L, lua_upvalueindex(1));
     if (!slot->lua) return luaL_error(L, "the script has ended");
-    return call_native(L, slot->original, slot->types, 1);
+    return call_native(L, slot->original, slot->types, 1, slot->call);
 }
 
 static int run_handler(lua_State *L)
@@ -101,7 +136,7 @@ static int run_handler(lua_State *L)
     lua_pushcclosure(L, original_upvalue, 1);
     for (int i = 1; call->slot->types[i]; i++) push(L, call->in[i - 1], call->slot->types[i]);
     lua_call(L, (int)strlen(call->slot->types), 1);
-    call->out = word(L, lua_gettop(L), call->slot->types[0]);
+    call->out = word_as(L, lua_gettop(L), call->slot->types[0], call->original);
     return 0;
 }
 
@@ -109,16 +144,16 @@ static Word enter(int index, Word a, Word b, Word c, Word d, Word e, Word f, Wor
 {
     Slot *slot = &slots[index];
     const Word in[ARGUMENTS] = {a, b, c, d, e, f, g, h};
-    Call call = {slot, in, 0};
+    Call call = {slot, in, 0, 0};
     MemoriesLua *const lua = slot->lua;
     const Native original = slot->original;
     if (slot->busy || !lua || !game_thread || (game_ready && !game_ready())) return slot->original(a, b, c, d, e, f, g, h); /* itself, from inside its replacement */
-    slot->busy = 1;
+    slot->busy = 1, slot->call = &call;
     if (!MemoriesLua_Run(lua, run_handler, &call, slot->name, MEMORIES_LUA_CALLBACK_BUDGET)) {
         if (slot->lua == lua) game_host->failed(lua); /* else it ended in a call inside this one, and is gone */
         return original(a, b, c, d, e, f, g, h);
     }
-    if (slot->lua == lua) slot->busy = 0;
+    if (slot->lua == lua) slot->busy = 0, slot->call = NULL;
     return call.out;
 }
 
@@ -217,13 +252,13 @@ static int game_call(lua_State *L)
     if (game_host->no_frame() && draws_frames(lua_tostring(L, 1), at.pointer))
         return luaL_error(L, "%s: draws frames, which cannot be done while one is drawn: not in frame(), overlay(), reset(), a work or its done, "
                              "nor in a handler that they reach", lua_tostring(L, 1));
-    if (which == count) return call_native(L, at.function, types, 2);
+    if (which == count) return call_native(L, at.function, types, 2, NULL);
     if (MemoriesLua_InOverlay(lua))
         return luaL_error(L, "%s: in frame() or an event, not in overlay(), which may run twice for a frame or not at all", drawing[which].name);
     if (drawing[which].image) image_fits(L);
     if (drawing[which].packet && MemoriesLua_InWork(lua))
         return luaL_error(L, "%s: in frame() or an event, not in a work, which is drawn in one frame and not in the next", drawing[which].name);
-    if (!drawing[which].packet) return call_native(L, at.function, types, 2);
+    if (!drawing[which].packet) return call_native(L, at.function, types, 2, NULL);
     for (int i = 1; types[i]; i++) null |= !word(L, i + 1, types[i]) && types[i] == 'p'; /* a wrong argument is an error here, before the cursor is moved */
     /* As the game starts, its tables are not there yet, and a pointer to one is null. */
     place = packets_begin && !null ? packets_begin(&kept, MemoriesLua_InFrame(lua)) : -1;
@@ -232,7 +267,7 @@ static int game_call(lua_State *L)
         lua_pushstring(L, place ? "no frame is being drawn" : "this frame has no room for more polygons");
         return 2;
     }
-    call_native(L, at.function, types, 2);
+    call_native(L, at.function, types, 2, NULL);
     packets_end(&kept);
     return 1;
 }
@@ -268,13 +303,14 @@ enum { POINTER = 6, FUNCTION, WRITTEN };
 static uintptr_t from_word(uint32_t value, int type)
 {
 #ifdef MEMORIES_TRANSLATED
-    if (!value) return 0;
-    if (type == FUNCTION) return (uintptr_t)GuestRuntime_ResolveFunction((void *)(uintptr_t)value);
-    return (uintptr_t)GuestRuntime_ResolveData((void *)(uintptr_t)value, 1);
+    if (type == FUNCTION && value) {
+        void *function = GuestRuntime_FindFunction((void *)(uintptr_t)value);
+        return function ? (uintptr_t)function : value;
+    }
 #else
     (void)type;
-    return value;
 #endif
+    return seen(value);
 }
 
 static uint32_t to_word(uintptr_t value)
@@ -307,7 +343,7 @@ static int game_read(lua_State *L)
     if (type == WRITTEN) {
         uintptr_t whole;
         memcpy(&whole, at, sizeof(whole));
-        lua_pushinteger(L, (lua_Integer)whole);
+        lua_pushinteger(L, (lua_Integer)seen(whole));
         return 1;
     }
     memcpy(&value, at, (size_t)size);
@@ -402,7 +438,7 @@ static void image_fits(lua_State *L)
 
 static int game_address(lua_State *L)
 {
-    lua_pushinteger(L, (lua_Integer)(uintptr_t)named(L, 1));
+    lua_pushinteger(L, (lua_Integer)seen((Word)named(L, 1))); /* the game's variables are listed by their words */
     return 1;
 }
 
