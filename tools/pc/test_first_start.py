@@ -1,10 +1,12 @@
 #!/usr/bin/env python3
-"""What resolution an install starts at, in the built game (user-supplied disc; notes/pc-build.md, "What a new install
-starts at"): Internal 2x where no start of the game left anything yet, and what it had everywhere else.
+"""What an install starts at, in the built game (user-supplied disc; notes/pc-build.md, "What a new install starts
+at"): Internal 2x and Precise geometry at Textures and positions (macOS: Off) where no start of the game left anything
+yet, and what it had everywhere else.
 
 Each case is a user directory and one or more starts in it, with a window that does not open (SDL's offscreen driver)
 and no settings file named, from a folder that is no checkout, as a release runs. The size of the picture at the boot
-logos and the resolution in settings.txt are looked at, and with it the mark of a new install (menu.c, INSTALL_NEW).
+logos and the resolution and Precise geometry in settings.txt are looked at, and with them the mark of a new install
+(menu.c, INSTALL_NEW).
 --gles tries OpenGL ES 3, and its context lost in the first run; it needs one for the executable's word size.
 A machine without a graphics card is told to pass for one that has it (MEMORIES_TEST_GL_RENDERER).
 
@@ -26,6 +28,7 @@ EARLY = 60      # one within it
 QUIET = "a new install without the 2x picture"
 TOLD = "refused ("
 NEVER = "\0"
+FIRST = "0" if sys.platform == "darwin" else "2"   # Precise geometry, of a new install
 
 # Video > Resolution > Internal 2x, by the keyboard
 PICK_2X = ",".join(f"{20 + 3 * at}:key:{key}" for at, key in enumerate(["f10", "right"] + ["down"] * 7 + ["right", "down", "return"]))
@@ -36,7 +39,7 @@ NOTHING, PLAYED = {}, {"reports/last-session.log": "x\n", "cache/card-art/x": ""
 CASES = {
     "new": (NOTHING, [({}, 2, "2", "works here", QUIET), ({}, 2, "2", "", QUIET)]),
     "new, a card and a mod first": ({"saves/my.mcr": "x", "mods/one/readme.txt": "x"}, [({}, 2, "2", "", QUIET)]),
-    "left at the disc's dialog": ({"reports/x": "", "settings.txt": "internal_scale=2\nnew_install=1\n"}, [({}, 2, "2", "", QUIET)]),
+    "left at the disc's dialog": ({"reports/x": "", "settings.txt": f"internal_scale=2\npgxp={FIRST}\nnew_install=1\n"}, [({}, 2, "2", "", QUIET)]),
     "played, no settings": (PLAYED, [({}, 1, None, "", QUIET), ({}, 1, None, "", QUIET)]),
     "played, only its saves": ({"saves/slot03.sav": "x"}, [({}, 1, None, "", QUIET)]),
     "settings without the key": ({"settings.txt": "volume=40\n"}, [({}, 1, None, "", QUIET), ({}, 1, None, "", QUIET)]),
@@ -62,6 +65,13 @@ LOST = {
     "...after 2x was picked": (NOTHING, [({"MEMORIES_TEST_GL_RESET": "150fail", "MEMORIES_SDL_SCRIPT": PICK_2X}, 2, "2", "", QUIET)]),
 }
 
+# What settings.txt then has of Precise geometry after each start (None: nothing), where it is not a new install's FIRST.
+PRECISE = {
+    "played, no settings": (None, None), "played, only its saves": (None,), "settings without the key": (None, None),
+    "1x chosen": (None,), "4x chosen": (None,), "2x refused to a player": (None, None), "headless": (None,),
+    "killed while 2x is tried": (FIRST, "0", "0"),   # what the driver may have died of
+}
+
 
 def saved(user):
     path = user / "settings.txt"
@@ -71,8 +81,13 @@ def saved(user):
     return lines["internal_scale"] + {None: "", "1": " new", "2": " trying"}[lines.get("new_install")]
 
 
+def precise(user):
+    path = user / "settings.txt"
+    return dict(line.split("=", 1) for line in path.read_text().split() if "=" in line).get("pgxp") if path.is_file() else None
+
+
 def environment(arguments, user, env):
-    return {"SDL_VIDEODRIVER": "offscreen", "SDL_AUDIODRIVER": "dummy", "MEMORIES_DUMP_PICTURE": "1", "MEMORIES_TRACE": "menu",
+    return {"SDL_VIDEODRIVER": "offscreen", "SDL_AUDIODRIVER": "dummy", "MEMORIES_DUMP_PICTURE": "1", "MEMORIES_TRACE": "menu,frames",
             "MEMORIES_NO_MONITOR": "1", "MEMORIES_TEST_GL_RENDERER": "a graphics card", "MEMORIES_SETTINGS": "",
             "MEMORIES_USER_DIR": str(user), **({"MEMORIES_GLES": "1"} if arguments.gles else {}), **env}
 
@@ -106,6 +121,12 @@ def run(arguments, name, files, starts):
             wrong.append(f"start {at}: the picture is {size}, not {scale}x")
         if saved(user) != kept:
             wrong.append(f"start {at}: {saved(user)!r} is saved, not {kept!r}")
+        want = PRECISE.get(name, (FIRST,) * len(starts))[at]
+        if precise(user) != want:
+            wrong.append(f"start {at}: Precise geometry {precise(user)!r} is saved, not {want!r}")
+        made, works = log.find("plain programs with depths are made"), log.find("works here")
+        if FIRST != "0" and works >= 0 and want == FIRST and not 0 <= made < works:
+            wrong.append(f"start {at}: Precise geometry's programs were not made while 2x was tried")
         if said not in log or unsaid in log:
             wrong.append(f"start {at}: the log lacks {said!r} or has {unsaid!r}")
         if "MEMORIES_HEADLESS" not in env and not (user / "reports").is_dir():

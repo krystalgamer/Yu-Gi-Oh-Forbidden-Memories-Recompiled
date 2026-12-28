@@ -91,17 +91,18 @@ void Settings_Load(void);
 #ifndef MEMORIES_MOD
 /* The first thing main does. A new install (the user directory has nothing that a start of the game leaves: no
  * settings.txt, reports/, cache/ and the like; a memory card or a mod put there by hand is none) gets a settings.txt of
- * its own, Internal 2x and "new_install=1", before anything else is written there. An older one keeps what it had: a
- * file without internal_scale, or no file beside its other files, is 1x. Nothing is made for a headless game or one
- * whose settings file is named (MEMORIES_SETTINGS).
+ * its own, Internal 2x, Precise geometry at Textures and positions (Off on macOS) and "new_install=1", before anything
+ * else is written there. An older one keeps what it had: a file without internal_scale, or no file beside its other
+ * files, is 1x, and without pgxp Off. Nothing is made for a headless game or one whose settings file is named
+ * (MEMORIES_SETTINGS).
  * Settings_NewInstall: that mark, 0 once it is gone; Settings_SetNewInstall changes it, for the next save (0 takes it
  * away). What its values mean is menu.c's, Menu_FirstPicture.
- * Settings_StartScale: the resolution an install starts at, where 2x cannot be had: the player's value, as if it had
+ * Settings_StartAt: what an install starts at instead, where 2x cannot be had: the player's value, as if it had
  * been the file's (a variable's and the console look's stay over it). No observer is told. */
 void Settings_FirstStart(void);
 int Settings_NewInstall(void);
 void Settings_SetNewInstall(int mark);
-void Settings_StartScale(int scale);
+void Settings_StartAt(SettingId id, int value);
 #endif
 /* Returns nonzero after settings were successfully written. */
 int Settings_Save(void);

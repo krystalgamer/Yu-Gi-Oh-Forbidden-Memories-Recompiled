@@ -1,6 +1,6 @@
-/* What resolution an install starts at (settings.h, Settings_FirstStart): 2x where no start of the game left anything
- * yet, else what it had. The user directory is asked once a process, so each case is a start of this program of its
- * own, `<test> start <resolution seen> <resolution saved>`. */
+/* What an install starts at (settings.h, Settings_FirstStart): 2x and Precise geometry's corners where no start of the
+ * game left anything yet, else what it had. The user directory is asked once a process, so each case is a start of this
+ * program of its own, `<test> start <resolution seen> <saved> <2x can be drawn> <precise geometry seen> <saved>`. */
 #define _POSIX_C_SOURCE 200809L
 #include "pc/platform/paths.h"
 #include "pc/platform/settings.h"
@@ -15,6 +15,13 @@
 
 static char root[SCRATCH_MAX], user[SCRATCH_MAX + 32], settings[SCRATCH_MAX + 64];
 static const char *self;
+#ifdef __APPLE__
+enum { FIRST = 0 }; /* not yet tried there */
+#else
+enum { FIRST = 2 };
+#endif
+#define NEW FIRST, FIRST    /* what Precise geometry is, and what is saved of it */
+#define OLD 0, -1
 
 /* chdir on a UTF-8 path: Windows' narrow call reads it in the ANSI code page, which the folder with odd letters of
  * tools/pc/test_path_layout.py does not survive. */
@@ -53,26 +60,30 @@ static int saved(const char *key)
 
 static int saved_scale(void) { return saved("internal_scale"); }
 
-/* A start as main and the window have it; `picture`: whether 2x can be drawn. */
-static int start(int seen, int kept, int picture)
+/* A start as main and the window have it; `picture`: whether 2x can be drawn, -1 when the last start died of it. */
+static int start(int seen, int kept, int picture, int precise, int precise_kept)
 {
     int fresh;
     Settings_FirstStart();
     Settings_Load();
     fresh = Settings_NewInstall();
-    if (fresh && !picture) Settings_StartScale(1);
+    if (fresh && picture <= 0) Settings_StartAt(SET_INTERNAL_SCALE, 1);
+    if (fresh && picture < 0) Settings_StartAt(SET_PGXP, 0);
     Settings_SetNewInstall(0);
     if (fresh) assert(Settings_Save());
     if (Settings_Get(SET_INTERNAL_SCALE) != seen || saved_scale() != kept)
         fprintf(stderr, "seen %d, not %d; saved %d, not %d\n", Settings_Get(SET_INTERNAL_SCALE), seen, saved_scale(), kept);
     assert(Settings_Get(SET_INTERNAL_SCALE) == seen && saved_scale() == kept && !Settings_NewInstall());
+    if (Settings_Get(SET_PGXP) != precise || saved("pgxp") != precise_kept)
+        fprintf(stderr, "precise geometry: seen %d, not %d; saved %d, not %d\n", Settings_Get(SET_PGXP), precise, saved("pgxp"), precise_kept);
+    assert(Settings_Get(SET_PGXP) == precise && saved("pgxp") == precise_kept);
     return 0;
 }
 
-static void next(const char *what, int seen, int saved, int picture)
+static void next(const char *what, int seen, int saved, int picture, int precise, int precise_saved)
 {
     char command[SCRATCH_MAX * 2];
-    snprintf(command, sizeof(command), "\"%s\" start %d %d %d", self, seen, saved, picture);
+    snprintf(command, sizeof(command), "\"%s\" start %d %d %d %d %d", self, seen, saved, picture, precise, precise_saved);
     fflush(stdout);
     if (system(command)) {
         fprintf(stderr, "%s: wrong\n", what);
@@ -90,9 +101,9 @@ static void place(const char *name)
 int main(int argc, char **argv)
 {
     char path[SCRATCH_MAX + 96];
-    if (argc == 5) {
+    if (argc == 7) {
         snprintf(settings, sizeof(settings), "%s", getenv("FIRST_START_SETTINGS"));
-        return start(atoi(argv[2]), atoi(argv[3]), atoi(argv[4]));
+        return start(atoi(argv[2]), atoi(argv[3]), atoi(argv[4]), atoi(argv[5]), atoi(argv[6]));
     }
     self = argv[0];
     if (*self != '/' && *self != '\\' && self[1] != ':') { /* the cases change the folder */
@@ -105,28 +116,39 @@ int main(int argc, char **argv)
     unsetenv("MEMORIES_HEADLESS");
     unsetenv("MEMORIES_INTERNAL_SCALE");
     unsetenv("MEMORIES_ORIGINAL_LOOK");
+    unsetenv("MEMORIES_PGXP");
     assert(scratch_dir(root, sizeof(root), "memories-first-start"));
 
     place("no folder yet");
-    next("a new install", 2, 2, 1);
-    next("a new install's second start", 2, 2, 1);
-    next("...which finds no 2x picture any more: as for anyone who has 2x", 2, 2, 0);
+    next("a new install", 2, 2, 1, NEW);
+    next("a new install's second start", 2, 2, 1, NEW);
+    next("...which finds no 2x picture any more: as for anyone who has 2x", 2, 2, 0, NEW);
     place("an empty folder");
     assert(!mkdir(user, 0777));
-    next("a new install, its folder made", 2, 2, 1);
+    next("a new install, its folder made", 2, 2, 1, NEW);
     place("no picture");
-    next("a new install that cannot have 2x", 1, 1, 0);
-    next("...once it could: it stays", 1, 1, 1);
+    next("a new install that cannot have 2x", 1, 1, 0, NEW);
+    next("...once it could: it stays", 1, 1, 1, NEW);
+
+    place("died of it");
+    assert(!mkdir(user, 0777));
+    snprintf(path, sizeof(path), "internal_scale=2\npgxp=%d\nnew_install=2\n", FIRST);
+    text_file(settings, path);
+    next("a new install whose first start died drawing", 1, 1, -1, 0, 0);
+    place("kept");
+    assert(!mkdir(user, 0777));
+    text_file(settings, "internal_scale=2\npgxp=1\n");
+    next("a player who has Precise geometry at Textures", 2, 2, 1, 1, 1);
 
     place("left at the disc");   /* the first start ended before its window: what is there is that start's own */
     Settings_FirstStart();       /* this process's one user directory */
     snprintf(path, sizeof(path), "%s/reports", user);
     assert(!mkdir(path, 0777) && saved_scale() == 2);
-    next("a start after one that never had a window", 2, 2, 1);
+    next("a start after one that never had a window", 2, 2, 1, NEW);
     place("left at the disc, no picture");
     assert(!mkdir(user, 0777));
     text_file(settings, "internal_scale=2\nnew_install=1\n");
-    next("...that cannot have 2x", 1, 1, 0);
+    next("...that cannot have 2x", 1, 1, 0, 0, 0);
 
     place("a card and a mod first");
     snprintf(path, sizeof(path), "%s/saves", user);
@@ -135,50 +157,50 @@ int main(int argc, char **argv)
     text_file(path, "card");
     snprintf(path, sizeof(path), "%s/mods", user);
     assert(!mkdir(path, 0777));
-    next("a new install, a memory card and a mods folder put there first", 2, 2, 1);
+    next("a new install, a memory card and a mods folder put there first", 2, 2, 1, NEW);
     place("a save slot");
     snprintf(path, sizeof(path), "%s/saves", user);
     assert(!mkdir(user, 0777) && !mkdir(path, 0777));
     snprintf(path, sizeof(path), "%s/saves/slot10.sav", user);
     text_file(path, "save");
-    next("a player's save slot", 1, -1, 1);
+    next("a player's save slot", 1, -1, 1, OLD);
     place("a checkout's");
     snprintf(path, sizeof(path), "%s/cache", user);
     assert(!mkdir(user, 0777) && !mkdir(path, 0777));
-    next("a player who ran it from a checkout", 1, -1, 1);
+    next("a player who ran it from a checkout", 1, -1, 1, OLD);
 
     place("played, never saved a setting");
     snprintf(path, sizeof(path), "%s/reports", user);
     assert(!mkdir(user, 0777) && !mkdir(path, 0777));
-    next("a player with no settings file", 1, -1, 1);
-    next("...again", 1, -1, 1);
+    next("a player with no settings file", 1, -1, 1, OLD);
+    next("...again", 1, -1, 1, OLD);
     place("an old file");
     assert(!mkdir(user, 0777));
     text_file(settings, "volume=40\n");
-    next("a settings file older than the setting", 1, -1, 1);
+    next("a settings file older than the setting", 1, -1, 1, OLD);
     place("an empty file");
     assert(!mkdir(user, 0777));
     text_file(settings, "");
-    next("an empty settings file", 1, -1, 1);
+    next("an empty settings file", 1, -1, 1, OLD);
     place("chose 1");
     assert(!mkdir(user, 0777));
     text_file(settings, "internal_scale=1\n");
-    next("a player who has 1x", 1, 1, 1);
+    next("a player who has 1x", 1, 1, 1, OLD);
     place("chose 4");
     assert(!mkdir(user, 0777));
     text_file(settings, "internal_scale=4\n");
-    next("a player who has 4x", 4, 4, 1);
+    next("a player who has 4x", 4, 4, 1, OLD);
 
     /* What builds before the user directory left in ./saves: carried over, and the player's. */
     snprintf(path, sizeof(path), "%s/old", root);
     assert(!mkdir(path, 0777) && !change_dir(path) && !mkdir("saves", 0777));
     text_file("saves/settings.txt", "volume=40\n");
     place("carried over");
-    next("an old build's settings in ./saves", 1, -1, 1);
+    next("an old build's settings in ./saves", 1, -1, 1, OLD);
     assert(saved("volume") == 40);
     text_file("saves/settings.txt", "internal_scale=4\n");
     place("carried over with a scale");
-    next("an old build's settings in ./saves, with 4x", 4, 4, 1);
+    next("an old build's settings in ./saves, with 4x", 4, 4, 1, OLD);
     assert(!remove("saves/settings.txt") && !change_dir(root));
 #ifndef _WIN32
     if (geteuid()) { /* root reads it all the same */
@@ -186,29 +208,37 @@ int main(int argc, char **argv)
         assert(!mkdir(user, 0777));
         text_file(settings, "internal_scale=4\n");
         assert(!chmod(user, 0300)); /* its files opened by name, and not listed */
-        next("a user directory that cannot be listed", 4, 4, 1);
+        next("a user directory that cannot be listed", 4, 4, 1, OLD);
         assert(!chmod(user, 0));
-        next("a user directory that cannot be looked at", 1, -1, 1);
+        next("a user directory that cannot be looked at", 1, -1, 1, OLD);
         assert(!chmod(user, 0777) && saved_scale() == 4);
     }
 #endif
 
     place("a variable");
     assert(!setenv("MEMORIES_INTERNAL_SCALE", "4", 1));
-    next("a new install under a variable", 4, 2, 1);
+    next("a new install under a variable", 4, 2, 1, NEW);
     place("a variable, no picture");
-    next("...that cannot have 2x", 4, 1, 0);
+    next("...that cannot have 2x", 4, 1, 0, NEW);
     assert(!unsetenv("MEMORIES_INTERNAL_SCALE") && !setenv("MEMORIES_ORIGINAL_LOOK", "1", 1));
     place("the console look");
-    next("a new install under the original look", 1, 2, 1);
-    assert(!unsetenv("MEMORIES_ORIGINAL_LOOK") && !setenv("MEMORIES_HEADLESS", "1", 1));
+    next("a new install under the original look", 1, 2, 1, 0, FIRST);
+    assert(!unsetenv("MEMORIES_ORIGINAL_LOOK") && !setenv("MEMORIES_PGXP", "1", 1));
+    place("a variable of Precise geometry");
+    next("a new install under Precise geometry's variable", 2, 2, 1, 1, FIRST);
+    assert(!unsetenv("MEMORIES_PGXP"));
+    place("turned off");
+    assert(!mkdir(user, 0777));
+    text_file(settings, "internal_scale=2\npgxp=0\n");
+    next("a player who turned Precise geometry off", 2, 2, 1, 0, 0);
+    assert(!setenv("MEMORIES_HEADLESS", "1", 1));
     place("headless");
-    next("a headless game", 1, -1, 1);
+    next("a headless game", 1, -1, 1, OLD);
     assert(!unsetenv("MEMORIES_HEADLESS"));
     snprintf(path, sizeof(path), "%s/named.txt", root);
     assert(!setenv("MEMORIES_SETTINGS", path, 1));
     place("named");
-    next("a settings file named elsewhere", 1, -1, 1);
+    next("a settings file named elsewhere", 1, -1, 1, OLD);
     puts("first_start_test: passed");
     return 0;
 }
