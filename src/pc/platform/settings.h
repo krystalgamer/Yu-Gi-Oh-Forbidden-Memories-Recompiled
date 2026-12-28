@@ -83,10 +83,26 @@ typedef enum {
     SET_CARD_CLICK_EDIT,        /* a click on the big card opens the editor on it (cards_on_screen.h) */
     SET_CARD_PRECISE,           /* the big card (inspect, Mulligan, mods) is drawn at exact sub-pixel places */
     SET_GPU_MODELS,             /* 3D models drawn by the GPU (render/gpu_model.h) */
+    SET_ORIGINAL_LOOK,          /* the console's resolution and drawing, over the player's (Settings_LookHolds) */
     SET_COUNT
 } SettingId;
 
 void Settings_Load(void);
+#ifndef MEMORIES_MOD
+/* The first thing main does. A new install (the user directory has nothing that a start of the game leaves: no
+ * settings.txt, reports/, cache/ and the like; a memory card or a mod put there by hand is none) gets a settings.txt of
+ * its own, Internal 2x and "new_install=1", before anything else is written there. An older one keeps what it had: a
+ * file without internal_scale, or no file beside its other files, is 1x. Nothing is made for a headless game or one
+ * whose settings file is named (MEMORIES_SETTINGS).
+ * Settings_NewInstall: that mark, 0 once it is gone; Settings_SetNewInstall changes it, for the next save (0 takes it
+ * away). What its values mean is menu.c's, Menu_FirstPicture.
+ * Settings_StartScale: the resolution an install starts at, where 2x cannot be had: the player's value, as if it had
+ * been the file's (a variable's and the console look's stay over it). No observer is told. */
+void Settings_FirstStart(void);
+int Settings_NewInstall(void);
+void Settings_SetNewInstall(int mark);
+void Settings_StartScale(int scale);
+#endif
 /* Returns nonzero after settings were successfully written. */
 int Settings_Save(void);
 /* Why the last save failed, "Could not save settings to <path>: <reason>."
@@ -138,6 +154,12 @@ void Settings_SetNow(SettingId id, int value);
 /* What a menu shows and steps from: the change a hold keeps back while one waits (the row ticks at once, a second click
  * asks to undo it, two slider presses are two steps), else Settings_Get. */
 int Settings_GetPending(SettingId id);
+/* Video > Original console look (SET_ORIGINAL_LOOK): while it is on, Settings_Get gives the console's value of the
+ * settings it holds (internal_scale 1; gpu_models, msaa, xbr, hd_text and pgxp 0). The player's own stay stored, a
+ * Settings_Set on one of them changes only those, and they are back when it is turned off. A replay's value stays over
+ * it, and so does a variable's: a setting whose MEMORIES_<KEY> was set at the load is left alone until the next load.
+ * 1: the switch is on and `id` has its value from it. */
+int Settings_LookHolds(SettingId id);
 #endif
 /* Every fixed setting that has a key as "key=value" words, one space apart, in
  * id order: what a crash report's `settings` fact and a replay's `F settings:`

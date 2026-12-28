@@ -288,6 +288,151 @@ static void holding(const char *path)
     assert(Settings_Save());
 }
 
+/* Video > Original console look (settings.h, Settings_LookHolds), on a settings file whose player raised all of it. */
+static const struct { SettingId id; const char *line; int own, console; } looked[] = {
+    {SET_INTERNAL_SCALE, "internal_scale=4\n", 4, 1}, {SET_GPU_MODELS, "gpu_models=1\n", 1, 0}, {SET_MSAA, "msaa=8\n", 8, 0},
+    {SET_XBR, "xbr=1\n", 1, 0}, {SET_HD_TEXT, "hd_text=1\n", 1, 0}, {SET_PGXP, "pgxp=1\n", 1, 0},
+};
+#define LOOKED (int)(sizeof(looked) / sizeof(looked[0]))
+
+/* What the game sees of all six, but for `other`, which is `value`. */
+static void looks(int console, int other, int value)
+{
+    int i;
+    for (i = 0; i < LOOKED; i++) {
+        int want = looked[i].id == (SettingId)other ? value : console ? looked[i].console : looked[i].own;
+        if (Settings_Get(looked[i].id) != want)
+            fprintf(stderr, "%s is %d, not %d\n", Settings_Key(looked[i].id), Settings_Get(looked[i].id), want);
+        assert(Settings_Get(looked[i].id) == want);
+        assert(Settings_LookHolds(looked[i].id) == (console && looked[i].id != (SettingId)other));
+    }
+}
+
+static void saved_as_the_player_has_them(const char *path)
+{
+    int i;
+    assert(Settings_Save());
+    for (i = 0; i < LOOKED; i++) assert(contains(path, looked[i].line));
+}
+
+static int hold_hd_text(SettingId id, int value)
+{
+    return id == SET_HD_TEXT ? hold(id, value) : 0;
+}
+
+static void original_look(const char *path)
+{
+    static char line[4096];
+    int i, id, others[SET_COUNT];
+    assert(SET_ORIGINAL_LOOK == SET_COUNT - 1 && Settings_Default(SET_ORIGINAL_LOOK) == 0 && !Settings_InReplay(SET_ORIGINAL_LOOK));
+    for (i = 0; i < LOOKED; i++) Settings_Set(looked[i].id, looked[i].own);
+    Settings_Set(SET_CRT, 1);   /* no part of it, nor is anything else */
+    Settings_Set(SET_ASPECT, 2);
+    looks(0, -1, 0);
+    for (id = 0; id < SET_COUNT; id++) others[id] = Settings_Get((SettingId)id);
+    /* On and off: the console's values, each told, and the player's again. The file has the player's throughout. */
+    told = 0;
+    Settings_Set(SET_ORIGINAL_LOOK, 1);
+    looks(1, -1, 0);
+    assert(told == 1 + LOOKED);
+    saved_as_the_player_has_them(path);
+    assert(contains(path, "original_look=1\n"));
+    Settings_Line(line, sizeof(line));   /* what the game runs with: a recording's facts */
+    assert(strstr(line, " internal_scale=1 ") && strstr(line, " hd_text=0 ") && strstr(line, " original_look=1"));
+    for (id = 0; id < SET_COUNT; id++) {
+        for (i = 0; i < LOOKED && looked[i].id != (SettingId)id; i++) {}
+        if (i == LOOKED && id != SET_ORIGINAL_LOOK) assert(Settings_Get((SettingId)id) == others[id] && !Settings_LookHolds((SettingId)id));
+    }
+    told = 0;
+    Settings_Set(SET_ORIGINAL_LOOK, 0);
+    looks(0, -1, 0);
+    assert(told == 1 + LOOKED);
+    /* Read from the file, on; and turned off after that. */
+    Settings_Set(SET_ORIGINAL_LOOK, 1);
+    assert(Settings_Save());
+    Settings_Load();
+    looks(1, -1, 0);
+    saved_as_the_player_has_them(path);
+    Settings_Set(SET_ORIGINAL_LOOK, 0);
+    looks(0, -1, 0);
+    /* The player's own value changed under it is kept for later, told to nobody. */
+    Settings_Set(SET_ORIGINAL_LOOK, 1);
+    told = 0;
+    Settings_Set(SET_INTERNAL_SCALE, 2);
+    assert(Settings_Get(SET_INTERNAL_SCALE) == 1 && !told && Settings_Save() && contains(path, "internal_scale=2\n"));
+    Settings_Set(SET_ORIGINAL_LOOK, 0);
+    assert(Settings_Get(SET_INTERNAL_SCALE) == 2);
+    Settings_Set(SET_INTERNAL_SCALE, 4);
+    /* A variable stays over it for the run, whichever was first, and a change of the player's is made as ever. */
+    assert(!setenv("MEMORIES_MSAA", "2", 1));
+    assert(Settings_Save());
+    Settings_Load();
+    looks(0, SET_MSAA, 2);
+    Settings_Set(SET_ORIGINAL_LOOK, 1);
+    looks(1, SET_MSAA, 2);
+    saved_as_the_player_has_them(path);
+    Settings_Load();
+    looks(1, SET_MSAA, 2);
+    Settings_Set(SET_MSAA, 4);
+    looks(1, SET_MSAA, 4);
+    Settings_Set(SET_ORIGINAL_LOOK, 0);
+    looks(0, SET_MSAA, 4);
+    Settings_Set(SET_MSAA, 8);
+    assert(!unsetenv("MEMORIES_MSAA") && Settings_Save());
+    /* The switch's own variable: on for the run, and not saved. */
+    assert(!setenv("MEMORIES_ORIGINAL_LOOK", "1", 1));
+    Settings_Load();
+    looks(1, -1, 0);
+    saved_as_the_player_has_them(path);
+    assert(contains(path, "original_look=0\n") && !unsetenv("MEMORIES_ORIGINAL_LOOK"));
+    Settings_Load();
+    looks(0, -1, 0);
+    /* A replay's value stays over it, whichever was first, and what comes back after it is what the switch says then. */
+    for (i = 0; i < 8; i++) {
+        int before = i & 1, during = i >> 1 & 1, reload = i >> 2 & 1;
+        Settings_Set(SET_ORIGINAL_LOOK, before);
+        Settings_Override(SET_HD_TEXT, !before);   /* the other than what is seen */
+        looks(before, SET_HD_TEXT, !before);
+        Settings_Set(SET_ORIGINAL_LOOK, during);
+        looks(during, SET_HD_TEXT, !before);
+        saved_as_the_player_has_them(path);
+        if (reload) Settings_Load();
+        looks(during, SET_HD_TEXT, !before);
+        assert(Settings_DropOverrides() == 1);
+        looks(during, -1, 0);
+        saved_as_the_player_has_them(path);
+    }
+    Settings_Set(SET_ORIGINAL_LOOK, 1);
+    Settings_Override(SET_HD_TEXT, 1);
+    Settings_Set(SET_HD_TEXT, 0);   /* the player's, under both */
+    assert(Settings_DropOverrides() == 1 && Settings_Get(SET_HD_TEXT) == 0);
+    Settings_Set(SET_ORIGINAL_LOOK, 0);
+    assert(Settings_Get(SET_HD_TEXT) == 0);
+    Settings_Set(SET_HD_TEXT, 1);
+    /* A recording holds what the switch does to a setting it carries (HD text), and what it held is not the player's
+     * to save. */
+    Settings_Hold(hold_hd_text);
+    answer = 1;
+    asked = 0;
+    Settings_Set(SET_ORIGINAL_LOOK, 1);
+    assert(asked == 1 && asked_id == SET_HD_TEXT && asked_value == 0);
+    assert(Settings_Get(SET_HD_TEXT) == 1 && Settings_GetPending(SET_HD_TEXT) == 0 && Settings_Get(SET_INTERNAL_SCALE) == 1);
+    saved_as_the_player_has_them(path);
+    Settings_SetNow(SET_HD_TEXT, 0);
+    looks(1, -1, 0);
+    saved_as_the_player_has_them(path);
+    Settings_Set(SET_ORIGINAL_LOOK, 0);   /* and back, asked for before the point: the last one stands */
+    assert(asked == 2 && asked_value == 1 && Settings_Get(SET_HD_TEXT) == 0);
+    Settings_Set(SET_ORIGINAL_LOOK, 1);
+    assert(asked == 3 && asked_value == 0);
+    Settings_Set(SET_ORIGINAL_LOOK, 0);
+    assert(asked == 4 && asked_value == 1);
+    Settings_SetNow(SET_HD_TEXT, 1);
+    looks(0, -1, 0);
+    saved_as_the_player_has_them(path);
+    Settings_Hold(NULL);
+}
+
 int main(void)
 {
     char directory[SCRATCH_MAX], path[SCRATCH_MAX + 16];
@@ -412,6 +557,7 @@ int main(void)
     assert(!*Settings_LastError() && !Settings_TakeNewError());
     overrides(path);
     holding(path);
+    original_look(path);
     named_overlay(path);
     unlink(path);
     assert(!setenv("MEMORIES_SETTINGS", "/dev/null/settings", 1));

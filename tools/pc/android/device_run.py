@@ -112,6 +112,8 @@ def run(build, argv):
     env["MEMORIES_DISC"] = f"{REMOTE}/game/disc.bin"
     env["MEMORIES_PROGRAM_DIR"] = REMOTE
     env["MEMORIES_RUNNER_LIBS"] = REMOTE
+    if "MEMORIES_SETTINGS" not in env:
+        env.setdefault("MEMORIES_INTERNAL_SCALE", "1")  # run/user is new: a new install starts at 2x
     env.setdefault("MEMORIES_NO_MONITOR", "1")  # its ptrace, from an adb shell process: noise
     exports = " ".join(f"{key}={shlex.quote(value)}" for key, value in sorted(env.items()))
     command = f"cd {REMOTE} && LD_LIBRARY_PATH={REMOTE} {exports} ./runner {' '.join(shlex.quote(a) for a in argv)}; echo EXIT=$?"

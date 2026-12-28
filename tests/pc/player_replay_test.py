@@ -2365,6 +2365,55 @@ def held_settings_wait_for_the_point(work: Path) -> None:
           "are one line, a change and its revert none, and one held when the recording stops is made at once")
 
 
+def original_look_is_the_viewers(work: Path) -> None:
+    """Video > Original console look is a host setting (settings.c, Settings_InReplay), but the HD text it turns off is in a
+    replay: turned on and off while recording it writes HD text's P lines, at a point as any other's, and does not end the
+    recording. A replay recorded with it on plays the same with it off, and the other way round, and the player's settings
+    file is what it was."""
+    raised = {"internal_scale": 4, "msaa": 4, "xbr": 1, "hd_text": 1, "pgxp": 1}
+
+    def record(tag: str, look: int, ask: str) -> Path:
+        file = work / f"look-{tag}.yfmreplay"
+        game = yfm_control.Game(EXE, out=work / f"look-{tag}", env={"MEMORIES_USER_DIR": str(work / f"look-{tag}-user"),
+                                                                    "SDL_AUDIODRIVER": "dummy", "MEMORIES_REPLAY_HOLD_AT": ask},
+                                settings={"mod.3d-monsters": 0, "mod.hand-camera": 0, **raised, "original_look": look})
+        try:
+            game.wait_until(lambda g: g.info()["frame"] >= 600, 3000, what="frame 600")
+            start_recording(game, file)
+            started = game.info()["frame"]
+            assert started < 1050, f"the recording began at frame {started}: the asks would come first"
+            game.wait_until(lambda g: g.info()["frame"] >= 1300, 3000, every=10, what="frame 1300")
+            game.command("record stop")
+            game.step(2)
+            game.quit()
+        finally:
+            game.close()
+        log = (work / f"look-{tag}" / "game.log").read_text(encoding="utf-8", errors="replace")
+        assert "is not part of a replay" not in log and "Recording stopped" not in log, f"{tag}: the switch ended the recording"
+        return file
+
+    def play(tag: str, file: Path, look: int) -> None:
+        text = SETTINGS + "".join(f"{key}={value}\n" for key, value in raised.items()) + f"original_look={look}\n"
+        played = work / f"look-{tag}-played-{look}.txt"
+        out = run_game(environment(work / f"look-{tag}-viewer-{look}", text, MEMORIES_PLAY=str(file), MEMORIES_RECORD=str(played),
+                                   MEMORIES_REPLAY_SAVE_AT="200"), work / f"look-{tag}-play-{look}.log")
+        assert "out of step" not in out
+        checked(file, played, f"recorded {tag}, played with the original look {'on' if look else 'off'}")
+        saved = (work / f"look-{tag}-viewer-{look}-settings.txt").read_text(encoding="utf-8").splitlines()
+        assert "original_look=" + str(look) in saved and all(f"{key}={value}" in saved for key, value in raised.items()), saved
+
+    for tag, look, ask in (("on", 1, ""), ("off", 0, ""), ("switched", 0, "1100:original_look=1,1160:original_look=0")):
+        file = record(tag, look, ask)
+        lines = whole_replay(file)
+        facts = next(line for line in lines if line.startswith("F settings: ")).split()
+        assert f"hd_text={0 if look else 1}" in facts and f"original_look={look}" in facts, facts
+        p_lines = [line.split()[3] for line in lines if line.startswith("P ")]
+        assert p_lines == (["hd_text=0", "hd_text=1"] if ask else []), p_lines
+        for viewer in (0, 1):
+            play(tag, file, viewer)
+    print("player_replay_test: the original console look is the viewer's, and what it does to HD text is in the file")
+
+
 def main() -> int:
     if not EXE.is_file() or not DISC or not Path(DISC).is_file():
         print("player_replay_test: skipped (needs the game and MEMORIES_DISC)")
@@ -2377,6 +2426,7 @@ def main() -> int:
         out_of_step_is_told_once(work, boot_file)
         the_check_and_a_file_that_is_not_in_order(work, boot_file)
         held_settings_wait_for_the_point(work)
+        original_look_is_the_viewers(work)
         settings_are_in_the_replay(work)
         deck_slots_are_in_the_replay(work)
         deck_slots_from_the_game(work)

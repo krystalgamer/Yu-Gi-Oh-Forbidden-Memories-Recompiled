@@ -58,7 +58,7 @@ polygons) and `src/pc/render/gl_models.inc` (OpenGL).
 
 Decided before the drivers run, so a frame has one way or the other whole:
 
-- Internal 1x, the software picture, the x11 backend, a picture of a mod's own
+- Internal 1x (Video > Original console look too), the software picture, the x11 backend, a picture of a mod's own
   recorder, a program that does not link;
 - the first drawing after a load;
 - while a card burns away with what stands on it (`SoftGpu_SetFadeRegions`) and

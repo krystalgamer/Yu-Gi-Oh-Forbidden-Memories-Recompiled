@@ -137,14 +137,16 @@ static int item_locked(const Item *item)
     return item->setting >= 0 && Settings_Overridden(item->setting);
 }
 
+static int look_holds(const Item *item);
+
 static int item_off(const Item *item)
 {
-    return (item->flags & ITEM_DISABLED) || item_locked(item);
+    return (item->flags & ITEM_DISABLED) || item_locked(item) || look_holds(item);
 }
 
 static const char *item_shortcut(const Item *item)
 {
-    return item_locked(item) ? "set by the replay" : item->shortcut;
+    return item_locked(item) ? "set by the replay" : look_holds(item) ? "set by Original console look" : item->shortcut;
 }
 
 enum { MENU_FILE, MENU_VIDEO, MENU_AUDIO, MENU_GAME, MENU_VIEW, MENU_DEBUG, MENU_HELP, MENU_COUNT };
@@ -161,9 +163,9 @@ enum { SUB_SCALE, SUB_MENU_SIZE, SUB_SPEED, SUB_FPS, SUB_CHEATS, SUB_TRACE, SUB_
 #endif
 #define RESOLUTION_8X_HINT "needs a strong graphics card"
 #ifdef __ANDROID__
-#define VIDEO_ITEMS 17 /* with Screen rotation */
+#define VIDEO_ITEMS 18 /* with Screen rotation */
 #else
-#define VIDEO_ITEMS 16
+#define VIDEO_ITEMS 17
 #endif
 /* Replays (notes/replays.md): File > Play replay... and Stop replay, Game > Record replay and Record replay from
  * boot..., File > Replay (the replay remote's rows), and File > My replays on Android (the app's own
@@ -202,6 +204,7 @@ static Menu menus[MENU_COUNT] = {
 #endif
               {"Scaling", 0, ITEM_SUBMENU, 0, -1, SUB_SCALING, ITEM_GROUP_BREAK},
               {"Aspect Ratio", 0, ITEM_SUBMENU, 0, -1, SUB_ASPECT},
+              {"Original console look", "console resolution and drawing", ITEM_CHECK, 0, SET_ORIGINAL_LOOK},
               {"Resolution", 0, ITEM_SUBMENU, 0, -1, SUB_RESOLUTION},
               {"HD text", 0, ITEM_CHECK, MENU_ITEM_HD_TEXT, SET_HD_TEXT},
               {"Fast HD pack drawing", 0, ITEM_SUBMENU, MENU_ITEM_HD_FAST, -1, SUB_HD_FAST},
@@ -408,6 +411,20 @@ static Menu submenus[SUB_COUNT] = {
      * File menu opens (update_my_replays); the value is the row's place in that list. */
     {"My replays", {{"No replays yet", 0, ITEM_ACTION, ACT_MY_REPLAY, -1, 0, ITEM_DISABLED}}, 1},
 };
+
+/* Whether Video > Original console look gives the item its value (Settings_LookHolds), or every row of its submenu:
+ * dimmed with that as the reason, the player's own value kept for when it is turned off. */
+static int look_holds(const Item *item)
+{
+    const Menu *menu;
+    int i;
+    if (item->kind != ITEM_SUBMENU) return Settings_LookHolds(item->setting);
+    if (item->value == SUB_HD_FAST) return Settings_LookHolds(SET_INTERNAL_SCALE); /* nothing to draw fast at 1x */
+    menu = &submenus[item->value];
+    for (i = 0; i < menu->count; i++)
+        if (!Settings_LookHolds(menu->items[i].setting)) return 0;
+    return menu->count > 0;
+}
 
 static int open_menu = -1, hot_item = -1, hover_bar = -1, grabbed, ready, visible = 1;
 /* The open submenu (index into submenus), its row in the bar menu, and its hot row. */
@@ -1257,14 +1274,36 @@ static void update_resolution_rows(void)
  * told in the same notice. */
 static int notice_top, notice_low, notice_why, notice_fallback;
 
+/* A run of a new install, until the player picks a resolution (Menu_FirstPicture). */
+static int starting;
+/* The mark's values in the settings file: 2x was not drawn yet, and it is being tried. */
+enum { INSTALL_NEW = 1, INSTALL_TRYING };
+#define TRIAL_PICTURES 120
+
+static void start_at_console(const char *why)
+{
+    starting = 0;
+    Settings_SetNewInstall(0);
+    LOG(LOG_MENU, "a new install without the 2x picture (%s): it starts at the console's resolution", why);
+    Settings_StartScale(1);
+    Settings_Save();
+    Memories_SetInternalScale(Settings_Get(SET_INTERNAL_SCALE));
+}
+
 void Menu_ScaleRefused(int refused, int fallback, int why)
 {
-    int scale;
+    int scale, quiet = starting && fallback < 2;
     for (scale = refused; scale <= 8; scale++) {
         if (scale >= 2 && !refused_why[scale]) refused_why[scale] = why;
     }
     scale_ceiling = fallback;
     update_resolution_rows();
+    if (quiet) {
+        start_at_console("refused");
+        update_hd_items();
+        changed = 1;
+        return;
+    }
     if (!notice_top) {
         notice_top = refused;
         notice_why = why;
@@ -1386,7 +1425,45 @@ void Menu_SetModelsRefused(int how)
 void Menu_SetHdPicture(int on)
 {
     hd_picture = !!on;
+    if (starting && !on) start_at_console("the picture pass stopped");
     update_hd_items();
+}
+
+static void mark_install(int mark)
+{
+    Settings_SetNewInstall(mark);
+    Settings_Save();
+}
+
+void Menu_FirstPicture(int software)
+{
+    const int mark = Settings_NewInstall();
+    if (!mark) return;
+    starting = 1;
+    if (mark != INSTALL_NEW) start_at_console("the last run ended while it tried it");
+    else if (!hd_picture) start_at_console("no picture pass");
+    else if (software) start_at_console("OpenGL drawn by the CPU");
+    else atexit(Menu_PauseTrial);
+    update_hd_items();
+}
+
+void Menu_PictureTried(void)
+{
+    if (!starting || Settings_NewInstall() != INSTALL_NEW || Settings_Get(SET_INTERNAL_SCALE) < 2) return;
+    mark_install(INSTALL_TRYING);
+}
+
+void Menu_PictureShown(void)
+{
+    static int shown;
+    if (!starting || Settings_NewInstall() != INSTALL_TRYING || ++shown < TRIAL_PICTURES) return;
+    LOG(LOG_MENU, "a new install: Internal %dx works here", Settings_Get(SET_INTERNAL_SCALE));
+    mark_install(0);
+}
+
+void Menu_PauseTrial(void)
+{
+    if (starting && Settings_NewInstall() == INSTALL_TRYING) mark_install(INSTALL_NEW);
 }
 
 void Menu_SetPresentPass(int on)
@@ -1946,8 +2023,22 @@ static void update_card_drops_item(void);
 static void update_replay_items(void);
 static int slider_value(const Item *item);
 
+/* A menu's rows as they are shown, and those of its submenus, in the log as it opens (MEMORIES_TRACE=menu; the tests). */
+static void log_rows(const Menu *menu, int inner)
+{
+    int i;
+    for (i = 0; i < menu->count; i++) {
+        const Item *item = &menu->items[i];
+        const char *hint = item_shortcut(item);
+        if (item->kind == ITEM_SEPARATOR) continue;
+        Log_Printf(LOG_MENU, "row: %s | %s | %s | %s", menu->label, item->label, item_off(item) ? "dimmed" : "live", hint ? hint : "");
+        if (item->kind == ITEM_SUBMENU && !inner) log_rows(&submenus[item->value], 1);
+    }
+}
+
 void Menu_Draw(MenuCanvas *into)
 {
+    static int logged = -1;
     int i, level;
     canvas = into;
     if (!ready) {
@@ -1955,6 +2046,10 @@ void Menu_Draw(MenuCanvas *into)
     }
     update_card_drops_item();
     update_replay_items();
+    if (open_menu != logged) {
+        logged = open_menu;
+        if (open_menu >= 0 && Log_Wanted(LOG_MENU)) log_rows(&menus[open_menu], 0);
+    }
     if (!visible) {
         if (notice.shown) draw_notice();
         return;
@@ -2853,6 +2948,10 @@ static void activate(const Item *item, int *quit)
     case RADIO_LANGUAGE: choose_language(item->value); break;
     case CHECK_TRACE: Log_Enable((LogChannel)item->value, !Log_Enabled((LogChannel)item->value)); break;
     default:
+        if (item->setting == SET_INTERNAL_SCALE) { /* the player's choice from here on, also when it is the same */
+            starting = 0;
+            Settings_SetNewInstall(0);
+        }
         if (item->setting >= 0 && item->kind == ITEM_CHECK) {
             Settings_Set(item->setting, !Settings_GetPending(item->setting));
         } else if (item->setting >= 0 && item->kind == ITEM_RADIO) {

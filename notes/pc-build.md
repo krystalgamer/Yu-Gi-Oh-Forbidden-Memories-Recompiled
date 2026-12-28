@@ -1663,7 +1663,31 @@ the file"). So `Settings_Get` reads the old value until the recording's next saf
 else about how settings apply changes. A play never holds (its settings are overridden, whose `Settings_Set` never
 asks), and a play's `P` lines go through `Settings_Override`.
 
-Only the port sets one (`Settings_Override` and `Settings_DropOverrides` are in
+**Original console look** (Video, `original_look`, `MEMORIES_ORIGINAL_LOOK`, off at first) shows the game as the console
+did whatever the player has turned up: while it is on, `Settings_Get` gives `internal_scale` 1 (the software GPU's picture,
+with its dithering) and 0 for `gpu_models`, `msaa`, `xbr`, `hd_text` and `pgxp` (`console_look[]`, settings.c). Aspect,
+CRT, colour, filtering, texture packs and mods are the player's as ever; a pack is drawn at 1x too, at the console's
+detail. A mod's own scene (`notes/gpu-scenes.md`) is not, so the game's field is seen in its place. Like an override it is a layer and not a change:
+
+- `stored[]` keeps the player's values, so a save writes them, and they are back when it is turned off, at any moment.
+  `Settings_Set` on one of the six changes only what is stored (no observer is told) until then;
+- turning it on or off tells the observers of the switch and then of each of the six that changed, as six clicks would;
+- a replay's value stays over it (HD text is the only one of the six a replay carries), and so does a variable's: a
+  setting whose `MEMORIES_<KEY>` was set at the last `Settings_Load` is left alone by the switch until the next one,
+  even once the player has changed it in the menu, where its row stays live;
+- a C mod that sets one of the six from what `Settings_Get` gives (a toggle) starts from the console's value, not
+  the player's;
+- it is the host's, not a replay's (`Settings_InReplay`), but HD text is in a replay: while recording, what the switch
+  does to it is held and written as a `P` line like a click on HD text, and `Settings_SetNow` does not store it, since it
+  is not the player's choice;
+- the menu dims what it holds with "set by Original console look" (`look_holds`, menu.c; `Settings_LookHolds`), and a
+  row whose whole submenu it holds (Resolution, Anti-aliasing, Precise geometry), and Fast HD pack drawing with the resolution. "set by the replay" comes first.
+
+`tests/pc/settings_test.c` has the orders of switching, saving, loading, variable, replay and hold;
+`tools/pc/test_original_look.py` plays a duel and a 3D battle with it on, off, and switched in the middle;
+`player_replay_test.py` records and plays with it on and off.
+
+Only the port sets an override (`Settings_Override` and `Settings_DropOverrides` are in
 `NOT_LENT_TO_MODS`, tools/pc/build_config.py). `Settings_InReplay` says which
 settings a replay carries (the game's and the picture's, not the host's: the
 table is in `notes/replays.md`, What is not in a replay). The menu dims the row
@@ -3125,7 +3149,8 @@ ones loaded after it.
 ### Internal resolution
 
 Video > Resolution > Console resolution / Internal 2x, 4x, 8x (the `internal_scale`
-setting, `MEMORIES_INTERNAL_SCALE=N`, 1, 2, 4 or 8) shows a picture of the
+setting, `MEMORIES_INTERNAL_SCALE=N`, 1, 2, 4 or 8; a new install starts at 2x,
+"What a new install starts at" below) shows a picture of the
 whole of VRAM at N x N pixels per VRAM word in 24-bit color instead of
 VRAM. VRAM itself stays exactly what the console's would be: the game reads
 it back and states hold it, and the 1x frame the smoke fixtures hash is
@@ -3156,6 +3181,53 @@ card burn and a script scene are not on screen together. It is the only
 display-to-texture MoveImage that needs one: the others in the game copy
 texture to texture (the model animations, texture tints) or shuffle the
 movie's frame to 0,256, and a capture for each of them would evict this one.
+
+#### What a new install starts at
+
+Internal 2x, since the GPU then does the drawing. On a Galaxy A22 a duel's
+frame takes 12.7 ms at 1x and 9.5 at 2x; ten 3D monsters run at 30 frames a
+second at 1x and 60 at 2x; five 3D battles at 30 at both, 23 to 24 ms
+against 29, with short dips in two attacks at 2x.
+
+It is not the setting's default, which stays 1 (`settings.c`): whoever has the
+game already keeps what they had, also without a saved value. `Settings_FirstStart`
+is the first thing `main` does, before the crash monitor's process or anything
+else writes a file. Only where the user directory has nothing that a start of the
+game leaves (`played_before`, `settings.c`: `settings.txt`, `reports/`, `cache/`,
+save slots and the like) does it write a `settings.txt`: `internal_scale=2` and
+`new_install=1`. Every release makes `reports/` there at every start, also one that ends at the
+disc's dialog (a checkout keeps its reports in `tmp/pc` and leaves `cache/`, once past the
+dialog), so a player who never changed a setting, and has no settings file for
+it, is told from a new one. A memory card in `saves/` or a mod put there by hand before
+the first start is no sign of one. A settings file without the key is 1x, and so is a
+game whose settings file is named (`MEMORIES_SETTINGS`, as the tests do) or a
+headless one: nothing is written for them. A folder that cannot be looked at is
+left alone.
+
+With the first window (the first start may end at the disc's dialog, and the mark stays),
+`Menu_FirstPicture` saves 1x instead, and takes the mark away, where there is
+no picture pass (no OpenGL 3 or OpenGL ES 3, the x11 backend), since the software
+GPU drawing 2x costs far more, or where the CPU draws the OpenGL (llvmpipe, a
+virtual machine: `software_gl_renderer`, by the renderer's name). So it does when the pass stops in that run (a lost
+context that does not come back) or cannot make the 2x picture, and then without
+the notice other refusals give: the player chose nothing.
+
+A driver could also crash or hang at 2x, at every start and with no way to the menu.
+So the mark becomes `new_install=2` in the file before the pass first draws at 2x,
+and goes once 120 such pictures were shown, about two seconds. A start that finds
+2 goes to 1x. A run that ends for a reason of its own meanwhile (an exit, a
+restart, the app left for another on a phone) puts it back to 1, and the next one tries
+again. What cannot be told from a crash is the process ended from outside with
+the game in front in those two seconds (a task manager, the power): that costs 2x, which the player
+can still pick. A driver that crashes only later is not caught.
+
+A resolution picked in the menu, the same one too, is the player's: all this ends,
+and a refusal is told as ever.
+
+A replay carries no resolution, so old ones play as recorded. Deleting the user
+directory, or a portable copy with no `user/` yet, is a new install;
+deleting `settings.txt` alone is not, and gives 1x. `tests/pc/first_start_test.c` has the
+cases; `tools/pc/test_first_start.py` starts the game in them.
 
 A line is the console's one-pixel line made N
 times thicker, one quad covering each picture pixel once (`line_quad` in

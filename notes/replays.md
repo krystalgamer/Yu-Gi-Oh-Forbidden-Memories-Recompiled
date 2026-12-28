@@ -689,7 +689,7 @@ or reads, or what is in its RAM or VRAM, and leaves the host's to the viewer
 |---|---|---|
 | **G**, the game | `card_drops`, `deck_slots`, `cheat_life_points`, `cheat_show_hand`, `cheat_free_spending`, `card_browse`, `jp_buttons`, `language`, `library_all_cards`, `library_fold_variants`, `build_deck_fold_variants`, `card_passwords`, `opponent_name`, `skip_intro`, `campaign_duel_music` | the replay's |
 | **P**, the picture | `aspect`, `duel_hud_edges`, `hd_text` (the guest's own objects move with the aspect, and HD text marks guest primitives) | the replay's |
-| **H**, the host | the window, the sound and its volumes, `audio_interpolation`, `speed`, `fps`, the GL picture's (`internal_scale`, `pgxp`, `xbr`, `msaa`, `filter`, `crt`, colour), the HUD's helpers, the updates | the viewer's |
+| **H**, the host | the window, the sound and its volumes, `audio_interpolation`, `speed`, `fps`, the GL picture's (`internal_scale`, `pgxp`, `xbr`, `msaa`, `filter`, `crt`, colour), `original_look` (what it does to `hd_text` is in the file: notes/pc-build.md, Settings), the HUD's helpers, the updates | the viewer's |
 
 `audio_interpolation` was listed as H on the notes' word alone. It changes the
 samples the mixer writes, and the game's sound driver reads the SPU's

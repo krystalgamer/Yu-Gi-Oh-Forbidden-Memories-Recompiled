@@ -643,6 +643,13 @@ if(BUILD_TESTING)
         target_compile_options(memories_settings_test PRIVATE -Wall -Wextra -Wpedantic -Werror)
     endif()
     add_test(NAME pc_settings COMMAND memories_settings_test)
+    add_executable(memories_first_start_test tests/pc/first_start_test.c src/pc/platform/settings.c
+        src/pc/platform/paths.c)
+    target_include_directories(memories_first_start_test PRIVATE src)
+    if(NOT MSVC)
+        target_compile_options(memories_first_start_test PRIVATE -Wall -Wextra -Wpedantic -Werror)
+    endif()
+    add_test(NAME pc_first_start COMMAND memories_first_start_test)
     add_executable(memories_save_slots_test tests/pc/save_slots_test.c src/pc/saves/save_slots.c
         src/pc/platform/paths.c)
     target_include_directories(memories_save_slots_test PRIVATE src tests/pc)

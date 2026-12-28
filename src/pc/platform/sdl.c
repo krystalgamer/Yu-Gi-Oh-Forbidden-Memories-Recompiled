@@ -111,6 +111,8 @@ static int use_gl;
 static int es_wanted;           /* ask for an ES 3.0 context for the renderer */
 static SDL_GLContext es_context; /* the renderer's, when it is ES 3 */
 static int es_picture;          /* the pass is on in it */
+static int software_gl;         /* the CPU draws the window's OpenGL (software_gl_renderer) */
+static int software_gl_renderer(void);
 static int es_effects;          /* present_pass.c runs in it */
 static GLuint es_sampler, es_soft; /* es_show_filtered: how it reads a picture; the software GPU's */
 static int es_soft_w, es_soft_h;
@@ -2686,6 +2688,7 @@ static bool SDLCALL app_event(void *userdata, SDL_Event *event)
     case SDL_EVENT_WILL_ENTER_BACKGROUND: case SDL_EVENT_DID_ENTER_BACKGROUND:
         if (!background_paused) {
             background_paused = 1;
+            Menu_PauseTrial(); /* the system may end the app from here on */
             background_clock_rate = Platform_ClockRate();
             if (background_clock_rate) Platform_SetClockRate(0);
             ControlsRuntime_ResetKeys();
@@ -3318,6 +3321,7 @@ static void es_open(int start_pass)
                  SDL_GetRendererName(renderer));
     LOG(LOG_WINDOW, "OpenGL ES renderer %s, version %s, video %s", glGetString(GL_RENDERER), glGetString(GL_VERSION),
         SDL_GetCurrentVideoDriver());
+    software_gl = software_gl_renderer();
     es_picture = start_pass ? GlPicture_Init() : 0;
     es_effects = PresentPass_InitEs();
     es_leave();
@@ -3405,9 +3409,14 @@ static void destroy_window(void)
 
 static int software_gl_renderer(void)
 {
-    const char *name = (const char *)glGetString(GL_RENDERER);
-    return name && (strstr(name, "llvmpipe") || strstr(name, "softpipe") || strstr(name, "SwiftShader") ||
-                    strstr(name, "Software Rasterizer"));
+    static const char *const software[] = {"llvmpipe", "softpipe", "swrast", "SwiftShader", "Software Rasterizer",
+                                           "Microsoft Basic Render", "GDI Generic"};
+    const char *name = (const char *)glGetString(GL_RENDERER), *test = getenv("MEMORIES_TEST_GL_RENDERER");
+    unsigned i;
+    if (test && *test) name = test; /* tests: a graphics card's name where there is none */
+    for (i = 0; name && i < sizeof(software) / sizeof(software[0]); i++)
+        if (strstr(name, software[i])) return 1;
+    return 0;
 }
 
 #ifndef SDL_PLATFORM_ANDROID /* android.c: the picker copies the image into the app */
@@ -4028,6 +4037,7 @@ int Platform_Open(const char *title)
                      (const char *)glGetString(GL_VENDOR), (const char *)glGetString(GL_VERSION));
         LOG(LOG_WINDOW, "OpenGL renderer %s, version %s, video %s", glGetString(GL_RENDERER),
             glGetString(GL_VERSION), SDL_GetCurrentVideoDriver());
+        software_gl = software_gl_renderer();
         Menu_SetHdPicture(GlPicture_Init());
     } else if (es_context) {
         Menu_SetHdPicture(es_picture); /* es_open said the rest */
@@ -4035,6 +4045,7 @@ int Platform_Open(const char *title)
         Monitor_Fact("gpu", "no OpenGL: SDL renderer %s", SDL_GetRendererName(renderer));
         LOG(LOG_WINDOW, "SDL fallback renderer %s, video %s", SDL_GetRendererName(renderer), SDL_GetCurrentVideoDriver());
     }
+    Menu_FirstPicture(software_gl);
     /* present_pass.c: the desktop presenter, or OpenGL ES 3 */
     Menu_SetPresentPass(use_gl ? MENU_PRESENT_PASS_ALL : es_effects ? MENU_PRESENT_PASS_ES : 0);
     /* The mods, now there is a window to show them on: a big one takes
@@ -4077,6 +4088,7 @@ int Platform_Open(const char *title)
 static int replay(void)
 {
     int drawn;
+    if (!background_paused) Menu_PictureTried();
     es_enter();
     drawn = GlPicture_Replay();
     es_leave();
@@ -4179,6 +4191,7 @@ int HERE(Platform_PresentPicture)(const uint32_t *pixels, int stride, int x, int
         compose_menu_if_changed();
         show();
         gl_pass_shown = 0;
+        Menu_PictureShown();
         return 1;
     }
     if (x < 0 || x + w > stride) return 0;
@@ -4240,6 +4253,7 @@ int HERE(Platform_PresentWidePicture)(int x, int y, int w, int h, int wide_w, in
     int pw, ph, replayed;
     if (!gl_pass() || at_scale < 2) return 0;
     begin_present(wide_w * at_scale, h * at_scale, at_scale);
+    if (!background_paused) Menu_PictureTried();
     es_enter();
     replayed = GlPicture_Replay() && GlPicture_Scale() == at_scale;
     take_refused_scale();
@@ -4272,6 +4286,7 @@ int HERE(Platform_PresentWidePicture)(int x, int y, int w, int h, int wide_w, in
     show();
     gl_pass_shown = 0;
     gl_pass_texture = 0;
+    Menu_PictureShown();
     return 1;
 }
 

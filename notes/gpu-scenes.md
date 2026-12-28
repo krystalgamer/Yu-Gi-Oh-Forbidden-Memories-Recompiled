@@ -105,7 +105,8 @@ in the format and are turned into the screen's, as the picture multiplies there.
 ## Is it shown
 
 `GpuScene_SetPicture`, at each replay: OpenGL, Internal 2x and up, Video > 3D
-models on the GPU (off on macOS at first, as the models are). An OpenGL error, or no
+models on the GPU (off on macOS at first, as the models are); so not with Video > Original
+console look. An OpenGL error, or no
 room for the depth buffer or a scene, turns scenes off until there is another
 context or scale, three times at the most; the log says why, and so does
 `yfm.model.shown()`. A lost context (a phone's app in the background) forgets

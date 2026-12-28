@@ -1910,6 +1910,7 @@ int Platform_RestartGame(void)
     int result = 0;
     Recorder_BeforeRestart(); /* the activity ends this process, atexit never runs: the recording's E line and its file */
     ModsWindow_StopJobs(); /* the activity ends this process: atexit never runs */
+    Menu_PauseTrial();
     Memories_OnHostStack(restart_on_host, &result); /* JNI: never from the game stack */
     return result;
 }

@@ -52,6 +52,7 @@ def run(folder, disc, sequence, frames, label, settings=None, *, binary):
         MEMORIES_NO_AUDIO="1",
         MEMORIES_NO_GAMEPAD="1",
         MEMORIES_NO_UPDATE_CHECK="1",
+        MEMORIES_INTERNAL_SCALE="1",
         MEMORIES_SPEED="-1",
         MEMORIES_TRACE_GAMEPLAY="1",
         MEMORIES_DISC=str(disc),

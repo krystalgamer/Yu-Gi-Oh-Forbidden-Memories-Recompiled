@@ -212,6 +212,19 @@ void Menu_SetPlatformItems(int windows, int window_modes, int update_check);
  * it, or at console resolution, the Video menu's HD items could show
  * nothing: they are dimmed with the reason beside them. */
 void Menu_SetHdPicture(int on);
+#ifndef MEMORIES_MOD
+/* Once, when the window's first picture pass is known (Menu_SetHdPicture): a new install (Settings_NewInstall) that has
+ * none, or whose OpenGL is `software`, starts at the console's resolution instead of 2x. So does one whose pass stops,
+ * or cannot make the 2x picture, in that run, and without the notice of Menu_ScaleRefused: the player chose nothing. And
+ * so does one whose last run ended while it tried 2x, which a driver that crashes on it would do at every start:
+ * Menu_PictureTried is said before the pass draws and Menu_PictureShown after its picture was shown, and between the
+ * first and some two seconds of pictures the mark in the settings file says that 2x is being tried. Menu_PauseTrial
+ * takes that back when the run ends or is left for a reason of its own (an exit, a restart, the app in the background). */
+void Menu_FirstPicture(int software);
+void Menu_PictureTried(void);
+void Menu_PictureShown(void);
+void Menu_PauseTrial(void);
+#endif
 /* GlPicture_ModelsRefused: Video > 3D models on the GPU says why it is off. */
 void Menu_SetModelsRefused(int how);
 /* Whether the backend runs the present pass (present_pass.h: the desktop
