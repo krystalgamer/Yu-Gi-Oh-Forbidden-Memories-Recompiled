@@ -254,6 +254,7 @@ static const SoftGpuRecorder recorder = {record_gp0, record_load, record_move, r
 static struct {
     unsigned resolves, blits, copies, quads, draws, vram_uploads, map_uploads, patches;
     unsigned triangles, plain, deep; /* the picture's, those plain_programs drew, and of these the ones with depths */
+    unsigned plain_subtracted, plain_fetched; /* and of these the subtractive in two passes, and those in framebuffer fetch's runs */
     unsigned flushes; /* that drew something, and the banks' bytes they compared and uploaded */
     size_t bank_compared, bank_uploaded;
     double resolve_px, blit_px, copy_px, quad_px;
@@ -518,7 +519,11 @@ static const char *fragment_source =
     "flat in ivec4 page;\n"
     "flat in ivec4 mode;\n"
     "flat in ivec4 bounds;\n"
+    "#ifdef FRAMEBUFFER_FETCH_INOUT\n"
+    "inout vec4 fragment;\n"
+    "#else\n"
     "out vec4 fragment;\n"
+    "#endif\n"
     "vec3 expand(uint word) {\n"
     "    uint r = word & 31u, g = (word >> 5) & 31u, b = (word >> 10) & 31u;\n"
     "    return vec3(float((r << 3) | (r >> 2)), float((g << 3) | (g >> 2)), float((b << 3) | (b >> 2)));\n"
@@ -997,7 +1002,13 @@ static int make_program(int xbr)
  * without the extension (desktop GL, GPUs without it: as before), nor when
  * the program does not build, nor with MEMORIES_GL_FETCH=0.
  * GL_EXT_shader_framebuffer_fetch (Adreno, PowerVR) is not used: it has not
- * been tried on a device. */
+ * been tried on a device. MEMORIES_GL_FETCH=ext takes it, for the test
+ * (tools/pc/test_gpu_models.py): Mesa has it and not ARM's. */
+#define FETCH_ARM_DEFINE "#define FRAMEBUFFER_FETCH gl_LastFragColorARM\n"
+#define FETCH_ARM_LINE "#extension GL_ARM_shader_framebuffer_fetch : require\n"
+#define FETCH_EXT_DEFINE "#define FRAMEBUFFER_FETCH fragment\n#define FRAMEBUFFER_FETCH_INOUT 1\n"
+#define FETCH_EXT_LINE "#extension GL_EXT_shader_framebuffer_fetch : require\n"
+static int fetch_ext; /* EXT's, not ARM's */
 static GLuint fetch_program;
 static int fetch_allowed; /* the driver has the extension and MEMORIES_GL_FETCH is not 0 */
 static int flush_fetching; /* the flush being drawn has runs for fetch_program (fetch_join) */
@@ -1021,9 +1032,8 @@ static void make_fetch_program(int xbr)
     if (fetch_program) gl_DeleteProgram(fetch_program);
     fetch_program = 0;
     if (!fetch_allowed) return;
-    made = link_program(xbr ? "#define TEXTURE_XBR 1\n#define FRAMEBUFFER_FETCH gl_LastFragColorARM\n"
-                            : "#define FRAMEBUFFER_FETCH gl_LastFragColorARM\n",
-                        "#extension GL_ARM_shader_framebuffer_fetch : require\n");
+    if (fetch_ext) made = link_program(xbr ? "#define TEXTURE_XBR 1\n" FETCH_EXT_DEFINE : FETCH_EXT_DEFINE, FETCH_EXT_LINE);
+    else made = link_program(xbr ? "#define TEXTURE_XBR 1\n" FETCH_ARM_DEFINE : FETCH_ARM_DEFINE, FETCH_ARM_LINE);
     if (!made) {
         fetch_allowed = 0; /* tried once: subtractive primitives in two passes, as without the extension */
         fprintf(stderr, "memories-pc: OpenGL picture: no framebuffer fetch (its program did not build)\n");
@@ -1326,7 +1336,7 @@ static int refuse(void)
 
 int GlPicture_Init(void)
 {
-    const char *version = (const char *)glGetString(GL_VERSION), *choice = getenv("MEMORIES_GL_PICTURE");
+    const char *version = (const char *)glGetString(GL_VERSION), *choice = getenv("MEMORIES_GL_PICTURE"), *fetch;
     int major = 0;
     if (choice && !strcmp(choice, "0")) return 0;
     /* "OpenGL ES 3.2 ..." on ES, "3.3.0 ..." (no prefix) on desktop GL. */
@@ -1351,13 +1361,14 @@ int GlPicture_Init(void)
         return 0;
     }
     fetch_allowed = 0;
-    if (es && has_extension("GL_ARM_shader_framebuffer_fetch")) {
-        const char *fetch = getenv("MEMORIES_GL_FETCH");
+    fetch = getenv("MEMORIES_GL_FETCH");
+    fetch_ext = es && fetch && !strcmp(fetch, "ext") && has_extension("GL_EXT_shader_framebuffer_fetch");
+    if (es && (fetch_ext || has_extension("GL_ARM_shader_framebuffer_fetch"))) {
         fetch_allowed = !fetch || strcmp(fetch, "0");
         if (!fetch_allowed) fprintf(stderr, "memories-pc: OpenGL picture: framebuffer fetch off (MEMORIES_GL_FETCH=0)\n");
     }
     if (!make_program(Settings_Get(SET_XBR) != 0)) return refuse();
-    if (fetch_program) fprintf(stderr, "memories-pc: OpenGL picture: framebuffer fetch on (GL_ARM_shader_framebuffer_fetch)\n");
+    if (fetch_program) fprintf(stderr, "memories-pc: OpenGL picture: framebuffer fetch on (GL_%s_shader_framebuffer_fetch)\n", fetch_ext ? "EXT" : "ARM");
     vram_texture = make_texture(GL_R16UI, SOFT_GPU_WIDTH, SOFT_GPU_HEIGHT, GL_RED_INTEGER, GL_UNSIGNED_SHORT);
     vram_scratch = make_texture(GL_R16UI, SOFT_GPU_WIDTH, SOFT_GPU_HEIGHT, GL_RED_INTEGER, GL_UNSIGNED_SHORT);
     vram_fbo = make_framebuffer(vram_texture);
@@ -3157,11 +3168,23 @@ static int lean_triangle(GlVertex *t, const LeanEntry *e)
  * nothing, so the plain triangles beside one with depths are drawn with it
  * (kinds_join) instead of the run being cut between them. Off, none of this is
  * made or used. The models the GPU draws have two of their own, model_plain
- * (gl_models.inc). */
-enum { DRAW_MAIN, DRAW_LEAN, DRAW_PLAIN, DRAW_BANK, DRAW_DEPTH, DRAW_BANK_DEPTH }; /* what draws a triangle */
-static GLuint plain_programs[4]; /* DRAW_PLAIN's and on */
-static GLint up_picture_size[4], up_texel_back[4];
-static int plain_tried[2]; /* without depths, and with */
+ * (gl_models.inc).
+ *
+ * Two more for the subtractive ones (mode 2) of VRAM, most of the pixels of a 3D
+ * battle's heaviest seconds. A run of its own in two passes has one that leaves
+ * out the texels of the other pass (PLAIN_PASS): 3.0 to 3.3 cycles a pass for the 8.4
+ * of `program`, its tests counted. A run of framebuffer fetch (fetch_join) mixes them with
+ * plain and untextured ones by the hundred, so it has one program for all three
+ * (FRAMEBUFFER_FETCH), and is drawn by it whole or not at all: no more draw calls.
+ * Neither is code in the programs above, where every plain pixel would pay for it
+ * (0.2 to 0.5 cycles). With Precise geometry on only those with depths are made,
+ * and draw the triangles without too. */
+enum { DRAW_MAIN, DRAW_LEAN, DRAW_PLAIN, DRAW_BANK, DRAW_DEPTH, DRAW_BANK_DEPTH, /* what draws a triangle */
+       DRAW_PASS, DRAW_FETCH, DRAW_PASS_DEPTH, DRAW_FETCH_DEPTH, DRAW_KINDS };
+#define PLAIN_PROGRAMS (DRAW_KINDS - DRAW_PLAIN)
+static GLuint plain_programs[PLAIN_PROGRAMS]; /* DRAW_PLAIN's and on */
+static GLint up_picture_size[PLAIN_PROGRAMS], up_texel_back[PLAIN_PROGRAMS], up_pass_semi[PLAIN_PROGRAMS];
+static int plain_tried[2], plain_subtractive_tried[2]; /* without depths, and with */
 static unsigned char *kind_of; /* per triangle of the flush */
 static size_t kind_room;
 
@@ -3198,12 +3221,15 @@ static const char *plain_vertex_source =
     "                 texture_bounds.x | texture_bounds.y << 8 | texture_bounds.z << 16 | texture_bounds.w << 24,\n"
     "                 bits | (flags & 3) << 5 | ((1 << bits) - 1) << 8 | texture_mode.y << 16 | texture_mode.z << 18 |\n"
     "                 (texture_mode.w & 255) << 24);\n"
+    "#ifdef FRAMEBUFFER_FETCH\n"
+    "    if ((flags & 4) == 0) what.w |= 128u;\n"
+    "#endif\n"
     "}\n";
 
 /* what: page x in bits | page y << 16; palette x | y << 16; the texels'
  * bounds, a byte each; then the bits of a texel, 32 raw, 64
- * semi-transparent, the texel's mask << 8, blend mode << 16, bank << 18,
- * fade << 24. */
+ * semi-transparent, 128 untextured (FRAMEBUFFER_FETCH only), the texel's mask << 8,
+ * blend mode << 16, bank << 18, fade << 24. */
 static const char *plain_fragment_source =
 #ifdef __APPLE__
     "#version 150\n"
@@ -3227,7 +3253,14 @@ static const char *plain_fragment_source =
     "#ifdef PLAIN_WINDOW\n"   /* a model's polygon (gl_models.inc): mask x, y, offset x, y, a byte each */
     "flat in uint window;\n"
     "#endif\n"
+    "#ifdef PLAIN_PASS\n"
+    "uniform int pass_semi;\n" /* 0 the opaque texels, 64 the semi-transparent */
+    "#endif\n"
+    "#ifdef FRAMEBUFFER_FETCH_INOUT\n"
+    "inout vec4 fragment;\n"
+    "#else\n"
     "out vec4 fragment;\n"
+    "#endif\n"
     "void main() {\n"
     "    vec3 c = floor(rgb + 1.0 / 256.0);\n"
     "    vec2 st = uv;\n"
@@ -3241,19 +3274,37 @@ static const char *plain_fragment_source =
     "#ifdef PLAIN_WINDOW\n"
     "    at = (at & ~ivec2(int(window & 255u), int((window >> 8) & 255u))) | ivec2(int((window >> 16) & 255u), int(window >> 24));\n"
     "#endif\n"
+    "#ifdef FRAMEBUFFER_FETCH\n"
+    "    uint word = 32768u;\n" /* an untextured one's: semi-transparent if it is */
+    "    if ((what.w & 128u) == 0u) {\n"
+    "#else\n"
+    "    uint word;\n"
+    "    {\n"
+    "#endif\n"
     "    uint bit = (what.x & 65535u) + uint(at.x) * (what.w & 31u);\n"
     "    uint w = WORD((bit >> 4) & 1023u, (what.x >> 16) + uint(at.y));\n"
-    "    uint word = WORD(((what.y & 65535u) + ((w >> (bit & 15u)) & ((what.w >> 8) & 255u))) & 1023u, what.y >> 16);\n"
+    "    word = WORD(((what.y & 65535u) + ((w >> (bit & 15u)) & ((what.w >> 8) & 255u))) & 1023u, what.y >> 16);\n"
     "    if (word == 0u) discard;\n"
+    "#ifdef PLAIN_PASS\n"
+    "    if (int(what.w & (word >> 9) & 64u) != pass_semi) discard;\n"
+    "#endif\n"
     "    uvec3 k = uvec3(word, word >> 5, word >> 10) & 31u;\n"
     "    vec3 t = vec3((k << 3u) | (k >> 2u));\n"
-    "    c = min((what.w & 32u) != 0u ? t : floor(t * c / 128.0), 255.0);\n"
+    "    c = (what.w & 32u) != 0u ? t : floor(t * c / 128.0);\n"
+    "    }\n"
+    "    c = min(c, 255.0);\n"
     "    float alpha = 0.0;\n"
     "    if ((what.w & (word >> 9) & 64u) != 0u) {\n"
     "        uint blend = (what.w >> 16) & 3u;\n"
     "        alpha = 1.0;\n"
     "        if (blend == 0u) { c *= 0.5; alpha = 0.5; }\n"
     "        else if (blend == 3u) c = floor(c * 0.25);\n"
+    "#ifdef FRAMEBUFFER_FETCH\n" /* subtracted here from the pixel under it, as in `program` */
+    "        else if (blend == 2u) {\n"
+    "            fragment = vec4(max(FRAMEBUFFER_FETCH.rgb - c / 255.0, 0.0), 0.0);\n"
+    "            return;\n"
+    "        }\n"
+    "#endif\n"
     "    }\n"
     "#ifdef PLAIN_BANK\n"
     "    if ((what.w >> 24) != 0u) {\n"
@@ -3265,59 +3316,74 @@ static const char *plain_fragment_source =
     "    fragment = vec4(c / 255.0, alpha);\n"
     "}\n";
 
+/* The program that draws `kind`, its uniforms found; 0 when it does not build. */
+static GLuint plain_link(int kind, const char *define, const char *extension)
+{
+    static const char *const names[7] = {"position", "texcoord", "color", "texture_page", "texture_mode", "persp", "texture_bounds"};
+    const int which = kind - DRAW_PLAIN, bank = kind == DRAW_BANK || kind == DRAW_BANK_DEPTH;
+    GLuint vs = compile(GL_VERTEX_SHADER, plain_vertex_source, define, NULL), fs, made;
+    GLint ok = 0;
+    int i;
+    fs = vs ? compile(GL_FRAGMENT_SHADER, plain_fragment_source, define, extension) : 0;
+    if (!fs) {
+        if (vs) gl_DeleteShader(vs);
+        return 0;
+    }
+    made = gl_CreateProgram();
+    gl_AttachShader(made, vs);
+    gl_AttachShader(made, fs);
+    for (i = 0; i < 7; i++) gl_BindAttribLocation(made, i, names[i]);
+    gl_LinkProgram(made);
+    gl_DeleteShader(vs);
+    gl_DeleteShader(fs);
+    gl_GetProgramiv(made, GL_LINK_STATUS, &ok);
+    if (!ok) {
+        char log[2048];
+        gl_GetProgramInfoLog(made, sizeof(log), NULL, log);
+        fprintf(stderr, "memories-pc: OpenGL picture: plain primitives: %s\n", log);
+        gl_DeleteProgram(made);
+        return 0;
+    }
+    up_picture_size[which] = gl_GetUniformLocation(made, "picture_size");
+    up_texel_back[which] = gl_GetUniformLocation(made, "texel_back");
+    up_pass_semi[which] = gl_GetUniformLocation(made, "pass_semi");
+    gl_UseProgram(made);
+    gl_Uniform1i(gl_GetUniformLocation(made, bank ? "banks" : "vram"), bank ? 2 : 0);
+    gl_UseProgram(program);
+    return made;
+}
+
 /* The two plain_programs without depths, or with, made the first time
  * something can use them; 0 when one cannot be (it then draws as before). */
 static int plain(int depths)
 {
-    static const char *const defines[4] = {NULL, "#define PLAIN_BANK 1\n", "#define PLAIN_DEPTH 1\n",
-                                           "#define PLAIN_BANK 1\n#define PLAIN_DEPTH 1\n"};
-    GLuint *programs = plain_programs + depths * 2;
-    int bank;
+    GLuint *programs = plain_programs + (depths ? DRAW_DEPTH : DRAW_PLAIN) - DRAW_PLAIN;
     if (plain_tried[depths]) return programs[0] != 0;
     plain_tried[depths] = 1;
-    for (bank = 0; bank < 2; bank++) {
-        const int which = depths * 2 + bank;
-        GLuint vs = compile(GL_VERTEX_SHADER, plain_vertex_source, defines[depths * 2], NULL), fs, made;
-        GLint ok = 0;
-        fs = vs ? compile(GL_FRAGMENT_SHADER, plain_fragment_source, defines[which], NULL) : 0;
-        if (!fs) {
-            if (vs) gl_DeleteShader(vs);
-            break;
+    programs[0] = plain_link(depths ? DRAW_DEPTH : DRAW_PLAIN, depths ? "#define PLAIN_DEPTH 1\n" : NULL, NULL);
+    if (programs[0]) {
+        programs[1] = plain_link(depths ? DRAW_BANK_DEPTH : DRAW_BANK, depths ? "#define PLAIN_BANK 1\n#define PLAIN_DEPTH 1\n" : "#define PLAIN_BANK 1\n", NULL);
+        if (!programs[1]) {
+            gl_DeleteProgram(programs[0]);
+            programs[0] = 0;
         }
-        made = gl_CreateProgram();
-        gl_AttachShader(made, vs);
-        gl_AttachShader(made, fs);
-        gl_BindAttribLocation(made, 0, "position");
-        gl_BindAttribLocation(made, 1, "texcoord");
-        gl_BindAttribLocation(made, 2, "color");
-        gl_BindAttribLocation(made, 3, "texture_page");
-        gl_BindAttribLocation(made, 4, "texture_mode");
-        gl_BindAttribLocation(made, 5, "persp");
-        gl_BindAttribLocation(made, 6, "texture_bounds");
-        gl_LinkProgram(made);
-        gl_DeleteShader(vs);
-        gl_DeleteShader(fs);
-        gl_GetProgramiv(made, GL_LINK_STATUS, &ok);
-        if (!ok) {
-            char log[2048];
-            gl_GetProgramInfoLog(made, sizeof(log), NULL, log);
-            fprintf(stderr, "memories-pc: OpenGL picture: plain primitives: %s\n", log);
-            gl_DeleteProgram(made);
-            break;
-        }
-        programs[bank] = made;
-        up_picture_size[which] = gl_GetUniformLocation(made, "picture_size");
-        up_texel_back[which] = gl_GetUniformLocation(made, "texel_back");
-        gl_UseProgram(made);
-        gl_Uniform1i(gl_GetUniformLocation(made, bank ? "banks" : "vram"), bank ? 2 : 0);
     }
-    if (bank < 2 && programs[0]) {
-        gl_DeleteProgram(programs[0]);
-        programs[0] = 0;
-    }
-    gl_UseProgram(program);
     LOG(LOG_FRAMES, "OpenGL picture: the plain programs%s are %s", depths ? " with depths" : "", programs[0] ? "made" : "refused");
     return programs[0] != 0;
+}
+
+/* The two for subtractive ones, with plain(depths)'s: what one that does not
+ * build would have drawn is `program`'s, or fetch_program's. */
+static void plain_subtractive(int depths)
+{
+    GLuint *programs = plain_programs + (depths ? DRAW_PASS_DEPTH : DRAW_PASS) - DRAW_PLAIN;
+    if (plain_subtractive_tried[depths]) return;
+    plain_subtractive_tried[depths] = 1;
+    programs[0] = plain_link(depths ? DRAW_PASS_DEPTH : DRAW_PASS, depths ? "#define PLAIN_PASS 1\n#define PLAIN_DEPTH 1\n" : "#define PLAIN_PASS 1\n", NULL);
+    if (fetch_ext) programs[1] = plain_link(depths ? DRAW_FETCH_DEPTH : DRAW_FETCH, depths ? "#define PLAIN_DEPTH 1\n" FETCH_EXT_DEFINE : FETCH_EXT_DEFINE, FETCH_EXT_LINE);
+    else if (fetch_allowed) programs[1] = plain_link(depths ? DRAW_FETCH_DEPTH : DRAW_FETCH, depths ? "#define PLAIN_DEPTH 1\n" FETCH_ARM_DEFINE : FETCH_ARM_DEFINE, FETCH_ARM_LINE);
+    LOG(LOG_FRAMES, "OpenGL picture: the plain programs for subtractive ones%s: %s, framebuffer fetch's %s", depths ? " with depths" : "",
+        programs[0] ? "made" : "refused", programs[1] ? "made" : fetch_allowed ? "refused" : "not wanted");
 }
 
 /* What draws the triangle at t of a run without a window: DRAW_PLAIN,
@@ -3350,6 +3416,28 @@ static void kinds_join(size_t first, size_t end)
     }
 }
 
+/* What draws the whole of a subtractive run, or of framebuffer fetch's, that has
+ * no window: DRAW_PASS or DRAW_FETCH when every triangle of it can be, else
+ * DRAW_MAIN. Only fetch's takes untextured ones, which have no texel to test.
+ * *deep: how many have depths. */
+static int plain_whole(const Run *run, int depths, unsigned *deep)
+{
+    const int kind = (run->subtractive ? DRAW_PASS : DRAW_FETCH) + (depths ? DRAW_PASS_DEPTH - DRAW_PASS : 0);
+    size_t t;
+    if (!plain_programs[kind - DRAW_PLAIN]) return DRAW_MAIN;
+    for (t = run->first; t + 2 < run->first + run->count; t += 3) {
+        const GlVertex *v = &vertices[t];
+        if (!(v->flags & 4)) {
+            if (run->subtractive || (v->flags & (8 | 16 | 64 | 128)) || (v->unused & ~256)) return DRAW_MAIN;
+        } else {
+            const int one = v->bank ? DRAW_MAIN : plain_triangle(v, depths);
+            if (one == DRAW_MAIN) return DRAW_MAIN;
+            *deep += one >= DRAW_DEPTH;
+        }
+    }
+    return kind;
+}
+
 /* MEMORIES_GL_PLAIN=0: every primitive with `program`, to compare. */
 static int plain_wanted(void)
 {
@@ -3370,6 +3458,7 @@ static int kinds_mark(void)
     const int depths = Settings_Get(SET_PGXP) != 0;
     /* Now, not in the first 3D scene: no pause there, and a driver that dies of it does while a new install tries 2x (menu.c). */
     if (fine && depths) plain(1);
+    if (fine) plain_subtractive(depths);
     if (hd_fast) {
         for (r = 0; r < run_count; r++) packs += runs[r].pack > 0 && !runs[r].subtractive;
         if (packs && !lean()) packs = 0;
@@ -3393,9 +3482,20 @@ static int kinds_mark(void)
         const Run *run = &runs[r];
         const int ground = run->depth < 0; /* its depth is the picture's program's (gl_scene.inc) */
         const int leans = packs && !ground && lean_entry(run, &lean_runs[r]);
-        const int plains = fine && !ground && !run->subtractive && !(flush_fetching && run->fetch) && !run->window[0] && !run->window[1];
+        const int whole = run->subtractive || (flush_fetching && run->fetch);
+        const int plains = fine && !ground && !whole && !run->window[0] && !run->window[1];
         unsigned deep = 0;
         if (!leans) lean_runs[r].head = 0;
+        if (whole && fine && !ground && !run->model && !run->window[0] && !run->window[1]) {
+            const int kind = plain_whole(run, depths, &deep);
+            if (kind != DRAW_MAIN) {
+                any = 1;
+                memset(kind_of + run->first / 3, kind, run->count / 3);
+                stats.deep += deep;
+                continue;
+            }
+            deep = 0; /* counted before the one that refused it */
+        }
         if (!leans && !plains) continue;
         for (t = run->first; t + 2 < run->first + run->count; t += 3) {
             int kind = leans && lean_triangle(&vertices[t], &lean_runs[r]) ? DRAW_LEAN : DRAW_MAIN;
@@ -3408,6 +3508,14 @@ static int kinds_mark(void)
         stats.deep += deep;
     }
     return any;
+}
+
+/* The program that draws `kind` in use, for the scale there is. */
+static void plain_use(int kind)
+{
+    gl_UseProgram(plain_programs[kind - DRAW_PLAIN]);
+    gl_Uniform2f(up_picture_size[kind - DRAW_PLAIN], (float)(SOFT_GPU_WIDTH * scale), (float)(SOFT_GPU_HEIGHT * scale));
+    gl_Uniform2f(up_texel_back[kind - DRAW_PLAIN], (float)scale, 1.0f - 1.0f / (float)scale);
 }
 
 /* Run r, in order: a draw for each stretch of one kind. Its entry's image
@@ -3438,16 +3546,14 @@ static void kinds_draw(size_t r, int bound)
                 gl_Uniform2i(ul_pack_origin, h->ox, h->oy);
                 gl_Uniform1i(ul_pack, 5);
             } else {
-                gl_UseProgram(plain_programs[kind - DRAW_PLAIN]);
-                gl_Uniform2f(up_picture_size[kind - DRAW_PLAIN], (float)(SOFT_GPU_WIDTH * scale),
-                             (float)(SOFT_GPU_HEIGHT * scale));
-                gl_Uniform2f(up_texel_back[kind - DRAW_PLAIN], (float)scale, 1.0f - 1.0f / (float)scale);
+                plain_use(kind);
             }
             now = kind;
         }
         glDrawArrays(GL_TRIANGLES, (GLint)from, (GLsizei)(t - from));
         stats.draws++;
         if (kind >= DRAW_PLAIN) stats.plain += (unsigned)(t - from) / 3;
+        if (kind == DRAW_FETCH || kind == DRAW_FETCH_DEPTH) stats.plain_fetched += (unsigned)(t - from) / 3;
     }
     if (now != DRAW_MAIN) gl_UseProgram(fetch_in_use ? fetch_program : program);
 }
@@ -3682,14 +3788,24 @@ static void flush_runs(void)
             else glDrawArrays(GL_TRIANGLES, (GLint)run->first, (GLsizei)run->count);
         } else {
             /* Its opaque texels, then its semi-transparent ones subtracted. */
-            gl_Uniform1i(u_pass, 1);
+            const int kind = kinds ? kind_of[run->first / 3] : DRAW_MAIN; /* DRAW_PASS, or that with depths: all of it (plain_whole) */
+            if (kind != DRAW_MAIN) {
+                plain_use(kind);
+                gl_Uniform1i(up_pass_semi[kind - DRAW_PLAIN], 0);
+                stats.plain += (unsigned)run->count / 3;
+                stats.plain_subtracted += (unsigned)run->count / 3;
+            } else {
+                gl_Uniform1i(u_pass, 1);
+            }
             glDrawArrays(GL_TRIANGLES, (GLint)run->first, (GLsizei)run->count);
-            gl_Uniform1i(u_pass, 2);
+            if (kind != DRAW_MAIN) gl_Uniform1i(up_pass_semi[kind - DRAW_PLAIN], 64);
+            else gl_Uniform1i(u_pass, 2);
             gl_BlendEquation(GL_FUNC_REVERSE_SUBTRACT);
             glBlendFunc(GL_ONE, GL_ONE);
             glDrawArrays(GL_TRIANGLES, (GLint)run->first, (GLsizei)run->count);
             gl_BlendEquation(GL_FUNC_ADD);
             glBlendFunc(GL_ONE, GL_SRC_ALPHA);
+            if (kind != DRAW_MAIN) gl_UseProgram(program);
         }
         if (tested) scene_tested(run);
     }
@@ -4265,10 +4381,11 @@ int GlPicture_Replay(void)
             LOG(LOG_FRAMES,
                 "OpenGL picture per replay at %dx, %dx MSAA: %.1f resolves (%.1f Msamples), %.1f blits (%.1f Mpx), "
                 "%.1f copies (%.1f Mpx), %.1f copy quads (%.1f Msamples), %.1f draw calls, "
-                "%.1f triangles, %.1f of them plain (%.1f with depths)",
+                "%.1f triangles, %.1f of them plain (%.1f with depths, %.1f subtractive, %.1f in framebuffer fetch's runs)",
                 scale, samples, stats.resolves / 120.0, stats.resolve_px / 120e6, stats.blits / 120.0,
                 stats.blit_px / 120e6, stats.copies / 120.0, stats.copy_px / 120e6, stats.quads / 120.0,
-                stats.quad_px / 120e6, stats.draws / 120.0, stats.triangles / 120.0, stats.plain / 120.0, stats.deep / 120.0);
+                stats.quad_px / 120e6, stats.draws / 120.0, stats.triangles / 120.0, stats.plain / 120.0, stats.deep / 120.0,
+                stats.plain_subtracted / 120.0, stats.plain_fetched / 120.0);
             /* VRAM is 1024 x 512 16-bit words; the maps 16 and 32 bits a word. */
             LOG(LOG_FRAMES,
                 "OpenGL picture uploads per replay: VRAM %.2f MB, texture pack maps %.2f MB (%u in 120), "
@@ -4537,7 +4654,7 @@ static void delete_names(void)
         gl_DeleteProgram(program);
     }
     if (lean_program) gl_DeleteProgram(lean_program);
-    for (i = 0; i < 4; i++) {
+    for (i = 0; i < PLAIN_PROGRAMS; i++) {
         if (plain_programs[i]) gl_DeleteProgram(plain_programs[i]);
     }
     mesh_delete();
@@ -4585,7 +4702,7 @@ static void forget_names(void)
     memset(plain_programs, 0, sizeof(plain_programs));
     fetch_program = 0; /* made again with `program` (make_program) */
     flush_fetching = fetch_in_use = 0;
-    lean_tried = plain_tried[0] = plain_tried[1] = 0; /* made again in the new context, when wanted */
+    lean_tried = plain_tried[0] = plain_tried[1] = plain_subtractive_tried[0] = plain_subtractive_tried[1] = 0; /* made again in the new context, when wanted */
     lean_maps = ~0u;
     vram_texture = vram_scratch = vram_fbo = vram_scratch_fbo = 0;
     picture_texture = picture_scratch = picture_fbo = picture_scratch_fbo = 0;

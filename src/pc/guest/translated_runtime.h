@@ -79,6 +79,9 @@ int GuestRuntime_UnregisterData(void *host);
 void *GuestRuntime_ReallocRegistered(void *host, size_t length);
 int GuestRuntime_RegisterFunction(uint32_t guest, void (*host)(void));
 void *GuestRuntime_ResolveData(void *address, size_t length);
+/* As the two Resolve functions, but NULL where those abort: for a word that need not be a pointer at all (lua_game.c). */
+void *GuestRuntime_FindData(void *address, size_t length);
+void *GuestRuntime_FindFunction(void *address);
 /* Clear a resolved texture-map span and count entries whose value changed. */
 unsigned GuestRuntime_Clear16(void *address, size_t count);
 /* Flatten an OT's packet chains, preserving packet order and length bits. */
