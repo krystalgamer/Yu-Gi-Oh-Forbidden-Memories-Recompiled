@@ -12,6 +12,7 @@ static void positions(void)
 {
     /* A flat triangle, as the game makes it to the side and copies it. */
     uint32_t made[] = {0x04000000, 0x20000000, 0x0014000a, 0x0014000a, 0x001e000a}, packet[5], next[5], apart = 0x0014000b;
+    uint32_t mods[] = {0x04000000, 0x20000000, 0x00300030, 0x00400030, 0x001e000a};
     const float a[] = {10.25f, 20.5f, 100}, b[] = {10.75f, 20.25f, 120}, c[] = {10.5f, 30.5f, 90}, d[] = {11.5f, 20.5f, 80};
     float x, y, w, xyw[3];
     Pgxp_Active = Pgxp_Positions = 1;
@@ -50,16 +51,16 @@ static void positions(void)
     assert(Pgxp_FindAt(link_of(&next[4]), next[4], &x, &y, &w) == 1 && y == c[1]);
 
     /* A mod's own, which says no place: its words get the places it gave, as with textures alone. */
-    Pgxp_Stored(made[4], c);
-    Pgxp_AddPrim(made);
-    assert(Pgxp_FindAt(link_of(&made[4]), made[4], &x, &y, &w) == 1 && x == c[0] && y == c[1] && w == c[2]);
+    Pgxp_Stored(mods[4], c);
+    Pgxp_AddPrim(mods);
+    assert(Pgxp_FindAt(link_of(&mods[4]), mods[4], &x, &y, &w) == 1 && x == c[0] && y == c[1] && w == c[2]);
 
     /* A state is loaded: nothing kept is found, neither where it was put nor by its word. */
     Pgxp_StoredTo(at_of(&next[2]), next[2], d);
     Pgxp_Project(0x00550055, 85.5, 85.5, 70);
     assert(Pgxp_Find(0x00550055, &x, &y, &w));
     Pgxp_StateLoaded();
-    assert(Pgxp_FindAt(link_of(&made[4]), made[4], &x, &y, &w) == 0 && !Pgxp_Find(0x00550055, &x, &y, &w));
+    assert(Pgxp_FindAt(link_of(&mods[4]), mods[4], &x, &y, &w) == 0 && !Pgxp_Find(0x00550055, &x, &y, &w));
     assert(!Pgxp_StoredAt(&next[2], xyw));
     Pgxp_Positions = 0;
 }

@@ -15,7 +15,9 @@ once more with positions and Video > 3D models on the GPU, which finds them and
 their places by itself, and every picture must be the same. Then the setting is
 turned down in play, from positions to textures and to off, with the monsters
 drawn either way: from a few frames after, the pictures must be those of a game
-that never had it higher.
+that never had it higher. And a state of a battle is loaded in the middle of
+that battle, eight times, and from the debug menu: its first frame must be the
+same picture, with nothing of the frame it replaces.
 
     python3 tools/pc/test_steady_corners.py [--executable PATH] [--scale 2] [--set msaa=4 ...]
 """
@@ -78,6 +80,36 @@ def same(one, other, first=0):
     return [i for i in range(first, SHOTS) if (OUT / one / f"{i:02d}.png").read_bytes() != (OUT / other / f"{i:02d}.png").read_bytes()]
 
 
+def loaded(arguments, settings):
+    """The first frame of a battle's state, loaded in that battle and where there was nothing to be seen."""
+    out = OUT / "loaded"
+    env = {"SDL_VIDEODRIVER": "offscreen", "SDL_AUDIODRIVER": "dummy", "MEMORIES_DUMP_PICTURE": "1"}
+    settings = {"menu_scale": 1, "touch_controls": 0, "internal_scale": arguments.scale, "mod.3d-monsters": 0, **settings, "pgxp": 2}
+    with Game(arguments.executable, out=out, settings=settings, env=env, headless=False, timeout=300) as game:
+        game.goto("debug")
+        game.step(30)
+        first, second = next(iter(OUTCOMES.values()))
+        game.poke("gMain_aAnimatedBattleModels", PROPERTIES.pack(35, first, 0, 0, 0) + PROPERTIES.pack(70, second, 0, 0, 0))
+        game.poke("gMain_bReturnMode", bytes([0]))
+        game.poke("gMain_bActiveModeState", bytes([1]))
+        game.step(700)
+        state = game.save("battle.state")
+        for load in range(8):
+            game.step(20 + load * 7)
+            game.load(state)
+            game.step(2)
+            game.shot(f"{load}.png")
+        game.goto("debug")
+        game.step(60)
+        game.load(state)
+        game.step(2)
+        game.shot("nothing.png")
+    want = (out / "nothing.png").read_bytes()
+    wrong = [load for load in range(8) if (out / f"{load}.png").read_bytes() != want]
+    print(f"a state loaded over a battle: {'the first frame is another in ' + str(len(wrong)) + ' of 8, ' + str(wrong) if wrong else 'ok'}", flush=True)
+    return not wrong
+
+
 def drawn(arguments, settings, turned):
     """The monsters by the CPU and by the GPU with positions, and turned down from there."""
     jobs = {"monsters/gpu": (2, 1, None), "monsters/gpu-1": (1, 1, None), "monsters/gpu-0": (0, 1, None),
@@ -131,6 +163,7 @@ def main():
         print(f"{scene}: {len(runs[0][0])} pictures, {edges} polygons nearly edge-on a frame in the log's samples: {'; '.join(problems) or 'ok'}", flush=True)
         ok = ok and not problems
     ok = drawn(arguments, settings, turned) and ok
+    ok = loaded(arguments, settings) and ok
     return 0 if ok else 1
 
 

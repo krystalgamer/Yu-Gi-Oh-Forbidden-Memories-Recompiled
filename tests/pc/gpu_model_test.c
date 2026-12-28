@@ -584,7 +584,7 @@ static void drawn_of(Drawn *d, const u32 *words, u32 packet, const PgxpEdge *edg
 static void pose_drawn(Drawn *d, const GpuModelPose *p, u16 which, int edge)
 {
     const GpuModelPolygon *polygon = &p->mesh->polygons[which & 0x3fff];
-    int k;
+    int k, small = 1;
     memset(d, 0, sizeof(*d));
     d->edge = edge;
     d->corners = polygon->kind & GPU_MODEL_QUAD ? 4 : 3;
@@ -600,6 +600,10 @@ static void pose_drawn(Drawn *d, const GpuModelPose *p, u16 which, int edge)
         EXPECT(!(which & 0xc000)); /* none of its triangles */
         d->edge = -1;
     } else if (!edge && d->corners == 4 && Pgxp_Area(d->at[0], d->at[1], d->at[2]) <= 0) {
+        /* The half that faces us is not lost, but for what the console finds too large. */
+        for (k = 1; k < 4; k++) small &= d->at[k][0] - d->at[0][0] < 250 && d->at[0][0] - d->at[k][0] < 250 &&
+                                         d->at[k][1] - d->at[0][1] < 250 && d->at[0][1] - d->at[k][1] < 250;
+        EXPECT(!small || Pgxp_Area(d->at[3], d->at[1], d->at[2]) == 0 || (which & 0x8000));
         bent++;
     }
 }
