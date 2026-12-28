@@ -60,14 +60,15 @@ static int saved(const char *key)
 
 static int saved_scale(void) { return saved("internal_scale"); }
 
-/* A start as main and the window have it; `picture`: whether 2x can be drawn. */
+/* A start as main and the window have it; `picture`: whether 2x can be drawn, -1 when the last start died of it. */
 static int start(int seen, int kept, int picture, int precise, int precise_kept)
 {
     int fresh;
     Settings_FirstStart();
     Settings_Load();
     fresh = Settings_NewInstall();
-    if (fresh && !picture) Settings_StartScale(1);
+    if (fresh && picture <= 0) Settings_StartAt(SET_INTERNAL_SCALE, 1);
+    if (fresh && picture < 0) Settings_StartAt(SET_PGXP, 0);
     Settings_SetNewInstall(0);
     if (fresh) assert(Settings_Save());
     if (Settings_Get(SET_INTERNAL_SCALE) != seen || saved_scale() != kept)
@@ -128,6 +129,16 @@ int main(int argc, char **argv)
     place("no picture");
     next("a new install that cannot have 2x", 1, 1, 0, NEW);
     next("...once it could: it stays", 1, 1, 1, NEW);
+
+    place("died of it");
+    assert(!mkdir(user, 0777));
+    snprintf(path, sizeof(path), "internal_scale=2\npgxp=%d\nnew_install=2\n", FIRST);
+    text_file(settings, path);
+    next("a new install whose first start died drawing", 1, 1, -1, 0, 0);
+    place("kept");
+    assert(!mkdir(user, 0777));
+    text_file(settings, "internal_scale=2\npgxp=1\n");
+    next("a player who has Precise geometry at Textures", 2, 2, 1, 1, 1);
 
     place("left at the disc");   /* the first start ended before its window: what is there is that start's own */
     Settings_FirstStart();       /* this process's one user directory */

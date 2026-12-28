@@ -97,12 +97,12 @@ void Settings_Load(void);
  * (MEMORIES_SETTINGS).
  * Settings_NewInstall: that mark, 0 once it is gone; Settings_SetNewInstall changes it, for the next save (0 takes it
  * away). What its values mean is menu.c's, Menu_FirstPicture.
- * Settings_StartScale: the resolution an install starts at, where 2x cannot be had: the player's value, as if it had
+ * Settings_StartAt: what an install starts at instead, where 2x cannot be had: the player's value, as if it had
  * been the file's (a variable's and the console look's stay over it). No observer is told. */
 void Settings_FirstStart(void);
 int Settings_NewInstall(void);
 void Settings_SetNewInstall(int mark);
-void Settings_StartScale(int scale);
+void Settings_StartAt(SettingId id, int value);
 #endif
 /* Returns nonzero after settings were successfully written. */
 int Settings_Save(void);

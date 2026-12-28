@@ -475,10 +475,9 @@ void Settings_SetNewInstall(int mark)
     else Settings_RemoveNamed(NEW_INSTALL);
 }
 
-void Settings_StartScale(int scale)
+void Settings_StartAt(SettingId id, int value)
 {
-    SettingId id = SET_INTERNAL_SCALE;
-    stored[id] = clamp(id, scale);
+    stored[id] = clamp(id, value);
     if (!overridden[id] && !from_env[id]) values[id] = base[id] = under_look(id, stored[id]);
 }
 

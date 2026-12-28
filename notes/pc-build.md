@@ -3196,8 +3196,9 @@ with it for 10.2, one with ten 3D monsters 13.3 for 12.6, and a whole 3D battle
 misses 16 VBlanks for 11. Not on macOS, where it has not been tried, as the
 models on the GPU have not. At 1x it does nothing and
 costs nothing (`Pgxp_Active`), so a new install that has to start there keeps it for
-the day a higher resolution is picked. The programs that draw it are made
-with the first picture, while 2x is on trial (below).
+the day a higher resolution is picked. The picture's plain programs for it are made
+with the first picture, while 2x is on trial (below); those of the models the GPU
+draws come with the first model.
 
 Neither is the setting's default, which stay 1 and Off (`settings.c`): whoever has the
 game already keeps what they had, also without a saved value. `Settings_FirstStart`
@@ -3225,7 +3226,8 @@ the notice other refusals give: the player chose nothing.
 A driver could also crash or hang at 2x, at every start and with no way to the menu.
 So the mark becomes `new_install=2` in the file before the pass first draws at 2x,
 and goes once 120 such pictures were shown, about two seconds. A start that finds
-2 goes to 1x. A run that ends for a reason of its own meanwhile (an exit, a
+2 goes to 1x, and turns Precise geometry off: its programs may be what the driver
+died of, and 2x picked later would make them again with no trial. A run that ends for a reason of its own meanwhile (an exit, a
 restart, the app left for another on a phone) puts it back to 1, and the next one tries
 again. What cannot be told from a crash is the process ended from outside with
 the game in front in those two seconds (a task manager, the power): that costs 2x, which the player

@@ -1285,7 +1285,7 @@ static void start_at_console(const char *why)
     starting = 0;
     Settings_SetNewInstall(0);
     LOG(LOG_MENU, "a new install without the 2x picture (%s): it starts at the console's resolution", why);
-    Settings_StartScale(1);
+    Settings_StartAt(SET_INTERNAL_SCALE, 1);
     Settings_Save();
     Memories_SetInternalScale(Settings_Get(SET_INTERNAL_SCALE));
 }
@@ -1440,8 +1440,11 @@ void Menu_FirstPicture(int software)
     const int mark = Settings_NewInstall();
     if (!mark) return;
     starting = 1;
-    if (mark != INSTALL_NEW) start_at_console("the last run ended while it tried it");
-    else if (!hd_picture) start_at_console("no picture pass");
+    if (mark != INSTALL_NEW) {
+        /* Its programs may be what the driver died of: 2x picked later must not make them again, with no trial. */
+        Settings_StartAt(SET_PGXP, 0);
+        start_at_console("the last run ended while it tried it");
+    } else if (!hd_picture) start_at_console("no picture pass");
     else if (software) start_at_console("OpenGL drawn by the CPU");
     else atexit(Menu_PauseTrial);
     update_hd_items();

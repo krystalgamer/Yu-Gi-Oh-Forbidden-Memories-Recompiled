@@ -3316,6 +3316,7 @@ static int plain(int depths)
         programs[0] = 0;
     }
     gl_UseProgram(program);
+    LOG(LOG_FRAMES, "OpenGL picture: the plain programs%s are %s", depths ? " with depths" : "", programs[0] ? "made" : "refused");
     return programs[0] != 0;
 }
 

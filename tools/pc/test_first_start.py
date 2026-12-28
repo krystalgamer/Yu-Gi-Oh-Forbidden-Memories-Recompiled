@@ -65,6 +65,13 @@ LOST = {
     "...after 2x was picked": (NOTHING, [({"MEMORIES_TEST_GL_RESET": "150fail", "MEMORIES_SDL_SCRIPT": PICK_2X}, 2, "2", "", QUIET)]),
 }
 
+# What settings.txt then has of Precise geometry after each start (None: nothing), where it is not a new install's FIRST.
+PRECISE = {
+    "played, no settings": (None, None), "played, only its saves": (None,), "settings without the key": (None, None),
+    "1x chosen": (None,), "4x chosen": (None,), "2x refused to a player": (None, None), "headless": (None,),
+    "killed while 2x is tried": (FIRST, "0", "0"),   # what the driver may have died of
+}
+
 
 def saved(user):
     path = user / "settings.txt"
@@ -80,7 +87,7 @@ def precise(user):
 
 
 def environment(arguments, user, env):
-    return {"SDL_VIDEODRIVER": "offscreen", "SDL_AUDIODRIVER": "dummy", "MEMORIES_DUMP_PICTURE": "1", "MEMORIES_TRACE": "menu",
+    return {"SDL_VIDEODRIVER": "offscreen", "SDL_AUDIODRIVER": "dummy", "MEMORIES_DUMP_PICTURE": "1", "MEMORIES_TRACE": "menu,frames",
             "MEMORIES_NO_MONITOR": "1", "MEMORIES_TEST_GL_RENDERER": "a graphics card", "MEMORIES_SETTINGS": "",
             "MEMORIES_USER_DIR": str(user), **({"MEMORIES_GLES": "1"} if arguments.gles else {}), **env}
 
@@ -114,10 +121,12 @@ def run(arguments, name, files, starts):
             wrong.append(f"start {at}: the picture is {size}, not {scale}x")
         if saved(user) != kept:
             wrong.append(f"start {at}: {saved(user)!r} is saved, not {kept!r}")
-        # What it had: nothing, or, once something saved the file, the setting's own 0. The cases without files are new ones.
-        new = (not files or "new_install" in files.get("settings.txt", "") or "saves/my.mcr" in files) and "headless" != name
-        if precise(user) not in ((FIRST,) if new else (None, "0")):
-            wrong.append(f"start {at}: Precise geometry {precise(user)!r} is saved{'' if new else ' for a player who had the game'}")
+        want = PRECISE.get(name, (FIRST,) * len(starts))[at]
+        if precise(user) != want:
+            wrong.append(f"start {at}: Precise geometry {precise(user)!r} is saved, not {want!r}")
+        made, works = log.find("plain programs with depths are made"), log.find("works here")
+        if FIRST != "0" and works >= 0 and want == FIRST and not 0 <= made < works:
+            wrong.append(f"start {at}: Precise geometry's programs were not made while 2x was tried")
         if said not in log or unsaid in log:
             wrong.append(f"start {at}: the log lacks {said!r} or has {unsaid!r}")
         if "MEMORIES_HEADLESS" not in env and not (user / "reports").is_dir():
