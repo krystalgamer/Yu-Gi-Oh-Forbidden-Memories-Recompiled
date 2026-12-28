@@ -7,9 +7,18 @@ in it and loaded. Twice in step, with Video > 3D models on the GPU off and on
 (notes/gpu-models.md). Every few frames VRAM's hash and the picture, byte for
 byte, must be the same, and with it on the models must have been drawn by the
 GPU, what the vertex shader made of each polygon being what the CPU makes.
+A third time everything is drawn by the picture's own program
+(MEMORIES_GL_PLAIN=0): the pictures with the plain ones, which draw most of it
+otherwise, must be the same but for LEVELS in PIXELS of a million (notes/pc-build.md,
+Plain primitives). `--set pgxp=1` is the test of those with depths, and in the
+scene `turned` Precise geometry is turned on in play (frame TURNED), for which one
+frame there, whichever it is, may differ between the models off and on.
 A mod made for it (tests/pc/mod_fixtures/model_looks.c) then draws models in
 every tint, blend and fade the model service has, and then attacks whose effects
-lie among the attacker's own polygons, which part it in several markers.
+lie among the attacker's own polygons, which part it in several markers. With
+Precise geometry attack 14 is not the same with the models off and on, whichever
+program draws it: the polygons' depths are guessed by value there. KNOWN is how
+much of it is let pass; more is an error.
 
 --sweep goes through every model of the disc, ten at a time, without a window's
 picture: the polygons of each against the game's own drivers', word for word.
@@ -34,11 +43,28 @@ ROOT = Path(__file__).resolve().parents[2]
 
 OUT = ROOT / "tmp/pc/gpu-models-test"
 DECK = [1, 35, 58, 4, 9, 16, 21, 38, 70, 82] * 4
+LEVELS, PIXELS = 2, 10
+KNOWN = {"attack-14": (0.4, 600)}  # with depths: the part of the frames, and the pixels of a million in one
+TURNED = 1350  # the ten monsters stand from frame 1110 or so
 FIGHTS = {"battle": 1, "attack": 2, "effects": 1, "summon": 1, "board": 1}
 
 
 def totals(log: str, pattern: str) -> int:
     return sum(map(int, re.findall(pattern, log)))
+
+
+def apart(one, other):
+    """The pixels in which two pictures differ, the most levels they differ by, and the pixels there are."""
+    import numpy as np
+    from PIL import Image
+
+    if one.read_bytes() == other.read_bytes():
+        return 0, 0, 0
+    a, b = (np.asarray(Image.open(path).convert("RGB")).astype(int) for path in (one, other))
+    if a.shape != b.shape:
+        return a.size, 255, a.size
+    far = abs(a - b).max(2)
+    return int((far > 0).sum()), int(far.max()), far.size
 
 
 def mod_target(executable):
@@ -115,25 +141,50 @@ def play(executable, out, scale, settings, env, first, frames, turns, every, loo
     return seen, notes, (Path(out) / "game.log").read_text(errors="replace")
 
 
-def compare(arguments, settings, env, name, first, frames, turns, looks=False, parted=False):
-    ways = {"off": {"MEMORIES_GPU_MODELS": "0"}, "on": {"MEMORIES_GPU_MODELS": "1", "MEMORIES_GPU_MODELS_CHECK": "shader"}}
+def compare(arguments, settings, env, name, first, frames, turns, looks=False, parted=False, turned=False):
+    if turned:
+        settings = {**settings, "pgxp": 0}
+        env = {**env, "MEMORIES_REPLAY_HOLD_AT": f"{TURNED}:pgxp=1"}
+    ways = {"off": {"MEMORIES_GPU_MODELS": "0"}, "on": {"MEMORIES_GPU_MODELS": "1", "MEMORIES_GPU_MODELS_CHECK": "shader"},
+            "full": {"MEMORIES_GPU_MODELS": "1", "MEMORIES_GL_PLAIN": "0"}}
     out = OUT / name
     shutil.rmtree(out, ignore_errors=True)
     with ThreadPoolExecutor(2) as pool:
-        off, on = pool.map(lambda way: play(arguments.executable, out / way, arguments.scale, settings, {**env, **ways[way]},
-                                            first, frames, turns, arguments.every, looks), ways)
+        off, on, full = pool.map(lambda way: play(arguments.executable, out / way, arguments.scale, settings, {**env, **ways[way]},
+                                                  first, frames, turns, arguments.every, looks), ways)
     problems = []
     if off[1] != on[1] or len(off[0]) != len(on[0]):
         problems.append(f"the two went apart: {len(off[0])} and {len(on[0])} frames, {off[1]} {on[1]}")
     hashes = sum(a != b for a, b in zip(off[0], on[0]))
     pictures = [i for i in range(min(len(off[0]), len(on[0])))
                 if (out / "off" / f"{i:04d}.png").read_bytes() != (out / "on" / f"{i:04d}.png").read_bytes()]
+    looked = [apart(out / "full" / f"{i:04d}.png", out / "on" / f"{i:04d}.png") for i in range(min(len(full[0]), len(on[0])))]
+    several, far = sum(one[0] for one in looked), max((one[1] for one in looked), default=0)
+    if len(full[0]) != len(on[0]) or far > LEVELS or any(one[0] * 1000000 > PIXELS * one[2] for one in looked):
+        problems.append(f"the plain programs' picture is not the picture's own program's: {several} pixels, by {far} levels at most, "
+                        f"frames {[i for i, one in enumerate(looked) if one[0]][:5]} first")
+    deep, smooth = int(settings.get("pgxp", 0)) > 0, int(settings.get("msaa", 0)) > 0 or int(settings.get("xbr", 0)) > 0
+    plains = [re.findall(pattern, way[2]) for way, pattern in ((off, r"([\d.]+) of them plain \(([\d.]+) with depths"),
+                                                               (on, r"draws, (\d+) of them plain \((\d+) with depths"))]
+    if not smooth and not all(any(float(found[deep]) for found in log) for log in plains):
+        problems.append("the plain programs drew nothing" + " with depths" * deep)
+    if turned:
+        if not smooth and not all(any(float(found[0]) and not float(found[1]) for found in log) and any(float(found[1]) for found in log)
+                                  for log in plains):
+            problems.append("the plain programs without depths and those with them did not both draw")
+    elif any(float(found[1]) for log in plains for found in log) and not deep:
+        problems.append("without Precise geometry, something was drawn with depths")
     drawn = totals(on[2], r"models on the GPU over 120 replays: (\d+) drawn")
     checked = totals(on[2], r"against the CPU: (\d+) polygons")
     wrong = sum(sum(map(int, found)) for found in re.findall(r"wrong: (\d+) place, (\d+) light, (\d+) texels", on[2]))
     if hashes:
         problems.append(f"VRAM differs in {hashes} frames")
-    if pictures:
+    share, most = KNOWN.get(name, (0, 0)) if deep else (0, 0)
+    parts = [apart(out / "off" / f"{i:04d}.png", out / "on" / f"{i:04d}.png") for i in pictures] if share else []
+    worst = max((one[0] * 1000000 / one[2] for one in parts if one[2]), default=0)
+    if parts and len(pictures) <= share * len(on[0]) and worst <= most:
+        print(f"{name}: known with depths: {len(pictures)} frames differ off and on, by {worst:.0f} pixels of a million at most", flush=True)
+    elif len(pictures) > turned:  # the frame it is turned in: the polygons there were projected without depths
         problems.append(f"the picture differs in {len(pictures)} frames, {pictures[:5]} first")
     if not drawn or not checked:
         problems.append("the GPU drew no model: nothing was tried")
@@ -144,7 +195,8 @@ def compare(arguments, settings, env, name, first, frames, turns, looks=False, p
         problems.append(f"the shader was wrong {wrong} times")
     if "models on the GPU over" in off[2]:
         problems.append("off, the GPU drew models")
-    print(f"{name}: {len(off[0])} frames, {drawn} models drawn, {more} markers more than models, {checked} polygons checked: {'; '.join(problems) or 'ok'}", flush=True)
+    print(f"{name}: {len(off[0])} frames, {drawn} models drawn, {more} markers more than models, {checked} polygons checked, "
+          f"{several} pixels apart from the full program's (by {far} at most): {'; '.join(problems) or 'ok'}", flush=True)
     return not problems
 
 
@@ -195,6 +247,7 @@ def main():
     settings = dict(item.split("=", 1) for item in arguments.set)
     env = {"MEMORIES_GLES": "1"} if arguments.gles else {}
     ok = compare(arguments, settings, env, "field", arguments.first, 48, 0)
+    ok = compare(arguments, settings, env, "turned", arguments.first, 480, 0, turned=True) and ok
     if arguments.turns:
         ok = compare(arguments, settings, env, "duel", 0, 0, arguments.turns) and ok
     ok = compare(arguments, settings, env, "looks", 0, 160, 0, looks=True) and ok

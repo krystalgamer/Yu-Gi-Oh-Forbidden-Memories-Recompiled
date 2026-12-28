@@ -253,7 +253,7 @@ static const SoftGpuRecorder recorder = {record_gp0, record_load, record_move, r
  * changed (sync_pack), as counts: the log turns them into bytes. */
 static struct {
     unsigned resolves, blits, copies, quads, draws, vram_uploads, map_uploads, patches;
-    unsigned triangles, plain; /* the picture's, and those plain_programs drew */
+    unsigned triangles, plain, deep; /* the picture's, those plain_programs drew, and of these the ones with depths */
     unsigned flushes; /* that drew something, and the banks' bytes they compared and uploaded */
     size_t bank_compared, bank_uploaded;
     double resolve_px, blit_px, copy_px, quad_px;
@@ -3135,7 +3135,7 @@ static int lean_triangle(GlVertex *t, const LeanEntry *e)
 
 /* --- plain primitives -----------------------------------------------------
  * Most of what the game draws is plain: a texel of 4 or 8 bits through its
- * palette, no texture window, no pack's image, no HD text, no perspective.
+ * palette, no texture window, no pack's image, no HD text.
  * `program` finds that out again at each pixel, and the code of the cases it
  * is not (the loops that average HD text and pack images, a burning card)
  * takes every register the GPU gives a thread, so that a phone's runs half
@@ -3149,12 +3149,19 @@ static int lean_triangle(GlVertex *t, const LeanEntry *e)
  * apart by flat words, so that a run is cut in few draws. The second program
  * (PLAIN_BANK) is the same for a primitive that samples a texture bank,
  * which can also fade. With anti-aliasing a polygon (flag 64) is `program`'s;
- * a rectangle, which stands on whole pixels, is plain as without it. The
- * models the GPU draws have a third, model_plain (gl_models.inc). */
-enum { DRAW_MAIN, DRAW_LEAN, DRAW_PLAIN, DRAW_BANK }; /* what draws a triangle */
-static GLuint plain_programs[2];                      /* DRAW_PLAIN's and DRAW_BANK's */
-static GLint up_picture_size[2], up_texel_back[2];
-static int plain_tried;
+ * a rectangle, which stands on whole pixels, is plain as without it.
+ *
+ * With Precise geometry on, a triangle with its depths (flag 32) has the same
+ * two programs again (PLAIN_DEPTH), which divide its texels by 1 / w: 3.2 and
+ * 3.5 cycles for 3.0 and 3.2. One without depths has 1 there, which changes
+ * nothing, so the plain triangles beside one with depths are drawn with it
+ * (kinds_join) instead of the run being cut between them. Off, none of this is
+ * made or used. The models the GPU draws have two of their own, model_plain
+ * (gl_models.inc). */
+enum { DRAW_MAIN, DRAW_LEAN, DRAW_PLAIN, DRAW_BANK, DRAW_DEPTH, DRAW_BANK_DEPTH }; /* what draws a triangle */
+static GLuint plain_programs[4]; /* DRAW_PLAIN's and on */
+static GLint up_picture_size[4], up_texel_back[4];
+static int plain_tried[2]; /* without depths, and with */
 static unsigned char *kind_of; /* per triangle of the flush */
 static size_t kind_room;
 
@@ -3174,10 +3181,18 @@ static const char *plain_vertex_source =
     "noperspective out vec2 uv;\n"
     "noperspective out vec3 rgb;\n"
     "flat out uvec4 what;\n"
+    "#ifdef PLAIN_DEPTH\n"
+    "in float persp;\n"
+    "noperspective out float q;\n"
+    "#endif\n"
     "void main() {\n"
     "    int flags = int(color.a), bits = texture_mode.x == 0 ? 4 : 8;\n"
     "    gl_Position = vec4(position.x / picture_size.x * 2.0 - 1.0, position.y / picture_size.y * 2.0 - 1.0, 0.0, 1.0);\n"
     "    uv = texcoord;\n"
+    "#ifdef PLAIN_DEPTH\n"
+    "    uv *= persp;\n"
+    "    q = persp;\n"
+    "#endif\n"
     "    rgb = color.rgb;\n"
     "    what = uvec4(texture_page.x * 16 | texture_page.y << 16, texture_page.z | texture_page.w << 16,\n"
     "                 texture_bounds.x | texture_bounds.y << 8 | texture_bounds.z << 16 | texture_bounds.w << 24,\n"
@@ -3204,6 +3219,9 @@ static const char *plain_fragment_source =
     "#endif\n"
     "noperspective in vec2 uv;\n"
     "noperspective in vec3 rgb;\n"
+    "#ifdef PLAIN_DEPTH\n"
+    "noperspective in float q;\n" /* 1 / w; uv is over w, as in `program` */
+    "#endif\n"
     "uniform vec2 texel_back;\n" /* `back`: the scale, and (scale - 1) / scale */
     "flat in uvec4 what;\n"
     "#ifdef PLAIN_WINDOW\n"   /* a model's polygon (gl_models.inc): mask x, y, offset x, y, a byte each */
@@ -3213,7 +3231,10 @@ static const char *plain_fragment_source =
     "void main() {\n"
     "    vec3 c = floor(rgb + 1.0 / 256.0);\n"
     "    vec2 st = uv;\n"
-    "    st += (min(max(-dFdx(uv), 0.0) * texel_back.x, 1.0) + min(max(-dFdy(uv), 0.0) * texel_back.x, 1.0)) * texel_back.y;\n"
+    "#ifdef PLAIN_DEPTH\n"
+    "    st /= q;\n"
+    "#endif\n"
+    "    st += (min(max(-dFdx(st), 0.0) * texel_back.x, 1.0) + min(max(-dFdy(st), 0.0) * texel_back.x, 1.0)) * texel_back.y;\n"
     "    st += 1.0 / 256.0;\n"
     "    ivec2 at = clamp(ivec2(floor(st)), ivec2(int(what.z & 255u), int((what.z >> 8) & 255u)),\n"
     "                     ivec2(int((what.z >> 16) & 255u), int(what.z >> 24)));\n"
@@ -3244,17 +3265,21 @@ static const char *plain_fragment_source =
     "    fragment = vec4(c / 255.0, alpha);\n"
     "}\n";
 
-/* plain_programs, made the first time something can use them; 0 when one
- * cannot be (everything then draws as before). */
-static int plain(void)
+/* The two plain_programs without depths, or with, made the first time
+ * something can use them; 0 when one cannot be (it then draws as before). */
+static int plain(int depths)
 {
+    static const char *const defines[4] = {NULL, "#define PLAIN_BANK 1\n", "#define PLAIN_DEPTH 1\n",
+                                           "#define PLAIN_BANK 1\n#define PLAIN_DEPTH 1\n"};
+    GLuint *programs = plain_programs + depths * 2;
     int bank;
-    if (plain_tried) return plain_programs[0] != 0;
-    plain_tried = 1;
+    if (plain_tried[depths]) return programs[0] != 0;
+    plain_tried[depths] = 1;
     for (bank = 0; bank < 2; bank++) {
-        GLuint vs = compile(GL_VERTEX_SHADER, plain_vertex_source, NULL, NULL), fs, made;
+        const int which = depths * 2 + bank;
+        GLuint vs = compile(GL_VERTEX_SHADER, plain_vertex_source, defines[depths * 2], NULL), fs, made;
         GLint ok = 0;
-        fs = vs ? compile(GL_FRAGMENT_SHADER, plain_fragment_source, bank ? "#define PLAIN_BANK 1\n" : NULL, NULL) : 0;
+        fs = vs ? compile(GL_FRAGMENT_SHADER, plain_fragment_source, defines[which], NULL) : 0;
         if (!fs) {
             if (vs) gl_DeleteShader(vs);
             break;
@@ -3267,6 +3292,7 @@ static int plain(void)
         gl_BindAttribLocation(made, 2, "color");
         gl_BindAttribLocation(made, 3, "texture_page");
         gl_BindAttribLocation(made, 4, "texture_mode");
+        gl_BindAttribLocation(made, 5, "persp");
         gl_BindAttribLocation(made, 6, "texture_bounds");
         gl_LinkProgram(made);
         gl_DeleteShader(vs);
@@ -3279,29 +3305,48 @@ static int plain(void)
             gl_DeleteProgram(made);
             break;
         }
-        plain_programs[bank] = made;
-        up_picture_size[bank] = gl_GetUniformLocation(made, "picture_size");
-        up_texel_back[bank] = gl_GetUniformLocation(made, "texel_back");
+        programs[bank] = made;
+        up_picture_size[which] = gl_GetUniformLocation(made, "picture_size");
+        up_texel_back[which] = gl_GetUniformLocation(made, "texel_back");
         gl_UseProgram(made);
         gl_Uniform1i(gl_GetUniformLocation(made, bank ? "banks" : "vram"), bank ? 2 : 0);
     }
-    if (bank < 2 && plain_programs[0]) {
-        gl_DeleteProgram(plain_programs[0]);
-        plain_programs[0] = 0;
+    if (bank < 2 && programs[0]) {
+        gl_DeleteProgram(programs[0]);
+        programs[0] = 0;
     }
     gl_UseProgram(program);
-    return plain_programs[0] != 0;
+    return programs[0] != 0;
 }
 
-/* What draws the triangle at t of a run without a window: DRAW_PLAIN or
- * DRAW_BANK, or DRAW_MAIN. */
-static int plain_triangle(const GlVertex *t)
+/* What draws the triangle at t of a run without a window: DRAW_PLAIN,
+ * DRAW_BANK, with `depths` (Precise geometry on: a big card's pieces have
+ * theirs without it) the same of one with depths, or DRAW_MAIN. */
+static int plain_triangle(const GlVertex *t, int depths)
 {
-    if ((t->flags & (4 | 8 | 16 | 32 | 64 | 128)) != 4 || t->depth > 1) return DRAW_MAIN;
+    if ((t->flags & (4 | 8 | 16 | 64 | 128)) != 4 || t->depth > 1) return DRAW_MAIN;
+    if ((t->flags & 32) && !depths) return DRAW_MAIN;
     if (t->unused & (t->bank ? ~(256 | 255) : ~256)) return DRAW_MAIN; /* burning, or a pack's */
     if (t->bounds[0] > t->bounds[2] || t->bounds[1] > t->bounds[3] || t->bounds[2] > 255 || t->bounds[3] > 255)
         return DRAW_MAIN; /* `what` has a byte for each */
+    if (t->flags & 32) return !plain(1) ? DRAW_MAIN : t->bank ? DRAW_BANK_DEPTH : DRAW_DEPTH;
     return t->bank ? DRAW_BANK : DRAW_PLAIN;
+}
+
+/* In each stretch of a run's triangles (first to end) of VRAM's plain kinds,
+ * or of the banks', with one with depths, all are drawn as it is: one draw. */
+static void kinds_join(size_t first, size_t end)
+{
+    size_t i, j;
+    for (i = first; i < end; i = j) {
+        const int kind = kind_of[i], bank = kind == DRAW_BANK || kind == DRAW_BANK_DEPTH;
+        const int flat = bank ? DRAW_BANK : DRAW_PLAIN, with = bank ? DRAW_BANK_DEPTH : DRAW_DEPTH;
+        int deep = 0;
+        j = i + 1;
+        if (kind < DRAW_PLAIN) continue;
+        for (j = i; j < end && (kind_of[j] == flat || kind_of[j] == with); j++) deep |= kind_of[j] == with;
+        if (deep) memset(kind_of + i, with, j - i);
+    }
 }
 
 /* MEMORIES_GL_PLAIN=0: every primitive with `program`, to compare. */
@@ -3320,7 +3365,8 @@ static int plain_wanted(void)
 static int kinds_mark(void)
 {
     size_t r, t, n = vertex_count / 3, packs = 0;
-    int any = 0, fine = !tex_xbr_now && plain_wanted() && plain();
+    int any = 0, fine = !tex_xbr_now && plain_wanted() && plain(0);
+    const int depths = Settings_Get(SET_PGXP) != 0;
     if (hd_fast) {
         for (r = 0; r < run_count; r++) packs += runs[r].pack > 0 && !runs[r].subtractive;
         if (packs && !lean()) packs = 0;
@@ -3345,14 +3391,18 @@ static int kinds_mark(void)
         const int ground = run->depth < 0; /* its depth is the picture's program's (gl_scene.inc) */
         const int leans = packs && !ground && lean_entry(run, &lean_runs[r]);
         const int plains = fine && !ground && !run->subtractive && !(flush_fetching && run->fetch) && !run->window[0] && !run->window[1];
+        unsigned deep = 0;
         if (!leans) lean_runs[r].head = 0;
         if (!leans && !plains) continue;
         for (t = run->first; t + 2 < run->first + run->count; t += 3) {
             int kind = leans && lean_triangle(&vertices[t], &lean_runs[r]) ? DRAW_LEAN : DRAW_MAIN;
-            if (kind == DRAW_MAIN && plains) kind = plain_triangle(&vertices[t]);
+            if (kind == DRAW_MAIN && plains) kind = plain_triangle(&vertices[t], depths);
             kind_of[t / 3] = (unsigned char)kind;
             any |= kind;
+            deep += kind >= DRAW_DEPTH;
         }
+        if (deep) kinds_join(run->first / 3, (run->first + run->count) / 3);
+        stats.deep += deep;
     }
     return any;
 }
@@ -3385,10 +3435,10 @@ static void kinds_draw(size_t r, int bound)
                 gl_Uniform2i(ul_pack_origin, h->ox, h->oy);
                 gl_Uniform1i(ul_pack, 5);
             } else {
-                gl_UseProgram(plain_programs[kind == DRAW_BANK]);
-                gl_Uniform2f(up_picture_size[kind == DRAW_BANK], (float)(SOFT_GPU_WIDTH * scale),
+                gl_UseProgram(plain_programs[kind - DRAW_PLAIN]);
+                gl_Uniform2f(up_picture_size[kind - DRAW_PLAIN], (float)(SOFT_GPU_WIDTH * scale),
                              (float)(SOFT_GPU_HEIGHT * scale));
-                gl_Uniform2f(up_texel_back[kind == DRAW_BANK], (float)scale, 1.0f - 1.0f / (float)scale);
+                gl_Uniform2f(up_texel_back[kind - DRAW_PLAIN], (float)scale, 1.0f - 1.0f / (float)scale);
             }
             now = kind;
         }
@@ -4212,10 +4262,10 @@ int GlPicture_Replay(void)
             LOG(LOG_FRAMES,
                 "OpenGL picture per replay at %dx, %dx MSAA: %.1f resolves (%.1f Msamples), %.1f blits (%.1f Mpx), "
                 "%.1f copies (%.1f Mpx), %.1f copy quads (%.1f Msamples), %.1f draw calls, "
-                "%.1f triangles, %.1f of them plain",
+                "%.1f triangles, %.1f of them plain (%.1f with depths)",
                 scale, samples, stats.resolves / 120.0, stats.resolve_px / 120e6, stats.blits / 120.0,
                 stats.blit_px / 120e6, stats.copies / 120.0, stats.copy_px / 120e6, stats.quads / 120.0,
-                stats.quad_px / 120e6, stats.draws / 120.0, stats.triangles / 120.0, stats.plain / 120.0);
+                stats.quad_px / 120e6, stats.draws / 120.0, stats.triangles / 120.0, stats.plain / 120.0, stats.deep / 120.0);
             /* VRAM is 1024 x 512 16-bit words; the maps 16 and 32 bits a word. */
             LOG(LOG_FRAMES,
                 "OpenGL picture uploads per replay: VRAM %.2f MB, texture pack maps %.2f MB (%u in 120), "
@@ -4484,8 +4534,9 @@ static void delete_names(void)
         gl_DeleteProgram(program);
     }
     if (lean_program) gl_DeleteProgram(lean_program);
-    if (plain_programs[0]) gl_DeleteProgram(plain_programs[0]);
-    if (plain_programs[1]) gl_DeleteProgram(plain_programs[1]);
+    for (i = 0; i < 4; i++) {
+        if (plain_programs[i]) gl_DeleteProgram(plain_programs[i]);
+    }
     mesh_delete();
     models_delete();
     scene_delete();
@@ -4527,10 +4578,11 @@ static void forget_names(void)
     mesh_forget();
     models_forget();
     scene_forget();
-    lean_program = plain_programs[0] = plain_programs[1] = 0;
+    lean_program = 0;
+    memset(plain_programs, 0, sizeof(plain_programs));
     fetch_program = 0; /* made again with `program` (make_program) */
     flush_fetching = fetch_in_use = 0;
-    lean_tried = plain_tried = 0; /* made again in the new context, when wanted */
+    lean_tried = plain_tried[0] = plain_tried[1] = 0; /* made again in the new context, when wanted */
     lean_maps = ~0u;
     vram_texture = vram_scratch = vram_fbo = vram_scratch_fbo = 0;
     picture_texture = picture_scratch = picture_fbo = picture_scratch_fbo = 0;

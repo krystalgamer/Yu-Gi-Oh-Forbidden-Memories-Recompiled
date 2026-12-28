@@ -4795,8 +4795,7 @@ carry names, and a card a mod adds reads like the rest.
 ### Plain primitives
 
 Most of what the game draws is a texel of 4 or 8 bits through its palette
-and nothing else: no texture window, pack image, HD text, perspective
-or xBR. The picture's program can do all of those, and to
+and nothing else: no texture window, pack image, HD text or xBR. The picture's program can do all of those, and to
 have the code there costs each pixel: it takes all 64 registers, with which
 a Mali runs half its threads, and a plain texel's path through it is 6.8
 cycles besides its branches (`malioc`, Mali-G52). `gl_picture.c` draws the
@@ -4820,6 +4819,35 @@ eight starts gave 58 to 59 (14 to 16 ms) and three 37 to 40 (25 to 27 ms), for
 a reason not known: two of these with a warmer battery, one not.
 `MEMORIES_GL_PLAIN=0` draws everything with the picture's program, to
 compare; `MEMORIES_TRACE=frames` says how many triangles were plain.
+
+With Precise geometry on, a triangle with its depths ([below](#precise-geometry-pgxp))
+is as plain as another but for a division: its texels come over w and are
+divided by 1 / w at each pixel, as the picture's program does. For these there
+are the same programs once more, with `PLAIN_DEPTH`, made when the first is
+drawn: 3.2 and 3.5 cycles (VRAM, bank) for 3.0 and 3.2, 3.8 for 3.5 of a model's,
+all the threads. w itself stays 1, so that a color is still interpolated across
+the screen, on ES too. A triangle without depths has a 1 there, which changes
+nothing, so where plain triangles with depths and without follow each other
+in a run all are drawn by the program with them (`kinds_join`): the draw calls
+are those of the setting Off. Cut between the two, a duel's 9.0 a frame would
+be 10.5, and its longest list's 311 would be 468. A big card's own pieces have
+depths with the setting Off too, and stay the picture's program's then: Off
+draws what it did, as it did. If a program does not build, what it would have
+drawn is the picture's program's again. On Mesa, over a 3D battle, 17 of 282
+million pixels differ from the picture's program's, by 1 or 2 levels.
+
+`tools/pc/test_gpu_models.py` plays its scenes with `MEMORIES_GL_PLAIN=0` too
+and allows the plain programs that much; `--set pgxp=1` tries those with depths.
+The 2 levels are what Mesa gives, which rounds the two programs' divisions alike.
+A driver that does not would pick the next texel in a few pixels (3 to 10 a scene,
+by up to 43 levels, when one program was made to multiply by the reciprocal): the
+test fails there, and nobody sees it. Its scenes do not reach a scale changed
+in play, a lost context, or a texture window, 16-bit texels, a burning card or a
+big card's own pieces with depths.
+With that setting its `attack-14` is not the same with the models drawn by the GPU
+as with polygons, and was not before there were such programs: in 39 of 125
+frames, up to 150 pixels of the model. The test says so and lets that much pass
+(`KNOWN`), no more.
 
 ### Fast HD pack drawing
 
