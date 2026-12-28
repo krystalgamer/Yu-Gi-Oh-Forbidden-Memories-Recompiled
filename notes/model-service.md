@@ -1,16 +1,16 @@
 # The model service
 
 `src/pc/models/model_service.h` draws the battle's 3D models, and flat
-pictures among them, for mods. `mods/3d-monsters` draws everything with it; a
-script's `yfm.model` is to sit on the same calls. The header is the reference
+pictures among them, for mods. A script's `yfm.model` sits on it, and with that
+`mods/3d-monsters`, which was the C mod it came from. The header is the reference
 for each call. This note is what it does not say.
 
 - **What moved.** The cache's arenas and texture banks, loading a record,
   sorting a model into the game's table, measuring it, and the attack's
-  effects came from `field_models.c` as they were, in the same order of calls:
+  effects came from that mod's C as they were, in the same order of calls:
   the pictures are the same words of VRAM, but for a mod turned
   off and on again in a duel: it lets its models go then, and they start from
-  the beginning of their rest. What stays in the mod is where a
+  the beginning of their rest. What stayed in the mod is where a
   monster stands, how big it is fitted, which one is let go for another, the
   fight's story and its sounds.
 - **Entries.** 24 models (12 an owner) and 48 pictures (24 an owner). Entry
@@ -24,10 +24,9 @@ for each call. This note is what it does not say.
   record; in a battle, of `gDuel_awSavedRecordFlags`), and so does
   `ModelService_Load`'s last argument. It was called the stance and read as
   attack or defence position, which has no say in it: `ModelSaved.stance` and
-  the log's "stance" keep that name, and the numbers mean what they did. The
-  script `lua-3d-monsters` passes the star; `mods/3d-monsters`, in C, still
-  passes the position (`tests/pc/lua_monster_stars_test.py` compares the
-  script's fights with the 3D battle's).
+  the log's "stance" keep that name, and the numbers mean what they did. 3D Monsters
+  passes the star (`tests/pc/lua_monster_stars_test.py` compares its fights
+  with the 3D battle's); up to its version 1.0, in C, it passed the position.
 - **A pass** borrows the game's model slot 0 and sets the camera once;
   `ModelService_Begin` and `_End` are only that. A model moves on once a pass.
   With `restore` 0 the geometry registers keep the field's camera, which is
@@ -93,10 +92,12 @@ for each call. This note is what it does not say.
 - **Time.** `ModelService_Load` takes about a VBlank of the game's clock, as
   the loader polls it; `ModelService_Restore` holds the clock and takes none.
 - **Names lent to mods.** The functions are in the export table because
-  3D Monsters is built as a mod. They are not part of the mod API
+  3D Monsters was built as a C mod, and a copy of that one in a player's mods
+  folder still calls them. They are not part of the mod API
   (`modapi.h`), but a release that ships them fixes their names and types for
   later ones (`tools/pc/check_mod_abi.py`).
 - **Tests.** `tests/pc/model_handles_test.c` (who holds what) runs anywhere;
   `tests/pc/model_service_test.c` runs the whole unit over stand-ins of the
-  game's functions, and `tests/pc/model_monsters_test.c` 3D Monsters over a
-  stand-in of the service, as 32-bit Linux programs.
+  game's functions, as a 32-bit Linux program, and
+  `tests/pc/lua_3d_monsters_test.lua` 3D Monsters over a stand-in of
+  `yfm.model`.

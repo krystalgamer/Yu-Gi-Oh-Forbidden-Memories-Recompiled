@@ -220,11 +220,11 @@ constructors, destructors, and thread-local storage. See
 [modding](modding.md#native-macos-arm64-code-mods) for the build details.
 
 The bundled 3D Monsters mod reads battle models from the player's disc
-(`DATA/MODEL.MRG`); no separate model pack is required. Its shared callback
-and ordering tables use the game's canonical headers and guest-width pointer
-declarations on the translated backend. Other ports retain their upstream
-declarations and rendering path. A native-width declaration reads the wrong callback
-slot and can silently prevent field rendering on ARM64.
+(`DATA/MODEL.MRG`); no separate model pack is required. It is a script
+(`Contents/Resources/mods/3d-monsters/main.lua`), the same file as on every
+other system, with no `.dylib`. A code mod that draws into the game's tables
+takes them from the game's headers: a native-width declaration reads the
+wrong callback slot and can silently prevent field rendering on ARM64.
 
 Verify a packaged build with a real face-up fusion, model loading and a field
 image comparison against the disabled mod:
