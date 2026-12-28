@@ -92,7 +92,7 @@ On a Galaxy A22 (Mali-G52), ten monsters on the field at 4x: game and present
 Tests: `tests/pc/gpu_model_test.c` (records of every kind through the real
 drivers, against the packets, the list and VRAM), `tests/pc/model_service_test.c`
 (the service sees no difference), `tools/pc/test_gpu_models.py` (the game with a
-disc, on and off).
+disc, on and off, and with the picture's program alone; `--set pgxp=1` with depths).
 
 That a marker in the ordering table is what the replay draws in its place comes
 from pull request #636 (Syzzle07).
