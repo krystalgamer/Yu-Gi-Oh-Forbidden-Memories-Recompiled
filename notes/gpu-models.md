@@ -37,7 +37,8 @@ polygons) and `src/pc/render/gl_models.inc` (OpenGL).
   shader (`place`, the sum of `Pgxp_Exactly` in `pc/compat/pgxp.h`), and the pose
   has its *edges*: polygons the drivers leave out that face us exactly
   (notes/pc-build.md, "Steady corners"). They are the picture's alone, no part of
-  the marker's stretch, of its bytes or of what is made polygons.
+  the marker's stretch, of its bytes or of what is made polygons. Run
+  `tools/pc/test_gpu_models.py --set pgxp=2` too after a change to either side.
 - **Is this driver up to it?** Nothing else would tell of one that is not. So
   once a context, as soon as a mod is there that may draw models, a sample is drawn
   (`models_try`): every number the vertex shader makes of a made-up mesh is read

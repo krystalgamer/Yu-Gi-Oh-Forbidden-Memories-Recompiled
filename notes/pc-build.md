@@ -5432,8 +5432,9 @@ pixels, and what is done about it:
   picture draws it there (`OP_EDGES`, `edge_draw`). No packet, table entry or
   GTE register is another for it (`Memories_GteHold`). The model service moves
   and chains its edges with its packets (`Pgxp_EdgesFlat`). The other way round,
-  a model's polygon that only the whole pixels turn to us is given no size in
-  the picture.
+  a model's polygon that only the whole pixels turn to us is not drawn in the
+  picture (its corners' depths are stored below 0). A bent quad is, when either
+  half faces us.
 - *A triangle flat in whole pixels* has no pixels on the console; at exact
   places it is drawn if it has any area there (`triangle()`).
 - *Equal words are not equal corners.* A polygon stands at its exact places only
@@ -5449,8 +5450,32 @@ model is the same whoever draws it.
 What stays at whole pixels: lines (the wires at a duel's start, the Library's
 globe), sprites placed on a projected point, polygons an effect builds from
 corners it projected into a list of its own, and what a mod's C code sorts by
-itself. The fog drivers' polygons (the duel's field, the map) that only whole
-pixels turn to us are still drawn, as thin as they are.
+itself, unless it gives the places (`Pgxp_Stored`, as in every release). The fog
+drivers' polygons (the duel's field, the map) that only whole pixels turn to us
+are still drawn, as thin as they are.
+
+Known and left:
+
+- Which end of its texels a polygon leaves out hangs on its whole-pixel corners
+  (`texel_left_out`), for these too, where that can turn round: a few pixels a
+  picture are a texel off, none seen in a wrong colour.
+- One in a table's entry 0 with nothing else in it would be drawn after the whole
+  list, over the 2D. It takes a polygon at depth 0; none was seen.
+- When a pose of the GPU's has to be given back to the drivers in the middle
+  (`undo` in `gpu_model.c`), the edges found so far are lost: gaps for a frame.
+- The first frame after a state is loaded has none of the edges of its own: they
+  are in no state. Those that waited are dropped (`Pgxp_StateLoaded`).
+- The new globals make Android and macOS on arm64 refuse states saved by an
+  older build, as every build that adds some does.
+
+Tests: `pc_pgxp`, `pc_gpu_model` (the drivers' edges word for word against their
+two-sided twins, and against a pose's), `pc_fog_edges` (against the game's own
+fog drivers), `pc_model_service`; with a disc `tools/pc/test_steady_corners.py`,
+and `tools/pc/test_gpu_models.py --set pgxp=2`, which has every tint, blend and
+fade and models parted by their attack's effects. In its attack-14 some pictures
+differ at 1 and 2, with or without positions: the effect's streaks have no
+corners by address, and which depth is found by a word hangs on what else the
+GTE projected; with that look-up off all are the same.
 
 **The big card (`card_precise`).** The game's big card (`func_800291E0`: the
 inspect view, and what a mod draws with it, such as Mulligan's hand) drawn
