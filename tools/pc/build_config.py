@@ -171,7 +171,12 @@ MODULES += MODEL_MODULES
 # ReplayFile_*ModData* and Mods_ReplayData*: a replay's copy of a code mod's own
 # folder (replay_file.h, mods.h): which mod's, and what a play puts there, is the
 # recorder's to say, never a mod's.
-NOT_LENT_TO_MODS = {"SoftGpu_VramRaw", "SoftGpu_SettleObserver", "SoftGpu_SetDeferred", "SoftGpu_Deferred",
+# Pgxp_Positions and after: how the game's own polygons get their exact places
+# (pgxp.h); a mod has Pgxp_Stored and Pgxp_AddPrim, as ever.
+NOT_LENT_TO_MODS = {"Pgxp_Positions", "Pgxp_StoredTo", "Pgxp_StoredAt", "Pgxp_Copied", "Pgxp_StateLoaded", "Pgxp_Edge", "Pgxp_Edges",
+                    "Pgxp_EdgeAt", "Pgxp_DropEdges", "Pgxp_MoveEdges", "Pgxp_EdgesFlat", "Pgxp_EdgesLast", "Pgxp_EdgesBegin",
+                    "Pgxp_EdgesNode", "Pgxp_EdgesEnd", "Model_FogLeftOut", "Memories_GteHold", "Memories_GpuNode", "SoftGpu_SetEdges",
+                    "SoftGpu_VramRaw", "SoftGpu_SettleObserver", "SoftGpu_SetDeferred", "SoftGpu_Deferred",
                     "SoftGpu_SetModVramUsers", "SoftGpu_HoldClock", "SoftGpu_InTick", "SoftGpu_Clock",
                     "SoftGpu_DeferredStats", "SoftGpu_UndoSaves", "SoftGpu_CopyTaken", "SoftGpu_CopyPatches", "SoftGpu_SetCopyReach",
                     "SoftGpu_BankWritten", "SoftGpu_BankStamp", "SoftGpu_CopyKept", "SoftGpu_HoldsModels",

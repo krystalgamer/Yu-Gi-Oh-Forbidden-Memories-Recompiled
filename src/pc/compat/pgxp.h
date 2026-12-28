@@ -31,6 +31,7 @@
 
 /* Set by DrawOTag, from the setting: rtp() records while it is nonzero. */
 extern int Pgxp_Active;
+#ifndef MEMORIES_MOD /* the port's own: not lent to code mods (build_config.py, NOT_LENT_TO_MODS) */
 /* ...and vertices are drawn where they really are. */
 extern int Pgxp_Positions;
 
@@ -57,13 +58,14 @@ static inline double Pgxp_Area(const float *a, const float *b, const float *c)
 {
     return ((double)b[0] - a[0]) * ((double)c[1] - a[1]) - ((double)b[1] - a[1]) * ((double)c[0] - a[0]);
 }
+#endif
 
 /* A frame word that is a projected vertex: where it is in the frame, and
  * its precise screen position and depth. */
 typedef struct PgxpVertex {
     uint32_t index; /* the word's place in the frame; PGXP_VERTEX_KEPT too for the big card's own vertex
                      * (Pgxp_CardBegin), whose whole texel footprint is drawn */
-    float x, y, w;
+    float x, y, w;  /* w under 0: the depth is -w, and a polygon with only such corners is not drawn */
 } PgxpVertex;
 #define PGXP_VERTEX_KEPT 0x80000000u
 #define PGXP_VERTEX_WORD(vertex) ((vertex).index & ~PGXP_VERTEX_KEPT)
@@ -81,17 +83,24 @@ void Pgxp_StoreAt(uint32_t address, uint32_t word, const float *xyw);
  * stays exact at any `pgxp` level), -1 when stored without (it stays at
  * whole pixels: not to be looked up by value either), 0 when not stored. */
 int Pgxp_FindAt(uint32_t address, uint32_t word, float *x, float *y, float *w);
-/* The game's own code storing an SXY entry at `address` (gte_stsxy), with its
- * precise values or NULL. The next addPrim tags the primitive's words that hold
- * them (Pgxp_AddPrim, from the game units' addPrim: pgxp_game.h): those equal
- * to them. Their positions are used only if the primitive has all its corners
- * where they were stored, in it or in what it is a copy of. */
-void Pgxp_Stored(uint32_t address, uint32_t word, const float *xyw);
+/* An SXY entry stored somewhere, with its precise values or NULL. The next
+ * addPrim tags the primitive's words that hold them (Pgxp_AddPrim, from the game
+ * units' addPrim: pgxp_game.h): those equal to them. For a mod that sorts its own
+ * polygons; its places are taken at its word, with positions too. */
+void Pgxp_Stored(uint32_t word, const float *xyw);
+#ifndef MEMORIES_MOD
+/* The same of the game's own code (gte_stsxy), which says where. The positions of
+ * these are used only if the primitive has all its corners where they were
+ * stored, in it or in what it is a copy of. */
+void Pgxp_StoredTo(uint32_t address, uint32_t word, const float *xyw);
 /* The game copied the vertex word stored at `from` to `to`. */
 void Pgxp_Copied(const void *to, const void *from);
 /* The precise values of the vertex word at `from`, where the game stored it a
  * moment ago; 0 when it has none. */
 int Pgxp_StoredAt(const void *from, float xyw[3]);
+/* A state was loaded: what is kept is of another frame. So are the edges (Pgxp_DropEdges). */
+void Pgxp_StateLoaded(void);
+#endif
 void Pgxp_AddPrim(const void *packet);
 /* The same for a packet whose vertex words were copied from the stored ones
  * moved by (dx, dy) (LIBGS GsSortPoly adds its buffer offset). */
@@ -99,6 +108,7 @@ void Pgxp_AddPrimMoved(const void *packet, int dx, int dy);
 /* The projections so far were collected: those of the next frame follow. */
 void Pgxp_NextFrame(void);
 
+#ifndef MEMORIES_MOD
 /* A polygon the game left out of its table as not facing us, though at the
  * exact places of its corners it does: thin as a pixel, but with its neighbours
  * at their exact places there would be a gap where it is. It is the picture's
@@ -126,6 +136,7 @@ void Pgxp_EdgesLast(unsigned from, uint32_t next);
 int Pgxp_EdgesBegin(void);
 void Pgxp_EdgesNode(uint32_t link, size_t words);
 size_t Pgxp_EdgesEnd(const PgxpEdge **list);
+#endif
 
 /* The big card (func_80028B08 and its frame plate) drawn scaled keeps the
  * exact places of its pieces, whatever the `pgxp` setting is: between
@@ -161,12 +172,16 @@ static inline int Pgxp_MaybeVertexWord(uint32_t word)
 /* The precise screen position and depth of SXY0-2 (`slot` 0-2) when an
  * RTPS/RTPT put that entry there with PGXP on; 0 when not (gte.c). */
 int Memories_GtePrecise(unsigned slot, float *x, float *y, float *w);
+#ifndef MEMORIES_MOD
 /* Keeps the GTE as it is (1), and puts it back (0): for sums the game does not make. */
 void Memories_GteHold(int on);
+#endif
 /* Memories_GpuCollect, and each word's physical address into `addresses`
  * (packets.c). */
 MemoriesGpuResult Memories_GpuCollectAt(MemoriesMemory *memory, uint32_t head, uint32_t *words, uint32_t *addresses,
                                         size_t capacity, size_t hop_limit, size_t *count);
+#ifndef MEMORIES_MOD
 /* When not NULL, called for every link of a list as it is collected, with the words so far. */
 extern void (*Memories_GpuNode)(uint32_t link, size_t words);
+#endif
 #endif

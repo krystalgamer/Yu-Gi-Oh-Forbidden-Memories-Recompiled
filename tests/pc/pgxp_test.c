@@ -16,9 +16,9 @@ static void positions(void)
     float x, y, w, xyw[3];
     Pgxp_Active = Pgxp_Positions = 1;
     Pgxp_NextFrame();
-    Pgxp_Stored(at_of(&made[2]), made[2], a);
-    Pgxp_Stored(at_of(&made[3]), made[3], b);
-    Pgxp_Stored(at_of(&made[4]), made[4], c);
+    Pgxp_StoredTo(at_of(&made[2]), made[2], a);
+    Pgxp_StoredTo(at_of(&made[3]), made[3], b);
+    Pgxp_StoredTo(at_of(&made[4]), made[4], c);
     memcpy(packet, made, sizeof(packet));
     Pgxp_AddPrim(packet);
     /* Two of its corners have one word: each has its own place all the same. */
@@ -31,9 +31,9 @@ static void positions(void)
      * code have them, and the depths of the words it stored. */
     memcpy(next, made, sizeof(next));
     next[2] = apart;
-    Pgxp_Stored(at_of(&apart), apart, d);
-    Pgxp_Stored(at_of(&next[3]), made[3], b);
-    Pgxp_Stored(at_of(&next[4]), made[4], c);
+    Pgxp_StoredTo(at_of(&apart), apart, d);
+    Pgxp_StoredTo(at_of(&next[3]), made[3], b);
+    Pgxp_StoredTo(at_of(&next[4]), made[4], c);
     Pgxp_AddPrim(next);
     assert(Pgxp_FindAt(link_of(&next[4]), next[4], &x, &y, &w) == 1 && x == 10 && y == 30 && w == c[2]);
 
@@ -44,10 +44,23 @@ static void positions(void)
     assert(Pgxp_FindAt(link_of(&next[4]), next[4], &x, &y, &w) == 1 && y == c[1]);
 
     /* A corner with no place (off the screen, say) keeps its word, the others their places. */
-    Pgxp_Stored(at_of(&next[2]), next[2], NULL);
+    Pgxp_StoredTo(at_of(&next[2]), next[2], NULL);
     Pgxp_AddPrim(next);
     assert(Pgxp_FindAt(link_of(&next[2]), next[2], &x, &y, &w) == -1);
     assert(Pgxp_FindAt(link_of(&next[4]), next[4], &x, &y, &w) == 1 && y == c[1]);
+
+    /* A mod's own, which says no place: its words get the places it gave, as with textures alone. */
+    Pgxp_Stored(made[4], c);
+    Pgxp_AddPrim(made);
+    assert(Pgxp_FindAt(link_of(&made[4]), made[4], &x, &y, &w) == 1 && x == c[0] && y == c[1] && w == c[2]);
+
+    /* A state is loaded: nothing kept is found, neither where it was put nor by its word. */
+    Pgxp_StoredTo(at_of(&next[2]), next[2], d);
+    Pgxp_Project(0x00550055, 85.5, 85.5, 70);
+    assert(Pgxp_Find(0x00550055, &x, &y, &w));
+    Pgxp_StateLoaded();
+    assert(Pgxp_FindAt(link_of(&made[4]), made[4], &x, &y, &w) == 0 && !Pgxp_Find(0x00550055, &x, &y, &w));
+    assert(!Pgxp_StoredAt(&next[2], xyw));
     Pgxp_Positions = 0;
 }
 
@@ -146,7 +159,7 @@ int main(void)
     Pgxp_Project(packet[2], a[0], a[1], a[2]);
     Pgxp_Project(packet[2], b[0], b[1], b[2]);
     assert(!Pgxp_Find(packet[2], &x, &y, &w)); /* ambiguous by value */
-    Pgxp_Stored(4, packet[2], a);
+    Pgxp_Stored(packet[2], a);
     Pgxp_AddPrim(packet);
     assert(Pgxp_FindAt(address, packet[2], &x, &y, &w) == 1 && x == a[0]);
 
@@ -154,11 +167,11 @@ int main(void)
      * An unchanged rounded word must not inherit the previous projection. */
     Pgxp_AddPrim(packet);
     assert(Pgxp_FindAt(address, packet[2], &x, &y, &w) == 0);
-    Pgxp_Stored(4, packet[2], a);
-    Pgxp_Stored(4, packet[2], b);
+    Pgxp_Stored(packet[2], a);
+    Pgxp_Stored(packet[2], b);
     Pgxp_AddPrim(packet);
     assert(Pgxp_FindAt(address, packet[2], &x, &y, &w) == -1);
-    Pgxp_Stored(4, packet[2], a);
+    Pgxp_Stored(packet[2], a);
     Pgxp_AddPrim(packet);
     Pgxp_NextFrame();
     assert(Pgxp_FindAt(address, packet[2], &x, &y, &w) == 1);
@@ -167,7 +180,7 @@ int main(void)
 
     /* GsSortPoly copies the stored word moved by its offset: the packet's
      * word is (15, 17), and the precise position moves with it. */
-    Pgxp_Stored(4, 0x0014000a, a);
+    Pgxp_Stored(0x0014000a, a);
     packet[2] = 0x0011000f;
     Pgxp_AddPrimMoved(packet, 5, -3);
     assert(Pgxp_FindAt(address, packet[2], &x, &y, &w) == 1 && x == a[0] + 5 && y == a[1] - 3 && w == a[2]);
@@ -184,7 +197,7 @@ int main(void)
         Pgxp_CardAllowed = 1;
         Pgxp_CardBegin();
         assert(Pgxp_Active == 1);
-        Pgxp_Stored(4, card[2], a);
+        Pgxp_Stored(card[2], a);
         Pgxp_AddPrim(card);
         Pgxp_CardEnd();
         assert(Pgxp_Active == 0 && Pgxp_CardSeen());

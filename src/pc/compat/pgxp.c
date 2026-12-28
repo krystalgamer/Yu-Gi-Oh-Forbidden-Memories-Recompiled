@@ -165,7 +165,7 @@ int Pgxp_FindAt(uint32_t address, uint32_t word, float *x, float *y, float *w)
 #define STORED 16
 
 typedef struct {
-    uint32_t address, word;
+    uint32_t address, word; /* address 0: not told (Pgxp_Stored) */
     int known;
     float xyw[3];
 } Stored;
@@ -211,10 +211,15 @@ void Pgxp_Copied(const void *to, const void *from)
     lay((uint32_t)(uintptr_t)to, *(const uint32_t *)to, Pgxp_StoredAt(from, xyw) ? xyw : 0);
 }
 
-void Pgxp_Stored(uint32_t address, uint32_t word, const float *xyw)
+void Pgxp_Stored(uint32_t word, const float *xyw)
+{
+    Pgxp_StoredTo(0, word, xyw);
+}
+
+void Pgxp_StoredTo(uint32_t address, uint32_t word, const float *xyw)
 {
     Stored *entry;
-    if (Pgxp_Positions) lay(address, word, xyw);
+    if (Pgxp_Positions && address) lay(address, word, xyw);
     if (stored_count == STORED) {
         memmove(stored, stored + 1, sizeof(stored[0]) * (STORED - 1));
         stored_count--;
@@ -307,7 +312,7 @@ void Pgxp_AddPrimMoved(const void *packet, int dx, int dy)
         xyw[0] = stored[found].xyw[0] + (float)dx;
         xyw[1] = stored[found].xyw[1] + (float)dy;
         xyw[2] = stored[found].xyw[2];
-        if (Pgxp_Positions && !card_scope) { /* an equal word is not enough: only its depth */
+        if (Pgxp_Positions && !card_scope && stored[found].address) { /* an equal word is not enough: only its depth */
             xyw[0] = (float)(int16_t)(words[i] & 0xffffu);
             xyw[1] = (float)(int16_t)(words[i] >> 16);
         }
@@ -327,6 +332,14 @@ void Pgxp_NextFrame(void)
     stored_count = 0;
     if (Pgxp_Positions) memset(laid, 0, sizeof(laid));
     if (card_seen > 0) card_seen--;
+}
+
+void Pgxp_StateLoaded(void)
+{
+    if (!Pgxp_Positions) return; /* textures alone go on as they always did */
+    memset(laid, 0, sizeof(laid));
+    stored_count = 0;
+    frame += 2; /* both tables of each kind are another frame's */
 }
 
 int Pgxp_CardAllowed;

@@ -599,7 +599,7 @@ void Memories_GteStore(unsigned index, void *address)
         unsigned slot = (index & 31) == 15 ? 2 : (index & 31) - 12;
         float xyw[3];
         int known = Memories_GtePrecise(slot, &xyw[0], &xyw[1], &xyw[2]);
-        Pgxp_Stored((uint32_t)(uintptr_t)address, value, known ? xyw : 0);
+        Pgxp_StoredTo((uint32_t)(uintptr_t)address, value, known ? xyw : 0);
     }
 }
 
