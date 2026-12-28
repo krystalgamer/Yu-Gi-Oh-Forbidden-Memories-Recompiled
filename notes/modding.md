@@ -4258,7 +4258,7 @@ end)
 | `read(at, type[, offset])`, `write(at, type, offset, value)` | a number at a variable's name, or at a pointer that a call or a read gave, `offset` bytes further. `type`: `"s8"`, `"u8"`, `"s16"`, `"u16"`, `"s32"`, `"u32"`, `"pointer"`, `"function"` (as the game's structures keep them), `"written"` (a pointer that a function wrote through a parameter) |
 | `buffer(bytes)` | memory of the script's own, zeros, for a function that writes through a pointer: its address. 64 KiB for all scripts, given back when the script ends; no save state has it |
 | `copy(address, text[, offset])` | the text's bytes into one of the script's own buffers: an address in it, `offset` bytes further. All of them or, where they do not fit, none and an error |
-| `address(name)` | where it is, to compare with a pointer |
+| `address(name)` | where it is: the same number that `read`, a call or a hook gives as a pointer to that place, so the two can be compared and subtracted |
 
 The functions are those of `src/pc/mods/script_functions.inc`, about 1,300, with what each takes, and a few of the port's that
 read cards, monster effects and tables, work out angles as the game does (`rsin`, `rcos`, `ratan2`, 4096 a whole turn), say which card's model a card stands as
