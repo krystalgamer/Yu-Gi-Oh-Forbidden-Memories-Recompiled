@@ -3367,6 +3367,8 @@ static int kinds_mark(void)
     size_t r, t, n = vertex_count / 3, packs = 0;
     int any = 0, fine = !tex_xbr_now && plain_wanted() && plain(0);
     const int depths = Settings_Get(SET_PGXP) != 0;
+    /* Now, not in the first 3D scene: no pause there, and a driver that dies of it does while a new install tries 2x (menu.c). */
+    if (fine && depths) plain(1);
     if (hd_fast) {
         for (r = 0; r < run_count; r++) packs += runs[r].pack > 0 && !runs[r].subtractive;
         if (packs && !lean()) packs = 0;

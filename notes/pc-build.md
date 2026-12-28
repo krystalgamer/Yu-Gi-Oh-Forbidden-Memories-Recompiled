@@ -3189,17 +3189,27 @@ frame takes 12.7 ms at 1x and 9.5 at 2x; ten 3D monsters run at 30 frames a
 second at 1x and 60 at 2x; five 3D battles at 30 at both, 23 to 24 ms
 against 29, with short dips in two attacks at 2x.
 
-It is not the setting's default, which stays 1 (`settings.c`): whoever has the
+And Precise geometry at *Textures and positions*
+([below](#precise-geometry-pgxp)), which that picture allows: textures do
+not bend and corners do not wobble. On the A22 at 2x a duel's frame takes 11.2 ms
+with it for 10.2, one with ten 3D monsters 13.3 for 12.6, and a whole 3D battle
+misses 16 VBlanks for 11. Not on macOS, where it has not been tried, as the
+models on the GPU have not. At 1x it does nothing and
+costs nothing (`Pgxp_Active`), so a new install that has to start there keeps it for
+the day a higher resolution is picked. The programs that draw it are made
+with the first picture, while 2x is on trial (below).
+
+Neither is the setting's default, which stay 1 and Off (`settings.c`): whoever has the
 game already keeps what they had, also without a saved value. `Settings_FirstStart`
 is the first thing `main` does, before the crash monitor's process or anything
 else writes a file. Only where the user directory has nothing that a start of the
 game leaves (`played_before`, `settings.c`: `settings.txt`, `reports/`, `cache/`,
-save slots and the like) does it write a `settings.txt`: `internal_scale=2` and
+save slots and the like) does it write a `settings.txt`: `internal_scale=2`, `pgxp=2` and
 `new_install=1`. Every release makes `reports/` there at every start, also one that ends at the
 disc's dialog (a checkout keeps its reports in `tmp/pc` and leaves `cache/`, once past the
 dialog), so a player who never changed a setting, and has no settings file for
 it, is told from a new one. A memory card in `saves/` or a mod put there by hand before
-the first start is no sign of one. A settings file without the key is 1x, and so is a
+the first start is no sign of one. A settings file without the keys is 1x and Off, and so is a
 game whose settings file is named (`MEMORIES_SETTINGS`, as the tests do) or a
 headless one: nothing is written for them. A folder that cannot be looked at is
 left alone.
@@ -3226,7 +3236,7 @@ and a refusal is told as ever.
 
 A replay carries no resolution, so old ones play as recorded. Deleting the user
 directory, or a portable copy with no `user/` yet, is a new install;
-deleting `settings.txt` alone is not, and gives 1x. `tests/pc/first_start_test.c` has the
+deleting `settings.txt` alone is not, and gives 1x and Off. `tests/pc/first_start_test.c` has the
 cases; `tools/pc/test_first_start.py` starts the game in them.
 
 A line is the console's one-pixel line made N
@@ -4823,8 +4833,8 @@ compare; `MEMORIES_TRACE=frames` says how many triangles were plain.
 With Precise geometry on, a triangle with its depths ([below](#precise-geometry-pgxp))
 is as plain as another but for a division: its texels come over w and are
 divided by 1 / w at each pixel, as the picture's program does. For these there
-are the same programs once more, with `PLAIN_DEPTH`, made when the first is
-drawn: 3.2 and 3.5 cycles (VRAM, bank) for 3.0 and 3.2, 3.8 for 3.5 of a model's,
+are the same programs once more, with `PLAIN_DEPTH`, made with the first picture
+that has the setting on: 3.2 and 3.5 cycles (VRAM, bank) for 3.0 and 3.2, 3.8 for 3.5 of a model's,
 all the threads. w itself stays 1, so that a color is still interpolated across
 the screen, on ES too. A triangle without depths has a 1 there, which changes
 nothing, so where plain triangles with depths and without follow each other
@@ -5378,7 +5388,8 @@ viewer and was not reached.
 
 Precise geometry (PGXP) has a Video menu option, *Off*/*Textures*/*Textures
 and positions* (`MENU_ITEM_PGXP`, `menu.c`), disabled where it cannot draw: below Internal
-2x, or without the OpenGL picture pass. It affects the OpenGL picture only,
+2x, or without the OpenGL picture pass. A new install starts at the last
+([above](#what-a-new-install-starts-at)); the setting's own default is Off. It affects the OpenGL picture only,
 at 2x and up.
 
 - **Affine textures** (`pgxp=1`, *Textures*). The GTE keeps no depth with a

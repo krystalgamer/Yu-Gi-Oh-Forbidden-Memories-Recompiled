@@ -25,8 +25,10 @@ typedef struct {
 
 #ifdef __APPLE__
 #define GPU_MODELS_AT_FIRST 0
+#define PGXP_NEW_INSTALL 0   /* not yet tried there either */
 #else
 #define GPU_MODELS_AT_FIRST 1
+#define PGXP_NEW_INSTALL 2
 #endif
 static const SettingInfo info[SET_COUNT] = {
     [SET_FUSION_HELPER] = {"fusion_helper", NULL, "MEMORIES_FUSION_HELPER", NULL, 0, 0, 1},
@@ -177,7 +179,8 @@ static const SettingInfo info[SET_COUNT] = {
     /* Video > Original console look: console_look[] below over the player's own values. */
     [SET_ORIGINAL_LOOK] = {"original_look", NULL, "MEMORIES_ORIGINAL_LOOK", NULL, 0, 0, 1},
     /* 0 Off, 1 Textures (fixes affine texture warping), 2 Textures and
-     * positions (corners off the console's whole pixels; libgpu.c, pgxp.h). */
+     * positions (corners off the console's whole pixels; libgpu.c, pgxp.h).
+     * A new install starts at 2 (Settings_FirstStart). */
     [SET_PGXP] = {"pgxp", NULL, "MEMORIES_PGXP", NULL, 0, 0, 2},
 };
 
@@ -457,7 +460,7 @@ void Settings_FirstStart(void)
     Paths_MigrateLegacySaves();   /* an older build's settings count as this one's */
     if (played_before() || Paths_MakeDirs(Paths_UserDir())) return;
     if (!(file = fopen(path, "w"))) return;   /* the first save says why */
-    fprintf(file, "%s=2\n%s=1\n", info[SET_INTERNAL_SCALE].key, NEW_INSTALL);
+    fprintf(file, "%s=2\n%s=%d\n%s=1\n", info[SET_INTERNAL_SCALE].key, info[SET_PGXP].key, PGXP_NEW_INSTALL, NEW_INSTALL);
     if (fclose(file)) remove(path);
 }
 
