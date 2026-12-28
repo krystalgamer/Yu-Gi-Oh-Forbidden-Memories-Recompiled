@@ -23,6 +23,7 @@ Last, 3D battles of the game's own, whose attacks and deaths subtract over most 
 the screen (BATTLES): the plain programs against the picture's own, no models of the
 GPU's. With --gles framebuffer fetch is tried by GL_EXT_shader_framebuffer_fetch
 (MEMORIES_GL_FETCH=ext), which Mesa has; without it subtractive ones go in two passes.
+And a duel with HD text, by both again.
 
 --sweep goes through every model of the disc, ten at a time, without a window's
 picture: the polygons of each against the game's own drivers', word for word.
@@ -209,8 +210,9 @@ def compare(arguments, settings, env, name, first, frames, turns, looks=False, p
 
 
 def battle(arguments, settings, env, card):
-    """The battle of a card that wins against card 1, by the plain programs and by the picture's own."""
-    name = f"battle-{card}"
+    """The battle of a card that wins against card 1, by the plain programs and by the picture's own; or, card 0, a duel with
+    HD text, whose letters the picture's program draws right after subtractive primitives: it has to be back in use there."""
+    name = f"battle-{card}" if card else "hd-text"
     out = OUT / name
     shutil.rmtree(out, ignore_errors=True)
     settings = {"menu_scale": 1, "touch_controls": 0, "internal_scale": arguments.scale, "mod.3d-monsters": 0, **settings}
@@ -218,8 +220,12 @@ def battle(arguments, settings, env, card):
            "MEMORIES_GL_FETCH": "ext" if arguments.gles else "0", **env}
 
     def fight(way):
-        seen = []
-        with Game(arguments.executable, out=out / way, settings=settings, env={**env, "MEMORIES_GL_PLAIN": str(int(way == "on"))},
+        seen, plain = [], {**env, "MEMORIES_GL_PLAIN": str(int(way == "on"))}
+        if not card:
+            seen, _, log = play(arguments.executable, out / way, arguments.scale, {**settings, "hd_text": 1}, plain, 0, 0,
+                                arguments.turns, arguments.every, False)
+            return seen, log
+        with Game(arguments.executable, out=out / way, settings=settings, env=plain,
                   headless=False, timeout=300) as game:
             game.goto("debug")
             game.step(30)
@@ -251,7 +257,7 @@ def battle(arguments, settings, env, card):
     if not int(settings.get("msaa", 0)) and not int(settings.get("xbr", 0)):
         if not drawn[0]:
             problems.append("the plain programs drew nothing subtractive")
-        if arguments.gles and not drawn[1]:
+        if card and arguments.gles and not drawn[1]:
             problems.append("the plain programs drew nothing of framebuffer fetch's" +
                             (": the driver has no GL_EXT_shader_framebuffer_fetch" if "framebuffer fetch on" not in on[1] else ""))
     print(f"{name}: {len(on[0])} frames, {drawn[0]:.0f} subtractive triangles and {drawn[1]:.0f} of framebuffer fetch's (the sum of the log's averages), "
@@ -313,7 +319,7 @@ def main():
     for first, many, frames in ((37, 1, 400), (14, 4, 1000)):
         attacks = {**settings, "mod.model-looks.attack": first, "mod.model-looks.attacks": many}
         ok = compare(arguments, attacks, env, f"attack-{first}", 0, frames, 0, looks=True, parted=True) and ok
-    for card in BATTLES:
+    for card in BATTLES + ((0,) if arguments.turns else ()):
         ok = battle(arguments, settings, env, card) and ok
     return 0 if ok else 1
 

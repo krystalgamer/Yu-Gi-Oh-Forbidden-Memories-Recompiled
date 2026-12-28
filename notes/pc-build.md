@@ -4620,7 +4620,8 @@ framebuffer fetch" in the log), or with `MEMORIES_GL_FETCH=0` (the
 subtractive primitives then draw in two passes as before). "framebuffer
 fetch on" in the log says it is available; with `MEMORIES_TRACE=frames`,
 "N flushes drawn with framebuffer fetch" counts them every 120 replays.
-The first start after an install compiles one more program: 337 ms on the
+The first start after an install compiles one more program (and since December 2026 two plain ones,
+[below](#plain-primitives), not timed): 337 ms on the
 A22 against 6 without; later starts take 5 to 13 ms (the driver keeps
 it). `GL_EXT_shader_framebuffer_fetch` (Adreno, PowerVR) is not used: it
 has not been tried on a device (`MEMORIES_GL_FETCH=ext` takes it, for the test).
@@ -4875,7 +4876,12 @@ setting is when the first picture is drawn:
 
 They are programs apart because the same code in the others would cost every
 plain pixel 0.2 to 0.5 cycles. By these figures the pixels of card 37's attack
-cost 45% less, the death's 39%. It is an estimate: neither has been timed on a phone. The arena's
+cost 45% less, the death's 39%. That is an estimate. Timed on the A22
+(28 December 2026, no mods or pack, Precise geometry at "Textures and positions", two runs a side, whole battles
+of a card against itself, VBlanks missed, master against this): at 2x card 272's 186 and 185 became 0 and 0,
+card 37's 0 and 16 became 0 and 0, both at a steady 30 frames a second (the slowest two seconds were 17); at 4x card 37's 287 and 412
+became 76 and 80, card 272's 263 and 189 became 189 and 211, its slowest two seconds 11 frames a second and then
+17 to 21. So 4x is still held back by the GPU there. The arena's
 texture window and untextured primitives stay with the picture's program: 4 to 6% and 1 to 3% to win in those seconds.
 On Mesa 15 of 475 million pixels differ over the battle of card 37 in two
 passes, and 14 of 466 million over 272's with framebuffer fetch, by 1 or 2 levels.
@@ -4898,6 +4904,8 @@ which Mesa has and not ARM's: `MEMORIES_GL_FETCH=ext` takes it, for the test onl
 They may differ in 40 pixels of a million by those 2 levels, not 10: the effects lie in
 seven layers and more, and each can round (6 pixels of a frame, with master's plain programs too).
 A texture window, a bank or 16-bit texels in a subtractive run or one of framebuffer fetch's is in none of the scenes.
+A duel with HD text comes after them: its letters are drawn by the picture's program right after subtractive
+primitives, about the only place where a wrong program left in use would show.
 
 ### Fast HD pack drawing
 

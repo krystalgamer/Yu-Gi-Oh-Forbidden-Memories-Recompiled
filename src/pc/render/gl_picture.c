@@ -3418,8 +3418,9 @@ static void kinds_join(size_t first, size_t end)
 
 /* What draws the whole of a subtractive run, or of framebuffer fetch's, that has
  * no window: DRAW_PASS or DRAW_FETCH when every triangle of it can be, else
- * DRAW_MAIN. Only fetch's takes untextured ones, which have no texel to test. */
-static int plain_whole(const Run *run, int depths)
+ * DRAW_MAIN. Only fetch's takes untextured ones, which have no texel to test.
+ * *deep: how many have depths. */
+static int plain_whole(const Run *run, int depths, unsigned *deep)
 {
     const int kind = (run->subtractive ? DRAW_PASS : DRAW_FETCH) + (depths ? DRAW_PASS_DEPTH - DRAW_PASS : 0);
     size_t t;
@@ -3428,8 +3429,10 @@ static int plain_whole(const Run *run, int depths)
         const GlVertex *v = &vertices[t];
         if (!(v->flags & 4)) {
             if (run->subtractive || (v->flags & (8 | 16 | 64 | 128)) || (v->unused & ~256)) return DRAW_MAIN;
-        } else if (v->bank || plain_triangle(v, depths) == DRAW_MAIN) {
-            return DRAW_MAIN;
+        } else {
+            const int one = v->bank ? DRAW_MAIN : plain_triangle(v, depths);
+            if (one == DRAW_MAIN) return DRAW_MAIN;
+            *deep += one >= DRAW_DEPTH;
         }
     }
     return kind;
@@ -3484,13 +3487,14 @@ static int kinds_mark(void)
         unsigned deep = 0;
         if (!leans) lean_runs[r].head = 0;
         if (whole && fine && !ground && !run->model && !run->window[0] && !run->window[1]) {
-            const int kind = plain_whole(run, depths);
+            const int kind = plain_whole(run, depths, &deep);
             if (kind != DRAW_MAIN) {
                 any = 1;
                 memset(kind_of + run->first / 3, kind, run->count / 3);
-                if (depths) stats.deep += (unsigned)run->count / 3;
+                stats.deep += deep;
                 continue;
             }
+            deep = 0; /* counted before the one that refused it */
         }
         if (!leans && !plains) continue;
         for (t = run->first; t + 2 < run->first + run->count; t += 3) {
