@@ -26,7 +26,7 @@ typedef struct {
 
 static Entry table[2][TABLE_SIZE];
 static unsigned frame = 2;
-int Pgxp_Active;
+int Pgxp_Active, Pgxp_Positions;
 /* The card's scope (pgxp.h): on between Pgxp_CardBegin and Pgxp_CardEnd; what
  * Pgxp_Active was before it; frames (2, 1, 0) since a piece was kept. */
 static int card_scope, card_was_active, card_seen;
@@ -165,7 +165,7 @@ int Pgxp_FindAt(uint32_t address, uint32_t word, float *x, float *y, float *w)
 #define STORED 16
 
 typedef struct {
-    uint32_t word;
+    uint32_t address, word; /* address 0: not told (Pgxp_Stored) */
     int known;
     float xyw[3];
 } Stored;
@@ -173,14 +173,59 @@ typedef struct {
 static Stored stored[STORED];
 static unsigned stored_count;
 
+/* With positions: the last word stored at each of the last LAID addresses, also
+ * those of primitives added since: some code projects several at once. */
+#define LAID 32
+static Stored laid[LAID];
+static unsigned laid_next; /* the oldest */
+
+static void lay(uint32_t address, uint32_t word, const float *xyw)
+{
+    unsigned i;
+    Stored *entry;
+    for (i = 0; i < LAID && laid[i].address != address; i++) continue;
+    if (i == LAID) {
+        i = laid_next;
+        laid_next = (laid_next + 1) % LAID;
+    }
+    entry = &laid[i];
+    entry->address = address;
+    entry->word = word;
+    entry->known = xyw != 0;
+    if (xyw) memcpy(entry->xyw, xyw, sizeof(entry->xyw));
+}
+
+int Pgxp_StoredAt(const void *from, float xyw[3])
+{
+    unsigned i;
+    for (i = 0; i < LAID && laid[i].address != (uint32_t)(uintptr_t)from; i++) continue;
+    if (i == LAID || laid[i].word != *(const uint32_t *)from || !laid[i].known) return 0;
+    memcpy(xyw, laid[i].xyw, sizeof(laid[i].xyw));
+    return 1;
+}
+
+void Pgxp_Copied(const void *to, const void *from)
+{
+    float xyw[3];
+    if (!Pgxp_Positions || *(const uint32_t *)to != *(const uint32_t *)from) return;
+    lay((uint32_t)(uintptr_t)to, *(const uint32_t *)to, Pgxp_StoredAt(from, xyw) ? xyw : 0);
+}
+
 void Pgxp_Stored(uint32_t word, const float *xyw)
 {
+    Pgxp_StoredTo(0, word, xyw);
+}
+
+void Pgxp_StoredTo(uint32_t address, uint32_t word, const float *xyw)
+{
     Stored *entry;
+    if (Pgxp_Positions && address) lay(address, word, xyw);
     if (stored_count == STORED) {
         memmove(stored, stored + 1, sizeof(stored[0]) * (STORED - 1));
         stored_count--;
     }
     entry = &stored[stored_count++];
+    entry->address = address;
     entry->word = word;
     entry->known = xyw != 0;
     if (xyw) memcpy(entry->xyw, xyw, sizeof(entry->xyw));
@@ -192,8 +237,45 @@ static uint32_t moved(uint32_t word, int dx, int dy)
     return ((word + (uint32_t)dx) & 0xffffu) | ((((word >> 16) + (uint32_t)dy) & 0xffffu) << 16);
 }
 
+/* The corners a packet has: of a polygon, or 0. */
+static unsigned corners_of(const uint32_t *words, unsigned length)
+{
+    unsigned at = 1, op;
+    while (at <= length && words[at] >> 24 >= 0xe1 && words[at] >> 24 <= 0xe6) at++;
+    op = at <= length ? words[at] >> 24 : 0;
+    return op < 0x20 || op > 0x3f ? 0 : op & 8 ? 4 : 3;
+}
+
+/* The primitive as it lies where its corners were stored: `where` gets the
+ * stored one of each word, or NULL. 0 when not all of a polygon's are there. */
+static int laid_out(const uint32_t *words, unsigned length, int dx, int dy, const Stored *where[256])
+{
+    unsigned corners = corners_of(words, length), k, i, n;
+    if (!corners) return 0;
+    for (k = 0; k < LAID; k++) {
+        const Stored *one = &laid[(laid_next + LAID - 1 - k) % LAID];
+        if (!one->address) continue;
+        for (i = 1; i <= length; i++) {
+            const uint32_t base = one->address - i * 4;
+            unsigned found = 0;
+            if (moved(one->word, dx, dy) != words[i]) continue;
+            memset(where, 0, (length + 1) * sizeof(*where));
+            for (n = 0; n < LAID; n++) {
+                const uint32_t at = laid[n].address - base;
+                if ((at & 3) || at < 4 || at > length * 4 || moved(laid[n].word, dx, dy) != words[at / 4]) continue;
+                where[at / 4] = &laid[n];
+                found++;
+            }
+            if (found == corners) return 1;
+        }
+    }
+    return 0;
+}
+
 void Pgxp_AddPrimMoved(const void *packet, int dx, int dy)
 {
+    const Stored *where[256];
+    int exact;
     const uint32_t *words = (const uint32_t *)packet;
     uint32_t base = (uint32_t)(uintptr_t)packet & 0x00ffffffu; /* physical, as packets link */
     unsigned length, i, k;
@@ -202,12 +284,21 @@ void Pgxp_AddPrimMoved(const void *packet, int dx, int dy)
         return;
     }
     length = words[0] >> 24;
+    exact = Pgxp_Positions && laid_out(words, length, dx, dy, where);
     for (i = 1; i <= length; i++) {
         int found = -1, clash = 0;
         float xyw[3];
         /* Packet buffers are reused for projected and unprojected drawing.
          * Even an unchanged word is no longer the old address's vertex. */
         forget_at(base + i * 4);
+        if (exact) {
+            if (!where[i]) continue;
+            xyw[0] = where[i]->xyw[0] + (float)dx;
+            xyw[1] = where[i]->xyw[1] + (float)dy;
+            xyw[2] = where[i]->xyw[2];
+            Pgxp_StoreAt(base + i * 4, words[i], where[i]->known ? xyw : 0);
+            continue;
+        }
         for (k = stored_count; k-- > 0;) {
             if (moved(stored[k].word, dx, dy) != words[i]) continue;
             if (found < 0) {
@@ -221,6 +312,10 @@ void Pgxp_AddPrimMoved(const void *packet, int dx, int dy)
         xyw[0] = stored[found].xyw[0] + (float)dx;
         xyw[1] = stored[found].xyw[1] + (float)dy;
         xyw[2] = stored[found].xyw[2];
+        if (Pgxp_Positions && !card_scope && stored[found].address) { /* an equal word is not enough: only its depth */
+            xyw[0] = (float)(int16_t)(words[i] & 0xffffu);
+            xyw[1] = (float)(int16_t)(words[i] >> 16);
+        }
         Pgxp_StoreAt(base + i * 4, words[i], stored[found].known && !clash ? xyw : 0);
     }
     stored_count = 0;
@@ -235,7 +330,16 @@ void Pgxp_NextFrame(void)
 {
     frame++;
     stored_count = 0;
+    if (Pgxp_Positions) memset(laid, 0, sizeof(laid));
     if (card_seen > 0) card_seen--;
+}
+
+void Pgxp_StateLoaded(void)
+{
+    if (!Pgxp_Positions) return; /* textures alone go on as they always did */
+    memset(laid, 0, sizeof(laid));
+    stored_count = 0;
+    frame += 2; /* both tables of each kind are another frame's */
 }
 
 int Pgxp_CardAllowed;

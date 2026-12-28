@@ -4,6 +4,8 @@
 #include "gl_mesh.h"
 #include "gpu_model.h"
 #include "gpu_scene.h"
+void (*Memories_GpuNode)(uint32_t link, size_t words);
+
 MemoriesGpuResult Memories_GpuCollect(MemoriesMemory *memory, uint32_t head,
     uint32_t *words, size_t capacity, size_t hop_limit, size_t *count)
 {
@@ -25,6 +27,7 @@ MemoriesGpuResult Memories_GpuCollectAt(MemoriesMemory *memory, uint32_t head,
         uint32_t tag;
         size_t length, i;
         if (hops++ >= hop_limit) return MEMORIES_GPU_CHAIN_LIMIT;
+        if (Memories_GpuNode) Memories_GpuNode(head, used);
         if (head >= MEMORIES_RAM_SIZE) {
             /* Past RAM only the mods' packet area (memory.h), once a mod has
              * one: read where it is mapped, whichever resolver the build has. */

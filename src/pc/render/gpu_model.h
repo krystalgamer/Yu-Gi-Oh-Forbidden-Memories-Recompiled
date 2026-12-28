@@ -149,6 +149,7 @@ typedef struct GpuModelMesh {
 typedef struct GpuModelStretch {
     int first, count;
     uint32_t at; /* its marker's address, and its first polygon's */
+    int entry;   /* the table entry the marker is in */
 } GpuModelStretch;
 typedef struct GpuModelPose {
     uint32_t number;     /* 0: an empty place */
@@ -169,6 +170,13 @@ typedef struct GpuModelPose {
     int order_room;
     GpuModelStretch *stretches;
     int stretch_count, stretch_room;
+    int exact;           /* its corners stand where they really are (pgxp.h, Pgxp_Positions): then it has edges */
+    struct GpuModelEdge {
+        uint16_t polygon; /* as in `order` */
+        int before;       /* drawn before that one of the order */
+        int entry;
+    } *edges;            /* polygons the game leaves out that face us at their exact places (PgxpEdge), the picture's alone */
+    int edge_count, edge_room;
 } GpuModelPose;
 
 /* One vertex as RTPS leaves it. `error`: the GTE's error flag; `error_last`: as
@@ -200,6 +208,12 @@ enum { GPU_MODEL_ROOM_NOW, GPU_MODEL_ROOM_SETTLE, GPU_MODEL_ROOM_PICTURE, GPU_MO
 size_t GpuModel_Expand(const uint32_t data[GPU_MODEL_MARK_WORDS], int room, const uint32_t **out);
 /* After an Expand in the room: each vertex's point and each normal's colour. */
 void GpuModel_Made(int room, const GpuModelPoint **points, const uint32_t **lights);
+/* The first of the pose's edges that goes with the marker whose stretch begins at
+ * `first` of the order, or with a later one: those before it are farther than what
+ * parts the two stretches. */
+int GpuModel_FirstEdge(const GpuModelPose *pose, uint32_t first);
+/* Where a vertex of the pose exactly is, as its shader has it (Pgxp_Exactly). */
+void GpuModel_Exactly(const GpuModelPose *pose, int vertex, int32_t at[2]);
 /* The palette, page word and texture window the marker's polygons leave set: 1
  * when one of them had a window (which leaves none). */
 int GpuModel_Leaves(const uint32_t data[GPU_MODEL_MARK_WORDS], uint32_t *clut, uint32_t *page);

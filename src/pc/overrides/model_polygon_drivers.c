@@ -116,6 +116,28 @@ static void exact_from_gte(Exact *exact, unsigned slot)
     exact->known = Memories_GtePrecise(slot, &exact->xyw[0], &exact->xyw[1], &exact->xyw[2]);
 }
 
+/* Whether a polygon faces us at its corners' exact places: one that was left
+ * out as not doing so (PgxpEdge), or was not. `second`: a quad does with either half. */
+static int faces_us(const Exact *exact, int corners, int second)
+{
+    int i;
+    for (i = 0; i < corners; i++) {
+        if (!exact[i].known) return 0;
+    }
+    return Pgxp_Area(exact[0].xyw, exact[1].xyw, exact[2].xyw) > 0 ||
+           (second && Pgxp_Area(exact[3].xyw, exact[1].xyw, exact[2].xyw) < 0);
+}
+
+static void keep_edge(const Exact *exact, int corners, u32 before, const u32 *words, unsigned count)
+{
+    float xyw[4][3];
+    int i, k;
+    for (i = 0; i < corners; i++) {
+        for (k = 0; k < 3; k++) xyw[i][k] = exact[i].xyw[k];
+    }
+    Pgxp_Edge(before, words, count, xyw, (unsigned)corners);
+}
+
 /* A model the GPU draws (gpu_model.h): its mesh is taken from the records the
  * drivers go through, and after that they make no polygons of it. */
 void Model_GpuUnit(const u32 *ot, u32 shift)
@@ -125,6 +147,121 @@ void Model_GpuUnit(const u32 *ot, u32 shift)
                       gModel_dwPolyGt3Template, gModel_dwPolyGt4Template, gModel_dwTpageBlendRateBits,
                       gModel_dwSecondPassClutBits, gModel_bBlendRateActive, ot[1], shift & 31);
     }
+}
+
+/* What draw() works on: a polygon, and all it takes from its block. */
+typedef struct Block {
+    const Driver *kind;
+    const u8 *vertices, *normals;
+    const u32 *shared_colors, *cache;
+    const u32 *entries;
+    u32 color, second_color, second_clut, page_bits;
+    unsigned shift;
+    int mode;
+} Block;
+
+/* The polygon at `polygon`, which draw() leaves out as not facing us, for the
+ * picture alone when it does face us (PgxpEdge). Nothing the game has is
+ * written, nor is the GTE left another. */
+static void left_out(const Block *b, const u8 *polygon, const unsigned *vertex, const unsigned *normal, const u32 *screen_of,
+                     Exact *exact)
+{
+    const Driver *kind = b->kind;
+    const int corners = kind->quad ? 4 : 3, lit = kind->gouraud ? corners : 1;
+    const u32 *words = (const u32 *)(polygon + (kind->window ? 4 : 0));
+    u32 uv[4], shade[4], screen[4], made[15], before;
+    int i, at, failed = 0;
+    if (!kind->shared) {
+        for (i = 0; i < 3; i++) exact_from_gte(&exact[i], (unsigned)i);
+    }
+    if (!faces_us(exact, kind->shared ? corners : 3, kind->shared && kind->quad)) return;
+    Memories_GteHold(1);
+    for (i = 0; i < (kind->shared ? corners : 3); i++) screen[i] = kind->shared ? screen_of[i] : Memories_GteReadData(12 + i);
+    if (kind->quad && !kind->shared) {
+        load_vector(0, b->vertices, vertex[3]);
+        Memories_GteCommand(RTPS);
+        failed = (s32)Memories_GteReadControl(31) < 0;
+        screen[3] = Memories_GteReadData(14);
+        exact_from_gte(&exact[3], 2);
+        failed |= !exact[3].known;
+    }
+    if (!failed) {
+        Memories_GteCommand(kind->quad ? AVSZ4 : AVSZ3);
+        before = b->entries[Memories_GteReadData(7) >> b->shift];
+        for (i = 0; i < lit; i++) {
+            if (kind->shared) {
+                shade[i] = b->shared_colors[normal[i] * 2];
+            } else if (b->mode == 0) {
+                shade[i] = b->cache ? b->cache[normal[i]] : b->color;
+            } else {
+                load_vector(0, b->normals, normal[i]);
+                Memories_GteCommand(NCCS);
+                shade[i] = Memories_GteReadData(22);
+            }
+        }
+        shade[0] = (shade[0] & 0x00ffffffu) | (b->color & 0xff000000u);
+        for (i = 0; i < 4; i++) uv[i] = words[i];
+        unmirror_field_centre(uv, b->vertices, vertex, corners);
+        uv[1] = kind->translucent ? (words[1] & 0xff9fffffu) | b->page_bits : uv[1] | b->page_bits;
+        for (at = 0; at < 2; at++) {
+            unsigned count = 0;
+            if (kind->window) made[count++] = *(const u32 *)polygon;
+            for (i = 0; i < corners; i++) {
+                if (i < lit) made[count++] = shade[i];
+                made[count++] = screen[i];
+                made[count++] = uv[i];
+            }
+            if (kind->window) made[count++] = 0xe2000000u;
+            keep_edge(exact, corners, before, made, count);
+            if (!(b->color & 0x02000000u) || !b->second_clut) break;
+            uv[0] = (uv[0] & 0xffffu) | b->second_clut;
+            uv[1] = (uv[1] & 0xff9fffffu) | 0x00400000u;
+            for (i = 0; i < lit; i++) shade[i] = b->second_color;
+        }
+    }
+    Memories_GteHold(0);
+}
+
+/* The same for the game's fog drivers (sorted_entry_render.c): `made` is the
+ * POLY_GT3 or POLY_GT4 with the first three corners in it, `color` what lights
+ * the fourth. */
+void Model_FogLeftOut(const void *table, const u16 *record, const void *vertex_top, const void *normal_top, const void *prim, int corners,
+                      const u32 *color)
+{
+    const u32 *entries = table, *made = prim;
+    const u8 *vertices = vertex_top, *normals = normal_top;
+    u32 words[15], uv[4];
+    unsigned vertex[4];
+    Exact exact[4] = {{{0}, 0}};
+    int i, depth = 0;
+    for (i = 0; i < 3; i++) exact[i].known = Pgxp_StoredAt(&made[2 + i * 3], exact[i].xyw);
+    if (!faces_us(exact, 3, 0)) return;
+    Memories_GteHold(1);
+    for (i = 0; i < 9; i++) words[i] = made[1 + i];
+    for (i = 0; i < corners; i++) vertex[i] = record[7 + i * 2];
+    if (corners == 4) {
+        load_vector(0, vertices, vertex[3]);
+        Memories_GteCommand(RTPS);
+        exact_from_gte(&exact[3], 2);
+        words[10] = Memories_GteReadData(14);
+        for (i = 0; i < 4; i++) depth += (s32)Memories_GteReadData(16 + (unsigned)i) >> 2;
+        load_vector(0, normals, record[12]);
+        Memories_GteWriteData(6, *color);
+        Memories_GteCommand(0x0E80413); /* NCDS */
+        words[9] = Memories_GteReadData(22);
+        depth = depth / 4 >> 4;
+    } else {
+        for (i = 1; i < 4; i++) depth += (s32)Memories_GteReadData(16 + (unsigned)i) >> 2;
+        depth = depth / 3 >> 4;
+    }
+    for (i = 0; i < corners; i++) uv[i] = record[i * 2];
+    uv[0] |= (u32)record[1] << 16;
+    uv[1] |= (u32)record[3] << 16;
+    unmirror_field_centre(uv, vertices, vertex, corners);
+    for (i = 0; i < corners; i++) words[2 + i * 3] = uv[i];
+    words[0] = (words[0] & 0x00ffffffu) | (corners == 4 ? 0x3c000000u : 0x34000000u);
+    if (corners == 3 || exact[3].known) keep_edge(exact, corners, entries[depth], words, (unsigned)corners * 3);
+    Memories_GteHold(0);
 }
 
 static u32 *draw(u32 *scratch, const Driver *kind)
@@ -146,6 +283,7 @@ static u32 *draw(u32 *scratch, const Driver *kind)
     u32 page_bits = gModel_dwTpageBlendRateBits, second_clut = gModel_dwSecondPassClutBits, *cache = (u32 *)(uintptr_t)gModel_dwLitColorCacheBase;
     const int mode = gModel_bCurrentDrawMode;
     const u32 *shared_colors = NULL;
+    Block block;
     if (count && GpuModel_Active()) {
         int bytes = GpuModel_Block((kind->quad ? GPU_MODEL_QUAD : 0u) | (kind->gouraud ? GPU_MODEL_GOURAUD : 0u) |
                                        (kind->cull ? GPU_MODEL_CULL : 0u) | (kind->window ? GPU_MODEL_WINDOW : 0u) |
@@ -181,6 +319,7 @@ static u32 *draw(u32 *scratch, const Driver *kind)
             count = 0;
         }
     }
+    block = (Block){kind, vertices, normals, shared_colors, cache, entries, color, second_color, second_clut, page_bits, shift, mode};
     for (; count; count--, polygon += stride) {
         const u8 *record = polygon + (kind->window ? 4 : 0);
         const u16 *half = (const u16 *)record;
@@ -228,6 +367,7 @@ static u32 *draw(u32 *scratch, const Driver *kind)
                     facing = (s32)Memories_GteReadData(24) <= 0;
                 }
                 if (!facing) {
+                    if (Pgxp_Positions) left_out(&block, polygon, vertex, normal, screen, exact);
                     continue;
                 }
             }
@@ -249,6 +389,7 @@ static u32 *draw(u32 *scratch, const Driver *kind)
             if (kind->cull) {
                 Memories_GteCommand(NCLIP);
                 if ((s32)Memories_GteReadData(24) <= 0) {
+                    if (Pgxp_Positions && mode != 1) left_out(&block, polygon, vertex, normal, screen, exact);
                     continue;
                 }
             }
@@ -299,6 +440,15 @@ static u32 *draw(u32 *scratch, const Driver *kind)
             shade[0] = (shade[0] & 0x00ffffffu) | (color & 0xff000000u);
         }
     emit:
+        /* The other way round, one that only whole pixels turn to us is not for the picture (PgxpVertex, w under 0).
+         * A bent quad is, when either half faces us: the game drew it. */
+        if (Pgxp_Positions && kind->cull) {
+            int known = 1;
+            for (i = 0; i < (unsigned)corners; i++) known &= exact[i].known;
+            if (known && !faces_us(exact, corners, kind->quad)) {
+                for (i = 0; i < (unsigned)corners; i++) exact[i].xyw[2] = -exact[i].xyw[2];
+            }
+        }
         unmirror_field_centre(uv, vertices, vertex, corners);
         entry = entries + ((Memories_GteReadData(7) >> shift));
         uv[1] |= page_bits;

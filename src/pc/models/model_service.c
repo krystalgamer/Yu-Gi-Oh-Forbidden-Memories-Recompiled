@@ -1109,6 +1109,9 @@ static int area_begin(Room *room, u32 most)
     return 1;
 }
 
+/* The first of the edges (PgxpEdge) of the model being sorted. */
+static unsigned edges_from;
+
 /* What was sorted from the scratch area's `from` on, to the game's buffer
  * with its links, in the scratch table and its own (what was sorted before it
  * has none into it: each goes ahead in its place). 0, with nothing changed,
@@ -1141,6 +1144,7 @@ static int room_move(u32 from, u32 taken)
             Pgxp_StoreAt((to + at) & LINK_MASK, word, known > 0 ? xyw : NULL);
         }
     }
+    Pgxp_MoveEdges(edges_from, from, taken, by);
     gGraphics_pPacketWorkCursor = to + taken;
     return 1;
 }
@@ -1292,6 +1296,7 @@ static void draw_slot(Model *model)
 static int sort_apart(void (*part)(Model *), Model *model)
 {
     u32 cursor = gGraphics_pPacketWorkCursor, from = (u32)(uintptr_t)(scratch + PACKETS_AT), taken;
+    const unsigned edges = Pgxp_Edges();
     gGraphics_pPacketWorkCursor = from;
     part(model);
     taken = gGraphics_pPacketWorkCursor - from;
@@ -1300,6 +1305,7 @@ static int sort_apart(void (*part)(Model *), Model *model)
         return 1;
     }
     room_drop(from, taken);
+    Pgxp_DropEdges(edges);
     return 0;
 }
 
@@ -1310,11 +1316,13 @@ static int sort(Model *model, const ModelPose *pose, GsOT *into, ModelBounds *dr
     u32 *entry, *last, first, end;
     Room room;
     int nearest, at = pose->depth, bank = bank_of((int)(model - models)), gpu = 0, posed = 0;
+    unsigned edge;
 
     if (!room_begin(&room, model, pose->leave_out)) {
         return 0;
     }
     from = (const u32 *)(uintptr_t)gGraphics_pPacketWorkCursor;
+    edges_from = Pgxp_Edges();
     end = scratch_table();
     gGraphics_apOrderingTables[2] = (GsOT *)(scratch + TABLE_AT);
     if (pose->blend && SoftGpu_Bank(bank)) {
@@ -1351,8 +1359,10 @@ static int sort(Model *model, const ModelPose *pose, GsOT *into, ModelBounds *dr
     if (posed) {
         GpuModel_Link((u32)(uintptr_t)scratch, TAGS_BYTES / 4, end);
     }
+    Pgxp_EdgesFlat(edges_from, (const u32 *)scratch, TAGS_BYTES / 4, end);
     last = flatten(end, &first, &nearest);
     if (!last) {
+        Pgxp_DropEdges(edges_from);
         room_end(&room, 1);
         return 1;
     }
@@ -1364,11 +1374,16 @@ static int sort(Model *model, const ModelPose *pose, GsOT *into, ModelBounds *dr
     }
     at = within(at, 0, (1 << into->length) - 1);
     entry = (u32 *)into->org + at;
+    Pgxp_EdgesLast(edges_from, *entry);
     *last = (*last & ~LINK_MASK) | (*entry & LINK_MASK);
     *entry = (*entry & ~LINK_MASK) | first;
     from += posed / 4;
     stamp_bank(from, (const u32 *)(uintptr_t)gGraphics_pPacketWorkCursor, bank, within(pose->fade, 0, 255),
                pose->blend != 0);
+    for (edge = edges_from; edge < Pgxp_Edges(); edge++) {
+        const u32 *packet = Pgxp_EdgeAt(edge)->packet;
+        stamp_bank(packet, packet + 1, bank, within(pose->fade, 0, 255), pose->blend != 0);
+    }
     if (gpu) {
         GpuModel_Compare();
     }
@@ -1441,6 +1456,7 @@ int ModelService_Bounds(int owner, int handle, const ModelPose *pose, ModelBound
     GsOT *live = gGraphics_apOrderingTables[2];
     u32 base, end, first, packets;
     Room room;
+    unsigned edges;
     int entered;
 
     if (out) {
@@ -1452,6 +1468,7 @@ int ModelService_Bounds(int owner, int handle, const ModelPose *pose, ModelBound
     *slot = model->slot;
     place(slot, pose->x, pose->y, pose->z, pose->yaw, pose->scale, pose->height);
     base = gGraphics_pPacketWorkCursor;
+    edges = Pgxp_Edges();
     memset(&room, 0, sizeof(room));
     if (model->most > SCRATCH_ROOM) {
         /* More polygons than the scratch area is sure to hold. */
@@ -1469,6 +1486,7 @@ int ModelService_Bounds(int owner, int handle, const ModelPose *pose, ModelBound
     gGraphics_apOrderingTables[2] = live;
     measure((const u32 *)(uintptr_t)packets, (const u32 *)(uintptr_t)gGraphics_pPacketWorkCursor, 0, out);
     took(model, packets);
+    Pgxp_DropEdges(edges);
     flatten(end, &first, &out->nearest);
     room_end(&room, 0);
     gGraphics_pPacketWorkCursor = base;

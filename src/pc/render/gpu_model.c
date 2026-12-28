@@ -5,6 +5,7 @@
 #include "soft_gpu.h"
 #include "texture_dump.h"
 #include "pc/compat/gte.h"
+#include "pc/compat/pgxp.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -55,6 +56,16 @@ static int kept_count, kept_room;
 static int *kept_order, kept_order_room;
 static GpuModelPoint *points;
 static int points_room;
+static int32_t (*exact)[2];     /* the same vertices, exactly (Pgxp_Exactly) */
+static int exact_room;
+/* A polygon left out that faces us exactly, in the order of the records too. */
+typedef struct Edge {
+    uint16_t polygon;
+    int16_t entry;
+    int after, next; /* how many were kept before it; the edge before it in the same entry */
+} Edge;
+static Edge *edges;
+static int edge_count, edge_room;
 static int heads[TABLE_ENTRIES];
 static uint8_t part_done[GPU_MODEL_PARTS];
 static int next_block;
@@ -361,7 +372,9 @@ static void taken(void)
     for (i = 0; i < GPU_MODEL_ROOMS && ok; i++) ok = room_reserve(&rooms[i], mesh);
     if (SoftGpu_HoldClock) SoftGpu_HoldClock(0);
     ok = ok && grow((void **)&points, &points_room, mesh->vertex_count, sizeof(*points)) &&
+         grow((void **)&exact, &exact_room, mesh->vertex_count, sizeof(*exact)) &&
          grow((void **)&kept, &kept_room, mesh->polygon_count, sizeof(*kept)) &&
+         grow((void **)&edges, &edge_room, mesh->polygon_count, sizeof(*edges)) &&
          grow((void **)&kept_order, &kept_order_room, mesh->polygon_count, sizeof(*kept_order));
     if (!ok) {
         mesh->refused = 1;
@@ -464,6 +477,28 @@ static void project(const GpuModelPose *from, const GpuModelMesh *m, int which, 
     }
 }
 
+/* Where a vertex really is, as rtp() in gte.c has it with positions. Of one
+ * that has no error. */
+static void exactly(const GpuModelPose *from, const GpuModelVector *v, int32_t at[2])
+{
+    const uint32_t *words = from->part[v->part];
+    int16_t r[9];
+    int32_t line[3];
+    int i;
+    read_matrix(r, words);
+    for (i = 0; i < 3; i++) {
+        line[i] = (int32_t)(((int64_t)(int32_t)words[5 + i] * 4096 + (int64_t)r[i * 3] * v->x + (int64_t)r[i * 3 + 1] * v->y +
+                             (int64_t)r[i * 3 + 2] * v->z) >> 8);
+    }
+    at[0] = Pgxp_Exactly(line[0], line[2], from->h & 0xffffu, (int32_t)from->ofx);
+    at[1] = Pgxp_Exactly(line[1], line[2], from->h & 0xffffu, (int32_t)from->ofy);
+}
+
+void GpuModel_Exactly(const GpuModelPose *from, int vertex, int32_t at[2])
+{
+    exactly(from, &from->mesh->vertices[vertex], at);
+}
+
 /* NCCS: the lit colours of a part's normals, as RGB2's three bytes. */
 static void light(const GpuModelPose *from, const GpuModelMesh *m, int which, uint32_t *out)
 {
@@ -522,16 +557,50 @@ static int sent(const GpuModelPolygon *p, const GpuModelPoint *at)
     return !quad || !d->error_last;
 }
 
-/* Whether a triangle has pixels: neither flat nor past the console's sizes. */
-static int has_pixels(const GpuModelPoint *a, const GpuModelPoint *b, const GpuModelPoint *c)
+static int64_t exact_area(int a, int b, int c)
 {
+    return (int64_t)(exact[b][0] - exact[a][0]) * (exact[c][1] - exact[a][1]) -
+           (int64_t)(exact[b][1] - exact[a][1]) * (exact[c][0] - exact[a][0]);
+}
+
+/* Whether a polygon faces us at its corners' exact places (faces_us, model_polygon_drivers.c).
+ * `second`: a quad does with either half. */
+static int faces_us(const GpuModelPolygon *p, int second)
+{
+    const uint16_t *v = p->vertex;
+    return !(p->kind & GPU_MODEL_CULL) || exact_area(v[0], v[1], v[2]) > 0 ||
+           (second && (p->kind & GPU_MODEL_QUAD) && exact_area(v[3], v[1], v[2]) < 0);
+}
+
+/* Whether one the drivers do not send faces us all the same (left_out there). */
+static int on_edge(const GpuModelPolygon *p, const GpuModelPoint *at)
+{
+    const uint16_t *v = p->vertex;
+    const int quad = p->kind & GPU_MODEL_QUAD, shared = p->kind & GPU_MODEL_SHARED;
+    if (!(p->kind & GPU_MODEL_CULL) || (shared ? at[v[0]].error_last || at[v[1]].error_last : at[v[0]].error || at[v[1]].error) ||
+        at[v[2]].error_last || (quad && at[v[3]].error_last)) return 0;
+    return faces_us(p, shared);
+}
+
+/* Whether a triangle has pixels: neither flat nor past the console's sizes. */
+static int has_pixels(int of_a, int of_b, int of_c)
+{
+    const GpuModelPoint *a = &points[of_a], *b = &points[of_b], *c = &points[of_c];
     int x0 = a->x < b->x ? a->x : b->x, x1 = a->x > b->x ? a->x : b->x;
     int y0 = a->y < b->y ? a->y : b->y, y1 = a->y > b->y ? a->y : b->y;
     x0 = c->x < x0 ? c->x : x0;
     x1 = c->x > x1 ? c->x : x1;
     y0 = c->y < y0 ? c->y : y0;
     y1 = c->y > y1 ? c->y : y1;
-    return x1 - x0 <= 1023 && y1 - y0 <= 511 && nclip(a, b, c) != 0;
+    return x1 - x0 <= 1023 && y1 - y0 <= 511 && (pose->exact ? exact_area(of_a, of_b, of_c) != 0 : nclip(a, b, c) != 0);
+}
+
+/* The marks of its triangles that have (GpuModelPose.order). */
+static uint16_t with_pixels(int which, const GpuModelPolygon *p)
+{
+    if (pose->exact && !faces_us(p, 1)) return (uint16_t)which; /* only whole pixels turn it to us */
+    return (uint16_t)(which | (has_pixels(p->vertex[0], p->vertex[1], p->vertex[2]) ? 0x4000 : 0) |
+                      (p->kind & GPU_MODEL_QUAD && has_pixels(p->vertex[1], p->vertex[2], p->vertex[3]) ? 0x8000 : 0));
 }
 
 static int packet_words(const GpuModelPolygon *p)
@@ -626,7 +695,9 @@ int GpuModel_Begin(int model, int bank, int fade, int solid, int verify, uint32_
         pose->bounds[GPU_MODEL_LEFT] = pose->bounds[GPU_MODEL_TOP] = 0x7fff;
         pose->bounds[GPU_MODEL_RIGHT] = pose->bounds[GPU_MODEL_BOTTOM] = -0x7fff;
         pose->bounds[GPU_MODEL_NEAREST] = 0x7fff;
-        kept_count = 0;
+        pose->exact = Pgxp_Positions;
+        pose->edge_count = 0;
+        kept_count = edge_count = 0;
         next_block = 0;
         memset(part_done, 0, sizeof(part_done));
         phase = POSING;
@@ -753,6 +824,8 @@ static void begin_part(int which)
     }
     for (i = 0; i < GPU_MODEL_PART_WORDS; i++) pose->part[part][i] = Memories_GteReadControl(i);
     project(pose, mesh, part, points);
+    for (i = (unsigned)mesh->part_vertex[part]; pose->exact && i < (unsigned)mesh->part_vertex[part + 1]; i++)
+        if (!points[i].error) exactly(pose, &mesh->vertices[i], exact[i]);
     part_done[part] = 1;
 }
 
@@ -790,17 +863,23 @@ static void pose_polygon(int which)
     const int corners = p->kind & GPU_MODEL_QUAD ? 4 : 3;
     int i, *b = pose->bounds;
     Kept *k;
-    if (!sent(p, points)) return;
+    if (!sent(p, points)) {
+        if (pose->exact && on_edge(p, points) && entry_of(pose, p, points) < TABLE_ENTRIES) {
+            Edge *e = &edges[edge_count++];
+            e->polygon = with_pixels(which, p);
+            e->entry = (int16_t)entry_of(pose, p, points);
+            e->after = kept_count;
+        }
+        return;
+    }
     k = &kept[kept_count++];
-    k->polygon = (uint16_t)which;
+    k->polygon = with_pixels(which, p);
     i = entry_of(pose, p, points);
     k->entry = (int16_t)i;
     if (i >= TABLE_ENTRIES) failed = 1;
     if (i < b[GPU_MODEL_NEAREST]) b[GPU_MODEL_NEAREST] = i;
     k->at = (uint32_t)pose->bytes;
     pose->bytes += (packet_words(p) + 1) * 4;
-    if (has_pixels(&points[p->vertex[0]], &points[p->vertex[1]], &points[p->vertex[2]])) k->polygon |= 0x4000u;
-    if (corners == 4 && has_pixels(&points[p->vertex[1]], &points[p->vertex[2]], &points[p->vertex[3]])) k->polygon |= 0x8000u;
     for (i = 0; i < corners; i++) {
         const GpuModelPoint *s = &points[p->vertex[i]];
         if (s->x < b[GPU_MODEL_LEFT]) b[GPU_MODEL_LEFT] = s->x;
@@ -895,21 +974,39 @@ void GpuModel_Unknown(void)
 }
 
 /* The drawn polygons from the table's far end to its near one, and in an entry
- * the last sorted first: what each entry's list would have been. */
+ * the last sorted first: what each entry's list would have been. The edges go
+ * among them, each with the place it has in the order. */
+#define AN_EDGE 0x10000 /* a number in `heads` and `next` from here on */
 static int put_in_order(void)
 {
-    int i, e, most = -1, n = 0;
-    if (!grow((void **)&pose->order, &pose->order_room, kept_count, sizeof(*pose->order))) return 0;
+    int i, e, k = 0, most = -1, least = pose->bounds[GPU_MODEL_NEAREST], n = 0;
+    if (!grow((void **)&pose->order, &pose->order_room, kept_count, sizeof(*pose->order)) ||
+        (edge_count && !grow((void **)&pose->edges, &pose->edge_room, edge_count, sizeof(*pose->edges)))) return 0;
     for (i = 0; i < kept_count; i++) most = kept[i].entry > most ? kept[i].entry : most;
-    for (e = pose->bounds[GPU_MODEL_NEAREST]; e <= most; e++) heads[e] = -1;
-    for (i = 0; i < kept_count; i++) {
+    for (i = 0; i < edge_count; i++) {
+        most = edges[i].entry > most ? edges[i].entry : most;
+        least = edges[i].entry < least ? edges[i].entry : least;
+    }
+    for (e = least; e <= most; e++) heads[e] = -1;
+    for (i = 0; i <= kept_count; i++) {
+        for (; k < edge_count && edges[k].after == i; k++) {
+            edges[k].next = heads[edges[k].entry];
+            heads[edges[k].entry] = AN_EDGE + k;
+        }
+        if (i == kept_count) break;
         kept[i].next = heads[kept[i].entry];
         heads[kept[i].entry] = i;
     }
-    for (e = most; n < kept_count; e--) {
-        for (i = heads[e]; i >= 0; i = kept[i].next) {
-            kept_order[n] = i;
-            pose->order[n++] = kept[i].polygon;
+    for (e = most; e >= least; e--) {
+        for (i = heads[e]; i >= 0; i = i < AN_EDGE ? kept[i].next : edges[i - AN_EDGE].next) {
+            if (i < AN_EDGE) {
+                kept_order[n] = i;
+                pose->order[n++] = kept[i].polygon;
+            } else {
+                pose->edges[pose->edge_count].polygon = edges[i - AN_EDGE].polygon;
+                pose->edges[pose->edge_count].entry = edges[i - AN_EDGE].entry;
+                pose->edges[pose->edge_count++].before = n;
+            }
         }
     }
     return 1;
@@ -967,6 +1064,7 @@ static void put_marker(uint32_t tags, uint32_t end, int entry, int first, int co
     s->first = first;
     s->count = count;
     s->at = at;
+    s->entry = entry;
     stats.markers++;
 }
 
@@ -994,6 +1092,19 @@ const GpuModelPose *GpuModel_Pose(const uint32_t data[GPU_MODEL_MARK_WORDS])
     const GpuModelPose *p = poses && data[0] ? &poses[data[0] % POSES] : NULL;
     return p && p->number == data[0] && p->mesh->generation == p->generation && data[1] < (uint32_t)p->count && data[2] &&
                    data[2] <= (uint32_t)p->count - data[1] ? p : NULL;
+}
+
+int GpuModel_FirstEdge(const GpuModelPose *from, uint32_t first)
+{
+    int entry = -1, i;
+    if (!first) return 0;
+    for (i = 0; i < from->stretch_count; i++)
+        if (from->stretches[i].first == (int)first) entry = from->stretches[i].entry;
+    for (i = 0; i < from->edge_count; i++) {
+        const struct GpuModelEdge *e = &from->edges[i];
+        if (e->before > (int)first || (e->before == (int)first && e->entry <= entry)) break;
+    }
+    return i;
 }
 
 int GpuModel_Slot(const GpuModelPose *from) { return (int)(from->mesh - meshes); }

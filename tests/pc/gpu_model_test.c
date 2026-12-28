@@ -10,6 +10,7 @@
  * RAM, and the program is a 32-bit one (CMakeLists.txt). */
 #include "types.h"
 #include "pc/compat/gte.h"
+#include "pc/compat/pgxp.h"
 #include "pc/render/gpu_model.h"
 #include "pc/render/soft_gpu.h"
 #include "pc/render/texture_dump.h"
@@ -178,12 +179,13 @@ static void make_model(int wild)
 
 static u32 pair(int a, int b) { return (u16)a | (u32)(u16)b << 16; }
 
+static int far_away;
 static void make_pose(int wild)
 {
     int u, i;
     for (u = 0; u < UNITS; u++) {
         u32 *m = units[u].matrix;
-        const int reach = wild && !any(5) ? 32767 : 4096;
+        const int reach = wild && !any(5) ? 32767 : far_away ? 500 : 4096;
         for (i = 0; i < 4; i++) {
             m[i] = pair(between(-reach, reach), between(-reach, reach));
             m[8 + i] = pair(between(-4096, 4096), between(-4096, 4096));
@@ -192,7 +194,7 @@ static void make_pose(int wild)
         m[12] = (u32)between(-4096, 4096);
         m[5] = (u32)between(-300, 300);
         m[6] = (u32)between(-200, 200);
-        m[7] = (u32)(wild && !any(4) ? between(-900, 40000) : between(500, 2600));
+        m[7] = (u32)(wild && !any(4) ? between(-900, 40000) : far_away ? between(9000, 15000) : between(500, 2600));
     }
     view[0] = pair(between(-4096, 4096), between(-4096, 4096)); /* the lights' colours */
     for (i = 1; i < 4; i++) view[i] = pair(between(0, 4096), between(0, 4096));
@@ -233,6 +235,12 @@ static void clear_table(void)
     for (i = 1; i < ENTRIES; i++) TAGS[i] = (u32)(uintptr_t)&TAGS[i - 1] & LINK;
     TAGS[0] = END;
 }
+
+/* A driver that leaves out what is turned from us, and the one that has two sides instead (KINDS' order). */
+static int cull_of(int driver) { return driver < 32 ? !(driver & 8) : !((driver - 32) & 4); }
+static int twin_of(int driver) { return driver < 32 ? driver | 8 : ((driver - 32) | 4) + 32; }
+static int two_sided; /* all are drawn by those */
+static void drew_block(u32 from, int driver, int joined);
 
 static int outline_at = -1; /* the unit an outline is drawn in, which nothing takes for a model */
 
@@ -277,7 +285,8 @@ static void draw_model(void)
             scratch[6] = joined ? 0 : (u32)(uintptr_t)unit->vertices;
             scratch[7] = joined ? (u32)(uintptr_t)projected : (u32)(uintptr_t)unit->normals;
             scratch[9] = (u32)(uintptr_t)lit;
-            next = drivers[unit->driver[b]].draw(scratch);
+            next = drivers[two_sided ? twin_of(unit->driver[b]) : unit->driver[b]].draw(scratch);
+            if (two_sided) drew_block(scratch[4], unit->driver[b], joined);
             EXPECT(next == unit->primitive[b] + 2);
         }
         if (u == outline_at && !joined) {
@@ -545,6 +554,189 @@ static void check_drawing(int model, int color, int blend, int fade, int hold)
     EXPECT(!memcmp(state_now, state_ever, sizeof(state_now)));
 }
 
+/* With positions (pc/compat/pgxp.h) the polygons that face us only exactly go to the picture alone (PgxpEdge): the
+ * drivers' and the pose's are the same, in the same places among the others, and the game sees none. */
+typedef struct Drawn {
+    int edge, corners; /* edge 1; -1: the drivers' alone, not for the picture */
+    u16 uv;
+    float at[4][2];
+} Drawn;
+static Drawn by_drivers[UNITS * BLOCKS * RECORDS], by_pose[UNITS * BLOCKS * RECORDS];
+static unsigned edges_seen, turned_away, bent;
+
+static void drawn_of(Drawn *d, const u32 *words, u32 packet, const PgxpEdge *edge)
+{
+    unsigned at = words[0] >> 24 == 0xe2, op = words[at] >> 24, k, hidden = 0;
+    memset(d, 0, sizeof(*d));
+    d->edge = edge != NULL;
+    d->corners = op & 8 ? 4 : 3;
+    d->uv = (u16)words[at + 2];
+    for (k = 0, at++; k < (unsigned)d->corners; k++, at += op & 16 ? 3 : 2) {
+        float w;
+        if (edge) memcpy(d->at[k], edge->xyw[k], 8);
+        else EXPECT(Pgxp_FindAt((packet & LINK) + 4 + at * 4, words[at], &d->at[k][0], &d->at[k][1], &w) == 1);
+        hidden += !edge && w < 0;
+    }
+    EXPECT(!hidden || hidden == (unsigned)d->corners);
+    if (hidden) d->edge = -1;
+}
+
+static void pose_drawn(Drawn *d, const GpuModelPose *p, u16 which, int edge)
+{
+    const GpuModelPolygon *polygon = &p->mesh->polygons[which & 0x3fff];
+    int k, small = 1;
+    memset(d, 0, sizeof(*d));
+    d->edge = edge;
+    d->corners = polygon->kind & GPU_MODEL_QUAD ? 4 : 3;
+    d->uv = polygon->uv[0];
+    for (k = 0; k < d->corners; k++) {
+        int32_t at[2];
+        GpuModel_Exactly(p, polygon->vertex[k], at);
+        d->at[k][0] = (float)at[0] / 256.0f;
+        d->at[k][1] = (float)at[1] / 256.0f;
+    }
+    if (!edge && (polygon->kind & GPU_MODEL_CULL) && Pgxp_Area(d->at[0], d->at[1], d->at[2]) <= 0 &&
+        !(d->corners == 4 && Pgxp_Area(d->at[3], d->at[1], d->at[2]) < 0)) { /* a bent quad is drawn for either half */
+        EXPECT(!(which & 0xc000)); /* none of its triangles */
+        d->edge = -1;
+    } else if (!edge && d->corners == 4 && Pgxp_Area(d->at[0], d->at[1], d->at[2]) <= 0) {
+        /* The half that faces us is not lost, but for what the console finds too large. */
+        for (k = 1; k < 4; k++) small &= d->at[k][0] - d->at[0][0] < 250 && d->at[0][0] - d->at[k][0] < 250 &&
+                                         d->at[k][1] - d->at[0][1] < 250 && d->at[0][1] - d->at[k][1] < 250;
+        EXPECT(!small || Pgxp_Area(d->at[3], d->at[1], d->at[2]) == 0 || (which & 0x8000));
+        bent++;
+    }
+}
+
+static void check_edges(int model)
+{
+    static const PgxpEdge none;
+    const PgxpEdge *list = &none;
+    static u8 ever[PACKETS_SIZE];
+    u32 data[GPU_MODEL_MARK_WORDS] = {0, 0, 1}, link, registers[2][64], size;
+    int n = 0, m = 0, i, k = 0, edge = 0;
+    size_t edges, e = 0;
+    const GpuModelPose *p;
+    gModel_bCurrentDrawMode = 4;
+    tint(0x808080, 0);
+    size = sort_as_ever(0, 0, 0, 0) - (u32)(uintptr_t)PACKETS;
+    for (i = 0; i < 64; i++) registers[0][i] = i < 32 ? Memories_GteReadData((unsigned)i) : Memories_GteReadControl((unsigned)i - 32);
+    memcpy(ever, PACKETS, size);
+    Pgxp_Active = Pgxp_Positions = 1;
+    Pgxp_NextFrame();
+    EXPECT(sort_as_ever(0, 0, 0, 0) - (u32)(uintptr_t)PACKETS == size && !memcmp(ever, PACKETS, size));
+    for (i = 0; i < 64; i++) registers[1][i] = i < 32 ? Memories_GteReadData((unsigned)i) : Memories_GteReadControl((unsigned)i - 32);
+    EXPECT(!memcmp(registers[0], registers[1], sizeof(registers[0])));
+    if (Pgxp_EdgesBegin()) {
+        for (link = (u32)(uintptr_t)&TAGS[ENTRIES - 1] & LINK; link != END; link = *(u32 *)(uintptr_t)(0x80000000u | link) & LINK)
+            Pgxp_EdgesNode(link, (size_t)k++);
+        Pgxp_EdgesNode(END, (size_t)k);
+    }
+    edges = Pgxp_EdgesEnd(&list);
+    for (k = 0, link = (u32)(uintptr_t)&TAGS[ENTRIES - 1] & LINK;; k++) {
+        const u32 *packet = (const u32 *)(uintptr_t)(0x80000000u | link);
+        for (; e < edges && list[e].before == (u32)k; e++) drawn_of(&by_drivers[n++], list[e].packet + 1, 0, &list[e]);
+        if (link == END) break;
+        if (packet[0] >> 24) drawn_of(&by_drivers[n++], packet + 1, link, NULL);
+        link = packet[0] & LINK;
+    }
+    EXPECT(e == edges);
+    clear_table();
+    gGraphics_pPacketWorkCursor = (u32)(uintptr_t)PACKETS;
+    EXPECT(begin(model, BANK, 0, 0, 0) == 2);
+    draw_model();
+    if (GpuModel_End() > 0) {
+        GpuModel_Link((u32)(uintptr_t)TAGS, ENTRIES, END);
+        for (i = ENTRIES - 1; (TAGS[i] & LINK) == ((u32)(uintptr_t)&TAGS[i - 1] & LINK); i--) {}
+        data[0] = ((u32 *)(uintptr_t)(0x80000000u | (TAGS[i] & LINK)))[2];
+        p = GpuModel_Pose(data);
+        EXPECT(p && p->exact);
+        for (i = 0; p && i <= p->count; i++) {
+            for (; edge < p->edge_count && p->edges[edge].before == i; edge++) pose_drawn(&by_pose[m++], p, p->edges[edge].polygon, 1);
+            if (i < p->count) pose_drawn(&by_pose[m++], p, p->order[i], 0);
+        }
+        EXPECT(m == n && !memcmp(by_pose, by_drivers, (size_t)n * sizeof(Drawn)));
+        EXPECT(!Pgxp_Edges()); /* the drivers left the model to the GPU: none of theirs */
+        edges_seen += (unsigned)edges;
+        for (i = 0; i < n; i++) turned_away += by_drivers[i].edge < 0;
+    }
+    Pgxp_DropEdges(0);
+    Pgxp_Active = Pgxp_Positions = 0;
+}
+
+/* What an edge looks like. The drivers for polygons with two sides leave none out: what they make of the same records,
+ * under the same tint, is what the edges' words must be, of both passes where there are two. */
+static unsigned edges_matched, second_passes;
+static struct Drew { u32 from, to; int driver, joined; } drew[UNITS * BLOCKS];
+static int drew_count;
+
+static void drew_block(u32 from, int driver, int joined)
+{
+    const struct Drew it = {from, gGraphics_pPacketWorkCursor, driver, joined};
+    drew[drew_count++] = it;
+}
+
+static int area_of(const u32 *a, const u32 *b, const u32 *c)
+{
+    const int ax = (s16)*a, ay = (s16)(*a >> 16), bx = (s16)*b, by = (s16)(*b >> 16), cx = (s16)*c, cy = (s16)(*c >> 16);
+    return (bx - ax) * (cy - ay) - (by - ay) * (cx - ax);
+}
+
+static void check_words(void)
+{
+    static const int blends[] = {0, 1, 2, 3, 4, 5};
+    static PgxpEdge edges[2048];
+    unsigned count, i, n = 0, at;
+    int b;
+    tint((u32)any(0x1000000), blends[any(6)]);
+    gModel_bCurrentDrawMode = any(4) ? 4 : 0;
+    Pgxp_Active = Pgxp_Positions = 1;
+    Pgxp_NextFrame();
+    sort_as_ever(0, 0, 0, 0);
+    count = Pgxp_Edges();
+    EXPECT(count <= 2048);
+    for (i = 0; i < count && i < 2048; i++) edges[i] = *Pgxp_EdgeAt(i);
+    Pgxp_DropEdges(0);
+    Pgxp_NextFrame();
+    two_sided = 1;
+    drew_count = 0;
+    memset(PACKETS, 0x5a, PACKETS_SIZE);
+    clear_table();
+    gGraphics_pPacketWorkCursor = (u32)(uintptr_t)PACKETS;
+    draw_model();
+    two_sided = 0;
+    EXPECT(!Pgxp_Edges());
+    for (b = 0; b < drew_count; b++) {
+        u32 packet = drew[b].from, last = 0;
+        while (packet < drew[b].to) {
+            const u32 *p = (const u32 *)(uintptr_t)packet, *xy[4];
+            const unsigned words = p[0] >> 24, first = p[1] >> 24 == 0xe2 ? 2 : 1, op = p[first] >> 24, corners = op & 8 ? 4 : 3;
+            float exact[4][3];
+            int known = 1, whole, faces;
+            unsigned k;
+            for (k = 0, at = first + 1; k < corners; k++, at += op & 16 ? 3 : 2) {
+                xy[k] = &p[at];
+                known &= Pgxp_FindAt((packet & LINK) + at * 4, p[at], &exact[k][0], &exact[k][1], &exact[k][2]) == 1;
+            }
+            whole = area_of(xy[0], xy[1], xy[2]) > 0 || (drew[b].joined && corners == 4 && area_of(xy[3], xy[1], xy[2]) <= 0);
+            faces = known && (Pgxp_Area(exact[0], exact[1], exact[2]) > 0 ||
+                              (drew[b].joined && corners == 4 && Pgxp_Area(exact[3], exact[1], exact[2]) < 0));
+            if (cull_of(drew[b].driver) && !whole && faces) {
+                const int same = n < count && edges[n].packet[0] >> 24 == words && !memcmp(edges[n].packet + 1, p + 1, words * 4);
+                EXPECT(same && !memcmp(edges[n].xyw, exact, corners * sizeof(exact[0])));
+                if (last && !memcmp(xy[0], (const u32 *)(uintptr_t)last + first + 1, 4) && op & 2 && gModel_dwSecondPassClutBits &&
+                    p[first + 2] >> 16 == gModel_dwSecondPassClutBits >> 16) second_passes++;
+                edges_matched += (unsigned)same;
+                n++;
+            }
+            last = packet;
+            packet += (words + 1) * 4;
+        }
+    }
+    EXPECT(n == count);
+    Pgxp_Active = Pgxp_Positions = 0;
+}
+
 static GpuModelStats stats_since(void)
 {
     GpuModelStats s;
@@ -615,8 +807,23 @@ int main(void)
             check_drawing(model, any(3) ? 0x808080 : any(0x1000000), blend, any(3) ? 0 : any(256), frame & 1);
             GpuModel_Frame();
             GpuModel_Replayed();
+            if (!wild) {
+                const uint32_t was = seed; /* what follows is made as without this */
+                far_away = frame & 1; /* small on the screen: many of them are flat in whole pixels */
+                make_pose(0);
+                far_away = 0;
+                check_edges(model);
+                check_words();
+                seed = was;
+                GpuModel_Frame();
+                GpuModel_Replayed();
+            }
         }
     }
+    printf("gpu_model_test: %u polygons nearly edge-on, %u that only whole pixels turn to us\n", edges_seen, turned_away);
+    printf("gpu_model_test: %u quads with their first half turned from us, %u edges word for word, %u of them twice\n", bent, edges_matched, second_passes);
+    EXPECT(edges_seen > 1000 && turned_away > 300 && bent > 100);
+    EXPECT(edges_matched > 2000 && second_passes > 100);
     s = stats_since();
     EXPECT(s.taken == 60 && !s.refused);
     printf("gpu_model_test: %u of 720 drawings as poses, %u markers, %u polygons; %u undone\n", posed_models, markers, polygons, s.undone);
