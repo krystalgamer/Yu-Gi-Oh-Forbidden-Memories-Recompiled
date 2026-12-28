@@ -725,9 +725,8 @@ void *GuestRuntime_ReallocRegistered(void *host, size_t length)
     pthread_mutex_unlock(&registry_lock);
     return moved;
 }
-/* Out of line: the page-cache hit is on the path of every access, and a search
- * inline would have it spill registers. */
-static __attribute__((noinline, cold)) void *resolve_miss(uintptr_t address, size_t length, unsigned page)
+/* The registered region that holds the span; NULL for none. */
+static void *find_region(uintptr_t address, size_t length, unsigned page)
 {
     unsigned i;
     if (changing) {
@@ -736,7 +735,7 @@ static __attribute__((noinline, cold)) void *resolve_miss(uintptr_t address, siz
             if (address >= r->guest && address - r->guest < r->length && length <= r->length - (address - r->guest))
                 return (void *)(r->host + (address - r->guest));
         }
-        invalid("invalid guest data span", address, length);
+        return NULL;
     }
     /* Small regions can share a page. A sorted fallback stays logarithmic
      * instead of scanning every registered global on a candidate miss. */
@@ -766,10 +765,26 @@ static __attribute__((noinline, cold)) void *resolve_miss(uintptr_t address, siz
                 return (void *)(found_host + offset);
             }
         }
-        break;
+        return NULL;
     }
-    invalid("invalid guest data span", address, length);
-    return NULL;
+}
+/* Out of line: the page-cache hit is on the path of every access, and a search
+ * inline would have it spill registers. */
+static __attribute__((noinline, cold)) void *resolve_miss(uintptr_t address, size_t length, unsigned page)
+{
+    void *host = find_region(address, length, page);
+    if (!host) invalid("invalid guest data span", address, length);
+    return host;
+}
+void *GuestRuntime_FindData(void *pointer, size_t length)
+{
+    uintptr_t address = guest_bits((uintptr_t)pointer);
+    void *host;
+    if (address > UINT32_MAX) return pointer;
+    if (!GuestRuntime_ActiveMemory) return NULL;
+    host = Memories_ResolveSpan(GuestRuntime_ActiveMemory, (u32)address, length, 1);
+    if (host || address < EXTERNAL_BASE || address >= EXTERNAL_END) return host;
+    return find_region(address, length, (unsigned)((address - EXTERNAL_BASE) >> REGION_PAGE_SHIFT));
 }
 void *GuestRuntime_ResolveData(void *pointer, size_t length)
 {
@@ -797,7 +812,7 @@ void *GuestRuntime_ResolveData(void *pointer, size_t length)
     }
     return resolve_miss(address, length, page);
 }
-void *GuestRuntime_ResolveFunction(void *pointer)
+void *GuestRuntime_FindFunction(void *pointer)
 {
     uintptr_t address = guest_bits((uintptr_t)pointer);
     u32 guest;
@@ -810,8 +825,13 @@ void *GuestRuntime_ResolveFunction(void *pointer)
     }
     for (i = 0; i < function_count; ++i)
         if (functions[i].guest == guest) return (void *)functions[i].host;
-    invalid("unknown guest function", address, 0);
     return NULL;
+}
+void *GuestRuntime_ResolveFunction(void *pointer)
+{
+    void *host = GuestRuntime_FindFunction(pointer);
+    if (!host) invalid("unknown guest function", guest_bits((uintptr_t)pointer), 0);
+    return host;
 }
 unsigned GuestRuntime_Clear16(void *address, size_t count)
 {

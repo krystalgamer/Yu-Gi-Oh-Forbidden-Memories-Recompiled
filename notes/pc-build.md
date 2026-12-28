@@ -4630,10 +4630,11 @@ framebuffer fetch" in the log), or with `MEMORIES_GL_FETCH=0` (the
 subtractive primitives then draw in two passes as before). "framebuffer
 fetch on" in the log says it is available; with `MEMORIES_TRACE=frames`,
 "N flushes drawn with framebuffer fetch" counts them every 120 replays.
-The first start after an install compiles one more program: 337 ms on the
+The first start after an install compiles one more program (and since December 2026 two plain ones,
+[below](#plain-primitives), not timed): 337 ms on the
 A22 against 6 without; later starts take 5 to 13 ms (the driver keeps
 it). `GL_EXT_shader_framebuffer_fetch` (Adreno, PowerVR) is not used: it
-has not been tried on a device.
+has not been tried on a device (`MEMORIES_GL_FETCH=ext` takes it, for the test).
 Measured on the A22 (22 November 2026, mods off, no pack, three runs a
 side, `MEMORIES_GL_FETCH=0` against the default on the same APK, the
 game's 120-frame trace windows): in the attack effect at 2x, 38.5 VBlanks
@@ -4828,7 +4829,8 @@ kind (`model_plain`, `gl_models.inc`), tried on a sample triangle as the first
 model is drawn: a driver that gets it wrong draws them with the picture's own,
 and the log says so. With anti-aliasing rectangles are still plain and
 polygons are not. Opaque and semi-transparent (modes 0, 1 and 3)
-are drawn together; subtractive, untextured and 16-bit primitives, and all
+are drawn together; subtractive ones have programs of their own (below);
+untextured and 16-bit primitives, and all
 that is named above, are drawn by the picture's program as before, in the
 same order. There is no setting: the sums are the same ones, in the same
 order, and the picture is the same but for rare roundings of 1 or 2 levels,
@@ -4858,6 +4860,42 @@ draws what it did, as it did. If a program does not build, what it would have
 drawn is the picture's program's again. On Mesa, over a 3D battle, 17 of 282
 million pixels differ from the picture's program's, by 1 or 2 levels.
 
+Subtractive primitives (mode 2) are few triangles but large ones, and most of the
+pixels of a 3D battle's heaviest seconds. In 56 battles, with every pixel weighed by
+`malioc`'s longest path (the picture's program 8.4 cycles a texel with its tests counted, the
+plain ones 3.0 to 3.5), the worst two seconds of an attack or of the loser's death
+spent this much of their pixels' cost on them:
+
+| worst two seconds, at 2x | overdraw | in framebuffer fetch's runs | subtractive, in two passes | texture window (the arena) | untextured | plain already |
+|---|---|---|---|---|---|---|
+| card 37's attack | 6.4 | 0 | 74% | 8% | 2% | 17% |
+| card 272's attack | 7.3 | 69% | 18% | 7% | 2% | 4% |
+| the loser's death (Blue-Eyes; much alike for others) | 5.3 | 80% | 0 | 10% | 3% | 8% |
+| most other attacks | 3 to 10 | 0 | 0 | 12 to 30% | 2 to 5% | 70 to 90% |
+
+At 4x it is four times the pixels and the same shares. So there are two more programs of
+the kind, for texels of VRAM (`plain_subtractive`), without depths or with them, as the
+setting is when the first picture is drawn:
+
+- `PLAIN_PASS`, for a subtractive run drawn in two passes: 3.0 cycles a pass, 3.3 with depths.
+- The plain program with `FRAMEBUFFER_FETCH`, for the runs [framebuffer fetch](#opengl-es-3-android) joins.
+  Such a run has hundreds of subtractive triangles between plain and untextured ones,
+  so this program draws all three, and draws a run whole or not at all (`plain_whole`): there
+  is no draw call more. In the battles counted every such run could be drawn whole. 3.2
+  cycles for a plain texel, about 4 for a subtractive one, 1 untextured.
+
+They are programs apart because the same code in the others would cost every
+plain pixel 0.2 to 0.5 cycles. By these figures the pixels of card 37's attack
+cost 45% less, the death's 39%. That is an estimate. Timed on the A22
+(28 December 2026, no mods or pack, Precise geometry at "Textures and positions", two runs a side, whole battles
+of a card against itself, VBlanks missed, master against this): at 2x card 272's 186 and 185 became 0 and 0,
+card 37's 0 and 16 became 0 and 0, both at a steady 30 frames a second (the slowest two seconds were 17); at 4x card 37's 287 and 412
+became 76 and 80, card 272's 263 and 189 became 189 and 211, its slowest two seconds 11 frames a second and then
+17 to 21. So 4x is still held back by the GPU there. The arena's
+texture window and untextured primitives stay with the picture's program: 4 to 6% and 1 to 3% to win in those seconds.
+On Mesa 15 of 475 million pixels differ over the battle of card 37 in two
+passes, and 14 of 466 million over 272's with framebuffer fetch, by 1 or 2 levels.
+
 `tools/pc/test_gpu_models.py` plays its scenes with `MEMORIES_GL_PLAIN=0` too
 and allows the plain programs that much; `--set pgxp=1` tries those with depths.
 The 2 levels are what Mesa gives, which rounds the two programs' divisions alike.
@@ -4870,6 +4908,14 @@ With that setting its `attack-14` is not the same with the models drawn by the G
 as with polygons, and was not before there were such programs: in 39 of 125
 frames, up to 150 pixels of the model. The test says so and lets that much pass
 (`KNOWN`), no more.
+Its last scenes are the battles of cards 37 and 272, the plain programs against the
+picture's own. With `--gles` they try framebuffer fetch by `GL_EXT_shader_framebuffer_fetch`,
+which Mesa has and not ARM's: `MEMORIES_GL_FETCH=ext` takes it, for the test only.
+They may differ in 40 pixels of a million by those 2 levels, not 10: the effects lie in
+seven layers and more, and each can round (6 pixels of a frame, with master's plain programs too).
+A texture window, a bank or 16-bit texels in a subtractive run or one of framebuffer fetch's is in none of the scenes.
+A duel with HD text comes after them: its letters are drawn by the picture's program right after subtractive
+primitives, about the only place where a wrong program left in use would show.
 
 ### Fast HD pack drawing
 

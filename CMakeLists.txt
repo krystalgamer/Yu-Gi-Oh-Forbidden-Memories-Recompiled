@@ -1876,6 +1876,21 @@ if(BUILD_TESTING)
             target_compile_options(memories_translated_arena_test PRIVATE -O2 -Wall -Wextra -Wpedantic -Werror)
         endif()
         add_test(NAME pc_translated_arena COMMAND memories_translated_arena_test)
+        # yfm.game's pointers in the translated game: the script's side built as there, over the arena.
+        add_executable(memories_lua_address_test tests/pc/lua_address_test.c ${MEMORIES_LUA_LIBRARY}
+            src/pc/mods/lua_runtime.c src/pc/mods/lua_sandbox.c src/pc/mods/lua_library.c src/pc/mods/lua_yfm.c
+            src/pc/mods/lua_game.c src/pc/mods/lua_model.c src/pc/platform/paths.c
+            src/pc/guest/translated_runtime.c src/pc/memory.c)
+        target_include_directories(memories_lua_address_test PRIVATE src)
+        target_compile_definitions(memories_lua_address_test PRIVATE _DEFAULT_SOURCE MEMORIES_TRANSLATED)
+        target_link_libraries(memories_lua_address_test PRIVATE m Threads::Threads)
+        if(WIN32)
+            target_link_libraries(memories_lua_address_test PRIVATE memories_pc_fs)
+        endif()
+        if(NOT MSVC)
+            target_compile_options(memories_lua_address_test PRIVATE -Wall -Wextra -Wpedantic -Werror)
+        endif()
+        add_test(NAME pc_lua_address COMMAND memories_lua_address_test)
         # The thread kept off the guest heap in builds with the test hooks: it stops
         # there, and a later thread with the same pthread_t does not.
         add_executable(memories_translated_forbid_test tests/pc/translated_forbid_test.c
