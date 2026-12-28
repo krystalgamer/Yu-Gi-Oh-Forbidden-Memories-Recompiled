@@ -3156,7 +3156,7 @@ static int lean_triangle(GlVertex *t, const LeanEntry *e)
  * 3.5 cycles for 3.0 and 3.2. One without depths has 1 there, which changes
  * nothing, so the plain triangles beside one with depths are drawn with it
  * (kinds_join) instead of the run being cut between them. Off, none of this is
- * made or used. The models the GPU draws have two of their own, model_plain
+ * made or used. The models the GPU draws have four of their own, model_plain
  * (gl_models.inc). */
 enum { DRAW_MAIN, DRAW_LEAN, DRAW_PLAIN, DRAW_BANK, DRAW_DEPTH, DRAW_BANK_DEPTH }; /* what draws a triangle */
 static GLuint plain_programs[4]; /* DRAW_PLAIN's and on */

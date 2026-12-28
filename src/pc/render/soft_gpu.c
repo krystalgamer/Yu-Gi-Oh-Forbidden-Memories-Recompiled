@@ -1005,6 +1005,30 @@ static int texture_rects(int rects[2][4], const int uv[4])
     return 2;
 }
 
+/* The same of all that a model reads of VRAM (gpu_model.h): each page, palette
+ * and window of it with the texels its polygons span. A window the game left
+ * set is theirs too. */
+#define MODEL_RECTS (2 * GPU_MODEL_READS)
+static int model_rects(int rects[MODEL_RECTS][4], const GpuModelMesh *mesh)
+{
+    const GpuState was = gpu;
+    int i, n = 0;
+    for (i = 0; i < mesh->read_count; i++) {
+        const GpuModelReads *r = &mesh->reads[i];
+        const int uv[4] = {r->uv[0], r->uv[1], r->uv[2], r->uv[3]};
+        gpu.page_x = (r->page & 0xf) * 64;
+        gpu.page_y = (r->page >> 4 & 1) * 256;
+        gpu.depth = r->page >> 7 & 3;
+        gpu.clut_x = (r->clut & 0x3f) * 16;
+        gpu.clut_y = r->clut >> 6 & 0x1ff;
+        gpu.window_mask_x = was.window_mask_x | (int)(r->window & 0x1f);
+        gpu.window_mask_y = was.window_mask_y | (int)(r->window >> 5 & 0x1f);
+        n += texture_rects(rects + n, uv);
+    }
+    gpu = was;
+    return n;
+}
+
 /* Whether the tags and shadow cells under the area are all clear (and so
  * stay what drawing would leave them). */
 static int area_clean(int slot, int x, int y, int w, int h)
@@ -1141,8 +1165,8 @@ static HeldArea *held_area(void)
 /* Called by a primitive as it comes, once what it does as it comes is done
  * and before it rasters: 1 when it is held (it is not rastered now), 0 when
  * it is to be rastered now, what it follows having been rastered first.
- * `model`: 0, or the pose's number of a marker (gpu_model.h), which reads bank
- * `model_bank` and nothing else.
+ * `model`: NULL, or a marker's pose (gpu_model.h), which reads its bank and
+ * nothing else, or for bank 0 what its mesh says it reads of VRAM.
  * `uv`: NULL, or the texture coordinates it spans (texture_rects) in the
  * state's page and palette; a textured polygon passes NULL and its
  * vertices instead (`v`, `vertices`), whose span (polygon_uv) is taken only
@@ -1150,11 +1174,11 @@ static HeldArea *held_area(void)
  * over. */
 static void polygon_uv(const Vertex *v, int vertices, int uv[4]);
 static int hold_as(const uint32_t *words, size_t count, const int *uv, const Vertex *v, int vertices, int panel,
-                   uint32_t model, int model_bank)
+                   const GpuModelPose *model)
 {
     int x = gpu.clip_x1, y = gpu.clip_y1, w = gpu.clip_x2 - gpu.clip_x1 + 1, h = gpu.clip_y2 - gpu.clip_y1 + 1;
-    int textured = uv != NULL || v != NULL, rects[2][4], n = -1, now = -1, i, slot = -1, span[4];
-    int bank = model ? model_bank : textured && texture_source != vram ? texture_bank : 0, shadow = textured && shadow_on == 1;
+    int textured = uv != NULL || v != NULL, rects[MODEL_RECTS][4], n = -1, now = -1, i, slot = -1, span[4];
+    int bank = model ? model->bank : textured && texture_source != vram ? texture_bank : 0, shadow = textured && shadow_on == 1;
     int source = bank ? bank : shadow ? 0 : -1, kept[2][4], kept_n = 0; /* the frozen copy it reads (frozen_sync) */
     HeldArea *area;
     if (replaying || target != vram || (!holding() && !held_any)) return 0;
@@ -1190,7 +1214,7 @@ static int hold_as(const uint32_t *words, size_t count, const int *uv, const Ver
                 kept_n = 2;
             }
         }
-        n = textured && !bank ? texture_rects(rects, uv) : 0;
+        n = bank ? 0 : model ? model_rects(rects, model->mesh) : textured ? texture_rects(rects, uv) : 0;
         if (shadow) { /* the cells of the words its texels lie in, besides the words */
             memcpy(kept[0], rects[0], sizeof(kept[0]));
             kept_n = 1;
@@ -1211,7 +1235,7 @@ static int hold_as(const uint32_t *words, size_t count, const int *uv, const Ver
         now = bank ? SOFT_GPU_NOW_BANK : SOFT_GPU_NOW_SHADOW; /* no memory for it, or the tick */
     if (now < 0 && count && count <= HELD_WORDS_MAX) {
         hold_clock();
-        if (model) frozen_sync_model(source);
+        if (model && bank) frozen_sync_model(source);
         else if (source >= 0) frozen_sync(source, (const int (*)[4])kept, kept_n);
         area = held_area();
         if (area && area->word_count + count > HELD_WORDS_MAX) {
@@ -1236,7 +1260,7 @@ static int hold_as(const uint32_t *words, size_t count, const int *uv, const Ver
             e->count = (uint32_t)count;
             e->source = (uint32_t)bank | (shadow ? HELD_SHADOW : 0);
             if (source >= 0) area->sources |= 1u << source;
-            if (model && !area->models) area->models = model;
+            if (model && !area->models) area->models = model->number;
             memcpy(area->words + area->word_count, words, count * sizeof(uint32_t));
             area->word_count += count;
             for (i = 0; i < n && !area->sampled_all; i++) add_sampled(area, rects[i]);
@@ -1274,7 +1298,7 @@ static int hold_as(const uint32_t *words, size_t count, const int *uv, const Ver
 
 static int hold(const uint32_t *words, size_t count, const int *uv, const Vertex *v, int vertices, int panel)
 {
-    return hold_as(words, count, uv, v, vertices, panel, 0, 0);
+    return hold_as(words, count, uv, v, vertices, panel, NULL);
 }
 
 void SoftGpu_SetDeferred(int on, int poison)
@@ -3029,7 +3053,7 @@ static size_t model(const uint32_t *words, size_t count)
     size_t total;
     if (count < used) return 0;
     if (used != 1 + GPU_MODEL_MARK_WORDS || !(pose = GpuModel_Pose(words + 1))) return used; /* gone since */
-    if (picture_only_screen() || hold_as(words, used, NULL, NULL, 0, 0, pose->number, pose->bank)) {
+    if (!GpuModel_Painted(pose) && (picture_only_screen() || hold_as(words, used, NULL, NULL, 0, 0, pose))) {
         WideTarget *wt;
         model_leaves(words + 1);
         if ((wt = wide_target()) != NULL) wt->drawn++;

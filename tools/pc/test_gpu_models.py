@@ -20,6 +20,12 @@ Precise geometry attack 14 is not the same with the models off and on, whichever
 program draws it: the polygons' depths are guessed by value there. KNOWN is how
 much of it is let pass; more is an error.
 
+The game's own monsters, whose textures are VRAM's, are looked at in the Library's model view (scene `library`): the
+first LIBRARY cards, each turning for a while. There the plain programs' roundings pass PIXELS in a few frames with the
+models off as well, as polygons (29 pixels in 247 frames, the same ones), so that scene has a fourth run, off and by the
+picture's own program: with each program the pictures off and on must be the same byte for byte, and the roundings are
+only told.
+
 --sweep goes through every model of the disc, ten at a time, without a window's
 picture: the polygons of each against the game's own drivers', word for word.
 
@@ -46,6 +52,7 @@ DECK = [1, 35, 58, 4, 9, 16, 21, 38, 70, 82] * 4
 LEVELS, PIXELS = 2, 10
 KNOWN = {"attack-14": (0.4, 600)}  # with depths: the part of the frames, and the pixels of a million in one
 TURNED = 1350  # the ten monsters stand from frame 1110 or so
+LIBRARY = 5
 FIGHTS = {"battle": 1, "attack": 2, "effects": 1, "summon": 1, "board": 1}
 
 
@@ -90,7 +97,18 @@ def looks_mod(out, executable):
                    stdout=subprocess.DEVNULL)
 
 
-def play(executable, out, scale, settings, env, first, frames, turns, every, looks):
+def library(game, cards):
+    """Each of the first `cards` cards from the grid to its model view, and back."""
+    for card in range(cards):
+        game.press("cross", after=100)  # the card, and its model is loaded
+        game.press("cross", after=130)
+        game.press("circle", after=60)
+        game.press("circle", after=60)
+        if card + 1 < cards:
+            game.press("right", after=20)
+
+
+def play(executable, out, scale, settings, env, first, frames, turns, every, looks, cards):
     """The hashes of the frames looked at and the log; the pictures go to `out`."""
     seen, notes = [], []
     if looks:
@@ -103,9 +121,14 @@ def play(executable, out, scale, settings, env, first, frames, turns, every, loo
     if first:
         env["MEMORIES_MOD_3D_MONSTERS_TEST"] = str(first)
     with Game(executable, out=out, settings=settings, env=env, headless=False, timeout=300) as game:
-        game.goto("duel", opponent=1, deck=DECK)
-        game.duel_ready()
-        game.wait_turn(("hand",))
+        if cards:
+            game.poke("gLibrary_abCardChest", bytes([3] * 722))
+            game.goto("library")
+            game.step(60)
+        else:
+            game.goto("duel", opponent=1, deck=DECK)
+            game.duel_ready()
+            game.wait_turn(("hand",))
         real, stepped = game.step, 0
 
         def step(count=1):
@@ -123,6 +146,8 @@ def play(executable, out, scale, settings, env, first, frames, turns, every, loo
 
         game.step = step
         step(frames)
+        if cards:
+            library(game, cards)
         for turn in range(turns):
             game.play_card(0, face_up=True)
             game.wait_turn(("field",))
@@ -141,17 +166,22 @@ def play(executable, out, scale, settings, env, first, frames, turns, every, loo
     return seen, notes, (Path(out) / "game.log").read_text(errors="replace")
 
 
-def compare(arguments, settings, env, name, first, frames, turns, looks=False, parted=False, turned=False):
+def compare(arguments, settings, env, name, first, frames, turns, looks=False, parted=False, turned=False,
+            cards=0):
+    if arguments.only and name not in arguments.only:
+        return True
     if turned:
         settings = {**settings, "pgxp": 0}
         env = {**env, "MEMORIES_REPLAY_HOLD_AT": f"{TURNED}:pgxp=1"}
     ways = {"off": {"MEMORIES_GPU_MODELS": "0"}, "on": {"MEMORIES_GPU_MODELS": "1", "MEMORIES_GPU_MODELS_CHECK": "shader"},
             "full": {"MEMORIES_GPU_MODELS": "1", "MEMORIES_GL_PLAIN": "0"}}
+    if cards:
+        ways["offfull"] = {"MEMORIES_GPU_MODELS": "0", "MEMORIES_GL_PLAIN": "0"}
     out = OUT / name
     shutil.rmtree(out, ignore_errors=True)
     with ThreadPoolExecutor(2) as pool:
-        off, on, full = pool.map(lambda way: play(arguments.executable, out / way, arguments.scale, settings, {**env, **ways[way]},
-                                                  first, frames, turns, arguments.every, looks), ways)
+        off, on, full, *polygons = pool.map(lambda way: play(arguments.executable, out / way, arguments.scale, settings, {**env, **ways[way]},
+                                                  first, frames, turns, arguments.every, looks, cards), ways)
     problems = []
     if off[1] != on[1] or len(off[0]) != len(on[0]):
         problems.append(f"the two went apart: {len(off[0])} and {len(on[0])} frames, {off[1]} {on[1]}")
@@ -160,7 +190,13 @@ def compare(arguments, settings, env, name, first, frames, turns, looks=False, p
                 if (out / "off" / f"{i:04d}.png").read_bytes() != (out / "on" / f"{i:04d}.png").read_bytes()]
     looked = [apart(out / "full" / f"{i:04d}.png", out / "on" / f"{i:04d}.png") for i in range(min(len(full[0]), len(on[0])))]
     several, far = sum(one[0] for one in looked), max((one[1] for one in looked), default=0)
-    if len(full[0]) != len(on[0]) or far > LEVELS or any(one[0] * 1000000 > PIXELS * one[2] for one in looked):
+    if polygons:
+        unlike = [i for i in range(min(len(full[0]), len(polygons[0][0])))
+                  if (out / "full" / f"{i:04d}.png").read_bytes() != (out / "offfull" / f"{i:04d}.png").read_bytes()]
+        if unlike or len(full[0]) != len(polygons[0][0]):
+            problems.append(f"by the picture's own program the picture differs off and on in {len(unlike)} frames, {unlike[:5]} first")
+    if len(full[0]) != len(on[0]) or far > LEVELS or (not polygons and
+                                                      any(one[0] * 1000000 > PIXELS * one[2] for one in looked)):
         problems.append(f"the plain programs' picture is not the picture's own program's: {several} pixels, by {far} levels at most, "
                         f"frames {[i for i, one in enumerate(looked) if one[0]][:5]} first")
     deep, smooth = int(settings.get("pgxp", 0)) > 0, int(settings.get("msaa", 0)) > 0 or int(settings.get("xbr", 0)) > 0
@@ -188,6 +224,8 @@ def compare(arguments, settings, env, name, first, frames, turns, looks=False, p
         problems.append(f"the picture differs in {len(pictures)} frames, {pictures[:5]} first")
     if not drawn or not checked:
         problems.append("the GPU drew no model: nothing was tried")
+    if (totals(on[2], r"(\d+) from VRAM") > 0) != (cards > 0):
+        problems.append("the game's own monsters were not drawn by the GPU" if cards else "a mod's model was drawn from VRAM")
     more = totals(on[2], r"poses [^;]*?, (\d+) markers") - totals(on[2], r"(\d+) poses \(")
     if parted and more <= 0:
         problems.append("no model was parted by its effects: not what was to be tried")
@@ -238,6 +276,7 @@ def main():
     parser.add_argument("--turns", type=int, default=3)
     parser.add_argument("--first", type=int, default=1, help="the first of the ten models on the field")
     parser.add_argument("--gles", action="store_true")
+    parser.add_argument("--only", nargs="*", metavar="SCENE", help="these scenes alone, as library")
     parser.add_argument("--set", nargs="*", default=[], metavar="KEY=VALUE", help="settings for both, as msaa=4")
     parser.add_argument("--sweep", type=int, nargs=2, metavar=("FIRST", "LAST"))
     parser.add_argument("--jobs", type=int, default=3)
@@ -250,6 +289,7 @@ def main():
     ok = compare(arguments, settings, env, "turned", arguments.first, 480, 0, turned=True) and ok
     if arguments.turns:
         ok = compare(arguments, settings, env, "duel", 0, 0, arguments.turns) and ok
+    ok = compare(arguments, settings, env, "library", 0, 8, 0, cards=LIBRARY) and ok
     ok = compare(arguments, settings, env, "looks", 0, 160, 0, looks=True) and ok
     for first, many, frames in ((37, 1, 400), (14, 4, 1000)):
         attacks = {**settings, "mod.model-looks.attack": first, "mod.model-looks.attacks": many}

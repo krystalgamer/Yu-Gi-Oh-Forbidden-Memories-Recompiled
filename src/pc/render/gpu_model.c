@@ -19,6 +19,7 @@
 #define LINK_MASK 0xffffffu
 #define PACKET(link) (0x80000000u | (link)) /* as the console links: 24 bits */
 #define TABLE_ENTRIES 0x4000
+#define OWN_TABLE 0x1000 /* the entries of the game's table 2 */
 
 /* What the drivers are being watched for: nothing, a new mesh, a pose, or
  * nothing any more (they draw this one themselves). */
@@ -70,6 +71,9 @@ static int heads[TABLE_ENTRIES];
 static uint8_t part_done[GPU_MODEL_PARTS];
 static int next_block;
 static uint32_t table_tags;
+static uint32_t later_tags;     /* GpuModel_LinkLater's table; 0: nothing waits */
+static const uint16_t *(*pack_map)(void);
+static unsigned (*pack_generation)(void);
 
 typedef struct Room {
     uint32_t pose; /* whose points and lights it holds */
@@ -139,10 +143,17 @@ static void drop(GpuModelMesh *m)
 void GpuModel_Forget(int model)
 {
     int i;
-    wanted = 1;
+    if (model < GPU_MODEL_SLOT(0)) wanted = 1;
     for (i = 0; i < GPU_MODEL_MESHES; i++) {
         if (meshes[i].generation && meshes[i].model == model + 1) meshes[i].model = 0;
     }
+}
+
+void GpuModel_StateLoaded(void)
+{
+    GpuModel_LinkDrop();
+    GpuModel_Forget(GPU_MODEL_SLOT(0));
+    GpuModel_Forget(GPU_MODEL_SLOT(1));
 }
 
 static GpuModelMesh *mesh_of(int model)
@@ -283,6 +294,39 @@ static int own_vector(int normal, uint32_t address)
     return *index = add_vector(normal, address);
 }
 
+/* What a polygon reads of VRAM, into the mesh's list. */
+static void take_reads(const GpuModelPolygon *p)
+{
+    const uint16_t page = p->page & 0x19f;
+    const int corners = p->kind & GPU_MODEL_QUAD ? 4 : 3;
+    GpuModelReads *r = mesh->reads;
+    int i;
+    if ((page >> 7 & 3) >= 2) { /* a capture's texels have their colour from the picture (SoftGpu_Capture), and are of 16 bits */
+        failed = 1;
+        return;
+    }
+    while (r < mesh->reads + mesh->read_count && (r->page != page || r->clut != p->clut || r->window != p->window)) r++;
+    if (r == mesh->reads + GPU_MODEL_READS) {
+        failed = 1;
+        return;
+    }
+    if (r == mesh->reads + mesh->read_count) {
+        mesh->read_count++;
+        r->page = page;
+        r->clut = p->clut;
+        r->window = p->window;
+        r->uv[0] = r->uv[1] = 255;
+        r->uv[2] = r->uv[3] = 0;
+    }
+    for (i = 0; i < corners; i++) {
+        const uint8_t u = (uint8_t)p->uv[i], v = (uint8_t)(p->uv[i] >> 8);
+        if (u < r->uv[0]) r->uv[0] = u;
+        if (v < r->uv[1]) r->uv[1] = v;
+        if (u > r->uv[2]) r->uv[2] = u;
+        if (v > r->uv[3]) r->uv[3] = v;
+    }
+}
+
 static void take_polygon(const GpuModelBlock *b, const uint8_t *from, uint32_t first_page)
 {
     const int quad = (b->kind & GPU_MODEL_QUAD) != 0, gouraud = (b->kind & GPU_MODEL_GOURAUD) != 0;
@@ -307,9 +351,11 @@ static void take_polygon(const GpuModelBlock *b, const uint8_t *from, uint32_t f
     }
     p->clut = (uint16_t)half(record + 2);
     p->pad = quad ? (uint16_t)half(record + 14) : 0;
+    p->third = (uint16_t)half(record + 10);
     p->page = (uint16_t)half(record + 6);
     if (p->semi) p->page = (uint16_t)((p->page & ~0x60u) | (first_page & 0x60u)); /* the block's first says how it blends */
     if (p->page & 0xfc00u) failed = 1; /* a bank of its own, or a mark of the port's */
+    if (mesh->vram && !failed) take_reads(p);
     if (p->window) mesh->windows = 1;
     if (p->semi && (p->page & 0x60u) == 0x40u) mesh->subtractive = 1;
     if (!p->semi) mesh->mixes |= 1u << (p->page >> 5 & 3);
@@ -618,17 +664,17 @@ uint32_t GpuModel_Page(const GpuModelPose *from, const GpuModelPolygon *p)
 
 int GpuModel_Blends(const GpuModelPose *from, const GpuModelPolygon *p) { return p->semi || from->semi; }
 
-/* As the drivers write them, and unless `bare`, as the service then stamps them
- * (model_service.c, stamp_bank). Returns the word after them. */
+/* As the drivers write them, and unless `bare` or VRAM's, as the service then stamps
+ * them (model_service.c, stamp_bank). Returns the word after them. */
 static uint32_t *put_polygon(const GpuModelPose *from, const GpuModelPolygon *p, const GpuModelPoint *at,
                              const uint32_t *lights, int bare, uint32_t *to)
 {
     const int corners = p->kind & GPU_MODEL_QUAD ? 4 : 3;
     const uint32_t code = (0x24u | (corners == 4 ? 8u : 0u) | (p->kind & GPU_MODEL_GOURAUD ? 16u : 0u) |
                            (GpuModel_Blends(from, p) ? 2u : 0u)) << 24;
-    uint32_t beside[4] = {p->clut, GpuModel_Page(from, p), 0, p->pad};
+    uint32_t beside[4] = {p->clut, GpuModel_Page(from, p), p->third, p->pad};
     int k;
-    if (!bare) {
+    if (!bare && from->bank) {
         if (from->solid) beside[0] = GpuModel_SolidClut(beside[0]);
         beside[1] |= SOFT_GPU_BANK_TPAGE(from->bank);
         beside[2] = from->fade ? SOFT_GPU_FADE | (uint32_t)from->fade : 0;
@@ -649,13 +695,14 @@ static uint32_t *put_polygon(const GpuModelPose *from, const GpuModelPolygon *p,
 int GpuModel_Begin(int model, int bank, int fade, int solid, int verify, uint32_t arena, uint32_t size)
 {
     GpuModelPose *old;
+    GpuModel_LinkNow(); /* the last pose's, while it is */
     phase = OFF;
     pose = NULL;
     if (!able && checking() != CHECK_PACKETS) return 0;
     /* Another recorder than the picture that said it can, a texture dump that wants each polygon, a card burning away
      * that takes what stands on it along polygon by polygon, a bank never made (its polygons sample VRAM). */
     if ((checking() != CHECK_PACKETS && !SoftGpu_CopyKept()) || TextureDump_Enabled || SoftGpu_FadeRegions() ||
-        !SoftGpu_BankPixels(bank)) return 0;
+        (bank && !SoftGpu_BankPixels(bank))) return 0;
     started_us = now_us();
     verifying = verify;
     arena_at = arena;
@@ -686,6 +733,7 @@ int GpuModel_Begin(int model, int bank, int fade, int solid, int verify, uint32_
         if (old->number && SoftGpu_HoldsModels(old->number)) SoftGpu_Settle(0, 0, SOFT_GPU_WIDTH, SOFT_GPU_HEIGHT);
         pose->number = 0;
         pose->mesh = mesh;
+        if (!bank && GpuModel_Painted(pose)) return 0;
         pose->generation = mesh->generation;
         pose->frame = frames;
         pose->bank = bank;
@@ -707,6 +755,7 @@ int GpuModel_Begin(int model, int bank, int fade, int solid, int verify, uint32_
     mesh->model = model + 1;
     mesh->generation = ++generations;
     mesh->solid = 1;
+    mesh->vram = !bank;
     vertex_room = normal_room = polygon_room = block_room = 0;
     places_clear();
     phase = TAKING;
@@ -876,7 +925,11 @@ static void pose_polygon(int which)
     k->polygon = with_pixels(which, p);
     i = entry_of(pose, p, points);
     k->entry = (int16_t)i;
-    if (i >= TABLE_ENTRIES) failed = 1;
+    /* In the game's own table: past its end the drivers write what is no entry; and in an entry with something in it
+     * already the marker would lie on the wrong side of that (put_marker). */
+    if (i >= (pose->bank ? TABLE_ENTRIES : OWN_TABLE) ||
+        (!pose->bank && (!i || (checking() != CHECK_PACKETS && (word_at(AT(table_tags + (uint32_t)i * 4, 4)) & LINK_MASK) !=
+                                                                    ((table_tags + (uint32_t)(i - 1) * 4) & LINK_MASK))))) failed = 1;
     if (i < b[GPU_MODEL_NEAREST]) b[GPU_MODEL_NEAREST] = i;
     k->at = (uint32_t)pose->bytes;
     pose->bytes += (packet_words(p) + 1) * 4;
@@ -1086,7 +1139,43 @@ void GpuModel_Link(uint32_t tags, unsigned count, uint32_t end)
     put_marker(tags, end, entry, first, pose->count - first);
 }
 
+void GpuModel_LinkLater(uint32_t tags) { later_tags = pose && pose->number ? tags : 0; }
+void GpuModel_LinkDrop(void) { later_tags = 0; }
+
+void GpuModel_LinkNow(void)
+{
+    const uint32_t tags = later_tags;
+    later_tags = 0;
+    if (tags) GpuModel_Link(tags, OWN_TABLE, LINK_MASK); /* it has none in entry 0, the only one `end` is asked for */
+}
+
 /* --- the renderers' side ----------------------------------------------------- */
+void GpuModel_SetPackMap(const uint16_t *(*map)(void), unsigned (*generation)(void))
+{
+    pack_map = map;
+    pack_generation = generation;
+}
+
+int GpuModel_Painted(const GpuModelPose *from)
+{
+    GpuModelMesh *m = (GpuModelMesh *)from->mesh; /* only its last answer is written */
+    const uint16_t *map = m->vram && pack_map ? pack_map() : NULL;
+    int i, x, y;
+    if (!map) return 0;
+    if (m->painted_at == pack_generation() + 1 && m->painted_at) return m->painted;
+    m->painted_at = pack_generation() + 1;
+    m->painted = 0;
+    for (i = 0; i < m->read_count && !m->painted; i++) {
+        const GpuModelReads *r = &m->reads[i];
+        const int shift = 2 - (r->page >> 7 & 3), page_x = (r->page & 15) * 64, page_y = (r->page >> 4 & 1) * 256;
+        const int folds_x = (r->window & 0x1f) != 0, folds_y = (r->window >> 5 & 0x1f) != 0;
+        for (y = folds_y ? 0 : r->uv[1]; y <= (folds_y ? 255 : r->uv[3]) && !m->painted; y++)
+            for (x = (folds_x ? 0 : r->uv[0]) >> shift; x <= (folds_x ? 255 : r->uv[2]) >> shift; x++)
+                if (map[(size_t)(page_y + y) * SOFT_GPU_WIDTH + ((page_x + x) & (SOFT_GPU_WIDTH - 1))]) m->painted = 1;
+    }
+    return m->painted;
+}
+
 const GpuModelPose *GpuModel_Pose(const uint32_t data[GPU_MODEL_MARK_WORDS])
 {
     const GpuModelPose *p = poses && data[0] ? &poses[data[0] % POSES] : NULL;
@@ -1241,6 +1330,7 @@ void GpuModel_InPackets(int polygons)
 {
     uint32_t n;
     if (!poses) return;
+    if (polygons) GpuModel_LinkNow();
     if (polygons) {
         saved_count = 0;
         for (n = pose_numbers > POSES - 1 ? pose_numbers - (POSES - 1) : 1; n && n <= pose_numbers; n++) {
@@ -1353,6 +1443,8 @@ const GpuModelPose *GpuModel_Sample(const GpuModelPoint **at, const uint32_t **l
 }
 
 /* --- checking ----------------------------------------------------------------- */
+int GpuModel_ComparesPackets(void) { return checking() == CHECK_PACKETS; }
+
 void GpuModel_Compare(void)
 {
     uint32_t whole[GPU_MODEL_MARK_WORDS], made[16];

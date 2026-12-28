@@ -15,9 +15,9 @@
  *
  * The fragment shader is the picture's own (fragment_source with MODEL): what
  * no model's polygon can be is left out of it, and nothing else. Without
- * anti-aliasing or xBR it is plain_fragment_source instead (model_plain, one
- * without depths and one with): the same but for rare roundings of 1 or 2
- * levels, for half the cycles. */
+ * anti-aliasing or xBR it is plain_fragment_source instead (model_plain, without
+ * depths and with, from a bank and from VRAM): the same but for rare roundings
+ * of 1 or 2 levels, for half the cycles. */
 #define MODEL_ROWS 64           /* models drawn in one flush: past them it is flushed */
 #define POSE_VIEW (GPU_MODEL_PARTS * 4) /* the texel of a row where the view begins: four */
 #define POSE_WIDTH (POSE_VIEW + 4)
@@ -61,7 +61,7 @@ static int models_unlinked[2];  /* no program in this context, without xBR and w
 static uint16_t *model_order;   /* the flush's triangles, as numbers of their meshes' vertices */
 static size_t model_order_count, model_order_room;
 static GLuint model_pose_texture, model_order_buffer;
-static ModelProgram model_program, model_plain[2], model_check; /* model_plain: without depths (Precise geometry), and with */
+static ModelProgram model_program, model_plain[4], model_check; /* model_plain: 1 with depths (Precise geometry) | 2 from VRAM */
 static int model_plain_tried[2]; /* in this context: it is there, or was refused */
 static unsigned model_flushes;
 static int check_forgotten;
@@ -69,6 +69,7 @@ static unsigned model_bank_stamps[SOFT_GPU_BANKS]; /* SoftGpu_BankStamp as each 
 static struct {
     unsigned drawn, polygons, triangles, checked, wrong_place, wrong_light, wrong_texels;
     unsigned draws, plain, deep; /* draws, those of model_plain, and of these the ones with depths */
+    unsigned vram;               /* draws of the game's own models, whose textures are VRAM's */
 } model_stats;
 
 #ifdef __APPLE__
@@ -513,7 +514,7 @@ static void model_draw(const uint32_t *data)
     slot = GpuModel_Slot(p);
     /* A window the game left set is every polygon's until one of the model's own takes it away; and cards that began to
      * burn since the pose was made take its polygons one by one. */
-    if (!models_ready() || SoftGpu_FadeRegions() || state.window_mask_x || state.window_mask_y ||
+    if (!models_ready() || GpuModel_Painted(p) || SoftGpu_FadeRegions() || state.window_mask_x || state.window_mask_y ||
         !(g = model_mesh(&gl_meshes[slot], p->mesh))) {
         size_t total = GpuModel_Expand(data, GPU_MODEL_ROOM_PICTURE, &list);
         const uint32_t *kept = batch_words;
@@ -699,6 +700,7 @@ static void model_check_row(int row)
  * both programs read; any of the bank's points into the palette, inside it. */
 static int model_try_pixel(const ModelProgram *p, const GlModelMesh *g, int texel, uint32_t light)
 {
+    static const char *const names[4] = {"plain", "plain, with depths,", "plain, from VRAM,", "plain, from VRAM with depths,"};
     uint8_t pixel[4] = {0};
     int want[3], i, wrong = 0;
     model_program_set(p, 1, 16, 16);
@@ -719,13 +721,23 @@ static int model_try_pixel(const ModelProgram *p, const GlModelMesh *g, int texe
     }
     if (wrong)
         fprintf(stderr, "memories-pc: OpenGL picture: models: the sample's pixel is %02x%02x%02x with the %s program, not %02x%02x%02x\n",
-                pixel[2], pixel[1], pixel[0], p == &model_program ? "picture's" : "plain", want[2], want[1], want[0]);
+                pixel[2], pixel[1], pixel[0], p == &model_program ? "picture's" : names[p - model_plain], want[2], want[1], want[0]);
     return wrong;
 }
 
+/* The sample's pose as it samples `bank`, 0 for VRAM, into the row it is drawn by. */
+static void try_pose(uint32_t (*texels)[4], int bank)
+{
+    texels[POSE_VIEW + 3][1] = (texels[POSE_VIEW + 3][1] & ~0xff00u) | (uint32_t)bank << 8;
+    gl_ActiveTexture(GL_TEXTURE0 + POSE_UNIT);
+    glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, POSE_WIDTH, 1, GL_RGBA_INTEGER, GL_UNSIGNED_INT, texels);
+    gl_ActiveTexture(GL_TEXTURE0);
+}
+
 /* Whether the driver does what the shaders ask: the vertex shader's numbers of a
- * sample mesh read back, and a triangle of it drawn from a bank of one colour by
- * each of the two real programs, model_program and model_plain[depths]. Once a
+ * sample mesh read back, and a triangle of it drawn from a bank of one colour, and
+ * from a VRAM of it, by each of the real programs, model_program and model_plain's
+ * two. Once a
  * context and program, as the first mod that may draw models is there: a list of
  * drivers would only have those someone has seen go wrong, and nothing else would
  * tell of one that does. MEMORIES_GPU_MODELS_CHECK=refuse: it does not; =memory: no room, the first time. */
@@ -739,9 +751,9 @@ static const char *models_try(int depths, int *how)
     const uint32_t *lights;
     const GpuModelPose *p = GpuModel_Sample(&points, &lights);
     GlModelMesh g = {0};
-    GLuint layer = 0, target = 0, fbo = 0;
+    GLuint layer = 0, page = 0, target = 0, fbo = 0;
     unsigned wrong[3], generation = ~0u;
-    int i;
+    int i, vram;
     ((GpuModelMesh *)p->mesh)->generation = generation; /* any but an empty place's */
     *how = MODELS_NOT_NOW;
     models_quiet();
@@ -769,6 +781,9 @@ static const char *models_try(int depths, int *how)
         glTexParameteri(GL_TEXTURE_2D_ARRAY, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
         glPixelStorei(GL_UNPACK_ALIGNMENT, 2);
         gl_TexImage3D(GL_TEXTURE_2D_ARRAY, 0, GL_R16UI, SIDE, SIDE, 1, 0, GL_RED_INTEGER, GL_UNSIGNED_SHORT, bank);
+        gl_ActiveTexture(GL_TEXTURE0); /* VRAM's unit: models_ready puts it back */
+        page = make_texture(GL_R16UI, SIDE, SIDE, GL_RED_INTEGER, GL_UNSIGNED_SHORT);
+        glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, SIDE, SIDE, GL_RED_INTEGER, GL_UNSIGNED_SHORT, bank);
         glPixelStorei(GL_UNPACK_ALIGNMENT, 4);
         gl_ActiveTexture(GL_TEXTURE0 + POSE_UNIT + 1);
         target = make_texture(GL_RGBA8, SIDE, SIDE, GL_RGBA, GL_UNSIGNED_BYTE);
@@ -779,9 +794,13 @@ static const char *models_try(int depths, int *how)
         glViewport(0, 0, SIDE, SIDE);
         glClearColor(0.0f, 0.0f, 0.0f, 0.0f);
         glClear(GL_COLOR_BUFFER_BIT);
-        if (model_try_pixel(&model_program, &g, TEXEL, lights[0])) {
-            why = "a triangle does not come out as it should";
-            *how = MODELS_NOT_HERE;
+        for (vram = 0; vram < 2 && !why; vram++) {
+            try_pose(texels, vram ? 0 : p->bank);
+            glClear(GL_COLOR_BUFFER_BIT);
+            if (model_try_pixel(&model_program, &g, TEXEL, lights[0])) {
+                why = "a triangle does not come out as it should";
+                *how = MODELS_NOT_HERE;
+            }
         }
     }
     if (glGetError() != GL_NO_ERROR) { /* what was wrong may come of it */
@@ -790,25 +809,25 @@ static const char *models_try(int depths, int *how)
     }
     /* The plain program draws nearly every model: it is tried too, and
      * without it the one above draws them all. */
-    if (!why && model_plain[depths].name) {
-        if (depths) { /* as it draws: with them. The bank is of one color, so what
-                       * shows is lost light or no pixel, not a wrong division. */
-            texels[POSE_VIEW + 3][1] |= 8u;
-            gl_ActiveTexture(GL_TEXTURE0 + POSE_UNIT);
-            glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, POSE_WIDTH, 1, GL_RGBA_INTEGER, GL_UNSIGNED_INT, texels);
-            gl_ActiveTexture(GL_TEXTURE0);
-        }
+    for (vram = 0; vram < 2 && !why; vram++) {
+        ModelProgram *plain_one = &model_plain[depths | vram * 2];
+        if (!plain_one->name) continue;
+        /* As it draws: with them. The bank is of one color, so what
+         * shows is lost light or no pixel, not a wrong division. */
+        if (depths) texels[POSE_VIEW + 3][1] |= 8u;
+        try_pose(texels, vram ? 0 : p->bank);
         glClear(GL_COLOR_BUFFER_BIT);
-        if (model_try_pixel(&model_plain[depths], &g, TEXEL, lights[0]) | (glGetError() != GL_NO_ERROR)) {
+        if (model_try_pixel(plain_one, &g, TEXEL, lights[0]) | (glGetError() != GL_NO_ERROR)) {
             fprintf(stderr, "memories-pc: OpenGL picture: models: the plain program (model_plain) is refused, the picture's own draws them\n");
-            gl_DeleteProgram(model_plain[depths].name);
-            memset(&model_plain[depths], 0, sizeof(model_plain[depths]));
+            gl_DeleteProgram(plain_one->name);
+            memset(plain_one, 0, sizeof(*plain_one));
         }
     }
     gl_BindFramebuffer(GL_FRAMEBUFFER, 0);
     if (fbo) gl_DeleteFramebuffers(1, &fbo);
     if (target) glDeleteTextures(1, &target);
     if (layer) glDeleteTextures(1, &layer);
+    if (page) glDeleteTextures(1, &page);
     gl_ActiveTexture(GL_TEXTURE2);
     glBindTexture(GL_TEXTURE_2D_ARRAY, banks_texture);
     gl_ActiveTexture(GL_TEXTURE0);
@@ -825,6 +844,7 @@ static int models_ready(void)
     GLint units = 0, vertex_units = 0;
     int i;
     if (models_refused || models_unlinked[xbr]) return 0;
+    GpuModel_SetPackMap(TexturePack_EntryMap, TexturePack_MapGeneration);
     if (plain_wanted() && !model_plain_tried[depths]) models_tried[xbr] = 0; /* with its program too */
     if (model_program.name && model_program.xbr == xbr && models_tried[xbr]) return 1;
     if (!vertex_array) return 0;
@@ -860,11 +880,13 @@ static int models_ready(void)
     }
     if (model_program.name) gl_DeleteProgram(model_program.name);
     if (plain_wanted() && !model_plain_tried[depths]) {
+        static const char *const defines[4] = {"#define PLAIN_BANK 1\n#define PLAIN_WINDOW 1\n",
+                                               "#define PLAIN_BANK 1\n#define PLAIN_WINDOW 1\n#define PLAIN_DEPTH 1\n",
+                                               "#define PLAIN_WINDOW 1\n", "#define PLAIN_WINDOW 1\n#define PLAIN_DEPTH 1\n"};
         model_plain_tried[depths] = 1;
-        if (!model_link(&model_plain[depths], plain_fragment_source, "#define PLAIN 1\n",
-                        depths ? "#define PLAIN_BANK 1\n#define PLAIN_WINDOW 1\n#define PLAIN_DEPTH 1\n"
-                               : "#define PLAIN_BANK 1\n#define PLAIN_WINDOW 1\n"))
-            memset(&model_plain[depths], 0, sizeof(model_plain[depths])); /* the other draws them all */
+        for (i = depths; i < 4; i += 2)
+            if (!model_link(&model_plain[i], plain_fragment_source, "#define PLAIN 1\n", defines[i]))
+                memset(&model_plain[i], 0, sizeof(model_plain[i])); /* the other draws them all */
     }
     model_program = made;
     model_program.xbr = xbr;
@@ -919,7 +941,7 @@ static void models_upload(void)
     gl_BufferData(GL_ARRAY_BUFFER, (GLsizeiptr)(model_order_count * sizeof(*model_order)), model_order, GL_STREAM_DRAW);
     gl_BindBuffer(GL_ARRAY_BUFFER, 0);
     model_program_set(&model_program, scale, SOFT_GPU_WIDTH * scale, SOFT_GPU_HEIGHT * scale);
-    for (i = 0; i < 2; i++) {
+    for (i = 0; i < 4; i++) {
         if (model_plain[i].name) model_program_set(&model_plain[i], scale, SOFT_GPU_WIDTH * scale, SOFT_GPU_HEIGHT * scale);
     }
     gl_UseProgram(program);
@@ -935,11 +957,12 @@ static void model_run_draw(const Run *run)
     const int depths = model_texels[run->model_row][POSE_VIEW + 3][1] >> 3 & 1; /* its pose has them (pose_texels) */
     int tested;
     models_look(0);
-    ModelProgram *p = model_plain[depths].name && !smooth && !run->subtractive && run->model_bank && !tex_xbr_now &&
-                                    !gl_meshes[run->model - 1].deep ? &model_plain[depths] : &model_program;
+    ModelProgram *p = &model_plain[depths | (run->model_bank ? 0 : 2)];
+    if (!p->name || smooth || run->subtractive || tex_xbr_now || gl_meshes[run->model - 1].deep) p = &model_program;
     model_stats.draws++;
     model_stats.plain += p != &model_program;
-    model_stats.deep += p == &model_plain[1];
+    model_stats.deep += p != &model_program && depths;
+    model_stats.vram += !run->model_bank;
     gl_UseProgram(p->name);
     gl_Uniform1i(p->row, run->model_row);
     gl_Uniform1i(p->aside, run->wide < 0 ? 0 : wide[run->wide].margin);
@@ -993,8 +1016,8 @@ static void models_log(void)
 {
     if (!model_stats.drawn) return;
     LOG(LOG_FRAMES, "OpenGL picture: models on the GPU over 120 replays: %u drawn (%u polygons, %u triangles), "
-        "%u draws, %u of them plain (%u with depths)", model_stats.drawn, model_stats.polygons, model_stats.triangles,
-        model_stats.draws, model_stats.plain, model_stats.deep);
+        "%u draws, %u of them plain (%u with depths), %u from VRAM", model_stats.drawn, model_stats.polygons, model_stats.triangles,
+        model_stats.draws, model_stats.plain, model_stats.deep, model_stats.vram);
     if (model_stats.checked)
         LOG(LOG_FRAMES, "models on the GPU, the shader against the CPU: %u polygons, wrong: %u place, %u light, %u texels",
             model_stats.checked, model_stats.wrong_place, model_stats.wrong_light, model_stats.wrong_texels);
@@ -1024,7 +1047,7 @@ static void models_delete(void)
     int i;
     for (i = 0; i < GPU_MODEL_MESHES; i++) model_drop(&gl_meshes[i]);
     if (model_program.name) gl_DeleteProgram(model_program.name);
-    for (i = 0; i < 2; i++) {
+    for (i = 0; i < 4; i++) {
         if (model_plain[i].name) gl_DeleteProgram(model_plain[i].name);
     }
     if (model_check.name) gl_DeleteProgram(model_check.name);
