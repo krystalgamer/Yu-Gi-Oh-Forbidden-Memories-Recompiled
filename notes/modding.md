@@ -3897,8 +3897,8 @@ off = yfm.on("damage", function(e) -- the first damage of all is none
 end)
 ```
 
-`examples/mods/lua-rules` is `gameplay-rules`, the C example beside it, as a script. `examples/mods/lua-reward-pool` is the
-Reward Pool Selector mod that comes with the game, 35 lines of C, in four of Lua.
+`examples/mods/lua-rules` is `gameplay-rules`, the C example beside it, as a script. `mods/reward-pool-selector` is the
+smallest one that ships: the Reward Pool Selector, in four lines.
 
 ### Buttons of the title, the mouse and the keyboard
 

@@ -972,7 +972,7 @@ if(BUILD_TESTING)
     if(NOT MSVC)
         target_compile_options(memories_lua_mods_test PRIVATE -Wall -Wextra -Wpedantic -Werror)
     endif()
-    add_test(NAME pc_lua_mods COMMAND memories_lua_mods_test WORKING_DIRECTORY ${CMAKE_SOURCE_DIR}) # it reads examples/mods/lua-rules
+    add_test(NAME pc_lua_mods COMMAND memories_lua_mods_test WORKING_DIRECTORY ${CMAKE_SOURCE_DIR}) # it reads examples/mods/lua-rules and mods/reward-pool-selector
     # yfm.model there, over a stand-in of the model service that keeps who holds what as the real one does.
     add_executable(memories_lua_model_test tests/pc/lua_model_test.c src/pc/models/model_handles.c ${MOD_TEST_SOURCES})
     target_include_directories(memories_lua_model_test PRIVATE src)
