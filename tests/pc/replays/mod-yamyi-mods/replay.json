@@ -62,6 +62,9 @@
    "mod.3d-monsters": "0",
    "mod.hand-camera": "0",
    "mod.ai-hard-mode": "0",
+   "mod.yamyi-mods.tint_title": "1",
+   "mod.yamyi-mods.tint_chosen": "1",
+   "mod.yamyi-mods.tint_dimmed": "0",
    "mod.yamyi-mods": "1",
    "mod.drop-missing-cards": "0"
   },

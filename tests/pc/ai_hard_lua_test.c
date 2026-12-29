@@ -1,13 +1,12 @@
-/* The AI Hard Mode mod in C (mods/ai-hard-mode/planner.c) against the same mod as a script (examples/mods/lua-ai-hard-mode):
- * random boards, options and rules to both, and every decision has to be the same, with its score and its nodes.
- *   ai_hard_lua_test [FIRST [COUNT]]   from the root of the repository */
-#include "../../mods/ai-hard-mode/planner.h"
-#include "pc/third_party/lua/lua.h"
-#include "pc/third_party/lua/lualib.h"
-#include "pc/third_party/lua/lauxlib.h"
-#include <stdio.h>
-#include <stdlib.h>
-#include <string.h>
+/* AI Hard Mode's decisions, held one by one: random boards, options and rules from fixed seeds to the planner as it ships
+ * (mods/ai-hard-mode/main.lua), against tests/pc/ai_hard_decisions.txt. That file was made by the mod's planner in C, which
+ * the script replaced, and the script gave the same 500, with the same scores and nodes.
+ *   ai_hard_lua_test                  from the root of the repository
+ *   ai_hard_lua_test --write [BOARDS] writes the file anew: after a change that is meant to decide otherwise, whose diff shows
+ *                                     how many decisions it moved */
+#include "ai_hard_script.h"
+#define DECISIONS "tests/pc/ai_hard_decisions.txt"
+#define BOARDS 250
 static unsigned long long seed;
 
 static int R(int n)
@@ -181,284 +180,61 @@ static HmOptions option(void)
     return o;
 }
 
-static void N(lua_State *L, const char *k, int v)
+static void decide(int n, HmDecision got[2])
 {
-    lua_pushinteger(L, v);
-    lua_setfield(L, -2, k);
-}
-
-static void card(lua_State *L, HmCard c)
-{
-    lua_newtable(L);
-#define C(f) N(L, #f, c.f);
-    C(id) C(effect) C(type) C(attack) C(defense) C(star) C(star2) C(flags) C(worth) C(zone)
-}
-
-static void cards(lua_State *L, const char *k, const HmCard *c, int n)
-{
+    HmBoard b;
+    HmOptions o;
+    HmRules r = {make, fusion, equip, terrain, ritual, NULL};
+    HmDecision retail;
     int i;
-    lua_newtable(L);
-    for (i = 0; i < n; i++) {
-        card(L, c[i]);
-        lua_rawseti(L, -2, i);
-    }
-    lua_setfield(L, -2, k);
+    seed = (unsigned long long)n * 1000003ull + 17;
+    for (i = 0; i < 5; i++) R(2);
+    board(&b);
+    o = option();
+    if (R(2)) r.effects = effects;
+    memset(&retail, 0, sizeof(retail));
+    for (i = 0; i < 12; i++) retail.selection[i] = (unsigned char)R(12);
+    retail.result = R(4);
+    retail.score = R(100);
+    got[0] = Hm_PlanHand(&b, &o, &r);
+    got[1] = Hm_PlanField(&b, &o, &r, &retail);
 }
 
-static void bytes(lua_State *L, const char *k, const unsigned char *c, int n)
+/* A decision a line: the board, the twelve bytes of the selection, the result, the score and the nodes. */
+static void line_of(char *line, size_t size, int n, int field, const HmDecision *d)
 {
-    int i;
-    lua_newtable(L);
-    for (i = 0; i < n; i++) {
-        lua_pushinteger(L, c[i]);
-        lua_rawseti(L, -2, i);
-    }
-    lua_setfield(L, -2, k);
-}
-
-static void effect(lua_State *L, const HmEffect *e)
-{
-    lua_newtable(L);
-    N(L, "when", e->when);
-    N(L, "action", e->action);
-    N(L, "target", e->target);
-    N(L, "attack", e->attack);
-    N(L, "defense", e->defense);
-    N(L, "amount", e->amount);
-    N(L, "card", e->card);
-    N(L, "each", e->each);
-    N(L, "conds", e->conds);
-}
-
-static void fxs(lua_State *L, const char *k, HmEffect e[5][HM_FX_MAX])
-{
-    int i, j;
-    lua_newtable(L);
-    for (i = 0; i < 5; i++) {
-        lua_newtable(L);
-        for (j = 0; j < HM_FX_MAX; j++) {
-            effect(L, &e[i][j]);
-            lua_rawseti(L, -2, j);
-        }
-        lua_rawseti(L, -2, i);
-    }
-    lua_setfield(L, -2, k);
-}
-
-static void edges(lua_State *L, const char *k, int e[5][5][2])
-{
-    int i, j, d;
-    lua_newtable(L);
-    for (i = 0; i < 5; i++) {
-        lua_newtable(L);
-        for (j = 0; j < 5; j++) {
-            lua_newtable(L);
-            for (d = 0; d < 2; d++) {
-                lua_pushinteger(L, e[i][j][d]);
-                lua_rawseti(L, -2, d);
-            }
-            lua_rawseti(L, -2, j);
-        }
-        lua_rawseti(L, -2, i);
-    }
-    lua_setfield(L, -2, k);
-}
-
-static void push_board(lua_State *L, HmBoard *b)
-{
-    lua_newtable(L);
-    cards(L, "own", b->own, 5);
-    cards(L, "enemy", b->enemy, 5);
-    cards(L, "back", b->back, 5);
-    cards(L, "enemy_back", b->enemy_back, 5);
-    cards(L, "hand", b->hand, HM_HAND);
-#define B(f) N(L, #f, b->f);
-    B(hand_count) B(lp) B(max_lp) B(enemy_lp) B(pinned) B(enemy_pinned) B(terrain) B(spellbinding) B(shadow_spell) fxs(L, "own_fx", b->own_fx);
-    fxs(L, "enemy_fx", b->enemy_fx);
-#define U(f) bytes(L, #f, b->f, 5);
-    U(own_fx_count) U(enemy_fx_count) U(enemy_immune) U(enemy_shields) U(enemy_shield_reset) U(own_pierce) U(own_immune) U(own_shields) U(own_shield_reset) U(enemy_pierce) edges(L, "edge", b->edge);
-    edges(L, "hit", b->hit);
-}
-
-static void push_option(lua_State *L, const HmOptions *o)
-{
-    lua_newtable(L);
-#define O(f) N(L, #f, o->f);
-    O(hand) O(fusion) O(guardian) O(attacks) O(defense) O(spells) O(effective) O(materials) O(budget) O(blind_risk) O(material_cost) O(trades) O(persistent_shield_attacks) O(blind_defense) O(effects)
-}
-
-static int I(lua_State *L, int i)
-{
-    return (int)luaL_checkinteger(L, i);
-}
-
-static int l_card(lua_State *L)
-{
-    card(L, make(I(L, 1)));
-    return 1;
-}
-
-static int l_fusion(lua_State *L)
-{
-    lua_pushinteger(L, fusion(I(L, 1), I(L, 2)));
-    return 1;
-}
-
-static int l_equip(lua_State *L)
-{
-    lua_pushinteger(L, equip(I(L, 1), I(L, 2)));
-    return 1;
-}
-
-static int l_terrain(lua_State *L)
-{
-    lua_pushinteger(L, terrain(I(L, 1), I(L, 2)));
-    return 1;
-}
-
-static int l_ritual(lua_State *L)
-{
-    lua_pushinteger(L, ritual(I(L, 1)));
-    return 1;
-}
-
-static int l_effects(lua_State *L)
-{
-    HmEffect o[HM_FX_MAX];
-    int i, n = effects(I(L, 1), o);
-    for (i = 0; i < n && lua_istable(L, 2); i++) {
-        effect(L, &o[i]);
-        lua_rawseti(L, 2, i);
-    }
-    lua_pushinteger(L, n);
-    return 1;
-}
-
-static void push_rules(lua_State *L, int fx)
-{
-    static const luaL_Reg f[] = {{"card", l_card}, {"fusion", l_fusion}, {"equip", l_equip}, {"terrain", l_terrain},
-        {"ritual", l_ritual}, {NULL, NULL}};
-    luaL_newlib(L, f);
-    if (fx) {
-        lua_pushcfunction(L, l_effects);
-        lua_setfield(L, -2, "effects");
-    }
-}
-
-static void push_decision(lua_State *L, const HmDecision *d)
-{
-    lua_newtable(L);
-    bytes(L, "selection", d->selection, 12);
-    N(L, "result", d->result);
-    N(L, "score", d->score);
-    N(L, "nodes", d->nodes);
-}
-
-static HmDecision get(lua_State *L)
-{
-    HmDecision d;
-    int i;
-    memset(&d, 0, sizeof d);
-    lua_getfield(L, -1, "selection");
-    for (i = 0; i < 12; i++) {
-        lua_rawgeti(L, -1, i);
-        d.selection[i] = (unsigned char)lua_tointeger(L, -1);
-        lua_pop(L, 1);
-    }
-    lua_pop(L, 1);
-#define G(f) lua_getfield(L, -1, #f); d.f = (int)lua_tointeger(L, -1); lua_pop(L, 1);
-    G(result) G(score) G(nodes) return d;
-}
-
-static int same(const HmDecision *a, const HmDecision *b)
-{
-    return !memcmp(a->selection, b->selection, 12) && a->result == b->result && a->score == b->score &&
-        a->nodes == b->nodes;
-}
-
-static void show(const char *w, const HmDecision *d)
-{
-    int i;
-    printf("  %s:", w);
-    for (i = 0; i < 12; i++) printf(" %d", d->selection[i]);
-    printf(" | result %d score %d nodes %d\n", d->result, d->score, d->nodes);
-}
-
-/* The script's own surroundings, of which its planner needs none. */
-static int nothing(lua_State *L)
-{
-    lua_pushinteger(L, 0);
-    return 1;
-}
-static void surroundings(lua_State *L)
-{
-    static const luaL_Reg game[] = {{"hook", nothing}, {"call", nothing}, {"read", nothing}, {"write", nothing},
-                                    {"address", nothing}, {"buffer", nothing}, {NULL, NULL}};
-    static const luaL_Reg yfm[] = {{"log", nothing}, {"setting", nothing}, {"left", nothing}, {NULL, NULL}};
-    luaL_newlib(L, yfm);
-    luaL_newlib(L, game);
-    lua_setfield(L, -2, "game");
-    lua_setglobal(L, "yfm");
+    int at = snprintf(line, size, "%d %s ", n, field ? "field" : "hand"), i;
+    for (i = 0; i < 12; i++) at += snprintf(line + at, size - (size_t)at, "%02x", d->selection[i]);
+    snprintf(line + at, size - (size_t)at, " %d %d %d\n", d->result, d->score, d->nodes);
 }
 
 int main(int argc, char **argv)
 {
-    const int first = argc > 1 ? atoi(argv[1]) : 1, count = argc > 2 ? atoi(argv[2]) : 250;
-    int n, wrong = 0;
-    lua_State *L = luaL_newstate();
-    luaL_requiref(L, "_G", luaopen_base, 1);
-    luaL_requiref(L, "table", luaopen_table, 1);
-    luaL_requiref(L, "math", luaopen_math, 1);
-    luaL_requiref(L, "string", luaopen_string, 1);
-    luaL_requiref(L, "coroutine", luaopen_coroutine, 1);
-    lua_settop(L, 0);
-    surroundings(L);
-    if (luaL_dofile(L, "examples/mods/lua-ai-hard-mode/main.lua") || !lua_istable(L, -1)) {
-        fprintf(stderr, "%s\n", lua_tostring(L, -1));
+    const int writing = argc > 1 && !strcmp(argv[1], "--write");
+    int boards = writing && argc > 2 ? atoi(argv[2]) : BOARDS, n, k, wrong = 0;
+    char line[128], want[128];
+    FILE *file = fopen(DECISIONS, writing ? "wb" : "rb");
+    if (!file) {
+        fprintf(stderr, "%s: cannot be opened\n", DECISIONS);
         return 1;
     }
-    lua_pushnil(L); /* the fixtures' stars, not the game's */
-    lua_setfield(L, -2, "StarMatchup");
-    lua_setglobal(L, "P");
-    for (n = first; n < first + count; n++) {
-        HmBoard b;
-        HmOptions o;
-        HmRules r = {make, fusion, equip, terrain, ritual, NULL};
-        HmDecision retail, want[2], got;
-        int k, i, with_effects;
-        seed = (unsigned long long)n * 1000003ull + 17;
-        for (i = 0; i < 5; i++) R(2);
-        board(&b);
-        o = option();
-        with_effects = R(2);
-        if (with_effects) r.effects = effects;
-        memset(&retail, 0, sizeof(retail));
-        for (i = 0; i < 12; i++) retail.selection[i] = (unsigned char)R(12);
-        retail.result = R(4);
-        retail.score = R(100);
-        want[0] = Hm_PlanHand(&b, &o, &r);
-        want[1] = Hm_PlanField(&b, &o, &r, &retail);
+    hm_start(NULL, NULL);
+    for (n = 1; n <= boards; n++) {
+        HmDecision got[2];
+        decide(n, got);
         for (k = 0; k < 2; k++) {
-            lua_getglobal(L, "P");
-            lua_getfield(L, -1, k ? "PlanField" : "PlanHand");
-            push_board(L, &b);
-            push_option(L, &o);
-            push_rules(L, with_effects);
-            if (k) push_decision(L, &retail);
-            if (lua_pcall(L, 3 + k, 1, 0)) {
-                fprintf(stderr, "board %d, %s: %s\n", n, k ? "field" : "hand", lua_tostring(L, -1));
-                return 1;
+            line_of(line, sizeof(line), n, k, &got[k]);
+            if (writing) {
+                fputs(line, file);
+                continue;
             }
-            got = get(L);
-            lua_settop(L, 0);
-            if (same(&want[k], &got)) continue;
-            wrong++;
-            printf("board %d, %s:\n", n, k ? "field" : "hand");
-            show("C  ", &want[k]);
-            show("Lua", &got);
+            if (!fgets(want, sizeof(want), file)) want[0] = 0;
+            if (!strcmp(line, want)) continue;
+            if (wrong++ < 10) printf("  was %s  is  %s", want[0] ? want : "nothing\n", line);
         }
     }
-    lua_close(L);
-    printf("ai hard mode: %d decisions, %d not the same in C and in Lua\n", 2 * count, wrong);
+    if (!writing && fgetc(file) != EOF) wrong++, puts("the file has more boards");
+    fclose(file);
+    printf("ai hard mode: %d decisions, %d not as they were\n", 2 * (n - 1), wrong);
     return wrong != 0;
 }

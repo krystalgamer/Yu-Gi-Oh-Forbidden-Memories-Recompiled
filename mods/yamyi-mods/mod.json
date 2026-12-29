@@ -1,12 +1,13 @@
 {
     "id": "yamyi-mods",
     "name": "Yamyi Mods",
-    "version": "1.0",
+    "version": "2.0",
     "author": "yamyi",
     "description": "Optional interface improvements by yamyi: confirm before returning to the title, show Library drop odds, and optionally colour card names by rarity from card_name_color.ini. Manifest card_text_colors remain the default.",
     "min_api": 4,
     "game": "slus_01411",
-    "library": "yamyi-mods",
+    "script": "main.lua",
+    "script_game": true,
     "enabled": false,
     "restart": false,
     "card_text_colors": {

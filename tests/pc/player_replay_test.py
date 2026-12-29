@@ -1185,7 +1185,7 @@ def mods_follow_the_replay(work: Path, fixtures: Path) -> Path:
     lines = recording_lines(file)
     recorded = facts(lines, *MOD_FACTS)
     assert re.search(r"(^| )example-cards=[0-9a-f]{8}/data/1\.0( |$)", recorded["mod-set"]), recorded
-    assert re.search(r"(^| )yamyi-mods=[0-9a-f]{8}/code/1\.0/[A-Za-z0-9_-]+:[0-9a-f]{8}( |$)", recorded["mod-set"]), recorded
+    assert re.search(r"(^| )yamyi-mods=[0-9a-f]{8}/code/2\.0( |$)", recorded["mod-set"]), recorded
     assert "mod.yamyi-mods.drop_rows=7" in recorded["mod-settings"].split(), recorded["mod-settings"]
     assert sorted(recorded["mods"].split()) == ["example-cards", "yamyi-mods"], recorded
     assert re.fullmatch(r"[0-9a-f]{8}", recorded["mod-signature"]), recorded
@@ -1375,14 +1375,15 @@ def mods_from_a_state(work: Path, fixtures: Path) -> None:
     at its start is checked against them (Mods_Signature, state.c): recorded with a data mod, a code mod and a
     look-only mod on, played by a viewer who has all three off, it plays frame for frame, which is only so if
     the replay's mods and options are what the state was made with (a look-only mod is set as recorded here,
-    not left the viewer's). The code mod reads its file when the state is loaded: that is the replay's own, under
+    not left the viewer's). The code mod reads its file as the game starts, its name colors being on: that is the replay's own, under
     replays/.playing/mod-data, and the viewer's is as it was. A viewer who lacks the look-only mod cannot load
     the state: the replay stops with a notice that names the mod."""
     file = work / "mods-state.yfmreplay"
     user = work / "mods-state-user"
     (user / "decks").mkdir(parents=True)
     install(user, fixtures, "example-cards", "audio-replace")
-    on = {"mod.example-cards": 1, "mod.audio-replace": 1, "mod.yamyi-mods": 1, "mod.yamyi-mods.drop_rows": 7}
+    on = {"mod.example-cards": 1, "mod.audio-replace": 1, "mod.yamyi-mods": 1, "mod.yamyi-mods.drop_rows": 7,
+          "mod.yamyi-mods.rarity_name_colors": 1}
     game = yfm_control.Game(EXE, out=work / "mods-state", env={"MEMORIES_USER_DIR": str(user), "SDL_AUDIODRIVER": "dummy",
                                                              "MEMORIES_INPUT": "700:0008,706:0000,800:4000,806:0000"},
                             settings={**SHIPPED_OFF, **on})
@@ -1830,15 +1831,16 @@ def mod_data_over_the_cap(work: Path) -> None:
     print("player_replay_test: a folder over the caps is marked big, not copied, and the play says so")
 
 
-def mod_data_stays_the_replays_after_a_stop(work: Path, file: Path) -> None:
+def mod_data_stays_the_replays_after_a_stop(work: Path) -> None:
     """A play that stops with the game going on (the control channel's `load`, a host action) keeps the replay's mod-data
-    redirect. The play is stopped at frame 360, long before the mod reads its ini (the first card name is at frame 4105), so
+    redirect. The play is stopped at frame 360, and the mod has not read its ini by then (its name colors are off), so
     what matters is what the mod does when it reads afterwards: its ini (the replay's, which the test takes away) is looked
     for under replays/.playing, its default file is written there, and the viewer's own mod-data/ (none at all here, so that a
-    default file written into it would show) is never touched. The read is forced with the Library, which draws every name it shows."""
+    default file written into it would show) is never touched. The read is forced with the Library, whose table of drops needs it."""
     viewer = work / "data-stop-viewer"
     viewer.mkdir(parents=True, exist_ok=True)
     red = tiers_ini("red")
+    file = record_from_boot_item(work, "data-stop-file", {**SHIPPED_OFF, "mod.yamyi-mods": 1}, prepare=lambda user: write_ini(user, red))
     game = yfm_control.Game(EXE, out=work / "data-stop", settings={**SHIPPED_OFF, "mod.yamyi-mods": 0},
                             env={"MEMORIES_PLAY": str(file), "MEMORIES_USER_DIR": str(viewer), "SDL_AUDIODRIVER": "dummy"})
     log_path = work / "data-stop" / "game.log"
@@ -2452,12 +2454,12 @@ def main() -> int:
         mods_from_a_state(work, fixtures)
         a_play_that_stops_keeps_the_replays_mods(work, modded)
         a_file_from_before_the_mod_lines_plays(work, modded)
-        data_file = mod_data_is_in_the_replay(work)
+        mod_data_is_in_the_replay(work)
         a_scripts_data_is_in_the_replay(work)
         a_scripts_work_is_in_step(work)
         mod_data_the_mod_keeps_out(work, fixtures)
         mod_data_over_the_cap(work)
-        mod_data_stays_the_replays_after_a_stop(work, data_file)
+        mod_data_stays_the_replays_after_a_stop(work)
         mod_data_from_here(work)
         mod_data_hostile_ini(work)
         a_refusal_while_recording_from_boot(work)

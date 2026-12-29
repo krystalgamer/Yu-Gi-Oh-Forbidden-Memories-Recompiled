@@ -1112,14 +1112,17 @@ static int yfm_work(lua_State *L)
     return 1;
 }
 
-/* yfm.menu_open(): the menu or window of the port's that is up, a word, or false. */
+/* yfm.menu_open(): the menu or window of the port's that is up, a word, or false; and whether it is more than the bar with none
+ * of its menus down. */
 static int yfm_menu_open(lua_State *L)
 {
     const MemoriesLuaHost *host = host_of(L);
-    const char *word = host->menu_open ? host->menu_open(host->context) : NULL;
+    int down = 0;
+    const char *word = host->menu_open ? host->menu_open(host->context, &down) : NULL;
     if (word) lua_pushstring(L, word);
     else lua_pushboolean(L, 0);
-    return 1;
+    lua_pushboolean(L, word && down);
+    return 2;
 }
 
 /* yfm.hud.hide(...): the parts of the port's HUD that are not shown from now on; none shows them all. */

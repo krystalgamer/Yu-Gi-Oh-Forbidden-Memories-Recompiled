@@ -92,11 +92,11 @@ typedef struct MemoriesLuaHost {
     void (*wheel_take)(void *context, int on);
     void (*typing)(void *context, int on);
     int (*key)(void *context);
-    /* Pad buttons kept from the game; which menu of the port's is up, NULL for none, and the height of its bar on
-     * the overlay's canvas; the parts of its HUD not shown
+    /* Pad buttons kept from the game; which menu of the port's is up, NULL for none, with `down` 0 for the menu bar alone, and
+     * the height of its bar on the overlay's canvas; the parts of its HUD not shown
      * (MEMORIES_HUD_*, modapi.h). */
     void (*pad_take)(void *context, int port, unsigned buttons);
-    const char *(*menu_open)(void *context);
+    const char *(*menu_open)(void *context, int *down);
     int (*menu_height)(void *context);
     void (*hide_hud)(void *context, unsigned mask);
     /* As host->card_notes, card_tag and limit, which is -2 before there are any. */

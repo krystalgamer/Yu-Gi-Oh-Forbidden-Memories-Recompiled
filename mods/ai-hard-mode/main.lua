@@ -1,5 +1,9 @@
--- The AI Hard Mode mod's planner (mods/ai-hard-mode/planner.c) in Lua, function by function. As in the C, arrays are 0-based,
--- flags are bits, and a function used as a condition gives 0 or 1.
+-- The AI Hard Mode mod (README.md beside this file): the planner first, which knows nothing of the game but the board, the options
+-- and the rules it is given; then what reads the game and writes the decision there. No opponent's table, script or card in play is
+-- changed: the plan is the game's own pending selection, and the game carries it out.
+--
+-- It was C up to version 1.0 and keeps its ways: arrays are 0-based, flags are bits, and a function used as a condition gives 0 or
+-- 1. tests/pc/ai_hard_mode_test.c says what the planner is to decide, tests/pc/ai_hard_decisions.txt what it did for 250 boards.
 local P = {}
 local WIN, UNSEEN, HAND = 1000000, 1800, 20
 local USED, DOWN, DEFENSE, IMMUNE, PIERCE, DOOM, DOOM_SPARE = 0x4000, 0x1000, 0x0800, 0x0010, 0x0020, 0x0040, 0x0080
@@ -43,13 +47,6 @@ local function copy_board(b)
     c.own = {[0] = copy_card(own[0]), copy_card(own[1]), copy_card(own[2]), copy_card(own[3]), copy_card(own[4])}
     c.enemy = {[0] = copy_card(enemy[0]), copy_card(enemy[1]), copy_card(enemy[2]), copy_card(enemy[3]), copy_card(enemy[4])}
     return c
-end
--- One step of thought: past this frame's share of instructions the plan waits for the next (run(), below). The share is small
--- so that a phone keeps its frames; what is left is far more than the largest step takes.
-local SHARE = 25000
-local thinking -- what yfm.left() was as this frame's thought began, nil outside one
-local function step()
-    if thinking and yfm.left() < thinking - SHARE then coroutine.yield() end
 end
 local function new_decision()
     local s = {}
@@ -448,7 +445,6 @@ function P.attack_options(s, used, dead, hits)
     for i = 0, 4 do
         local a = s.b.own[i]
         local walled
-        step()
         if monster(a) == 0 or (a.flags & USED) ~= 0 or (used & (1 << i)) ~= 0 then goto continue end
         walled = P.wall_held(s.b, s.o, a)
         if targets == 0 then
@@ -599,7 +595,6 @@ function P.attack_search(s, used, dead, hits, damage, score, depth, first, walle
     local n, i
     if s.nodes >= s.o.budget then return end
     s.nodes = s.nodes + 1
-    step()
     local moves = {}
     n, moves = P.attack_options(s, used, dead, hits)
     -- All root alternatives, up to three promising continuations per node.
@@ -921,7 +916,6 @@ function P.destination(b)
 end
 
 function P.consider_monster(s, card, count, field)
-    step()
     card = copy_card(card)
     local dest = field >= 0 and field or P.destination(s.b)
     local identity = s.r.card(card.id)
@@ -1003,7 +997,6 @@ function P.fusion_search(s, card, used, count, field)
         if s.nodes < s.o.budget and (used & (1 << i)) == 0 then
             local next
             s.nodes = s.nodes + 1
-            step()
             next = P.combine(s, card, s.b.hand[i])
             if monster(next) == 0 then goto continue end
             s.path[count] = i
@@ -1110,8 +1103,8 @@ function P.PlanHand(b, o, r)
     return s.best
 end
 
--- Lua 5.4 adapter for ai_hard_mode.c: the same behaviour, function by function.
--- Helpers and P are in scope from 0.lua; the planner is untouched.
+-- ---- The game ---------------------------------------------------------------------------------------------------------------------
+-- tests/pc/ai_hard_mode_adapter_test.c holds the places in the game's structures below to its headers.
 local game = yfm.game
 local host_log, host_setting = yfm.log, yfm.setting
 
@@ -1123,7 +1116,7 @@ local effects_out = game.buffer(8) -- Cards_MonsterEffects out (pointer)
 local fx_ex_out = game.buffer(8)     -- Cards_MonsterEffectsEx out (pointer)
 local operand_buf = game.buffer(5)   -- 5-byte operand stream for search()
 
--- Constants from the headers (values as in ai_hard_mode.c / offsets.txt).
+-- Constants from the headers (src/pc/cards/monster_effects.h and tables.h, src/game/ai.h and duel_card_stat_rules.h).
 local AI_SCRIPT_MEMORY_COUNT = 20
 local AI_OPPONENT_COUNT = 40
 local MONSTER_WHEN_FACE_UP = 6
@@ -1319,7 +1312,7 @@ local function effects_of(id, out)
         h.attack = game.read(effects, "s16", base + 8)
         h.defense = game.read(effects, "s16", base + 10)
         local amount = game.read(effects, "s32", base + 12)
-        local card = game.read(effects, "s16", base + 6)
+        local card = game.read(effects, "u16", base + 6)
         -- A for_each amount depends on a count the board only partly has;
         -- an amount past a short is kept at its ends, never wrapped.
         if amount > 0x7fff then amount = 0x7fff
@@ -1608,10 +1601,14 @@ end
 
 -- ---- initialise / retail_star ---------------------------------------------
 local run_original
-local plan -- the thought under way: a coroutine, its board's phase and what the retail script chose
+local plan -- the thought under way: whose phase it is, `stop` to end it, and its decision once there is one
+local function forget_plan()
+    if plan then plan.stop() end
+    plan = nil
+end
 local init_original
 local function initialize(script)
-    plan, P.s_fx_depth = nil, 0 -- a thought cut short leaves nothing
+    forget_plan() -- a thought cut short leaves nothing
     init_original(script)
     if active() then clear_tails() end
 end
@@ -1642,10 +1639,17 @@ local function retail_star(b, o)
 end
 
 -- ---- run(): plan the pending selection ------------------------------------
+-- A thought is a work (yfm.work): a part of it each frame, so that a phone keeps its frames, and the same frames in every run. The
+-- game asks again the next frame for as long as the answer is 0. One lost to a loaded state begins again.
 function reset() plan = nil end
 local function run()
     if not active() then return run_original() end
-    if plan then return P.think() end
+    if plan then
+        if not plan.decision then return 0 end
+        local done = plan
+        plan = nil
+        return P.decide(done.decision, done.hand)
+    end
     local o = options()
     local hand = game.read("gAiScript_State", "pointer", 4) == game.address("gFile_StagingBuffer")
     local retail = new_decision()
@@ -1655,6 +1659,9 @@ local function run()
         if not retail.result or retail.result == 0 then return 0 end
         for i = 0, 11 do retail.selection[i] = game.read("gAi_Selection", "u8", i) end
         fallback = true
+        -- The script stands past the command that answered. The thought below takes frames, and one cut short (a state loaded, the
+        -- mod turned off) has it asked again: back at that command, it gives the same answer.
+        game.write("gAiScript_State", "pointer", 8, game.read("gAiScript_State", "pointer", 12))
         -- Discard temporary target marks left by the retail interpreter.
         game.call("Ai_RefreshBoardSnapshot")
         clear_tails()
@@ -1666,23 +1673,13 @@ local function run()
         for i = 0, 11 do retail.selection[i] = game.read("gAi_Selection", "u8", i) end
         return P.decide(retail, hand)
     end
-    plan = {hand = hand, thought = coroutine.create(function()
+    local this = {hand = hand}
+    plan, P.s_fx_depth = this, 0
+    this.stop = yfm.work(function()
         if hand then return P.PlanHand(b, o, rules) end
         return P.PlanField(b, o, rules, fallback and retail or nil)
-    end)}
-    return P.think()
-end
-
--- The game asks again the next frame for as long as the answer is 0.
-function P.think()
-    thinking = math.max(yfm.left(), SHARE + 60000)
-    local fine, d = coroutine.resume(plan.thought)
-    thinking = nil
-    if not fine then error(d, 0) end
-    if coroutine.status(plan.thought) ~= "dead" then return 0 end
-    local hand = plan.hand
-    plan = nil
-    return P.decide(d, hand)
+    end, function(decision) this.decision = decision end)
+    return 0
 end
 
 function P.decide(d, hand)
@@ -1809,4 +1806,6 @@ end
 
 P.Init()
 
-return P -- for tests/pc/ai_hard_lua_test.c, which holds it to the C
+-- For the tests (tests/pc/ai_hard_script.h).
+P.options, P.board, P.card_info, P.snapshot, P.rules, P.forget = options, board, card_info, snapshot, rules, forget
+return P

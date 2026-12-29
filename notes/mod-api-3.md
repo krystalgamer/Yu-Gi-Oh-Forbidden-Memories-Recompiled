@@ -8,7 +8,8 @@ Both supported game builds consume the same object. Direct game-symbol access
 remains available for advanced changes; it is coupled to the game build's
 headers and implementation, unlike the managed event interface.
 
-Worked examples are in `examples/mods/gameplay-rules` and
+Worked examples are in `examples/mods/gameplay-rules`,
+`examples/mods/quiet-sounds` (API 4: a function of the game's replaced) and
 `examples/mods/card-pack`. They are not enabled or bundled automatically.
 
 ## Manifest and compatibility

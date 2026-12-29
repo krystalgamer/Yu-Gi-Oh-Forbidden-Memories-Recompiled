@@ -203,9 +203,10 @@ jobs:
           --exports-from tmp/sdk-exports/win64 --exports-from tmp/sdk-exports/linux64 $GUEST_IR_ARGS
       - name: Test archive structure
         run: python tools/pc/test_package.py --archives dist $([ "$GUEST_IR_ARGS" = --no-guest-ir ] && echo --no-guest-ir)
-      # What a modder does with the SDK alone: unpack it and build a bundled
-      # code mod for Android with its own llvm-mingw clang and guest pass (no
-      # NDK, no checkout's pass). The IR from clang (*.raw.ll) and from the
+      # What a modder does with the SDK alone: unpack it and build an example
+      # code mod (examples/mods/quiet-sounds: it replaces a function of the
+      # game's and reads a variable) for Android with its own llvm-mingw clang
+      # and guest pass (no NDK, no checkout's pass). The IR from clang (*.raw.ll) and from the
       # pass (*.ll) is kept: diff it against sdk-mod-ir-llvm21 (the same mod
       # through the game's own LLVM 21 pass, the android job).
       - name: Android code mod from the packed SDK
@@ -363,7 +364,8 @@ jobs:
   # The SDK's one-click mod build on a machine with nothing (notes/modding.md,
   # "One click"): the SDK the package job packed, unpacked on a fresh runner, and
   # its launcher run with PATH cut to the operating system, on the SDK's own
-  # example code mod. Windows: no Python and no clang on PATH at all. Linux: the
+  # example code mod that reaches into the game (its names are checked against
+  # each target's export list). Windows: no Python and no clang on PATH at all. Linux: the
   # system python3, which the launcher requires (it downloads only llvm-mingw),
   # and the runner's own distribution clang, which cannot make the Android
   # object, so that object coming out is the proof that the compiler the
@@ -401,9 +403,9 @@ jobs:
         id: scope
         run: |
           touched=true
-          if [ "$GITHUB_EVENT_NAME" = pull_request ] && ! git diff --name-only HEAD^1 HEAD | grep -Eq '^(tools/pc/sdk/|tools/pc/package\.py$|tools/pc/build_mod\.py$|tools/pc/check_one_click\.py$|tools/pc/model_[a-z_]+\.py$|tools/pc/yfm_control\.py$|src/(native_overlays|game|psyq)/|src/(types|port_ptr)\.h$|src/pc/(overlays/model_stale_locals|compat/pgxp_game)\.h$|config/pc/(model_|host_symbol_renames)|\.github/workflows/pc-release\.yml$)'; then
+          if [ "$GITHUB_EVENT_NAME" = pull_request ] && ! git diff --name-only HEAD^1 HEAD | grep -Eq '^(tools/pc/sdk/|tools/pc/package\.py$|tools/pc/build_mod\.py$|tools/pc/check_one_click\.py$|examples/mods/quiet-sounds/|tools/pc/model_[a-z_]+\.py$|tools/pc/yfm_control\.py$|src/(native_overlays|game|psyq)/|src/(types|port_ptr)\.h$|src/pc/(overlays/model_stale_locals|compat/pgxp_game)\.h$|config/pc/(model_|host_symbol_renames)|\.github/workflows/pc-release\.yml$)'; then
             touched=false
-            echo "::notice title=SDK one-click build::not run: this pull request touches none of tools/pc/sdk/, package.py, build_mod.py, check_one_click.py, the model tool (tools/pc/model_*.py, yfm_control.py, its tables and C) or the workflow"
+            echo "::notice title=SDK one-click build::not run: this pull request touches none of tools/pc/sdk/, package.py, build_mod.py, check_one_click.py, examples/mods/quiet-sounds, the model tool (tools/pc/model_*.py, yfm_control.py, its tables and C) or the workflow"
           fi
           echo "touched=$touched" >> "$GITHUB_OUTPUT"
       - uses: actions/setup-python@v5
@@ -430,7 +432,7 @@ jobs:
             tar -xzf tmp/archives/yfm-redecomp-*-linux.tar.gz -C tmp/clean
           fi
           mv tmp/clean/yfm-redecomp-* tmp/clean/game
-          cp -r tmp/clean/game/sdk/examples/mods/gameplay-rules tmp/clean/mod
+          cp -r tmp/clean/game/sdk/examples/mods/quiet-sounds tmp/clean/mod
           ls tmp/clean/game/sdk
       - name: Build the mod on a bare PATH (Windows)
         if: steps.scope.outputs.touched == 'true' && runner.os == 'Windows'
@@ -553,7 +555,7 @@ jobs:
         id: scope
         run: |
           touched=true
-          if [ "$GITHUB_EVENT_NAME" = pull_request ] && ! git diff --name-only HEAD^1 HEAD | grep -Eq '^(tools/pc/llvm/|tools/pc/build_sdk_guest_ir\.py$|tools/pc/sdk_llvm\.json$|tools/pc/fetch_tools\.py$|src/pc/memory_map\.h$|tools/pc/sdk/|tools/pc/package\.py$|tools/pc/build_mod\.py$|tools/pc/check_one_click\.py$|tools/pc/model_[a-z_]+\.py$|tools/pc/yfm_control\.py$|src/(native_overlays|game|psyq)/|src/(types|port_ptr)\.h$|src/pc/(overlays/model_stale_locals|compat/pgxp_game)\.h$|config/pc/(model_|host_symbol_renames)|\.github/workflows/pc-release\.yml$)'; then
+          if [ "$GITHUB_EVENT_NAME" = pull_request ] && ! git diff --name-only HEAD^1 HEAD | grep -Eq '^(tools/pc/llvm/|tools/pc/build_sdk_guest_ir\.py$|tools/pc/sdk_llvm\.json$|tools/pc/fetch_tools\.py$|src/pc/memory_map\.h$|tools/pc/sdk/|tools/pc/package\.py$|tools/pc/build_mod\.py$|tools/pc/check_one_click\.py$|examples/mods/quiet-sounds/|tools/pc/model_[a-z_]+\.py$|tools/pc/yfm_control\.py$|src/(native_overlays|game|psyq)/|src/(types|port_ptr)\.h$|src/pc/(overlays/model_stale_locals|compat/pgxp_game)\.h$|config/pc/(model_|host_symbol_renames)|\.github/workflows/pc-release\.yml$)'; then
             touched=false
           fi
           echo "touched=$touched" >> "$GITHUB_OUTPUT"
@@ -799,7 +801,11 @@ jobs:
           fi
       - name: Build the complete macOS ARM64 game without a disc
         run: MEMORIES_VERSION="$PACKAGE_VERSION" python tools/pc/build.py --target macos
-      - name: Build bundled ARM64 mods, package and verify the macOS app
+      # The mods that ship are scripts. A modder's C is built for this game, against
+      # its list of names and signatures, here only.
+      - name: Build an example code mod for the ARM64 game
+        run: python3 tools/pc/build_mod.py examples/mods/quiet-sounds --target macos --out tmp/mod-macos
+      - name: Package and verify the macOS app
         run: |
           python3 tools/pc/package_macos.py --binary tmp/pc/macos/memories-arm64 --out tmp/pc-release/macos-arm64 --version "$PACKAGE_VERSION"
           python3 tools/pc/test_package_macos.py --archive "tmp/pc-release/macos-arm64/yfm-redecomp-$PACKAGE_VERSION-macos-arm64.zip"
@@ -944,18 +950,17 @@ jobs:
             tmp/pc/android-arm64-v8a/source
           if-no-files-found: error
           retention-days: 14
-      # A bundled code mod through the game's own guest pass (the NDK's clang
+      # An example code mod through the game's own guest pass (the NDK's clang
       # 21, LLVM 21), for diffing against the same mod through the SDK's pass
       # (sdk-mod-ir-*, the package job): *.raw.ll from clang, *.ll from the
-      # pass. A check only: it does not stop the release. The APK build just
-      # built this mod with the same inputs, so its object is in the cache and
-      # a build would write no IR: the cache goes first.
+      # pass. A check only: it does not stop the release. A build whose object
+      # is in the cache writes no IR: the cache goes first.
       - name: Android code mod through the game's guest pass
         continue-on-error: true
         run: |
           rm -rf tmp/pc/mod-build
           MEMORIES_MOD_CC="$ANDROID_NDK_ROOT/toolchains/llvm/prebuilt/linux-x86_64/bin/clang" \
-            python tools/pc/build_mod.py mods/hand-camera --target aarch64-translated \
+            python tools/pc/build_mod.py examples/mods/quiet-sounds --target aarch64-translated \
             --game tmp/pc/android-arm64-v8a --out tmp/mod-ir21/out --ir-out tmp/mod-ir21/ir
       - name: Upload the game pass's IR
         if: always()
