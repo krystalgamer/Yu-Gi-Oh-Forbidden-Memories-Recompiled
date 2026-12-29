@@ -5,8 +5,8 @@
 #define WINDOW_US 2000000
 #define FRAME_MOST 500000   /* a longer one is a stall, and no more than this of it is time */
 #define BEHIND 20           /* a window is behind by a 20th of its time, 5 %: 17.5 ms for a frame of 16.7 */
-#define WAITS 4000          /* us a late frame waited for the GPU, on average, that blame it: a Galaxy A22 waits 2.0 to 2.8 ms
-                             * when it is in time or its CPU is late, 5.5 to 25 when its GPU is. Of the late ones alone: a
+#define WAITS 4000          /* us a late frame waited for the GPU, on average, that blame it: a Galaxy A22 waits 0.2 to 2.2 ms
+                             * when it is in time or its CPU is late, and swaps for 5.5 to 25 when its GPU is. Of the late ones alone: a
                              * driver may let ten frames pass and then wait for them all */
 #define SLOW_WINDOWS 10     /* of one mode, 20 seconds */
 #define SLOW_COSTS 30       /* good windows a slow one takes back */

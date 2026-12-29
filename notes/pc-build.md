@@ -3271,9 +3271,10 @@ once (nothing turns it on again but the player), when:
 - **The phone does not keep its pace**, below: Off, saved, and one notice, in English, French, German, Italian or Spanish by
   Game > Language, that says where to turn it on again.
 
-The mark goes when the player picks anything under Video > Anti-aliasing or Resolution (what is picked stays, also the same value), when
-the file has another `msaa` than 4, or once it has proved itself. Under Original console look nothing is drawn with it and nothing is
-watched; without it all goes on.
+The mark goes when the player picks anything under Video > Anti-aliasing (what is picked stays, also the same value), when
+the file has another `msaa` than 4, or once it has proved itself. A Resolution picked is another load, not a choice of the samples:
+the watch goes on, its proof counted anew. At Internal 1x and under Original console look nothing is drawn with them and nothing is
+watched; back from there all goes on.
 
 **The watch** (`picture_guard.c`, decisions alone; `menu.c` has the marks, `sdl.c` and `libetc.c` the times). What it looks at, and why:
 
@@ -3297,9 +3298,18 @@ watched; without it all goes on.
 - It is proved by 900 good windows, half an hour, in duels, battles and on the map, the last minute of them in 3D battles, the heaviest: a player who
   sees none is watched on. A slow window takes 30 back. `new_install_msaa_good` keeps the count between runs, as of the last time the run was left.
 
-In doubt it goes Off: when CPU and GPU are both late, or when a phone's GPU is too slow for 2x alone. With VSync on a late frame's swap waits
-for the display as well, so there a slow CPU is blamed too. The resolution is left alone: at 1x the CPU draws, and the A22 is slower
-for it. The watch is four reads of the clocks a frame, and none once the mark is gone.
+What it misses: the wait is what the GPU takes beyond the CPU, so a GPU less than 4 ms behind a CPU that is late itself is not blamed (a CPU
+of 16 ms a frame and a GPU of 19, 53 frames a second, or 20 and 23, 43). Off could win back no more than those 4 ms there, and a lower line
+would come near the waits a swap has of its own. A mode slow for less than half of its time is left as well, and a driver that spins instead
+of sleeping while it waits reads as the CPU. What it blames wrongly, for a harmless Off: a phone's GPU too slow for 2x alone, a system that holds the game to 30, and with VSync on a
+CPU, since a late frame's swap waits for the display as well.
+On the A22 (December 2026) late frames waited 0.2 to 2.2 ms in a duel with ten monsters, on the map, also when hot and 8 % behind, and with 14 ms more
+of computing a picture; 16 ms with 14 ms more of waiting, which turned it off after ten windows. The resolution is left alone: at 1x the CPU draws, and the A22 is slower
+for it. The watch reads a clock twelve times a frame (two of them, before and after the replay, the copy and the swap; eight on a desktop), and
+none once the mark is gone.
+
+From Android 7 on SDL tells of the background when the activity stops, not when it pauses. On the A22 the list of recent apps does that: the file had the mark
+back at 1 within 0.6 s of its key, before anything in it can be swiped away.
 
 `MEMORIES_TRACE=frames` has a line for each window ("anti-aliasing's watch: mode 5, 120 frames, 2 late, 0.1% behind, a late one
 waited 900 us: in time; slow windows 0, good ones 12"). For tests, `MEMORIES_TEST_PHONE=1` has a desktop build start as Android's, and

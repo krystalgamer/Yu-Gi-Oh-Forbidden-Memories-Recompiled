@@ -1302,6 +1302,16 @@ static void smooth_off(const char *why)
     Settings_StartAt(SET_MSAA, 0);
 }
 
+/* The player picked a resolution: the anti-aliasing is as much the game's choice as before, under another load. */
+static void smooth_afresh(void)
+{
+    if (!smooth_mark) return;
+    PictureGuard_Begin(&smooth_guard, 0);
+    smooth_mark = 1; /* until a picture is drawn with it again: at 1x none is */
+    Settings_SetStoredNamed(SETTINGS_MSAA_MARK, smooth_mark);
+    Settings_RemoveStoredNamed(SETTINGS_MSAA_GOOD);
+}
+
 static void start_at_console(const char *why)
 {
     if (smooth_mark) smooth_off(why); /* nobody saw how it is drawn here, should 2x be picked later */
@@ -1467,7 +1477,8 @@ void Menu_FirstPicture(int software, int way)
     smooth_mark = Settings_GetStoredNamed(SETTINGS_MSAA_MARK, 0);
     if (smooth_mark && Settings_Stored(SET_MSAA) != SETTINGS_MSAA_NEW_INSTALL) smooth_forget(); /* changed in the file */
     if (smooth_mark) {
-        PictureGuard_Begin(&smooth_guard, (unsigned)Settings_GetStoredNamed(SETTINGS_MSAA_GOOD, 0));
+        const int good = Settings_GetStoredNamed(SETTINGS_MSAA_GOOD, 0);
+        PictureGuard_Begin(&smooth_guard, good > 0 ? (unsigned)good : 0);
         why = PictureGuard_Refuses(smooth_mark, mark && mark != INSTALL_NEW, hd_picture, way);
         if (why) {
             smooth_off(why);
@@ -3104,7 +3115,8 @@ static void activate(const Item *item, int *quit)
             starting = 0;
             Settings_SetNewInstall(0);
         }
-        if (item->setting == SET_INTERNAL_SCALE || item->setting == SET_MSAA) smooth_forget();
+        if (item->setting == SET_INTERNAL_SCALE) smooth_afresh();
+        if (item->setting == SET_MSAA) smooth_forget(); /* the player's from here on, also when it is the same */
         if (item->setting >= 0 && item->kind == ITEM_CHECK) {
             Settings_Set(item->setting, !Settings_GetPending(item->setting));
         } else if (item->setting >= 0 && item->kind == ITEM_RADIO) {

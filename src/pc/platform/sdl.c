@@ -4426,6 +4426,7 @@ int Platform_PadConnected(int port) { return port == 0 || Gamepad_Connected(port
  * touch controls. "300:shot" saves the composed window (menu included)
  * like Shift+F12.
  * "300:text:abc" types that text, for a field.
+ * "300:away" and "400:back": the app in the background and in front again, as a phone's.
  * "500:rel:40:-5" moves the mouse by 40,-5 over the middle of the picture,
  * as a mod that steers with it sees motion (mod API 23), and "mdown",
  * "mup" (":left", ":right", ":middle") hold and let go of a button. */
@@ -4540,6 +4541,9 @@ static void run_event_script(unsigned frame)
             event.button.windowID = SDL_GetWindowID(window);
             SDL_PushEvent(&event);
             script = name + n;
+        } else if (strcmp(kind, "away") == 0 || strcmp(kind, "back") == 0) {
+            event.type = strcmp(kind, "away") == 0 ? SDL_EVENT_DID_ENTER_BACKGROUND : SDL_EVENT_DID_ENTER_FOREGROUND;
+            SDL_PushEvent(&event); /* app_event hears of it here */
         } else if (strcmp(kind, "text") == 0) { /* "text:abc", as typed: kept while SDL's queue points at it */
             static char typed[16][32];
             static unsigned next;

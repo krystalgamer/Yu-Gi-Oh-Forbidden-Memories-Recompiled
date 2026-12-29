@@ -221,8 +221,8 @@ void Menu_SetHdPicture(int on);
  * first and some two seconds of pictures the mark in the settings file says that 2x is being tried. Menu_PauseTrial
  * takes that back when the run ends or is left for a reason of its own (an exit, a restart, the app in the background).
  *
- * The 4x anti-aliasing a new install on Android has (SETTINGS_MSAA_MARK) is the game's own choice until the player picks a
- * resolution or anti-aliasing, or until it has proved itself, over as many runs as that takes. `way`, GlPicture_SamplesWay:
+ * The 4x anti-aliasing a new install on Android has (SETTINGS_MSAA_MARK) is the game's own choice until the player picks
+ * anti-aliasing, or until it has proved itself, over as many runs as that takes (a resolution picked begins that anew). `way`, GlPicture_SamplesWay:
  * where the samples are not in the GPU's tiles it goes Off, silently. So it does where a run ended while it drew with it, which
  * the mark says from the first picture to Menu_PauseTrial. And Menu_PictureFrame, after each frame's wait for its VBlank, with
  * the time from the last one's and how many VBlanks the game wanted it to take, has picture_guard.h watch the pace: Off, with a
