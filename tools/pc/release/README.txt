@@ -102,6 +102,11 @@ you install the Forbidden Memories HD texture pack, it starts enabled when
 the game finds it. Your saved choices take priority: a mod you turn off
 stays off on later launches and after updates.
 
+3D Monsters is a script since its version 2.0, with the same settings. A
+save state made with the older one turned on does not load; an in-game save
+does. A copy of the older one in your own "mods" folder is used in place of
+this one until you delete it.
+
 To change cards yourself, Game > Editor... makes a mod from inside the game:
 name it, change a card, then Play it.
 

@@ -78,8 +78,6 @@ def check_mod_retail_slots(compiler, flags):
         "gMain_apFrameServiceCallbacks": "game/main_services.h",
     }
     mods = {
-        "mods/3d-monsters/field_models.c": ("gGraphics_apOrderingTables", "gMain_apFrameServiceCallbacks"),
-        "mods/3d-monsters/field_art.c": ("gGraphics_apOrderingTables",),
         "mods/hand-camera/hand_camera.c": ("gMain_apFrameServiceCallbacks",),
         "mods/yamyi-mods/menu_back_confirm.c": ("gGraphics_apOrderingTables",),
     }

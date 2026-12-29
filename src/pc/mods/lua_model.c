@@ -569,13 +569,15 @@ static int model_shown(lua_State *L)
     return 2;
 }
 
-/* yfm.model.load(card, a "models" name or a file of the mod's[, "attack" or "defense"]): a model, or nil and why. */
+/* yfm.model.load(card, a "models" name or a file of the mod's[, star]): a model, or nil and why. The star is 1 or 2;
+ * "attack" and "defense" are 1 and 2, as the argument was first named. */
 static int model_load(lua_State *L)
 {
-    static const char *const stances[] = {"attack", "defense", NULL};
+    static const char *const first_names[] = {"attack", "defense", NULL};
     const MemoriesLuaModels *service = ready(L);
     const char *name = lua_type(L, 1) == LUA_TSTRING ? lua_tostring(L, 1) : NULL;
-    const int card = name ? 0 : whole_at(L, 1, "card", 1, 0x7FFFFFFF), stance = luaL_checkoption(L, 2, "attack", stances);
+    const int card = name ? 0 : whole_at(L, 1, "card", 1, 0x7FFFFFFF);
+    const int star = lua_type(L, 2) == LUA_TSTRING ? luaL_checkoption(L, 2, NULL, first_names) : optional_at(L, 2, "star", 1, 2, 1) - 1;
     Script *s = mine(L);
     Model *m = s->models;
     int model, handle, number;
@@ -597,7 +599,7 @@ static int model_load(lua_State *L)
     }
     inside++;
     m->from_mod = model >= service->of_mod(0);
-    if (!(handle = m->handle = service->load(s->owner, model, stance))) file_done(s, m), m->file[0] = '\0';
+    if (!(handle = m->handle = service->load(s->owner, model, star))) file_done(s, m), m->file[0] = '\0';
     leave_service();
     if (!handle)
         return refused(L, "the model could not be loaded: it cannot be read, or the mods have too many");

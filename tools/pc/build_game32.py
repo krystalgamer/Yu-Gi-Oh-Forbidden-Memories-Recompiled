@@ -871,6 +871,12 @@ def library(source_dir):
     return bool(manifest.get("library") or manifest.get("libraries"))
 
 
+def script(source_dir):
+    """The manifest's "script": the mod runs Lua, the same file on every target."""
+    with open(f"{source_dir}/mod.json", encoding="utf-8") as handle:
+        return bool(json.load(handle).get("script"))
+
+
 def build_mods(build, release=False, code=True, target="i386"):
     """Each directory under mods/ becomes a mod directory beside the game.
 
@@ -939,7 +945,11 @@ def build_mods(build, release=False, code=True, target="i386"):
     built = []
     for (name, source_dir, out_dir), obj in zip(mods, objects):
         if not obj:
-            built.append(f"{name} (data)")
+            # What it was compiled to when it still had C, in a build folder used since.
+            for stale in glob.glob(f"{glob.escape(out_dir)}/*.o") + glob.glob(f"{glob.escape(out_dir)}/*.dylib"):
+                if not os.path.exists(os.path.join(source_dir, os.path.basename(stale))):
+                    os.remove(stale)
+            built.append(f"{name} (data)" if not script(source_dir) else f"{name} (script)")
             continue
         for stale in glob.glob(f"{out_dir}/*.so") + glob.glob(f"{out_dir}/*.dll"):
             os.remove(stale)   # native libraries from before mods were objects
@@ -1021,6 +1031,9 @@ def write_sdk(build, target="i386"):
     # describe all of it.
     for name in ("extract_images.py", "upscale_pack.py"):
         copy_if_changed(f"tools/pc/{name}", f"{sdk}/tools/{name}")
+    for example in glob.glob(f"{glob.escape(sdk)}/examples/mods/*"):
+        if not os.path.exists(f"examples/mods/{os.path.basename(example)}"):
+            shutil.rmtree(example)   # one that is no example any more, in a build folder used since
     for path in glob.glob("examples/mods/**/*", recursive=True):
         if os.path.isfile(path):
             copy_if_changed(path, os.path.join(sdk, os.path.relpath(path)))
