@@ -179,7 +179,9 @@ static const char *model_vertex_source = MODEL_VERSION
     "    int n = divide(int(view.x), clamp(z, 0, 65535));\n"
     "    quotient = n;\n"
     "    ivec2 at = ivec2(scaled(n, clamp(x, -32768, 32767), int(view.y)), scaled(n, clamp(y, -32768, 32767), int(view.z)));\n"
-    "    depth = max(float(int(b.w)) + dot(vec3(r2), vec3(v.xyz)) / 4096.0, 1.0);\n"
+    /* As the CPU has it (Pgxp_Place), rounded the once: in whole numbers, which are under 2^28 for what is drawn. Floats lose
+     * bits of the products, and a floor's texel here and there is another. */
+    "    depth = max(float((int(b.w) << 12) + r2.x * v.x + r2.y * v.y + r2.z * v.z) / 4096.0, 1.0);\n"
     "    return clamp(at, -1024, 1023);\n"
     "}\n"
     /* NCCS; and with fog, NCDS: from there to the far colour, `fade` of 4096. */
