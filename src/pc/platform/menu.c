@@ -1525,7 +1525,7 @@ static void smooth_shown(unsigned waited_us, int way, int busy)
 /* The game runs as a player has it, with nothing over it. */
 static int smooth_plays(void)
 {
-    return !smooth.busy && open_menu < 0 && !notice.shown && Platform_PlainPace() && !Recorder_Recording() && !Recorder_PlayingReplay() &&
+    return !smooth.busy && open_menu < 0 && !notice.shown && Platform_PlainPace() && !Recorder_PadsInReplay() && !Recorder_PlayingReplay() &&
            !Recorder_SeekRunning();
 }
 

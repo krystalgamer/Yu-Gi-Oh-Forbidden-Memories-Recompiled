@@ -3293,7 +3293,7 @@ watched; without it all goes on.
   some seconds, or one bad scene, does not; a duel in time takes nothing from battles that are not.
 - Not looked at: the first 5 seconds of a run or after the app comes back, 2 after another mode, 1 after a menu, a notice, a panel. Nor what is not
   shown from the OpenGL picture with samples (the logos, the movie, the title), another speed than 100 % or frame rate than the display's,
-  a display under 59 Hz, a recording, a replay, a control client, `MEMORIES_MSAA` or `MEMORIES_INTERNAL_SCALE`.
+  a display under 59 Hz, a recording, a replay of any kind, a control client, `MEMORIES_MSAA` or `MEMORIES_INTERNAL_SCALE`.
 - It is proved by 900 good windows, half an hour, in duels, battles and on the map, the last minute of them in 3D battles, the heaviest: a player who
   sees none is watched on. A slow window takes 30 back. `new_install_msaa_good` keeps the count between runs, as of the last time the run was left.
 
