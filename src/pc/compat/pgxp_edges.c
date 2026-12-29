@@ -95,6 +95,17 @@ int Pgxp_EdgesBegin(void)
     return 1;
 }
 
+int Pgxp_EdgeBefore(uint32_t link) { return edge_heads[edge_head(link & 0xffffffu)].first >= 0; }
+
+void Pgxp_EdgesOnto(unsigned from, uint32_t link, uint32_t now)
+{
+    int i;
+    link &= 0xffffffu;
+    for (i = edge_heads[edge_head(link)].first; i >= 0; i = edge_next[i]) {
+        if ((unsigned)i >= from && edges[i].before == link) edges[i].before = now & 0xffffffu;
+    }
+}
+
 void Pgxp_EdgesNode(uint32_t link, size_t words)
 {
     int i;

@@ -461,6 +461,15 @@ static void import_until(unsigned long done)
         nap();
     }
 }
+/* What the window says once it says `want`: on a busy machine the job's thread is there some ticks before the text is. */
+static const char *said_until(const char *want)
+{
+    for (int i = 0; i < 5000 && !strstr(said_now(), want); i++) {
+        ModsWindow_Tick();
+        nap();
+    }
+    return said_now();
+}
 /* Import mod... on its thread: how far it is, Stop at every step, what a
  * failure says, and nothing left behind. */
 static void test_import_job(void)
@@ -488,7 +497,7 @@ static void test_import_job(void)
     copy_gate = 0;
     tap_widget(MODS_UI_FOLDER);
     import_until(500000000u);
-    said = said_now();
+    said = said_until("Copying the .zip: 50% of 1000 MB.");
     assert(strstr(said, "Copying the .zip: 50% of 1000 MB.") && strstr(said, "Stop") && !strstr(said, "Import mod..."));
     assert(ImportJob_State() == IMPORT_JOB_READING);
     tap_widget(MODS_UI_APPLY);
@@ -570,7 +579,7 @@ static void test_import_job(void)
     step_gate = 0;
     tap_widget(MODS_UI_FOLDER);
     import_until(30 + 4 * 65536);
-    said = said_now();
+    said = said_until("Unpacking the mod: 32% of 1 MB.");
     assert(strstr(said, "Unpacking the mod: 32% of 1 MB.") && strstr(said, "Stop"));
     assert(ImportJob_State() == IMPORT_JOB_UNPACKING && import_leftovers() == 1 && !folder_has("mods/jobbig"));
     assert(ModsWindow_Locate(MODS_UI_REMOVE, &x, &y));

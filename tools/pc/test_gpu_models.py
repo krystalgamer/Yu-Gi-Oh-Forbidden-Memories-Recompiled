@@ -20,8 +20,7 @@ Precise geometry attack 14 is not the same with the models off and on, whichever
 program draws it: the polygons' depths are guessed by value there. KNOWN is how
 much of it is let pass; more is an error.
 Last, 3D battles of the game's own, whose attacks and deaths subtract over most of
-the screen (BATTLES): the plain programs against the picture's own, no models of the
-GPU's. With --gles framebuffer fetch is tried by GL_EXT_shader_framebuffer_fetch
+the screen (BATTLES): the plain programs against the picture's own. With --gles framebuffer fetch is tried by GL_EXT_shader_framebuffer_fetch
 (MEMORIES_GL_FETCH=ext), which Mesa has; without it subtractive ones go in two passes.
 And a duel with HD text, by both again.
 
@@ -35,6 +34,10 @@ made there, has to leave SDL's renderer able to draw (with --gles they share a c
 Scene `library-states` saves a state in every one of STATES frames of each monster's view, and walks the lists of the frame
 being made in it, as the game would once it is loaded: every link leads to a packet, none is a marker, and the words are the
 polygons' that the setting off leaves. Every STATE_LOADS-th is loaded.
+
+Both monsters of a 3D battle are drawn by the GPU (scenes `monsters-` and the attacker's card, FIGHTERS): every picture off and
+on the same, with Precise geometry too, and a state saved every STATE_EVERY frames has the list that the drivers leave. 777 is
+Exodia's own scene, whose light takes its depths by their screen words (pgxp.h, Pgxp_Find). In `parted` runs the drivers take the monsters over whenever a list has more than three pieces.
 
 --sweep goes through every model of the disc, ten at a time, without a window's
 picture: the polygons of each against the game's own drivers', word for word.
@@ -72,6 +75,8 @@ ACTIVE = 0xE1F  # ModelSlot.is_active
 STATES, STATE_LOADS = 60, 10
 BOOT = 20  # the game draws its first primitive some frames later
 LIGHTS = 0xE11  # ModelSlot.draw_mode_request: 1 lights the model once and keeps that, as a battle does; 4 lights it always
+FIGHTERS = {37: 1, 272: 5, 0x309: 0x309}  # the attacker, which wins, and the other; MODEL_SPECIAL_BATTLE_ID, Exodia alone
+STATE_EVERY = 25
 BATTLES = (37, 272)  # the attackers: subtractive in two passes with fetch too, and in fetch's runs
 BATTLE_FRAMES = 500, 2900  # the summons, the attack and the loser's death
 BATTLE_PIXELS = 40  # of a million, for PIXELS: their effects lie over each other seven times and more, and each can round
@@ -170,8 +175,14 @@ def lists_of(state, tables):
                 return f"table {table}: a link to {at:#x}"
             if words and words[0] >> 16 == 0xD2:
                 return f"table {table}: a marker at {at:#x}"
-            if any(one >> 24 & 0xFC == 0x30 for one in words[:2]):  # the shadow's: the top byte of its later colours is no one's
+            if any(one >> 24 & 0xF4 == 0x30 for one in words[:2]):  # as the shadow's: nobody sets the top byte of the later colours
                 words = [one & 0xFFFFFF for one in words]
+            # Nor the halves beside a flat textured quad's third and fourth texels, an attack's from its stack: they differ from run
+            # to run in the 64-bit game. (gpu_model_test compares the monsters' own word for word.)
+            quad = next((i for i, one in enumerate(words[:2]) if one >> 24 & 0xFC == 0x2C), None)
+            if quad is not None and len(words) >= quad + 9:
+                words[quad + 6] &= 0xFFFF
+                words[quad + 8] &= 0xFFFF
             said = zlib.crc32(struct.pack(f"<{len(words)}I", *words), said)
             at = tag & 0xFFFFFF
     return said
@@ -223,7 +234,16 @@ def library(game, cards, kept, saved=None):
     (Path(game.out) / "cards.json").write_text(json.dumps(marks))
 
 
-def play(executable, out, scale, settings, env, first, frames, turns, every, looks, cards=0, kept=False, states=False):
+def start_battle(game, card, other):
+    game.goto("debug")
+    game.step(30)
+    first, second = OUTCOMES["attacker"]
+    game.poke("gMain_aAnimatedBattleModels", PROPERTIES.pack(card, first, 0, 0, 0) + PROPERTIES.pack(other, second, 0, 0, 0))
+    game.poke("gMain_bReturnMode", bytes([0]))
+    game.poke("gMain_bActiveModeState", bytes([1]))
+
+
+def play(executable, out, scale, settings, env, first, frames, turns, every, looks, cards=0, kept=False, states=False, fight=None):
     """The hashes of the frames looked at and the log; the pictures go to `out`."""
     seen, notes = [], []
     if looks:
@@ -240,6 +260,8 @@ def play(executable, out, scale, settings, env, first, frames, turns, every, loo
             game.poke("gLibrary_abCardChest", bytes([3] * 722))
             game.goto("library")
             game.step(60)
+        elif fight:
+            start_battle(game, *fight)
         else:
             game.goto("duel", opponent=1, deck=DECK)
             game.duel_ready()
@@ -260,7 +282,14 @@ def play(executable, out, scale, settings, env, first, frames, turns, every, loo
             return result
 
         game.step = step
-        step(frames)
+        if fight:
+            tables = game.locate("gGraphics_apOrderingTables")
+            for at in range(0, frames, STATE_EVERY):
+                step(STATE_EVERY)
+                if isinstance(tables, int) and states:
+                    notes.append(lists_of(game.save("each.state").read_bytes(), tables))
+        else:
+            step(frames)
         if cards:
             library(game, cards, kept, notes if states else None)
         for turn in range(turns):
@@ -282,7 +311,7 @@ def play(executable, out, scale, settings, env, first, frames, turns, every, loo
 
 
 def compare(arguments, settings, env, name, first, frames, turns, looks=False, parted=False, turned=False,
-            cards=0, kept=False, states=False):
+            cards=0, kept=False, states=False, fight=None):
     if arguments.only and name not in arguments.only:
         return True
     if turned:
@@ -290,6 +319,10 @@ def compare(arguments, settings, env, name, first, frames, turns, looks=False, p
         env = {**env, "MEMORIES_REPLAY_HOLD_AT": f"{TURNED}:pgxp=1"}
     ways = {"off": {"MEMORIES_GPU_MODELS": "0"}, "on": {"MEMORIES_GPU_MODELS": "1", "MEMORIES_GPU_MODELS_CHECK": "shader"},
             "full": {"MEMORIES_GPU_MODELS": "1", "MEMORIES_GL_PLAIN": "0"}}
+    if fight:
+        ways["on"]["MEMORIES_GPU_MODELS_CHECK"] = "depths" if int(settings.get("pgxp", 0)) else "shader"
+        ways["really"] = {"MEMORIES_GPU_MODELS": "1"}
+        ways["parted"] = {"MEMORIES_GPU_MODELS": "1", "MEMORIES_GPU_MODELS_CHECK": "parted"}
     if cards:
         ways["offfull"] = {"MEMORIES_GPU_MODELS": "0", "MEMORIES_GL_PLAIN": "0"}
     out = OUT / name
@@ -297,16 +330,29 @@ def compare(arguments, settings, env, name, first, frames, turns, looks=False, p
     try:
         with ThreadPoolExecutor(2) as pool:
             off, on, full, *polygons = pool.map(lambda way: play(arguments.executable, out / way, arguments.scale, settings, {**env, **ways[way]},
-                                                      first, frames, turns, arguments.every, looks, cards, kept, states), ways)
+                                                      first, frames, turns, arguments.every, looks, cards, kept, states, fight), ways)
     except TimeoutError as error:
         print(f"{name}: the game did not come where it was sent: {error}", flush=True)
         return False
     problems = []
+    if fight:
+        really, parted_too, polygons = *polygons, []
+        for way, one in (("really", really), ("parted", parted_too)):
+            unlike = [apart(out / "off" / f"{i:04d}.png", out / way / f"{i:04d}.png") for i in range(min(len(off[0]), len(one[0])))]
+            unlike = [apart_by for apart_by in unlike if apart_by[0]]
+            most = max((apart_by[0] * 1000000 / apart_by[2] for apart_by in unlike), default=0)
+            print(f"{name}: {way}: {len(unlike)} of {len(one[0])} pictures differ from off, by {most:.0f} pixels of a million at most", flush=True)
+            if one[0] != off[0] or one[1] != off[1] or unlike:
+                problems.append(f"{way}: it is not as with the setting off")
+        if not totals(parted_too[2], r"(\d+) lists too parted") or not totals(really[2], r"poses [^;]*?, (\d+) markers"):
+            problems.append("no list was parted, or no monster drawn by the GPU: not what was to be tried")
+        if any(totals(one[2], r"(\d+) entries lost") for one in (on, really, parted_too)):
+            problems.append("a monster's polygons had lost their place in the table")
     if states:
         broken = [one for one in on[1] if not isinstance(one, int)]
         unlike = sum(a != b for a, b in zip(off[1], on[1]))
         print(f"{name}: {len(on[1])} states saved, {len(broken)} with a broken list or a marker, {unlike} not as off", flush=True)
-        if broken or unlike or len(set(on[1])) < 10:
+        if broken or unlike or len(set(on[1])) < 10 or not on[1]:
             problems.append(f"states whose list is not the polygons': {len(broken)} broken, {unlike} not as off, {broken[:3]} first")
     elif off[1] != on[1]:
         problems.append(f"the two went apart: {off[1]} {on[1]}")
@@ -322,7 +368,8 @@ def compare(arguments, settings, env, name, first, frames, turns, looks=False, p
                   if (out / "full" / f"{i:04d}.png").read_bytes() != (out / "offfull" / f"{i:04d}.png").read_bytes()]
         if unlike or len(full[0]) != len(polygons[0][0]):
             problems.append(f"by the picture's own program the picture differs off and on in {len(unlike)} frames, {unlike[:5]} first")
-    if len(full[0]) != len(on[0]) or too_far(looked, 1000000 if polygons else PIXELS, arguments.offset):
+    most = 1000000 if polygons else BATTLE_PIXELS if fight else PIXELS
+    if len(full[0]) != len(on[0]) or too_far(looked, most, arguments.offset):
         problems.append(f"the plain programs' picture is not the picture's own program's: {several} pixels, by {far} levels at most, "
                         f"frames {[i for i, one in enumerate(looked) if one[0]][:5]} first")
     deep, smooth = int(settings.get("pgxp", 0)) > 0, int(settings.get("xbr", 0)) > 0
@@ -348,9 +395,9 @@ def compare(arguments, settings, env, name, first, frames, turns, looks=False, p
         print(f"{name}: known with depths: {len(pictures)} frames differ off and on, by {worst:.0f} pixels of a million at most", flush=True)
     elif len(pictures) > turned:  # the frame it is turned in: the polygons there were projected without depths
         problems.append(f"the picture differs in {len(pictures)} frames, {pictures[:5]} first")
-    if not drawn or not checked:
+    if not drawn or not (checked or ways["on"]["MEMORIES_GPU_MODELS_CHECK"] != "shader"):
         problems.append("the GPU drew no model: nothing was tried")
-    if (totals(on[2], r"(\d+) from VRAM") > 0) != (cards > 0):
+    if (totals(on[2], r"(\d+) from VRAM") > 0) != (cards > 0 or fight is not None):
         problems.append("the game's own monsters were not drawn by the GPU" if cards else "a mod's model was drawn from VRAM")
     if cards:
         log = (out / "on/game.log").read_bytes()
@@ -359,7 +406,7 @@ def compare(arguments, settings, env, name, first, frames, turns, looks=False, p
         if missing or len(marks) != cards + 1 or drawn < DRAWN * cards:
             problems.append(f"the monsters of cards {missing} were not drawn by the GPU, {drawn} models in all")
     more = totals(on[2], r"poses [^;]*?, (\d+) markers") - totals(on[2], r"(\d+) poses \(")
-    if (totals(on[2], r"(\d+) sets of kept lights") > 0) != kept:
+    if (totals(on[2], r"(\d+) sets of kept lights") > 0) != kept and not fight:
         problems.append("no light was kept: not what was to be tried" if kept else "lights were kept")
     if parted and more <= 0:
         problems.append("no model was parted by its effects: not what was to be tried")
@@ -392,12 +439,7 @@ def battle(arguments, settings, env, card):
             return seen, log
         with Game(arguments.executable, out=out / way, settings=settings, env=plain,
                   headless=False, timeout=300) as game:
-            game.goto("debug")
-            game.step(30)
-            first, second = OUTCOMES["attacker"]
-            game.poke("gMain_aAnimatedBattleModels", PROPERTIES.pack(card, first, 0, 0, 0) + PROPERTIES.pack(1, second, 0, 0, 0))
-            game.poke("gMain_bReturnMode", bytes([0]))
-            game.poke("gMain_bActiveModeState", bytes([1]))
+            start_battle(game, card, 1)
             game.step(BATTLE_FRAMES[0])
             for _ in range(BATTLE_FRAMES[0], BATTLE_FRAMES[1], arguments.every):
                 game.step(arguments.every)
@@ -522,6 +564,8 @@ def main():
     for first, many, frames in ((37, 1, 400), (14, 4, 1000)):
         attacks = {**settings, "mod.model-looks.attack": first, "mod.model-looks.attacks": many}
         ok = compare(arguments, attacks, env, f"attack-{first}", 0, frames, 0, looks=True, parted=True) and ok
+    for card, other in FIGHTERS.items():
+        ok = compare(arguments, settings, env, f"monsters-{card}", 0, BATTLE_FRAMES[1], 0, states=True, fight=(card, other)) and ok
     for card in BATTLES + ((0,) if arguments.turns else ()):
         ok = battle(arguments, settings, env, card) and ok
     return 0 if ok else 1

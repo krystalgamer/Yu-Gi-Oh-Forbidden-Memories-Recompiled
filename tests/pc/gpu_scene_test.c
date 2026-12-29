@@ -33,9 +33,11 @@ void Glb_Free(GlbScene *scene) { living -= scene != NULL, free(scene); }
 
 /* --- a frame's tables --- */
 #define LINK 0xffffffu
-static struct {
+/* All under one top byte, as the game's packets are: a link has only the 24 bits below it (linked). */
+static struct Tables {
     uint32_t field[64], scene[4096], face[64], packets[2048], game[64];
-} m;
+} rooms[2], *tables = rooms; /* the second where the first lies across a line of the top byte (main) */
+#define m (*tables)
 static uint32_t address(const void *at) { return (uint32_t)(uintptr_t)at; }
 static uint32_t *linked(uint32_t link) { return (uint32_t *)(uintptr_t)((address(&m) & ~LINK) | link); }
 
@@ -104,6 +106,7 @@ int main(void)
     ScenePose pose;
     const GpuScenePose *made;
     uint32_t data[2], bytes, all = (uint32_t)sizeof(m.packets);
+    if ((address(rooms) ^ (address(rooms + 1) - 1u)) & ~LINK) tables = rooms + 1;
     pose_of(&pose);
 
     /* Who has which. */

@@ -41,7 +41,7 @@
 enum { GPU_MODEL_AS_TAKEN, GPU_MODEL_WRITTEN, GPU_MODEL_WAS_WRITTEN };
 /* The game's own monster in its slot 0 or 1 (src/pc/cards/battle_models.c), as `model`: past the service's places. Its
  * `bank` is 0: its textures and palettes are VRAM's, nothing stamps its packets, and it is sorted into a table of the
- * game's own, OWN_TABLE entries (gpu_model.c), which others use too. */
+ * game's own, OWN_TABLE entries (gpu_model.c), which others use too; `own` below is its address. */
 #define GPU_MODEL_SLOT(slot) (0x1000 + (slot))
 int GpuModel_Begin(int model, int bank, int fade, int solid, int verify, uint32_t arena, uint32_t size);
 /* After them. The bytes its polygons would have taken from the address the packet
@@ -54,10 +54,15 @@ int GpuModel_Bound(int which);
  * leads to `end`, among what else is in it by now: that was sorted after the
  * polygons, so in an entry of both it comes first. */
 void GpuModel_Link(uint32_t tags, unsigned count, uint32_t end);
-/* The same for a table of the game's own at `tags`, when the list is about to be drawn: whatever else goes into the
- * table until then lies among the polygons as it would. Now: DrawOTag, another model, a state. */
-void GpuModel_LinkLater(uint32_t tags);
+/* A model of the game's own: after Begin said 2 or 1, the table that it goes into in the end. The drivers may be sorting into
+ * a longer copy of it (BattleModels_Deep); what is past its end goes in front of its last entry then. */
+void GpuModel_Table(uint32_t own);
+/* After End, and after that copy went back: the pose waits, with nothing of it in the table, until the list is about to be
+ * drawn (LinkNow, in DrawOTag). Each entry's polygons then go right before what headed the entry when they came, so whatever
+ * was sorted before and after lies where it would, other poses that wait too. */
+void GpuModel_LinkLater(void);
 void GpuModel_LinkNow(void);
+extern int GpuModel_Pieces; /* a list with more markers of them than this has the drivers take over for a while; a test sets it */
 /* The game begins another frame: the last one's list was drawn, or it never will be, and its tables and packets are
  * another's from here on. */
 void GpuModel_FrameOver(void);
@@ -178,6 +183,7 @@ typedef struct GpuModelStretch {
     int first, count;
     uint32_t at; /* its marker's address, and its first polygon's */
     int entry;   /* the table entry the marker is in */
+    int edge;    /* the first of the pose's edges that goes with it; the game's own only */
 } GpuModelStretch;
 typedef struct GpuModelPose {
     uint32_t number;     /* 0: an empty place */
@@ -192,7 +198,7 @@ typedef struct GpuModelPose {
     unsigned shift;
     int bank, fade, solid;
     uint32_t at;         /* the packet cursor's address before it */
-    uint32_t tags;       /* the table its markers are in */
+    int own;             /* a model of the game's own, sorted into the game's table */
     int bytes, bounds[5];
     int count;           /* its polygons in the order they are drawn: the polygon's */
     uint16_t *order;     /* number | 0x4000 its first triangle has pixels | 0x8000 its second */
@@ -204,6 +210,7 @@ typedef struct GpuModelPose {
         uint16_t polygon; /* as in `order` */
         int before;       /* drawn before that one of the order */
         int entry;
+        int alone;        /* it has a marker of its own (GpuModel_EdgesAlone), between other things */
     } *edges;            /* polygons the game leaves out that face us at their exact places (PgxpEdge), the picture's alone */
     int edge_count, edge_room;
     int kept;            /* mode 0: lit once, as the battle's monsters are when they are loaded */
@@ -217,7 +224,7 @@ typedef struct GpuModelPose {
 typedef struct GpuModelPoint {
     int16_t x, y;
     uint16_t z;
-    uint8_t error, error_last;
+    uint8_t error, error_last, entered; /* `entered`: what is looked up by its screen word may find it (pgxp.h) */
 } GpuModelPoint;
 
 /* Whether the picture can draw markers (gl_picture.c, at each replay). */
@@ -244,6 +251,9 @@ void GpuModel_Made(int room, const GpuModelPoint **points, const uint32_t **ligh
  * `first` of the order, or with a later one: those before it are farther than what
  * parts the two stretches. */
 int GpuModel_FirstEdge(const GpuModelPose *pose, uint32_t first);
+/* A marker of no polygons: the pose whose edges from number *from to *to - 1 lie there, with something else's polygons on both
+ * sides of them. NULL for any other. They are the picture's alone, and to GpuModel_Pose it is of nothing. */
+const GpuModelPose *GpuModel_EdgesAlone(const uint32_t data[GPU_MODEL_MARK_WORDS], int *from, int *to);
 /* Where a vertex of the pose exactly is, as its shader has it (Pgxp_Exactly). */
 void GpuModel_Exactly(const GpuModelPose *pose, int vertex, int32_t at[2]);
 /* Whether a texture pack's image lies on a texel that a pose with VRAM's textures reads: it is drawn as polygons, which
@@ -273,6 +283,7 @@ int GpuModel_Behind(void);
 /* For MEMORIES_TRACE=frames (libgpu.c), since the last call. */
 typedef struct GpuModelStats {
     unsigned poses, markers, taken, refused, expanded, undone;
+    unsigned parted, most, lost; /* lists whose own models lay in too many pieces; the most in one; entries that had lost their place */
     unsigned compared, wrong; /* MEMORIES_GPU_MODELS_CHECK=packets */
     unsigned us;              /* what the poses cost */
 } GpuModelStats;
