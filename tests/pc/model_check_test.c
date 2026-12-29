@@ -20,6 +20,7 @@ static unsigned put(unsigned at, unsigned count, const uint32_t *values)
 }
 #define PUT(at, ...) put(at, sizeof((uint32_t[]){__VA_ARGS__}) / 4, (uint32_t[]){__VA_ARGS__})
 #define TO(at) (0x80000000u | (at))
+#define RECORD_AND_MORE (0x100000u) /* the most model data there is */
 
 static void make(void)
 {
@@ -74,12 +75,44 @@ static void taken(const char *what)
     if (!check()) fprintf(stderr, "%s: refused: %s\n", what, why), failures++;
 }
 
+/* A bigger model of so many polygons, each with a record of its own: of `kind` (a type's low byte), `words` a record. */
+static int many(unsigned kind, unsigned words, unsigned count)
+{
+    const size_t size = RECORD_AND_MORE;
+    uint32_t *data = calloc(1, size);
+    unsigned at = 1024, i, k;
+    int ok;
+    make();
+    memcpy(data, w, sizeof(w));
+    data[plain + 1] = TO(at);
+    data[polygons_block + 2] = TOP | 1;
+    data[polygons_block + 3] = 0x00800000 | kind;
+    data[polygons_block + 4] = TOP | count << 16 | 2;
+    for (i = 0; i < count; i++)
+        for (k = 0; k < words; k++) data[at + i * words + k] = k == 1 ? 0x001A0000 : 0;
+    data[0] = (uint32_t)size;
+    ok = ModelCheck_Data((const unsigned char *)data, size, size + 0x40000, 0, why, sizeof(why));
+    free(data);
+    return ok;
+}
+
 int main(int argc, char **argv)
 {
     const int changed = argc > 1 ? atoi(argv[1]) : 60000;
     uint32_t seed = 1;
     make();
     taken("the model");
+    {
+        /* The one limit of a bigger model's polygons, to the polygon: shaded and flat triangles and quads. */
+        static const struct { unsigned kind, words, bytes; } kinds_of[] = {{0x0D, 6, 40}, {0x15, 7, 52}, {0x09, 5, 32}, {0x11, 6, 40}};
+        for (unsigned i = 0; i < 4; i++) {
+            const unsigned most = (MODEL_PACKETS_MOST - 52) / kinds_of[i].bytes; /* and a quad that shares its corners */
+            if (!many(kinds_of[i].kind, kinds_of[i].words, most))
+                fprintf(stderr, "%u polygons of kind %02X: refused: %s\n", most, kinds_of[i].kind, why), failures++;
+            if (many(kinds_of[i].kind, kinds_of[i].words, most + 1) || !strstr(why, "520000 bytes"))
+                fprintf(stderr, "%u polygons of kind %02X: \"%s\", not the limit\n", most + 1, kinds_of[i].kind, why), failures++;
+        }
+    }
     wrong("flags", 1, 1);
     wrong("sections' headers", 2, WORDS);
     wrong("over something else", 2, 3);

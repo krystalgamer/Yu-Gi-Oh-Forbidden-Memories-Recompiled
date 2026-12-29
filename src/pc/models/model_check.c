@@ -22,7 +22,6 @@ enum { STRUCT = 1, POLYGON = 2, WRITTEN = 4, HEAD = 8, ROW = 16, EMPTY = 32 };
 #define COORDINATE 20                     /* words of a GsCOORDUNIT; its parent is the last */
 #define SEQUENCE 7                        /* words of a GsSEQ */
 #define KEY 5                             /* words of the longest keyframe, and of what is copied of one */
-#define PACKETS_MOST (0x35000 / 2 - 0x800) /* a frame of a slot (battle_models.c), less what the battle keeps free */
 #define STATES_FIRST 65536
 #define STATES_LAST 0x400000
 #define CORNERS_MOST 0x100000             /* shared ones to work out in a frame, all together */
@@ -162,7 +161,8 @@ static int polygons(Check *c, uint32_t head, uint32_t type, uint32_t size, uint3
         }
     }
     if (drawn) c->packets += (size_t)count * 4 * (1 + corners * 2 + (smooth ? corners : 1) + (window ? 2 : 0));
-    return !c->bigger || c->packets <= PACKETS_MOST || no(c, "it has more polygons than a frame has room for");
+    return !c->bigger || c->packets <= MODEL_PACKETS_MOST ||
+           no(c, "it has too many polygons: they may take %d bytes of a frame, 13,000 shaded triangles", MODEL_PACKETS_MOST);
 }
 
 /* The corners and normals worked out once for the polygons that share them. */

@@ -49,6 +49,11 @@ int Memories_RestoreModPackets(uint32_t physical, const void *bytes, uint32_t si
 /* `bytes` of this frame's area, 4-aligned; NULL when there is none or no room. */
 void *Memories_TakeModPackets(size_t bytes);
 void Memories_ModPacketsFrame(void);
+/* The area's first `bytes` set aside from now on, for the battle's bigger models (src/pc/cards/battle_models.h): nobody is handed
+ * any of them, and the rest, 1 MiB at the least, is what the mods share. The guest's address of them, or 0 when there is no such
+ * area; and that address again. They count as handed out. */
+uint32_t Memories_SetAsideModPackets(uint32_t bytes);
+uint32_t Memories_ModPacketsAside(void);
 /* The bytes handed out since the last reset, and a save state's say so. */
 uint32_t Memories_ModPacketsUsed(void);
 void Memories_SetModPacketsUsed(uint32_t bytes);

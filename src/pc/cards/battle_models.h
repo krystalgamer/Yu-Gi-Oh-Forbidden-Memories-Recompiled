@@ -2,17 +2,18 @@
 #define MEMORIES_PC_CARDS_BATTLE_MODELS_H
 /* A mod's model bigger than a MODEL.MRG record (notes/modding.md, "Bigger
  * models") in the battle. Its model data is parsed in an arena of its slot's
- * past guest RAM (Mods_ModelArena), and the slot draws into the RAM its
- * record's model data takes otherwise, 0x35000 bytes at 0x80100000 (slot 0)
- * or 0x80140000 (slot 1), one half a frame, instead of the frame's shared
- * packet buffer: GPU packets link by 24-bit addresses, so they cannot leave
- * RAM, and that RAM is free while the slot holds such a model. Every hook
+ * past guest RAM (Mods_ModelArena), and the slot draws into a room of its own,
+ * MODEL_PACKETS_ROOM bytes a slot (pc/models/model_check.h), instead of the
+ * frame's shared packet buffer. The two are the first bytes of the mods' packet
+ * area (pc/memory.h), which GPU packets' 24-bit links reach, set aside as the
+ * first such model is added at startup (mods.c, map_arenas): a model that
+ * would not fit is refused there, the same one everywhere. Every hook
  * is a no-op for any other model: a slot is taken for one by its data's
  * place (field_DE0 in an arena), never by its index, as 3D Monsters sorts
  * its own models in slot 0's place.
  *
  * BattleModels_Check: whether the bigger model in slot `slot`'s arena fits,
- * parsed once in the third arena first: its parts, its packets in a half, its
+ * parsed once in the third arena first: its parts, its packets in its room, its
  * work area in the arena. Model_LoadMonsterMerge loads the base otherwise.
  * BattleModels_Parsed: Model_InitSlot's counts, which the slot keeps as u16.
  * BattleModels_Windows: so many of the polygons counted have a texture window, whose words that count leaves out.
@@ -25,7 +26,8 @@
  * model carries, relocated: whether it is inside slot `slot`'s VRAM block
  * (the rest is not uploaded, and the check refuses the model).
  * BattleModels_BeginFrame: Graphics_BeginFrame set the frame's work base;
- * the slots' halves start over too.
+ * the slots' rooms start over too.
+ * BattleModels_RoomFrom: where in the two rooms the frame's first packet is, for a save state.
  * BattleModels_BeginSort / EndSort: around Model_DrawSlot; 0 for a slot of
  * another model, -1 for one whose packets would not fit (it is not drawn).
  * With a mod's model in either slot, one of a record's size goes to the mods'
@@ -58,6 +60,7 @@ void BattleModels_TooManyParts(void);
 void BattleModels_Page(unsigned authored);
 int BattleModels_Image(int clut, int slot, int x, int y, int w, int h);
 void BattleModels_BeginFrame(void);
+u32 BattleModels_RoomFrom(void);
 /* Whether Model_DrawSlot is at a monster's slot (0 or 1, the model service's borrowed one too) and not at the
  * field's: Fields_UnmirrorQuadUV is for the field's own quads. */
 int BattleModels_SortingMonster(void);

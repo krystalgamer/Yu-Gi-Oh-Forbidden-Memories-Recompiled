@@ -45,6 +45,8 @@ void *Memories_TakeModPackets(size_t bytes)
     return at;
 }
 uint32_t Memories_ModPacketsUsed(void) { return area_taken; }
+static u32 rooms[2 * MODEL_PACKETS_ROOM / 4];
+uint32_t Memories_ModPacketsAside(void) { return (u32)(uintptr_t)rooms; }
 void Memories_SetModPacketsUsed(uint32_t bytes) { area_taken = bytes; }
 static PgxpEdge edges[2]; /* the first is of something before the model */
 static unsigned edge_count;
@@ -85,7 +87,13 @@ void *Memories_Resolve(MemoriesMemory *memory, uint32_t address, size_t length, 
 static uint16_t vram[SOFT_GPU_WIDTH * 512], banks[2][SOFT_GPU_WIDTH * 512];
 static unsigned char page_data[1];
 static int windows[2];
-unsigned char *Mods_ModelArena(int arena, unsigned *size) { (void)arena; if (size) *size = 0; return NULL; }
+static unsigned char arenas[3][0x1000];
+static int have_arenas;
+unsigned char *Mods_ModelArena(int arena, unsigned *size)
+{
+    if (size) *size = have_arenas ? sizeof(arenas[0]) : 0;
+    return have_arenas ? arenas[arena] : NULL;
+}
 int Mods_ModelPending(int slot) { (void)slot; return 0; }
 const unsigned char *Mods_ModelPages(int slot, int *count) { (void)slot; *count = 0; return page_data; }
 int *Mods_ModelWindows(unsigned *size) { *size = sizeof(windows); return windows; }
@@ -317,6 +325,45 @@ static void watched(void)
     EXPECT(!steps_until_out(5000));
 }
 
+/* Bigger models: each slot draws from the start of its own room in every frame, up to the one limit and twice in the fade. */
+static void roomy(void)
+{
+    const u32 start = (u32)(uintptr_t)rooms;
+    s32 saved = 0;
+    int i, begun;
+    have_arenas = 1;
+    for (i = 0; i < 2; i++) {
+        gModel_aSlots[i].is_active = 1;
+        gModel_aSlots[i].animation_snapshot_buffer = (void *)(arenas[i] + 64);
+        BattleModels_Parsed(arenas[i] + 4, MODEL_PACKETS_MOST, 10);
+    }
+    BattleModels_BeginFrame();
+    EXPECT(BattleModels_RoomFrom() == sizeof(rooms)); /* a state has none of it */
+    gGraphics_pPacketWorkCursor = 1234;
+    begun = BattleModels_BeginSort(1, &saved);
+    EXPECT(begun == 2 && gGraphics_pPacketWorkCursor == (s32)(start + MODEL_PACKETS_ROOM));
+    gGraphics_pPacketWorkCursor += MODEL_PACKETS_MOST;
+    BattleModels_EndSort(begun, saved);
+    EXPECT(gGraphics_pPacketWorkCursor == 1234 && BattleModels_RoomFrom() == MODEL_PACKETS_ROOM);
+    EXPECT(BattleModels_Insufficient(0, 5) == 0 && BattleModels_Insufficient(0, 1) == 0); /* room for each polygon twice */
+    EXPECT(BattleModels_Insufficient(1, 1) == 0 && BattleModels_Insufficient(1, 5) == 1); /* half is taken in this frame */
+    begun = BattleModels_BeginSort(0, &saved);
+    EXPECT(begun == 1 && gGraphics_pPacketWorkCursor == (s32)start);
+    gGraphics_pPacketWorkCursor += 400;
+    BattleModels_EndSort(begun, saved);
+    EXPECT(!BattleModels_RoomFrom());
+    begun = BattleModels_BeginSort(0, &saved); /* a tint draws some of it again, after the first */
+    EXPECT(begun == 1 && gGraphics_pPacketWorkCursor == (s32)start + 400);
+    BattleModels_EndSort(begun, saved);
+    gGraphics_bPacketBufferIndex ^= 1;
+    BattleModels_BeginFrame();
+    begun = BattleModels_BeginSort(0, &saved);
+    EXPECT(begun == 1 && gGraphics_pPacketWorkCursor == (s32)start); /* the same place in the other buffer's frame */
+    BattleModels_EndSort(begun, saved);
+    for (i = 0; i < 2; i++) gModel_aSlots[i].animation_snapshot_buffer = NULL;
+    have_arenas = 0;
+}
+
 /* Slot 2's model, the ground: when it may be a pose, and when what was taken of it is forgotten. */
 static int asked_for_the_ground(void)
 {
@@ -365,6 +412,7 @@ int main(void)
     beside();
     deep();
     watched();
+    roomy();
     ground();
     if (failures) return 1;
     puts("battle_models_stamp_test: ok");

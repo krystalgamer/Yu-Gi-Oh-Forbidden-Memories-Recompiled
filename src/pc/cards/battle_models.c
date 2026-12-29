@@ -4,6 +4,7 @@
 #include "pc/cards/fields.h"
 #include "pc/compat/pgxp.h"
 #include "pc/memory.h"
+#include "pc/models/model_check.h"
 #include "pc/mods/mods.h"
 #include "pc/guest/state.h"
 #include "pc/debug/log.h"
@@ -31,7 +32,7 @@ extern u8 gGraphics_bPacketBufferIndex;    /* the frame's half of the packet buf
 #define ARENAS 3                          /* slot 0's, slot 1's, the check's */
 #define PACKETS(slot) (0x80100000u + (unsigned)(slot) * 0x40000u)
 #define PACKET_AREA 0x35000u              /* the record's model data and what follows it */
-#define HALF (PACKET_AREA / 2)
+_Static_assert(2 * MODEL_PACKETS_MOST + 0x800 + MODEL_DATA_MIN_FREE_BYTES <= MODEL_PACKETS_ROOM, "each polygon twice, and the shadow");
 #define WORK_PARTS (MODEL_SLOT_PART_COUNT * 0x14)   /* Model_AdvanceSlotLoad's phase 4, at most */
 /* A model's own texture pages: its slot samples texture bank 17 or 18
  * (soft_gpu.h; not 16, which a stray bit 10 alone would name), which holds
@@ -46,7 +47,7 @@ extern u8 gGraphics_bPacketBufferIndex;    /* the frame's half of the packet buf
 static const unsigned char page_places[][2] = {{14, 1}, {15, 1}, {10, 0}, {11, 0}, {12, 0}, {13, 0}, {14, 0}, {15, 0}};
 
 /* What Model_InitSlot counted of the model each arena holds, for the cursor
- * of the half each slot draws into. */
+ * of the room each slot draws into. */
 static struct {
     s32 packets[ARENAS], normals[ARENAS];
 } parsed;
@@ -79,12 +80,13 @@ static int slot_arena(int index)
     return k < 2 ? k : -1;
 }
 
-/* The half of slot k's packet area this frame draws into, from its start. */
+/* Slot k's room for packets, from its start in each frame: DrawOTag copies the last one's list as it draws it. */
+static u32 room_of(int k) { return Memories_ModPacketsAside() + (u32)k * MODEL_PACKETS_ROOM; }
 static void begin_frame(int k)
 {
     if (!begun[k]) {
         begun[k] = 1;
-        cursor[k] = (s32)(PACKETS(k) + gGraphics_bPacketBufferIndex * HALF);
+        cursor[k] = (s32)room_of(k);
         refused_draw[k] = 0;
     }
 }
@@ -98,7 +100,16 @@ void BattleModels_BeginFrame(void)
 static s32 room(int k)
 {
     begin_frame(k);
-    return (s32)(PACKETS(k) + gGraphics_bPacketBufferIndex * HALF + HALF) - cursor[k];
+    return (s32)(room_of(k) + MODEL_PACKETS_ROOM) - cursor[k];
+}
+
+/* How far into what is set aside the first packet of this frame lies; all of it when there is none. */
+u32 BattleModels_RoomFrom(void)
+{
+    int k;
+    for (k = 0; k < 2; k++)
+        if (begun[k] && (u32)cursor[k] > room_of(k)) return (u32)k * MODEL_PACKETS_ROOM;
+    return 2 * MODEL_PACKETS_ROOM;
 }
 
 /* A fight with a record-sized model of a mod's: the polygons' bytes in each slot, and how long it has been in its phase. Zeros
@@ -308,16 +319,16 @@ int BattleModels_Check(int slot)
                       "base", slot, TEXTURE_BANK(slot));
     }
     ok = refused_page < 0 && !refused_image && !too_many_parts && inside && parsed.normals[2] <= 0xFFFF &&
-         parsed.packets[2] <= (s32)HALF - MODEL_DATA_MIN_FREE_BYTES && work <= (s32)size;
+         parsed.packets[2] <= MODEL_PACKETS_MOST && work <= (s32)size && Memories_ModPacketsAside();
     if (ok) {
         LOG(LOG_MODS, "battle slot %d: a bigger model, %d bytes of model data, %d parts, %d bytes of packets, "
-                      "drawn from its own RAM", slot, hmd_size, parts, parsed.packets[2]);
+                      "drawn from its slot's own room", slot, hmd_size, parts, parsed.packets[2]);
         drawn[slot] = 0;
     } else if (refused_page < 0 && !refused_image)   /* those are said above */
         LOG(LOG_MODS, "battle slot %d: a bigger model does not fit: %s%d parts (%d at most), %d bytes of "
                       "packets (%d at most), %d normals (65535 at most), %s%d bytes with its work area (%u at "
                       "most); it fights as its base", slot, too_many_parts ? "over " : "", parts,
-            MODEL_SLOT_PART_COUNT, parsed.packets[2], (int)HALF - MODEL_DATA_MIN_FREE_BYTES, parsed.normals[2],
+            MODEL_SLOT_PART_COUNT, parsed.packets[2], MODEL_PACKETS_MOST, parsed.normals[2],
             inside ? "" : "no type-2 unit in its data, ", work, size);
     too_many_parts = 0;
     return ok;
@@ -554,7 +565,7 @@ void BattleModels_EndSort(int begun, s32 saved)
         return;
     }
     if (!drawn[k] && gGraphics_pPacketWorkCursor > cursor[k]) {   /* once a load, when it is first seen */
-        LOG(LOG_MODS, "battle slot %d: %d bytes of packets drawn in its own RAM", k, gGraphics_pPacketWorkCursor - cursor[k]);
+        LOG(LOG_MODS, "battle slot %d: %d bytes of packets drawn in its own room", k, gGraphics_pPacketWorkCursor - cursor[k]);
         drawn[k] = 1;
     }
     cursor[k] = gGraphics_pPacketWorkCursor;

@@ -67,6 +67,7 @@
 #endif
 #include "pc/compat/mman.h"
 #include "pc/memory.h" /* the mods' packet area */
+#include "pc/models/model_check.h" /* what a bigger model draws into of it */
 #ifdef _WIN32
 #include <io.h>
 #else
@@ -3422,7 +3423,7 @@ static int add_region(Mod *mod, int index, int named, int lba, int sectors, cons
 
 /* One of a mod's "models": a MODEL.MRG record of its own, read from the
  * mod's file whenever the game or a native extra wants it. */
-/* The arenas of the bigger models, mapped once, with the first one. */
+/* The arenas of the bigger models, mapped once, with the first one; and what the two slots draw into, set aside. */
 static int map_arenas(void)
 {
     for (int i = 0; i < MODEL_ARENAS; i++) {
@@ -3434,7 +3435,7 @@ static int map_arenas(void)
         if (got == MAP_FAILED) return 0;
         arenas[i] = got;
     }
-    return 1;
+    return Memories_ModPacketsAside() || Memories_SetAsideModPackets(2 * MODEL_PACKETS_ROOM);
 }
 
 /* --- a mod's own MIPS in a model's control modules ------------------- */
@@ -3735,7 +3736,8 @@ static int add_model(Mod *mod, int index, const JsonValue *entry, int at)
         }
         if (!map_arenas()) {
             close(handle);
-            note(mod, "%s: no room for a bigger model's data at 0x%X; model rejected", file, MODEL_ARENA_BASE);
+            if (arenas[MODEL_ARENAS - 1]) note(mod, "%s: no room for a bigger model's polygons (%d KiB); model rejected", file, 2 * MODEL_PACKETS_ROOM / 1024);
+            else note(mod, "%s: no room for a bigger model's data at 0x%X; model rejected", file, MODEL_ARENA_BASE);
             return 0;
         }
         geometry = (int)(sectors - after);

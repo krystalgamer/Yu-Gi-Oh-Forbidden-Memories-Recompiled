@@ -9,6 +9,13 @@
  * fight with it comes to its end, for which every part has to leave its row as the attack expects. */
 #include <stddef.h>
 
+/* The most that a bigger model's polygons (notes/modding.md, "Bigger models") may take in a frame, in bytes of GPU packets: 13,000
+ * shaded triangles of 40, 10,000 shaded quads of 52. The same on every machine and with every setting. And what each battle slot
+ * has for them (src/pc/cards/battle_models.c): twice that, for the fade that draws each polygon twice, and the slot's shadow. In
+ * the smallest polygons (32 bytes) it is 16,250 of them, which a mesh of the GPU's still holds (GPU_MODEL_POLYGONS). */
+#define MODEL_PACKETS_MOST 520000
+#define MODEL_PACKETS_ROOM 0x100000
+
 /* `data`: `bytes` of model data, that will be parsed at the start of `room` bytes of memory, where its own work area has to fit
  * too. `pages`: the texture pages it brings besides a record's (0 to 8). 1, or 0 and in `why` what is wrong with it. */
 int ModelCheck_Data(const unsigned char *data, size_t bytes, size_t room, int pages, char *why, size_t why_size);
