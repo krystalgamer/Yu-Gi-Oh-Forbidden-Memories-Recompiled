@@ -23,8 +23,8 @@ other people's Linux. Every build is smoke tested before it is packed.
 
 The 64-bit Windows archive (-windows-x64.zip, notes/pc-build.md "64-bit
 Windows") unpacks to a folder of its own (yfm-redecomp-<version>-x64). Its
-mods are the same, with each code mod's x86_64-windows object in place of
-the 32-bit one, its SDK the same (build_mod.py builds every target), and
+mods are the same (a code mod's object, if one ships, is the x86_64-windows
+one), its SDK the same (build_mod.py builds every target), and
 its README's Mods section says that a code mod needs a 64-bit build
 there. The 64-bit Linux archive (-linux-x64.tar.gz, "64-bit Linux") differs
 from the 32-bit Linux one in the same ways.
@@ -117,7 +117,7 @@ LAUNCHER_SH = "build-mod.sh"
 # its paragraph on installing mods (tools/pc/release/README.txt).
 X64_MODS = """This is the 64-bit SYSTEM game. A mod that contains code needs a 64-bit
 build of it here (a <name>.TARGET.o beside its 32-bit <name>.o);
-the mods above come with theirs. One that has only the 32-bit build stays
+the mods above need none. One that has only the 32-bit build stays
 off, with "needs a 64-bit build of this mod" beside it in Game > Mods: play
 it with the 32-bit game, or ask its author for the 64-bit build.
 

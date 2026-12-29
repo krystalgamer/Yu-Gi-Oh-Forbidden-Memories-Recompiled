@@ -4301,13 +4301,11 @@ offsets are in `src/game`. The same script runs on every system. This is **exper
   all while a replay plays. `LoadImage` and `StoreImage` are held to the size of the `buffer` they are given.
 - A script may replace 128 functions in all, together with the other scripts, and a hook has a callback's budget.
 
-`examples/mods/lua-hand-camera` is the Hand camera mod that comes with the game, in C, as a script. `examples/mods/lua-ai-hard-mode`
-is AI Hard Mode, 1,500 lines of C: it decides the same (`tests/pc/ai_hard_lua_test.c`). It spreads its thought over frames by
-hand, with a coroutine and `yfm.left()`; `yfm.work` does that by itself. `examples/mods/lua-yamyi-mods` is the
-Yamyi Mods, 2,300 lines of C, in 700: it draws a box with the game's own font and primitives, puts pictures and palettes in
-its video memory, keeps a file that the player edits, and shows a table over the Library, the same pixels as the C mod's. It
-needs version 3 of the script API. The biggest example is one that ships: 3D Monsters (`mods/3d-monsters` beside the game), 1,200
-lines that were 3,000 of C, with `yfm.model`, the battle held by a hook, and sounds unpacked from the disc a part each frame.
+The scripts that ship are the examples (`mods/` beside the game). `hand-camera` is the shortest. `ai-hard-mode` was 1,500 lines of
+C and decides the same (`tests/pc/ai_hard_lua_test.c`): it puts hooks on the CPU's own script, reads the duel's structures, and
+thinks in a `yfm.work`. `yamyi-mods`, 2,300 lines of C, is 800: it draws a box with the game's own font and primitives, puts
+pictures and palettes in its video memory, keeps a file that the player edits, and shows a table over the Library, the same
+pixels as the C mod's. The biggest is 3D Monsters, 1,200 lines that were 3,000 of C, with `yfm.model`, the battle held by a hook, and sounds unpacked from the disc a part each frame.
 It is long: read `lua-companion` first.
 
 ### Long work
@@ -4489,7 +4487,7 @@ break them: a result is cut to its type's bits (`& 0xFF`, `s32()`), `/` drops wh
 What no translation can give, so look at it yourself:
 
 - A script's callback or hook has 200,000 instructions. C that reads all the cards at once, or searches for a while, has to be spread over
-  frames: `yfm.work(fn, done)`, or a coroutine that yields when `yfm.left()` runs low, as in `examples/mods/lua-ai-hard-mode`. The tool
+  frames: `yfm.work(fn, done)`, as in `mods/ai-hard-mode`, or a coroutine that yields when `yfm.left()` runs low, as in `mods/yamyi-mods`. The tool
   warns of loops whose turns it knows, and changes nothing there: what may happen between two parts is the mod's to say. It cannot tell for the others.
 - Where the game itself calls a function from inside its own replacement it gets its own, where a C mod's replacement would run again. (A call that the mod makes there is the
   replacement again, as in C.)

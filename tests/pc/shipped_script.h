@@ -91,7 +91,7 @@ static int script_text(lua_State *L)
     lua_call(L, 0, 0);
     return 0;
 }
-static void script_run(MemoriesLua *lua, const char *text)
+__attribute__((unused)) static void script_run(MemoriesLua *lua, const char *text)
 {
     union { const char *text; void *pointer; } body = {text};
     if (MemoriesLua_Run(lua, script_text, body.pointer, "test", SCRIPT_BUDGET)) return;

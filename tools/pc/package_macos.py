@@ -239,7 +239,7 @@ Included mods: 3D Monsters, Hand Camera, AI Hard Mode, Yamyi Mods,
 Drop Missing Cards and Reward Pool Selector. 3D Monsters and Hand Camera
 are enabled by default.
 Open Game > Mods to enable or disable mods and adjust their settings.
-The included code mods are compiled for this build. Additional user mods go
+The included mods are scripts and data, the same on every system. Additional user mods go
 in ~/Library/Application Support/YFM Re-Decomp/mods. No mod SDK is bundled;
 see notes/modding.md in the source repository for the ARM64 build commands.
 

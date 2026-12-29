@@ -10,7 +10,9 @@ A duel against Jono over six of the opponent's turns, each planned by the
 mod (hand plays, fusion chains, guardian stars, attacks): the player sets a
 card face down and ends the turn. The 64-bit game must draw every frame the
 same, and so make the same choices (the 64-bit mod SDK's milestone M1).
-Kept to record it again; playing does not run it."""
+Recorded again when the mod became a script (its version 2.0): the 26
+decisions and the board at the end are those of the C, and each decision
+comes a frame or more later. Kept to record it again; playing does not run it."""
 
 JONO = 3
 DECK = "1-40"

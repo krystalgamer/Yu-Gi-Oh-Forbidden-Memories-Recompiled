@@ -7920,9 +7920,8 @@ or 0xC0000000 starts the game all the same.
   (`package.py`, the release workflow's `sdk-exports-aarch64-translated`
   artifact). A `.aarch64.o` of the fixed game stays off with "was built
   for the fixed-memory Android game: rebuild this mod", whether it has its
-  own name or the new one (the `.memories.abi` tag). The APK carries the
-  code mods built so: Hand Camera, AI Hard Mode, Reward Pool Selector and
-  yamyi's (3D Monsters was one until it became a script).
+  own name or the new one (the `.memories.abi` tag). The APK carries no
+  code mod any more: those that ship became scripts.
 - **Toolchain.** The pass is built against LLVM 21.1.8, the version of
   `macos_toolchain.json`. On Linux (CI) `llvm_guest.py` fetches the official
   `LLVM-21.1.8-Linux-X64.tar.xz` (`linux_toolchain.json`, SHA-256 checked)

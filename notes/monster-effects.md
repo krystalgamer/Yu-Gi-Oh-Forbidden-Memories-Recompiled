@@ -267,7 +267,7 @@ The FM Editor (`tools/pc/fm_editor`) provides complete graphical configuration f
 - **C Engine & AI Tests**:
   - `tests/pc/cards_stars_test.c`: Validates effect parsing, serialization, and battle immunity stat comparisons.
   - `tests/pc/monster_attacked_conditions_test.c`: Exhaustive test matrix for all attacker/defender modifiers, modular conditions, tier comparisons, and `MonsterEffects_BattleImmunity`.
-  - `tests/pc/ai_hard_mode_test.c` & `tests/pc/ai_hard_mode_adapter_test.c`: Validates planner and adapter handling of battle immunity, N-hit shields, piercing damage, and hidden-card redaction.
+  - `tests/pc/ai_hard_mode_test.c` & `tests/pc/ai_hard_mode_adapter_test.c`: Validates how the mod's script plans and reads the duel: its handling of battle immunity, N-hit shields, piercing damage, and hidden-card redaction.
 - **FM Editor Python Tests**:
   - `tools/pc/fm_editor/tests/test_data.py`: Tests manifest serialization, deserialization, and validator problem rules.
   - `tools/pc/fm_editor/tests/test_gui.py`: Tests effect dialog widgets, condition dialog parameters, and single attack modifier enforcement.
