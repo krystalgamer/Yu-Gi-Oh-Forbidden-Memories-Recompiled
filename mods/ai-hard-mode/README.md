@@ -1,8 +1,9 @@
 # AI Hard Mode
 
-An optional API 4 code mod for SLUS_01411. Enable **AI Hard Mode** in the Mods
-window. It ships disabled so installing an updated game does not silently
-change existing duels. Linux and Windows use the same `ai-hard-mode.o`.
+An optional script mod for SLUS_01411 (`main.lua`), the same file on every
+system. Enable **AI Hard Mode** in the Mods window. It ships disabled so
+installing an updated game does not silently change existing duels. Before
+version 2.0 it was in C; the script makes the same decisions.
 
 The default configuration improves decisions while retaining each opponent's
 original deck-access limit and hidden-card knowledge. All options are in the
@@ -41,6 +42,13 @@ settings. Disabling the whole mod removes its hooks.
 The planner is deterministic for the same board and options. It does not
 draw from the game's RNG. The retail fallback still uses its original RNG.
 
+It thinks a part of each frame, so that a phone keeps its frames, and the
+opponent waits until it has decided. Of 391 decisions with all kinds of
+settings half took one frame more than in C and nine of ten at most 15. The
+longest are hands with many fusions to try: 110 frames, under two seconds, with
+20 cards to choose from and the default search budget, 284 with a budget of
+20,000. It takes the same frames in every run of the same duel.
+
 ## Behavior and limits
 
 The mod fills the existing twelve-byte AI selection record. The normal game
@@ -77,24 +85,25 @@ Compatibility callbacks may be queried repeatedly during planning and should
 not mutate game state merely because a hypothetical pairing was queried.
 Equip estimates use the retail +500 / Megamorph +1000 bonuses.
 
-The implementation keeps no decision cache or pointers in saved game state.
-It reconstructs each decision from the current VM phase and board, so loads
-and mod reactivation do not rely on a stale search. API 4 owns hook removal
-and chaining. It does not alter the opponent parameter table or bytecode.
+Nothing of a decision is in a save state. It is made from the current VM
+phase and board, so a state loaded in the middle of one, or the mod turned off
+there, has it asked again. The script's hooks go with it. It does not alter the
+opponent parameter table or bytecode.
 
-## Build and checks
+## Checks
 
 ```sh
-python3 tools/pc/build_mod.py mods/ai-hard-mode --out tmp/pc/ai-hard-mode
 python3 tools/pc/test_ai_hard_mode.py --target both
 python3 tools/pc/smoke_ai_hard_mode.py --target both
 python3 tools/pc/smoke_ai_hard_mode.py --target both --retail-tactics
 ```
 
-The regular game packaging step includes this directory automatically.
-The portable planner is also the `pc_ai_hard_mode` CTest, supporting the
-repository's address/undefined sanitizer option. The i386 adapter fixture
-checks real guest layouts, hand/deck exchanges, hidden-data redaction,
+The tests run the script itself, in the port's own script runtime. What the
+planner has to decide is the `pc_ai_hard_mode` CTest, and `pc_ai_hard_lua`
+holds 500 decisions on random boards to those that the C made
+(`tests/pc/ai_hard_decisions.txt`; `--write` makes the file anew after a change
+that is meant to decide otherwise). The i386 adapter fixture checks real guest
+layouts, hand/deck exchanges, hidden-data redaction,
 remaining-deck bounds, Swords ownership (and the opponent's last locked turn)
 and retail fallback without rendering.
 The runtime smoke requires built Linux/Windows packages and local disc data;

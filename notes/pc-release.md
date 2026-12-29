@@ -170,8 +170,8 @@ succeed before the final job creates a **draft** GitHub release and attaches
 the packages. Each SDK carries the guest pass of its system
 (`sdk/tools/memories-guest-ir[.exe]`, built against the LLVM of the SDK's
 llvm-mingw clang by the `sdk-guest-ir` job: `tools/pc/sdk_llvm.json` pins it,
-notes/pc-build.md "The SDK's guest pass"), and the `package` job builds a
-bundled code mod for Android from the packed SDK to prove it
+notes/pc-build.md "The SDK's guest pass"), and the `package` job builds an
+example code mod for Android from the packed SDK to prove it
 (`sdk-mod-ir-*` artifacts). The `package` job is a matrix of `linux`,
 `windows`, `windows-x64` (the 64-bit Windows archive) and `linux-x64` (the
 64-bit Linux one): the two Windows
@@ -190,12 +190,12 @@ too. Each SDK also carries the one-click mod build
 and the `sdk-one-click` job proves it on a clean machine: it unpacks the packed
 SDK on `windows-2022` and `ubuntu-24.04`, cuts PATH to the operating system (on
 Windows no Python and no clang; on Linux the system `python3` the script
-requires), runs the launcher on `examples/mods/gameplay-rules` twice (the
+requires), runs the launcher on `examples/mods/quiet-sounds` twice (the
 second run must download nothing), and `tools/pc/check_one_click.py` checks
 the objects (i386, x86_64-windows, and the Android one when the SDK has the guest
 pass). The download is the proof and about 300 MB, so a pull request runs it
 only when it touches `tools/pc/sdk/`, `package.py`, `build_mod.py`,
-`check_one_click.py` or the workflow (the job is green with its steps skipped,
+`check_one_click.py`, the example or the workflow (the job is green with its steps skipped,
 which `draft-release` needs); pushes, tags and manual runs always do. A new Python or llvm-mingw pin goes in `tools/pc/sdk/toolchain-pins.json`
 and in the two scripts (`test_sdk_launchers.py` says which differs).
 

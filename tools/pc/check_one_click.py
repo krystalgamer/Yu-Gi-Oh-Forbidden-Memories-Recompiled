@@ -4,7 +4,7 @@
   python tools/pc/check_one_click.py MOD_FOLDER --sdk UNPACKED/sdk
 
 The release workflow's clean-machine job unpacks an SDK, runs the launcher on a
-copy of examples/mods/gameplay-rules with nothing but the operating system on
+copy of examples/mods/quiet-sounds with nothing but the operating system on
 PATH, and calls this afterwards with the runner's own Python (this script needs
 nothing the launcher fetched). It asserts:
 

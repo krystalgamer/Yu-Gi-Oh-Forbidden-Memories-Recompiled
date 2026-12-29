@@ -5,6 +5,7 @@
 #include "pc/mods/mods.h"
 #include "pc/guest/state.h"
 #include "pc/debug/log.h"
+#include "pc/render/gpu_model.h"
 #include "pc/render/packets.h"
 #include "pc/render/soft_gpu.h"
 #include "psyq/libgte.h"
@@ -12,6 +13,7 @@
 #include "psyq/libgs.h"
 #include "game/graphics_frame_buffer.h"
 #include "game/main.h"
+#include "game/main_services.h"
 #include "game/model.h"
 #include "game/model_slot_getters.h"
 #define MODEL_SLOT_SETUP_EXPLICIT_TRANSFER_ARGS
@@ -85,7 +87,11 @@ static void begin_frame(int k)
     }
 }
 
-void BattleModels_BeginFrame(void) { begun[0] = begun[1] = 0; }
+void BattleModels_BeginFrame(void)
+{
+    begun[0] = begun[1] = 0;
+    GpuModel_FrameOver();
+}
 
 static s32 room(int k)
 {
@@ -109,7 +115,11 @@ void BattleModels_Parsed(const void *hmd, int packet_bytes, int normals)
     packet_bytes += window_polygons * 8;
     window_polygons = 0;
     last_count = packet_bytes;
-    for (slot = 0; slot < 2; slot++) if ((uintptr_t)hmd == PACKETS(slot)) fight.packets[slot] = packet_bytes;
+    for (slot = 0; slot < 2; slot++)
+        if ((uintptr_t)hmd == PACKETS(slot)) {
+            fight.packets[slot] = packet_bytes;
+            GpuModel_Forget(GPU_MODEL_SLOT(slot));
+        }
     if (k >= 0) {
         parsed.packets[k] = packet_bytes;
         parsed.normals[k] = normals;
@@ -439,6 +449,30 @@ void BattleModels_FightState(struct MemoriesState *state)
     if (!Memories_StateChunk(state, "mod-fight", &field, 1) && Memories_StateLoading(state)) memset(&fight, 0, sizeof(fight));
 }
 
+/* --- a monster the GPU draws (notes/gpu-models.md, "The game's own") --------- */
+
+/* The disc's own, where nothing else is known to be sorted into table 2 before it: the Library's model view, which alone
+ * sets the third callback (main_services.h). MEMORIES_GPU_MODELS_CHECK=packets compares a battle's too, and changes
+ * nothing. Its records are read again each time: nobody says when they are written. */
+static int gpu_drawing;
+static void gpu_begin(int index)
+{
+    gpu_drawing = 0;
+    if (index < 0 || index > 1 || !gModel_aSlots[index].is_active || !own_data(index) || slot_arena(index) >= 0 || mods_model(0) ||
+        mods_model(1) || gModel_PartMaskAddress || (!gMain_apFrameServiceCallbacks[2] && !GpuModel_ComparesPackets())) return;
+    gpu_drawing = GpuModel_Begin(GPU_MODEL_SLOT(index), 0, 0, 0, GPU_MODEL_WAS_WRITTEN, PACKETS(index), PACKET_AREA);
+}
+
+static void gpu_end(void)
+{
+    int bytes;
+    if (!gpu_drawing) return;
+    gpu_drawing = 0;
+    bytes = GpuModel_End();
+    GpuModel_Compare();
+    if (bytes > 0) GpuModel_LinkLater((u32)(uintptr_t)gGraphics_apOrderingTables[2]->org);
+}
+
 static int sorting_monster;
 int BattleModels_SortingMonster(void) { return sorting_monster; }
 
@@ -449,6 +483,7 @@ int BattleModels_BeginSort(int index, s32 *saved)
     if (k < 0) {
         const int begun = shared_begin(index, saved);
         if (begun < 0) sorting_monster = 0; /* no EndSort comes */
+        if (!begun) gpu_begin(index);
         return begun;
     }
     if (room(k) - parsed.packets[k] < MODEL_DATA_MIN_FREE_BYTES) {
@@ -466,6 +501,7 @@ void BattleModels_EndSort(int begun, s32 saved)
 {
     int k = begun - 1;
     sorting_monster = 0;
+    gpu_end();
     if (begun <= 0) return;
     if (begun >= IN_AREA) {
         shared_end(saved);

@@ -624,6 +624,7 @@ void DrawOTag(u32 *list)
     int edges;
     MemoriesGpuResult result;
     flush_drawing();
+    GpuModel_LinkNow(); /* the list is whole: a monster's markers go among the rest of it */
     edges = Pgxp_EdgesBegin();
     if (edges) Memories_GpuNode = Pgxp_EdgesNode;
     result = Memories_GpuCollectAt(IMAGE, (uint32_t)(uintptr_t)list, frame_words, frame_addresses, MAX_FRAME_WORDS,

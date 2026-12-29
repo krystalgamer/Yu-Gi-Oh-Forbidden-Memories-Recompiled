@@ -1,11 +1,27 @@
-/* Compile for i386: exercises the shipped adapter and guest layouts, with
- * presentation stubs. The planner has separate portable/sanitizer fixtures. */
+/* What AI Hard Mode's script reads of the game and writes there (mods/ai-hard-mode/main.lua), over the game's own structures
+ * with stand-ins of its functions. For i386, whose layouts are the console's. The planner has its own fixtures. */
 #ifdef NDEBUG
 #undef NDEBUG
 #endif
 #include <assert.h>
 #include <stdio.h>
-#include "../../mods/ai-hard-mode/ai_hard_mode.c"
+#define AI_GET_HAND_SIZE_RETURNS_S32 /* Native override serves word-sized callers. */
+#include "game/ai.h"
+#include "game/ai_script.h"
+#include "game/duel_card.h"
+#include "game/duel_scene.h"
+#define D_8009B360_AS_SIDE_ARRAY
+#define DUEL_TERRAIN_SCALAR_IN_DATA
+#include "game/duel_effect_object_pool.h"
+#include "game/duel_card_stat_rules.h"
+#define DUEL_PACKAGE_STAGE_RAW_ARENAS
+#include "game/display_object_system.h"
+#include "pc/cards/cards.h"
+#include "pc/cards/monster_effects_duel.h"
+#include "pc/cards/fields.h"
+#include "pc/cards/tables.h"
+#define HM_READS_THE_GAME
+#include "ai_hard_script.h"
 
 AiScriptState gAiScript_State;
 AiActiveCard gDuel_aActiveCards[112];
@@ -66,14 +82,16 @@ int Cards_Valid(int id) { return id > 0 && id < 1024; }
 int Cards_EffectId(int id) { if (id == 999) hidden_lookups++; return id; }
 int Cards_AiId(int id) { return id == ai_card ? ai_value : id; }
 static int effects_card, effects_count;
+static unsigned short magic_card;
 int Cards_MonsterEffects(int card, const MonsterEffect **effects)
 {
     /* Cards 10 and 11 have effects: 10 summons and heals, 11 draws. */
-    static const MonsterEffect list[] = {
+    static MonsterEffect list[] = {
         {MONSTER_WHEN_SUMMON, MONSTER_DO_DAMAGE, MONSTER_TARGET_SELF, -1, -1, 0, 0, 0, 300, 0, 0, -1},
         {MONSTER_WHEN_DESTROYED, MONSTER_DO_HEAL, MONSTER_TARGET_SELF, -1, -1, 0, 0, 0, 500, 0, 0, -1},
         {MONSTER_WHEN_DRAW, MONSTER_DO_DESTROY, MONSTER_TARGET_OPPONENT, -1, -1, 0, 0, 0, 0, 0, 0, -1}
     };
+    list[0].card = magic_card;
     effects_card = card; effects_count = card == 10 ? 2 : card == 11 ? 1 : 0;
     if (effects) *effects = card == 10 ? list : card == 11 ? list + 2 : 0;
     return effects_count;
@@ -107,7 +125,17 @@ void AiScript_Init(u8 *script)
     memset(&gAiScript_State,0,sizeof(gAiScript_State));
     gAiScript_State.script_base = gAiScript_State.script_cursor = script;
 }
-s32 AiScript_Run(void) { original_calls++; return 1; }
+/* The retail script: its last command stands before the cursor. A play of the field is asked for by its cards. */
+static int retail_plays;
+s32 AiScript_Run(void)
+{
+    original_calls++;
+    if (!retail_plays) return 1;
+    assert(gAiScript_State.script_cursor == gAiScript_abFieldScript + 40);
+    gAiScript_State.previous_cursor = gAiScript_State.script_cursor++;
+    gAi_Selection.bytes[9] = 1; gAi_Selection.bytes[10] = 56;
+    return 2;
+}
 s32 Ai_GetHandSearchCount(void) { return 20; }
 void Duel_ApplyAiHandSelection(void) { original_calls++; }
 void AiScript_FindStrongest(void)
@@ -135,21 +163,58 @@ DisplayObject *Duel_CreateHandCardDisplayObject(DuelCardRecord *record, s32 x, s
     return &objects[5+spawned++];
 }
 void DisplayObject_ReleaseIfPresent(struct DisplayObject *p) { assert(p); released++; }
-static int fake_setting(const MemoriesModHost *h, const char *key, int fallback)
+static int fake_setting(void *context, const char *key, int fallback)
 {
-    (void)h;
+    (void)context;
     if (!strcmp(key,"deck_access")) return deck_mode;
     if (!strcmp(key,"hidden_cards")) return hidden_mode;
     if (!strcmp(key,"deck_window")) return custom_window;
     if (!strcmp(key,"hand_planning")) return retail_hand;
+    if (!strcmp(key,"attack_planning")) return !retail_plays;
     if (!strcmp(key,"blind_defense") && blind_defense >= 0) return blind_defense;
     return fallback;
 }
-static int fake_hook(const MemoriesModHost *h, void *fn, void *replacement, void **previous)
+/* The names the script asks for (the port's among them), and what stands there. */
+static const ScriptName names[] = {
+    VARIABLE_NAME(gAiScript_State), VARIABLE_NAME(gDuel_aActiveCards), VARIABLE_NAME(gAiScript_aMemory), VARIABLE_NAME(gDuel_bOpponentID),
+    VARIABLE_NAME(gDuel_bSide0ControllerSelector), VARIABLE_NAME(gDuel_bActiveSide), VARIABLE_NAME(gDuel_aSideStates),
+    VARIABLE_NAME(gDuel_pActiveSideState), VARIABLE_NAME(gFile_StagingBuffer), VARIABLE_NAME(gAi_Selection),
+    VARIABLE_NAME(gAiScript_abFieldScript), VARIABLE_NAME(gDuel_abHandCardRecordIndices), VARIABLE_NAME(gDuel_aDeckCardRecords),
+    VARIABLE_NAME(gDuel_aCardRecords), VARIABLE_NAME(gDuelHand_aSlots), VARIABLE_NAME(gDuel_bTerrain), VARIABLE_NAME(gDuel_aTerrainBoost),
+    VARIABLE_NAME(gDuel_adwCardStats),
+    FUNCTION_NAME(Fields_Active), FUNCTION_NAME(MonsterEffects_BattleImmunity), FUNCTION_NAME(MonsterEffects_DestroysBoth),
+    FUNCTION_NAME(MonsterEffects_HasPiercingDamage), FUNCTION_NAME(MonsterEffects_AiBattleEdge), FUNCTION_NAME(Cards_Valid),
+    FUNCTION_NAME(Cards_EffectId), FUNCTION_NAME(Cards_AiId), FUNCTION_NAME(Cards_MonsterEffects), FUNCTION_NAME(Cards_MonsterEffectsEx),
+    FUNCTION_NAME(Tables_TerrainBonus), FUNCTION_NAME(Tables_Value), FUNCTION_NAME(Duel_CalcGuardianStarMatchup),
+    FUNCTION_NAME(Duel_CheckFusion), FUNCTION_NAME(Duel_CheckEquip), FUNCTION_NAME(Duel_CheckRitual), FUNCTION_NAME(Ai_RefreshBoardSnapshot),
+    FUNCTION_NAME(AiScript_Init), FUNCTION_NAME(AiScript_Run), FUNCTION_NAME(Ai_GetHandSearchCount), FUNCTION_NAME(Duel_ApplyAiHandSelection),
+    FUNCTION_NAME(AiScript_FindStrongest), FUNCTION_NAME(AiScript_FindWeakest), FUNCTION_NAME(AiScript_FindCard), FUNCTION_NAME(AiScript_MatchType),
+    FUNCTION_NAME(AiScript_FindDefenseStopper), FUNCTION_NAME(Duel_SetupCardRecord), FUNCTION_NAME(Duel_CreateHandCardDisplayObject),
+    FUNCTION_NAME(DisplayObject_ReleaseIfPresent), {NULL, NULL}};
+/* The game's calls. A thought takes the frames it needs: AiScript_Run gives 0 until it is over, and each frame has its part of it. */
+static void initialize(u8 *script) { CALL(AiScript_Init)(script); }
+static s32 window(void) { return CALL(Ai_GetHandSearchCount)(); }
+static void strongest(void) { CALL(AiScript_FindStrongest)(); }
+static void swap_selection(void) { CALL(Duel_ApplyAiHandSelection)(); }
+static void a_frame(void) { if (!MemoriesLua_Work(hard, 25000)) script_failed(hard); }
+static s32 run(void)
 {
-    (void)h; assert(replacement); *previous = fn; return 1;
+    s32 result = 0;
+    int frames;
+    for (frames = 0; !(result = CALL(AiScript_Run)()) && frames < 10000; frames++) a_frame();
+    return result;
 }
-static MemoriesModHost fake_host;
+
+/* The planner's own depth of effects within effects: `fx_depth` goes in, and what was there comes out. */
+static int fx_depth;
+static int swap_fx_depth(lua_State *L)
+{
+    const int now = fx_depth;
+    lua_getglobal(L, "shipped");
+    fx_depth = hm_field(L, "s_fx_depth");
+    hm_number(L, "s_fx_depth", now);
+    return 0;
+}
 
 static void reset(void)
 {
@@ -186,18 +251,17 @@ static void reset(void)
 
 int main(void)
 {
-    MemoriesMod mod = {0}; HmOptions o; HmBoard b; int i;
-    fake_host.api = 4; fake_host.setting = fake_setting; fake_host.hook = fake_hook;
-    assert(MemoriesModInit(&fake_host,&mod));
+    HmOptions o; HmBoard b; int i;
+    hm_start(names, fake_setting);
     /* The adapter must use modded terrain and stars, including a zero
      * terrain override instead of falling back to the retail bonus. */
     gDuel_aTerrainBoost[3][1] = 50;
-    assert(rules.terrain(3, 2) == 500);
+    assert(terrain_of(3, 2) == 500);
     terrain_override = 1; terrain_points = -750;
-    assert(rules.terrain(3, 2) == -750);
+    assert(terrain_of(3, 2) == -750);
     terrain_points = 0;
-    assert(rules.terrain(3, 2) == 0);
-    assert(rules.terrain(20, 2) == 0 && rules.terrain(3, 7) == 0);
+    assert(terrain_of(3, 2) == 0);
+    assert(terrain_of(20, 2) == 0 && terrain_of(3, 7) == 0);
     star_points = 1200;
     assert(Hm_StarBonus(11, 12) == 1200);
     star_points = -300;
@@ -329,6 +393,8 @@ int main(void)
     assert(b.own_fx[0][0].card == 0 && b.own_fx[0][0].amount == 300);
     assert(b.enemy_fx_count[0] == 1 && b.enemy_fx[0][0].when == MONSTER_WHEN_DRAW);
     assert(effects_of(0, b.own_fx[1]) == 0);
+    /* An added card's number past a short is its end, not a negative one. */
+    magic_card = 0xFFFF; effects_of(10, b.own_fx[1]); assert(b.own_fx[1][0].card == 0x7FFF); magic_card = 0;
     o.effects = 0; b = board(&o); assert(!b.own_fx_count[0] && !b.enemy_fx_count[0]);
     o.effects = 1; hidden_mode = 1; gDuel_aActiveCards[56].flags = HM_DOWN; b = board(&o);
     assert(b.enemy[0].id == -1 && !b.enemy_fx_count[0]);
@@ -344,6 +410,27 @@ int main(void)
     assert(run() == 1 && gAi_Selection.bytes[0] == 11 && !original_calls);
     retail_hand = 0; assert(run() == 1 && original_calls == 1);
     gDuel_bSide0ControllerSelector[1] = -1; assert(run() == 1 && original_calls == 2);
+
+    /* A thought over what the retail script chose. While it lasts the script stands at the command that chose, so that a state
+     * loaded in the middle of it asks for the same again. */
+    reset(); initialize(gAiScript_abFieldScript); retail_plays = 1;
+    gDuel_aActiveCards[1] = (AiActiveCard){10, 3000, 1000, 0, 0, 1, 0, 0};
+    gDuel_aActiveCards[56] = (AiActiveCard){11, 500, 500, 0, 0, 1, 0, 0};
+    gAiScript_State.script_cursor = gAiScript_abFieldScript + 40;
+    assert(!CALL(AiScript_Run)() && original_calls == 1 && gAiScript_State.script_cursor == gAiScript_abFieldScript + 40);
+    MemoriesLua_EndWorks(hard);
+    if (!MemoriesLua_Call(hard, "reset", MEMORIES_LUA_CALLBACK_BUDGET)) script_failed(hard);
+    i = run();
+    assert(i == 2 && original_calls == 2 && gAi_Selection.bytes[9] == 1 && gAi_Selection.bytes[10] == 56);
+    /* A new decision of the game's ends the thought of the last one, and one that was cut inside an effect leaves nothing of it. */
+    gAiScript_State.script_cursor = gAiScript_abFieldScript + 40;
+    fx_depth = 9; if (!MemoriesLua_Run(hard, swap_fx_depth, NULL, "the depth", SCRIPT_BUDGET)) script_failed(hard);
+    assert(!CALL(AiScript_Run)() && MemoriesLua_Works(hard) == 1);
+    fx_depth = 0; if (!MemoriesLua_Run(hard, swap_fx_depth, NULL, "the depth", SCRIPT_BUDGET)) script_failed(hard);
+    assert(fx_depth == 0);
+    initialize(gAiScript_abFieldScript);
+    assert(!MemoriesLua_Works(hard));
+    retail_plays = 0;
     puts("AI hard mode adapter: hand windows, redaction, Swords, immunity/piercing, retail fallback and real deck swaps passed");
     return 0;
 }

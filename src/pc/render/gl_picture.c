@@ -3323,7 +3323,7 @@ static int lean_triangle(GlVertex *t, const LeanEntry *e)
  * 3.5 cycles for 3.0 and 3.2. One without depths has 1 there, which changes
  * nothing, so the plain triangles beside one with depths are drawn with it
  * (kinds_join) instead of the run being cut between them. Off, none of this is
- * made or used. The models the GPU draws have two of their own, model_plain
+ * made or used. The models the GPU draws have four of their own, model_plain
  * (gl_models.inc).
  *
  * Two more for the subtractive ones (mode 2) of VRAM, most of the pixels of a 3D
@@ -4696,6 +4696,7 @@ int GlPicture_Replay(void)
      * none: a phone links the programs for a second, once after each install, and that is not to come in the middle of a duel. */
     GpuModel_SetPicture(scale >= 2 && Settings_Get(SET_GPU_MODELS) && models_ready());
     GpuModel_Replayed();
+    models_sweep();
     scene_replayed();
     if (!SoftGpu_Widescreen() && wide[0].fbo + wide[1].fbo + wide[2].fbo + wide[3].fbo) wide_free();
     {

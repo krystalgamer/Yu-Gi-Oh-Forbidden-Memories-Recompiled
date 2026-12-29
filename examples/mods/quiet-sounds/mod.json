@@ -1,0 +1,15 @@
+{
+    "id": "quiet-sounds",
+    "name": "Quiet sounds example",
+    "version": "1.0",
+    "author": "DecompRecomp",
+    "description": "A code-mod example that reaches into the game: the sound effects at the volume you choose, in a duel and elsewhere.",
+    "min_api": 4,
+    "game": "slus_01411",
+    "library": "quiet_sounds",
+    "enabled": false,
+    "settings": [
+        {"key": "duel", "label": "In a duel", "type": "int", "default": 100, "min": 0, "max": 100, "step": 5, "suffix": "%"},
+        {"key": "elsewhere", "label": "Elsewhere", "type": "int", "default": 50, "min": 0, "max": 100, "step": 5, "suffix": "%"}
+    ]
+}

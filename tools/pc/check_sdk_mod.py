@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Build a bundled code mod for Android from a packed SDK, as a modder would.
+"""Build an example code mod for Android from a packed SDK, as a modder would.
 
   python tools/pc/check_sdk_mod.py dist/yfm-redecomp-<v>-windows.zip --ir-out tmp/sdk-mod-ir
 
@@ -55,7 +55,7 @@ def toolchain():
 def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("archive", help="the packed SDK (.zip or .tar.gz)")
-    parser.add_argument("--mod", default=os.path.join(ROOT, "mods", "hand-camera"), help="the mod to build")
+    parser.add_argument("--mod", default=os.path.join(ROOT, "examples", "mods", "quiet-sounds"), help="the mod to build")
     parser.add_argument("--ir-out", required=True, help="where the IR and versions.txt go")
     options = parser.parse_args()
     clang = toolchain()

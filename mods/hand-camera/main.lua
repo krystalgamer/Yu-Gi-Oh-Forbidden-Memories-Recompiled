@@ -1,5 +1,10 @@
--- The Hand camera mod (mods/hand-camera, in C) as a script: while the hand is up, L1 and R1 turn the duel's camera around the
--- mat and L3 and R3 zoom it. It reaches into the game by the decompilation's names ("script_game" in mod.json).
+-- The Hand camera mod (mod.json beside this file; notes/pc-build.md): while the hand is up, where the console leaves the shoulder
+-- buttons unused, L1 and R1 turn the duel's camera around the mat and L3 and R3 zoom it. (L2 and R2 are the game's own look from
+-- above at the opponent's field.) It reaches into the game by the decompilation's names ("script_game" in mod.json).
+--
+-- The view stays where it was put. Nothing eases it back when the button or the hand is let go: every move of the camera that the
+-- game makes from there (a card placed, the turn's switch, an attack) goes from the view as it is to a place of its own, so the
+-- game's own moves carry the camera back smoothly. The mat, the cards and the 3D Monsters all follow.
 local game = yfm.game
 local HAND, TURN, NEAR, FAR = 4, 0x1000, 200, 1400
 local DISTANCE, ANGLE = 0, 2 -- in gViewState_Current (src/game/view_state_orbit.h)

@@ -46,6 +46,21 @@ void *Memories_TakeModPackets(size_t bytes)
 }
 uint32_t Memories_ModPacketsUsed(void) { return area_taken; }
 void Memories_SetModPacketsUsed(uint32_t bytes) { area_taken = bytes; }
+/* No callback of the Library's: nothing is drawn by the GPU here. */
+void (*G32 gMain_apFrameServiceCallbacks[4])(void);
+s32 gModel_PartMaskAddress;
+static int forgotten[2];
+int GpuModel_ComparesPackets(void) { return 0; }
+int GpuModel_Begin(int model, int bank, int fade, int solid, int verify, uint32_t at, uint32_t size)
+{
+    (void)model; (void)bank; (void)fade; (void)solid; (void)verify; (void)at; (void)size;
+    return 0;
+}
+int GpuModel_End(void) { return -1; }
+void GpuModel_Compare(void) {}
+void GpuModel_LinkLater(uint32_t tags) { (void)tags; }
+void GpuModel_FrameOver(void) {}
+void GpuModel_Forget(int model) { forgotten[model - GPU_MODEL_SLOT(0)]++; }
 int Log_Wanted(LogChannel channel) { (void)channel; return 0; }
 void Log_Printf(LogChannel channel, const char *format, ...) { (void)channel; (void)format; }
 /* Memories_GpuCommandWords is the real one (src/pc/render/packets.c); the

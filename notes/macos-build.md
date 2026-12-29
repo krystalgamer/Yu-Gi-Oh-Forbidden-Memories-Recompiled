@@ -56,8 +56,9 @@ bundled, so running the app requires neither Python nor LLVM. Saves, settings
 and user mods remain in `~/Library/Application Support/YFM Re-Decomp`.
 The upstream language packs are included; no private disc or HD texture pack
 is copied. The six repository mods are included: 3D Monsters, Hand Camera,
-AI Hard Mode, Yamyi Mods, Drop Missing Cards and Reward Pool Selector. The
-packager compiles the libraries of those that have C for this ARM64 build and signs them before signing the app; 3D Monsters is a script.
+AI Hard Mode, Yamyi Mods, Drop Missing Cards and Reward Pool Selector. They are
+scripts and data, the same files as on every system; one with C would be compiled for this ARM64 build by the packager, and
+signed before the app is.
 3D Monsters and Hand Camera are enabled by default. Open **Game > Mods**
 to enable or disable mods and adjust their settings. Additional
 code mods must be compiled separately for the ARM64 ABI.

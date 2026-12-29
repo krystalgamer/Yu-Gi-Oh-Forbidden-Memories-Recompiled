@@ -2614,7 +2614,7 @@ turns it off; older files' `hand_camera=0` is still read). While
 the hand is up (duel scene state 4, the human's hand actions), where the
 console ignores the shoulder buttons, L1 and R1 turn the camera around the
 mat and L3 and R3 (T and Y, or the stick clicks) zoom it in and out; L2 and
-R2 stay the game's own top-down look at the opponent's field: `mods/hand-camera/hand_camera.c` moves the
+R2 stay the game's own top-down look at the opponent's field: `mods/hand-camera/main.lua` moves the
 view state's own heading and distance (`D_800F2848.angle`, 20 units of a
 0x1000 turn a frame; `field_00`, 6 units a frame between 200 and 1400, the
 duel's own view being 600 away) and re-applies `ViewState_ApplyOrbit`, which
@@ -8019,9 +8019,8 @@ or 0xC0000000 starts the game all the same.
   (`package.py`, the release workflow's `sdk-exports-aarch64-translated`
   artifact). A `.aarch64.o` of the fixed game stays off with "was built
   for the fixed-memory Android game: rebuild this mod", whether it has its
-  own name or the new one (the `.memories.abi` tag). The APK carries the
-  code mods built so: Hand Camera, AI Hard Mode, Reward Pool Selector and
-  yamyi's (3D Monsters was one until it became a script).
+  own name or the new one (the `.memories.abi` tag). The APK carries no
+  code mod any more: those that ship became scripts.
 - **Toolchain.** The pass is built against LLVM 21.1.8, the version of
   `macos_toolchain.json`. On Linux (CI) `llvm_guest.py` fetches the official
   `LLVM-21.1.8-Linux-X64.tar.xz` (`linux_toolchain.json`, SHA-256 checked)
@@ -8068,7 +8067,7 @@ or 0xC0000000 starts the game all the same.
   not taken for an older one. `package.py --guest-ir` puts it in each SDK
   (`sdk/tools/memories-guest-ir[.exe]`; `test_package.py` requires it), and
   the release workflow's `sdk-guest-ir` job builds one per system. The
-  `package` job then builds `mods/hand-camera` for Android from the packed
+  `package` job then builds `examples/mods/quiet-sounds` for Android from the packed
   SDK with llvm-mingw alone (`check_sdk_mod.py`), and uploads the IR clang
   and the pass wrote (`sdk-mod-ir-<system>`); the `android` job uploads the
   same mod's through the game's own LLVM 21 pass (`sdk-mod-ir-llvm21`), to
