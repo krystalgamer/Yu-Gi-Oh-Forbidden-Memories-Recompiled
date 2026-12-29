@@ -53,11 +53,15 @@ PgxpEdge *Pgxp_EdgeAt(unsigned index) { return &edges[index]; }
 /* Nothing is drawn by the GPU here. */
 void SoftGpu_BankWritten(int bank) { (void)bank; }
 s32 gModel_PartMaskAddress;
-static int forgotten[2];
+u32 gModel_dwFogDrawFlags;
+static int unmirrored;
+int Fields_UnmirrorCentre(void) { return unmirrored; }
+static int forgotten[GPU_MODEL_SLOTS], asked = -1;
 int GpuModel_ComparesPackets(void) { return 0; }
 int GpuModel_Begin(int model, int bank, int fade, int solid, int verify, uint32_t at, uint32_t size)
 {
-    (void)model; (void)bank; (void)fade; (void)solid; (void)verify; (void)at; (void)size;
+    asked = model;
+    (void)bank; (void)fade; (void)solid; (void)verify; (void)at; (void)size;
     return 0;
 }
 int GpuModel_End(void) { return -1; }
@@ -313,6 +317,41 @@ static void watched(void)
     EXPECT(!steps_until_out(5000));
 }
 
+/* Slot 2's model, the ground: when it may be a pose, and when what was taken of it is forgotten. */
+static int asked_for_the_ground(void)
+{
+    s32 saved;
+    asked = -1;
+    EXPECT(BattleModels_BeginSort(2, &saved) == 0);
+    BattleModels_EndSort(0, saved);
+    return asked == GPU_MODEL_SLOT(2);
+}
+
+static void ground(void)
+{
+    static GsOT table;
+    static GsOT_TAG tags[64];
+    int before = forgotten[2];
+    table.length = 6;
+    table.org = tags;
+    gModel_aSlots[2].is_active = 1;
+    EXPECT(!asked_for_the_ground()); /* no table */
+    gGraphics_apOrderingTables[3] = &table;
+    EXPECT(asked_for_the_ground());
+    gModel_dwFogDrawFlags = 2; /* the board opens, in sorted order */
+    EXPECT(!asked_for_the_ground());
+    gModel_dwFogDrawFlags = 0;
+    unmirrored = 1; /* a mod's field, whose drivers turn a strip's texels round */
+    EXPECT(!asked_for_the_ground());
+    unmirrored = 0;
+    gModel_aSlots[2].is_active = 0;
+    EXPECT(!asked_for_the_ground());
+    BattleModels_Parsed((const void *)(uintptr_t)PACKETS(0), 1000, 1); /* a monster is loaded beside it */
+    EXPECT(forgotten[2] == before);
+    BattleModels_Parsed(tags, 1000, 1);
+    EXPECT(forgotten[2] == before + 1);
+}
+
 int main(void)
 {
     stamped(0);   /* bank 17 */
@@ -326,6 +365,7 @@ int main(void)
     beside();
     deep();
     watched();
+    ground();
     if (failures) return 1;
     puts("battle_models_stamp_test: ok");
     return 0;
