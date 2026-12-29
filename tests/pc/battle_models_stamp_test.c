@@ -46,6 +46,10 @@ void *Memories_TakeModPackets(size_t bytes)
 }
 uint32_t Memories_ModPacketsUsed(void) { return area_taken; }
 void Memories_SetModPacketsUsed(uint32_t bytes) { area_taken = bytes; }
+static PgxpEdge edges[2]; /* the first is of something before the model */
+static unsigned edge_count;
+unsigned Pgxp_Edges(void) { return edge_count; }
+PgxpEdge *Pgxp_EdgeAt(unsigned index) { return &edges[index]; }
 /* Nothing is drawn by the GPU here. */
 void SoftGpu_BankWritten(int bank) { (void)bank; }
 s32 gModel_PartMaskAddress;
@@ -138,6 +142,10 @@ static void stamped(int slot)
     memcpy(copy, run, sizeof(copy));
     placed[slot] = -2;
     windows[slot] = 0;
+    memcpy(edges[0].packet, run, 32);
+    memcpy(edges[1].packet, run, 32);
+    edge_count = 2;
+    edges_from = 1;
     textures(slot, (s32)(uintptr_t)run, (s32)(uintptr_t)(run + at));
     for (i = 0; i < 8; i++) {
         EXPECT((run[third[i]] >> 16) == 0);                                       /* no fade */
@@ -146,6 +154,8 @@ static void stamped(int slot)
         EXPECT((run[second[i]] & 0xffffu) == 0xabu);                              /* its palette word's half stays */
         EXPECT(SoftGpu_FadeOf(run[third[i]] >> 16) == 0);
     }
+    EXPECT(!memcmp(edges[0].packet, copy, 32) && !memcmp(edges[1].packet, run, 32)); /* the model's edge is as its polygons */
+    edge_count = 0;
     for (i = 0; i < at; i++) {   /* nothing else changed, the tags included */
         unsigned changed = 0, j;
         for (j = 0; j < 8; j++) changed |= i == second[j] || i == third[j];

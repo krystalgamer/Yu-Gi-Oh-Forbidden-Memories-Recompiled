@@ -1,6 +1,7 @@
 /* A mod's model bigger than a MODEL.MRG record in the battle: battle_models.h. */
 #include "battle_models.h"
 #include "pc/cards/cards.h"
+#include "pc/compat/pgxp.h"
 #include "pc/memory.h"
 #include "pc/mods/mods.h"
 #include "pc/guest/state.h"
@@ -187,9 +188,8 @@ static int bank_rect(uint16_t *bank, const uint16_t *from, int x, int y, int w, 
 
 /* Points a run of the slot's sorted packets at its texture bank: the page
  * word, the second corner's texture word (3D Monsters' stamp_bank too). */
-static void stamp(s32 from_address, s32 to_address, int bank)
+static void stamp(u32 *from, const u32 *to, int bank)
 {
-    u32 *from = (u32 *)(uintptr_t)(u32)from_address, *to = (u32 *)(uintptr_t)(u32)to_address;
     u32 bits = (u32)SOFT_GPU_BANK_TPAGE(bank) << 16;
     while (from < to) {
         unsigned words = *from >> 24, at = 1;
@@ -214,8 +214,10 @@ static void stamp(s32 from_address, s32 to_address, int bank)
 /* A slot whose model has texture pages: its bank has the pages, and its VRAM
  * block and palette rows as the frame left them (the game tints and flashes
  * the rows as it draws), and its packets sample it. */
+static unsigned edges_from; /* the picture's own polygons (PgxpEdge) there were before the model's */
 static void textures(int k, s32 from, s32 to)
 {
+    unsigned edge;
     int count, i, row, changed = 0;
     unsigned size;
     const unsigned char *pages = Mods_ModelPages(k, &count);
@@ -241,7 +243,11 @@ static void textures(int k, s32 from, s32 to)
     changed |= bank_rect(bank, vram, k * 256, 0xF0, 256, 16);
     changed |= bank_rect(bank, vram, 0x200, 0xF0, 256, 4);
     if (changed) SoftGpu_BankWritten(TEXTURE_BANK(k)); /* what a pose of it reads (gpu_model.h) */
-    stamp(from, to, TEXTURE_BANK(k));
+    stamp((u32 *)(uintptr_t)(u32)from, (const u32 *)(uintptr_t)(u32)to, TEXTURE_BANK(k));
+    for (edge = edges_from; edge < Pgxp_Edges(); edge++) {
+        u32 *packet = Pgxp_EdgeAt(edge)->packet;
+        stamp(packet, packet + 1, TEXTURE_BANK(k));
+    }
 }
 
 int BattleModels_Check(int slot)
@@ -502,6 +508,7 @@ int BattleModels_SortingMonster(void) { return sorting_monster; }
 int BattleModels_BeginSort(int index, s32 *saved)
 {
     int k = slot_arena(index);
+    edges_from = Pgxp_Edges();
     sorting_monster = index == 0 || index == 1;
     if (k < 0) {
         const int begun = shared_begin(index, saved);

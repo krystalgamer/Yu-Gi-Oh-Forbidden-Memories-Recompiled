@@ -34,10 +34,8 @@ being made in it, as the game would once it is loaded: every link leads to a pac
 polygons' that the setting off leaves. Every STATE_LOADS-th is loaded.
 
 Both monsters of a 3D battle are drawn by the GPU (scenes `monsters-` and the attacker's card, FIGHTERS): every picture off and
-on the same, and a state saved every STATE_EVERY frames has the list that the drivers leave. With Precise geometry an effect may
-take its depth from a corner of a monster that shares its screen word (pgxp.h, Pgxp_Find), which the GPU's models do not project:
-ALLOWED is how much of a battle may differ for it. A run with MEMORIES_GPU_MODELS_CHECK=depths, in which they are projected all the
-same, may not differ at all. In `parted` ones the drivers take the monsters over whenever a list has more than three pieces.
+on the same, with Precise geometry too, and a state saved every STATE_EVERY frames has the list that the drivers leave. 777 is
+Exodia's own scene, whose light takes its depths by their screen words (pgxp.h, Pgxp_Find). In `parted` runs the drivers take the monsters over whenever a list has more than three pieces.
 
 --sweep goes through every model of the disc, ten at a time, without a window's
 picture: the polygons of each against the game's own drivers', word for word.
@@ -74,8 +72,7 @@ FADING = 0x80  # FADE_FLAG_ACTIVE, in FadeTransitionState.flags, its byte 6
 ACTIVE = 0xE1F  # ModelSlot.is_active
 STATES, STATE_LOADS = 60, 10
 LIGHTS = 0xE11  # ModelSlot.draw_mode_request: 1 lights the model once and keeps that, as a battle does; 4 lights it always
-FIGHTERS = {37: 1, 272: 5}  # the attacker, which wins, and the other
-ALLOWED = (0.4, 600)  # as KNOWN, written before the first battle was measured
+FIGHTERS = {37: 1, 272: 5, 0x309: 0x309}  # the attacker, which wins, and the other; MODEL_SPECIAL_BATTLE_ID, Exodia alone
 STATE_EVERY = 25
 BATTLES = (37, 272)  # the attackers: subtractive in two passes with fetch too, and in fetch's runs
 BATTLE_FRAMES = 500, 2900  # the summons, the attack and the loser's death
@@ -325,9 +322,8 @@ def compare(arguments, settings, env, name, first, frames, turns, looks=False, p
             unlike = [apart_by for apart_by in unlike if apart_by[0]]
             most = max((apart_by[0] * 1000000 / apart_by[2] for apart_by in unlike), default=0)
             print(f"{name}: {way}: {len(unlike)} of {len(one[0])} pictures differ from off, by {most:.0f} pixels of a million at most", flush=True)
-            deep_too = int(settings.get("pgxp", 0)) > 0
-            if one[0] != off[0] or one[1] != off[1] or len(unlike) > (ALLOWED[0] * len(one[0]) if deep_too else 0) or most > ALLOWED[1]:
-                problems.append(f"{way}: more than is allowed differs from off")
+            if one[0] != off[0] or one[1] != off[1] or unlike:
+                problems.append(f"{way}: it is not as with the setting off")
         if not totals(parted_too[2], r"(\d+) lists too parted") or not totals(really[2], r"poses [^;]*?, (\d+) markers"):
             problems.append("no list was parted, or no monster drawn by the GPU: not what was to be tried")
         if any(totals(one[2], r"(\d+) entries lost") for one in (on, really, parted_too)):
