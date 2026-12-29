@@ -726,7 +726,7 @@ static int model_try_pixel(const ModelProgram *p, const GlModelMesh *g, int texe
 /* Whether the driver does what the shaders ask: the vertex shader's numbers of a
  * sample mesh read back, and a triangle of it drawn from a bank of one colour by
  * each of the two real programs, model_program and model_plain[depths]. Once a
- * context and program, as the first mod that may draw models is there: a list of
+ * context and program, with the first picture at 2x or more: a list of
  * drivers would only have those someone has seen go wrong, and nothing else would
  * tell of one that does. MEMORIES_GPU_MODELS_CHECK=refuse: it does not; =memory: no room, the first time. */
 static const char *models_try(int depths, int *how)

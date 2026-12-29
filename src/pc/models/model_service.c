@@ -184,7 +184,6 @@ static Model *model_of(int owner, int handle)
 int ModelService_Owner(const char *mod_id)
 {
     int i;
-    GpuModel_Want();
     for (i = 0; mod_id && i < Mods_Count(); i++) {
         if (!strcmp(Mods_Id(i), mod_id)) {
             return i;
