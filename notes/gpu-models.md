@@ -81,6 +81,10 @@ What is different from a mod's model on the field:
   would. Then markers of one pose with nothing between them become one. A battle has
   some 10 a monster, 60 to 170 in the worst list. Past 160 (`GpuModel_Pieces`) that list
   is drawn as it is, and the drivers have the monsters for the next 60 frames.
+- **Edges** (`PgxpEdge`: with Precise geometry, polygons that only the picture has) keep
+  their place too. A pose's own that lies alone between other things has a marker of no polygons
+  (`GpuModel_EdgesAlone`); one of what is polygons still, that came after the pose, is moved
+  onto its marker (`Pgxp_EdgesOnto`), or it would lie under the monster.
 - **Past the table's end.** With a mod's model in the battle the drivers sort into a copy
   of all the depths there are (`BattleModels_Deep`), what is past the 4096th entry going
   in front of the last. The pose does the same. Without that copy, a polygon past the
