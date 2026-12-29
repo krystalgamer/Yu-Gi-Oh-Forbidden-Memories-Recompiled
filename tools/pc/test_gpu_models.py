@@ -55,7 +55,9 @@ TURNED = 1350  # the ten monsters stand from frame 1110 or so
 BATTLES = (37, 272)  # the attackers: subtractive in two passes with fetch too, and in fetch's runs
 BATTLE_FRAMES = 500, 2900  # the summons, the attack and the loser's death
 BATTLE_PIXELS = 40  # of a million, for PIXELS: their effects lie over each other seven times and more, and each can round
-OFFSET_PIXELS = 40  # of a million, by any levels: with --offset a pixel at a texel's boundary can take the texel beside it
+# With --offset a pixel at a texel's boundary can take the texel beside it, by any levels: of a million, over a whole run, and in
+# one picture a row of its pixels (a quad square to the screen, whose texels' boundary falls on it).
+OFFSET_PIXELS, OFFSET_ROW = 40, 1000000 / 480
 FIGHTS = {"battle": 1, "attack": 2, "effects": 1, "summon": 1, "board": 1}
 
 
@@ -75,6 +77,14 @@ def apart(one, other):
         return a.size, 255, a.size
     far = abs(a - b).max(2)
     return int((far > 0).sum()), int(far.max()), far.size
+
+
+def too_far(looked, pixels, offset):
+    """Whether the pictures compared (apart) differ by more than the plain programs may."""
+    if offset:
+        return (sum(one[0] for one in looked) * 1000000 > OFFSET_PIXELS * sum(one[2] for one in looked)
+                or any(one[0] * 1000000 > OFFSET_ROW * one[2] for one in looked))
+    return any(one[1] > LEVELS or one[0] * 1000000 > pixels * one[2] for one in looked)
 
 
 def mod_target(executable):
@@ -170,7 +180,7 @@ def compare(arguments, settings, env, name, first, frames, turns, looks=False, p
                 if (out / "off" / f"{i:04d}.png").read_bytes() != (out / "on" / f"{i:04d}.png").read_bytes()]
     looked = [apart(out / "full" / f"{i:04d}.png", out / "on" / f"{i:04d}.png") for i in range(min(len(full[0]), len(on[0])))]
     several, far = sum(one[0] for one in looked), max((one[1] for one in looked), default=0)
-    if len(full[0]) != len(on[0]) or far > (255 if arguments.offset else LEVELS) or any(one[0] * 1000000 > (OFFSET_PIXELS if arguments.offset else PIXELS) * one[2] for one in looked):
+    if len(full[0]) != len(on[0]) or too_far(looked, PIXELS, arguments.offset):
         problems.append(f"the plain programs' picture is not the picture's own program's: {several} pixels, by {far} levels at most, "
                         f"frames {[i for i, one in enumerate(looked) if one[0]][:5]} first")
     deep, smooth = int(settings.get("pgxp", 0)) > 0, int(settings.get("xbr", 0)) > 0
@@ -248,7 +258,7 @@ def battle(arguments, settings, env, card):
         problems.append("VRAM differs: the two battles are not the same one")
     looked = [apart(out / "full" / f"{i:04d}.png", out / "on" / f"{i:04d}.png") for i in range(min(len(full[0]), len(on[0])))]
     several, far = sum(one[0] for one in looked), max((one[1] for one in looked), default=0)
-    if far > (255 if arguments.offset else LEVELS) or any(one[0] * 1000000 > BATTLE_PIXELS * one[2] for one in looked):
+    if too_far(looked, BATTLE_PIXELS, arguments.offset):
         problems.append(f"the plain programs' picture is not the picture's own program's: {several} pixels, by {far} levels at most, "
                         f"frames {[i for i, one in enumerate(looked) if one[0]][:5]} first")
     counts = r"with depths, ([\d.]+) subtractive, ([\d.]+) in framebuffer"

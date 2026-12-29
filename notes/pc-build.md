@@ -4924,7 +4924,8 @@ makes them again. By derivatives, as the picture's program has it, that costs a 
 costs 0 to 0.3 more: 3.3 cycles for VRAM's, 3.7 for a model's with depths, 3.5 for a subtractive pass
 (`malioc`). On Mesa the first gives the picture's program's bytes over the whole battle of card 37. The
 second rounds a little otherwise, so 11 pixels of a million, at a texel's boundary, have the texel beside
-it: by up to 156 levels, and not to be seen. `MEMORIES_GL_OFFSET=0` has the first everywhere. Opaque and semi-transparent (modes 0, 1 and 3)
+it: by up to 231 levels, one by one, and not to be seen. Once in the 300 pictures of card 272's battle it was 60 in a
+row, by 8 to 17 levels: smoke square to the screen, with a texel's boundary right on a row of pixels. `MEMORIES_GL_OFFSET=0` has the first everywhere. Opaque and semi-transparent (modes 0, 1 and 3)
 are drawn together; subtractive ones have programs of their own (below);
 untextured and 16-bit primitives, and all
 that is named above, are drawn by the picture's program as before, in the
@@ -4993,7 +4994,7 @@ On Mesa 15 of 475 million pixels differ over the battle of card 37 in two
 passes, and 14 of 466 million over 272's with framebuffer fetch, by 1 or 2 levels.
 
 With `--set msaa=4` the test has the programs by derivatives and allows no more than without; with `--offset`, too, those of a phone,
-and 40 pixels of a million.
+and 40 pixels of a million over a scene, or a row of them in one picture.
 `tools/pc/test_gpu_models.py` plays its scenes with `MEMORIES_GL_PLAIN=0` too
 and allows the plain programs that much; `--set pgxp=1` tries those with depths.
 The 2 levels are what Mesa gives, which rounds the two programs' divisions alike.
