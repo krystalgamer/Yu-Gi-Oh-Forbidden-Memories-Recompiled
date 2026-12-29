@@ -416,10 +416,12 @@ def battle(arguments, settings, env, card):
     drawn = [sum(map(float, found)) for found in zip(*re.findall(counts, on[1]))] or [0, 0]
     if any(float(one) for found in re.findall(counts, full[1]) for one in found):
         problems.append("MEMORIES_GL_PLAIN=0 drew with the plain programs")
+    if int(settings.get("msaa", 0)) and any(totals(way[1], r"(\d+) flushes drawn with framebuffer fetch") for way in (on, full)):
+        problems.append("framebuffer fetch drew with anti-aliasing, where it has one color for all of a pixel's samples")
     if not int(settings.get("xbr", 0)):
         if not drawn[0]:
             problems.append("the plain programs drew nothing subtractive")
-        if card and arguments.gles and not drawn[1]:
+        if card and arguments.gles and not drawn[1] and not int(settings.get("msaa", 0)):
             problems.append("the plain programs drew nothing of framebuffer fetch's" +
                             (": the driver has no GL_EXT_shader_framebuffer_fetch" if "framebuffer fetch on" not in on[1] else ""))
     print(f"{name}: {len(on[0])} frames, {drawn[0]:.0f} subtractive triangles and {drawn[1]:.0f} of framebuffer fetch's (the sum of the log's averages), "

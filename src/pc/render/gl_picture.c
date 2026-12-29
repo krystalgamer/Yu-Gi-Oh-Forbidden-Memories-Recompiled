@@ -3584,10 +3584,11 @@ static void plain_subtractive(int depths)
     if (plain_subtractive_tried[depths]) return;
     plain_subtractive_tried[depths] = 1;
     programs[0] = plain_link(depths ? DRAW_PASS_DEPTH : DRAW_PASS, depths ? "#define PLAIN_PASS 1\n#define PLAIN_DEPTH 1\n" : "#define PLAIN_PASS 1\n", NULL);
-    if (fetch_ext) programs[1] = plain_link(depths ? DRAW_FETCH_DEPTH : DRAW_FETCH, depths ? "#define PLAIN_DEPTH 1\n" FETCH_EXT_DEFINE : FETCH_EXT_DEFINE, FETCH_EXT_LINE);
+    if (plain_smooth) programs[1] = 0; /* framebuffer fetch is not used with anti-aliasing (fetch_join) */
+    else if (fetch_ext) programs[1] = plain_link(depths ? DRAW_FETCH_DEPTH : DRAW_FETCH, depths ? "#define PLAIN_DEPTH 1\n" FETCH_EXT_DEFINE : FETCH_EXT_DEFINE, FETCH_EXT_LINE);
     else if (fetch_allowed) programs[1] = plain_link(depths ? DRAW_FETCH_DEPTH : DRAW_FETCH, depths ? "#define PLAIN_DEPTH 1\n" FETCH_ARM_DEFINE : FETCH_ARM_DEFINE, FETCH_ARM_LINE);
     LOG(LOG_FRAMES, "OpenGL picture: the plain programs for subtractive ones%s: %s, framebuffer fetch's %s", depths ? " with depths" : "",
-        programs[0] ? "made" : "refused", programs[1] ? "made" : fetch_allowed ? "refused" : "not wanted");
+        programs[0] ? "made" : "refused", programs[1] ? "made" : fetch_allowed && !plain_smooth ? "refused" : "not wanted");
 }
 
 /* Anti-aliasing is turned on or off: the programs are other ones, made as something needs them. The models' are as the next
@@ -3844,12 +3845,12 @@ static int fetch_joinable(const Run *a, const Run *b)
 #define FETCH_MIN_RUNS 128
 
 /* A flush with at least FETCH_MIN_RUNS subtractive runs for one target,
- * drawn with fetch_program's help when there is one. With anti-aliasing the
- * shader reads one color for a pixel, of the samples that the primitive covers
- * (GL_ARM_shader_framebuffer_fetch: a mix of them, FETCH_PER_SAMPLE_ARM being
- * off), and what it writes goes to all of those: the two passes' picture but
- * where samples of one pixel differ, along edges drawn before. In each stretch
- * of joinable runs, the runs from its first subtractive one to its last are
+ * drawn with fetch_program's help when there is one. Not with
+ * anti-aliasing: the shader gets one color for a pixel whose samples
+ * differ, and what it writes goes to all of them. On a Galaxy A22 (Mali-G52)
+ * a monster under smoke got dark lines along its triangles' edges and a jagged
+ * outline. Run once a sample it would shade the smoke four times. The two
+ * passes subtract from each sample. In each stretch of joinable runs, the runs from its first subtractive one to its last are
  * joined into one, drawn with fetch_program (`fetch`); the runs before and
  * after them stay as they are, drawn with `program`, so the picture's other
  * pixels are shaded as before. None is left subtractive but a model the GPU
@@ -3858,7 +3859,7 @@ static int fetch_joinable(const Run *a, const Run *b)
 static int fetch_join(void)
 {
     size_t i, j, k, count = 0, subtractive[WIDE_TARGETS + 1] = {0}, most = 0;
-    if (!fetch_program) return 0;
+    if (!fetch_program || samples) return 0;
     for (i = 0; i < run_count; i++) {
         if (runs[i].subtractive && !runs[i].model && ++subtractive[runs[i].wide + 1] > most) most = subtractive[runs[i].wide + 1];
     }
