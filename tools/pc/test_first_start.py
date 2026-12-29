@@ -127,6 +127,9 @@ def run(arguments, name, files, starts):
         made, works = log.find("plain programs with depths are made"), log.find("works here")
         if FIRST != "0" and works >= 0 and want == FIRST and not 0 <= made < works:
             wrong.append(f"start {at}: Precise geometry's programs were not made while 2x was tried")
+        tried = log.find("models on the GPU: the driver was tried")
+        if works >= 0 and not 0 <= tried < works:
+            wrong.append(f"start {at}: the models' programs were not made while 2x was tried")
         if said not in log or unsaid in log:
             wrong.append(f"start {at}: the log lacks {said!r} or has {unsaid!r}")
         if "MEMORIES_HEADLESS" not in env and not (user / "reports").is_dir():

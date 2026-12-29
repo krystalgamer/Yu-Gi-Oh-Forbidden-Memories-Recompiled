@@ -3210,8 +3210,9 @@ misses 16 VBlanks for 11. Not on macOS, where it has not been tried, as the
 models on the GPU have not. At 1x it does nothing and
 costs nothing (`Pgxp_Active`), so a new install that has to start there keeps it for
 the day a higher resolution is picked. The picture's plain programs for it are made
-with the first picture, while 2x is on trial (below); those of the models the GPU
-draws come with the first model.
+with the first picture, while 2x is on trial (below), and so are those of the models the GPU
+draws (`models_ready`), though no model is there yet: the A22's driver links them for about a second the first
+time after an install, which used to stop the duel at its first 3D monster.
 
 Neither is the setting's default, which stay 1 and Off (`settings.c`): whoever has the
 game already keeps what they had, also without a saved value. `Settings_FirstStart`
