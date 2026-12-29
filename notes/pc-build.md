@@ -3435,15 +3435,15 @@ Precise geometry at "Textures and positions", game and present a frame):
 
 A 3D battle runs at 30. VBlanks missed over the whole of one, by the way its subtractive primitives were drawn (below):
 
-| | no anti-aliasing | without the plain programs | two passes as they come | framebuffer fetch |
-|---|---|---|---|---|
-| card 37, 2x, 4 samples | 0 | 360 | 249 | 0 |
-| card 272, 2x, 4 samples | 0 | - | 119 | 5 |
-| card 37, 4x, 2 samples | 77 | 370 to 601 | 304, 318 | 96, 224 |
-| card 272, 4x, 2 samples | 188 | 291, cut off early | 224, 369 | 355 |
+| | no anti-aliasing | without the plain programs | two passes as they come | framebuffer fetch | two passes put together |
+|---|---|---|---|---|---|
+| card 37, 2x, 4 samples | 0 | 360 | 249 | 0 | 0, 0 |
+| card 272, 2x, 4 samples | 0 | - | 119 | 5 | 0, 0 |
+| card 37, 4x, 2 samples | 77 | 370 to 601 | 304, 318 | 96, 224 | 96 |
+| card 272, 4x, 2 samples | 188 | 291, cut off early | 224, 369 | 355 | 186 |
 
-Fetch draws edges wrong with anti-aliasing, so it is not used; what is used, two passes put together (`gl_join.inc`), is not
-measured on a phone yet. At 4x the battles are at the GPU's limit without anti-aliasing too, 21 to 25 frames a second in their
+Fetch draws edges wrong with anti-aliasing, so it is not used; the last column (`gl_join.inc`) is what is. The attack's pictures there were
+the two passes' to the pixel, 16.1 million of them. At 4x the battles are at the GPU's limit without anti-aliasing too, 21 to 25 frames a second in their
 slowest seconds, and one run differs from the next, so nothing here promises 60.
 
 - **Only what is shown is resolved.** OpenGL ES's presenter named the picture by
@@ -3530,16 +3530,8 @@ resolve gives; a phone's may round otherwise.
 `tools/pc/test_gpu_scenes.py --gles --set msaa=4 --env MEMORIES_GL_TILE_MSAA=drop` with Zink's two
 variables tries scenes this way.
 
-Four faults of the late fills and the programs that no test here would see, and what they would look like:
-
-- a late fill left out of VRAM's texture: a primitive that samples what the frame has just filled would show the old texels,
-  for a frame. Nothing in the scenes tried samples it, and VRAM goes up whole after each replay;
-- a late fill left out of a target that the flush does not draw into: what was in it stays, as the last picture's
-  remains round a screen that draws to one of them only;
-- models drawn by programs made for the other setting, in the replay in which anti-aliasing is turned on or off: their
-  textures half a picture's pixel off, for that frame;
-- a palette of a subtractive texture taken to have no opaque colour when it has (`palette_has`, or its copy of VRAM left behind):
-  the opaque texels of it would be missing. No texture in the battles tried has both kinds.
+One fault that no test here would see: models drawn by programs made for the other setting, in the replay in which anti-aliasing is
+turned on or off. Their textures would be half a picture's pixel off, for that frame.
 
 #### Internal 8x
 
@@ -4768,8 +4760,21 @@ first layer of its kind that is not under one drawn before it in the same place,
 last windows of 120 frames of these battles 454 draws a frame became 114 (card 272) and 248 became 71 (card 37), 908 became 225 in
 widescreen. And a palette without an opaque colour, which all but a few of these have, needs no first pass: 3.6 cycles a pixel for 7.0
 (`malioc`). For that the renderer keeps a copy of VRAM's words (`mirror`) while there are such primitives, a megabyte copied a
-frame. The pictures are the two passes' byte for byte over both whole battles, in 4:3 and widescreen, and without anti-aliasing. Whatever the
+frame. The pictures are the two passes' over both whole battles, in 4:3 and widescreen, and without anti-aliasing: the same bytes, but that
+an untextured primitive between subtractive ones is the plain program's in a layer and the picture's own by itself, so that a value is 1 level
+off now and then (3 pixels in 40 pictures). Only the part of a triangle inside the drawing area counts for the grid. Whatever the
 plain programs cannot draw ends a stretch and is drawn as before.
+
+A flush needs 128 subtractive runs for one target, as for framebuffer fetch: the layers cost the CPU, too. The campaign map has 64 to 94, and with
+layers took the A22 17.0 ms a frame at 2x with 4 samples, for 15.6 as they come (15.8 without anti-aliasing): it lost its 60 frames a second.
+
+Without anti-aliasing framebuffer fetch stays: on the A22 card 272's battle at 4x missed 63 VBlanks and then 180 with layers, for 188 and 190
+with fetch, no steady gain; and with texture xBR or a pack's image a flush is not put in layers, which fetch joins all the same.
+
+`tools/pc/test_gl_join.py` tries it, and the late fills: the built game (no release's) draws random lists of every kind of primitive, blending, palette,
+area, load, move and fill, by two passes and by layers, and compares the pictures; and it has to find six faults put in on purpose, a grid that does not
+keep the order and a palette misread among them (`gl_join_fuzz.inc`, `MEMORIES_TEST_HOOKS`). It has Mesa draw on one thread: with several,
+llvmpipe now and then reads old words of VRAM after a move, and the same list drawn twice is not the same.
 
 `MEMORIES_GL_FETCH` has a word for each way, to compare: `0` two passes as they come; `join`, also without anti-aliasing;
 `sample`, fetch with the shader run once a sample (`FETCH_PER_SAMPLE_ARM`): right by construction, as the plain program takes its attributes at the
