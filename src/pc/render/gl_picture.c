@@ -42,6 +42,7 @@
 #include "pc/sdk/display.h"
 #include <SDL3/SDL.h>
 #include <SDL3/SDL_opengl.h>
+#include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -258,6 +259,7 @@ static struct {
     unsigned flushes; /* that drew something, and the banks' bytes they compared and uploaded */
     size_t bank_compared, bank_uploaded;
     unsigned passes, halves, parted; /* anti-aliased on OpenGL ES: times drawing went on in another target; a list half drawn was gone on with; and that in another pass */
+    unsigned join_triangles, join_opaque, join_draws; /* gl_join.inc: subtractive ones, those with opaque texels, and the draws they and what lies between took */
     double resolve_px, blit_px, copy_px, quad_px;
 } stats;
 static int scale;                 /* of the picture in the framebuffer, 0 before the first resync */
@@ -1032,6 +1034,16 @@ static int make_program(int xbr)
 #define FETCH_EXT_DEFINE "#define FRAMEBUFFER_FETCH fragment\n#define FRAMEBUFFER_FETCH_INOUT 1\n"
 #define FETCH_EXT_LINE "#extension GL_EXT_shader_framebuffer_fetch : require\n"
 static int fetch_ext; /* EXT's, not ARM's */
+/* How subtractive primitives are drawn, and the word of MEMORIES_GL_FETCH that asks for it: as they come, in two passes (`0`); by
+ * framebuffer fetch (`pixel`; with anti-aliasing wrong along edges); the same with the shader run once a sample (`sample`); in
+ * two passes put together (`join`, gl_join.inc). Without a word: fetch where there is some, and with
+ * anti-aliasing on OpenGL ES `join`. */
+enum { WAY_NONE, WAY_TWO, WAY_PIXEL, WAY_SAMPLE, WAY_JOIN };
+static int way_asked; /* WAY_NONE: no word */
+static int subtract_way(void);
+#ifndef GL_FETCH_PER_SAMPLE_ARM
+#define GL_FETCH_PER_SAMPLE_ARM 0x8F65
+#endif
 static GLuint fetch_program;
 static int fetch_allowed; /* the driver has the extension and MEMORIES_GL_FETCH is not 0 */
 static int flush_fetching; /* the flush being drawn has runs for fetch_program (fetch_join) */
@@ -1707,7 +1719,9 @@ int GlPicture_Init(void)
     }
     fetch_allowed = 0;
     fetch = getenv("MEMORIES_GL_FETCH");
-    fetch_ext = es && fetch && !strcmp(fetch, "ext") && has_extension("GL_EXT_shader_framebuffer_fetch");
+    fetch_ext = es && fetch && !strncmp(fetch, "ext", 3) && has_extension("GL_EXT_shader_framebuffer_fetch"); /* `ext-sample` and so on, too */
+    way_asked = !fetch ? WAY_NONE : !strcmp(fetch, "0") ? WAY_TWO : strstr(fetch, "sample") ? WAY_SAMPLE : strstr(fetch, "pixel") ? WAY_PIXEL :
+                strstr(fetch, "join") ? WAY_JOIN : WAY_NONE;
     if (es && (fetch_ext || has_extension("GL_ARM_shader_framebuffer_fetch"))) {
         fetch_allowed = !fetch || strcmp(fetch, "0");
         if (!fetch_allowed) fprintf(stderr, "memories-pc: OpenGL picture: framebuffer fetch off (MEMORIES_GL_FETCH=0)\n");
@@ -1775,9 +1789,11 @@ typedef struct Run {
     int model_row, model_bank;       /* its pose's row, and the bank it samples */
     size_t model_first, model_count; /* its part of model_order */
     int fetch; /* drawn with fetch_program (set by fetch_join, read only in a flush it joined) */
+    int join;  /* a JOIN_: a layer of a stretch put together (gl_join.inc) */
     int scene; /* a mod's own scene (gl_scene.inc): its mark + 1; `model` is -1 then */
     int depth; /* what it is tested by against that: 0 nothing, SCENE_GROUND, or an entry of its table + 1 */
 } Run;
+enum { JOIN_NONE, JOIN_NORMAL, JOIN_SUBTRACT };
 /* The widescreen target the primitive being read is drawn into, -1 the
  * picture (see "widescreen" below). */
 static int wide_now = -1;
@@ -3585,7 +3601,7 @@ static int lean_triangle(GlVertex *t, const LeanEntry *e)
  * (0.2 to 0.5 cycles). With Precise geometry on only those with depths are made,
  * and draw the triangles without too. */
 enum { DRAW_MAIN, DRAW_LEAN, DRAW_PLAIN, DRAW_BANK, DRAW_DEPTH, DRAW_BANK_DEPTH, /* what draws a triangle */
-       DRAW_PASS, DRAW_FETCH, DRAW_PASS_DEPTH, DRAW_FETCH_DEPTH, DRAW_KINDS };
+       DRAW_PASS, DRAW_FETCH, DRAW_PASS_DEPTH, DRAW_FETCH_DEPTH, DRAW_JOIN, DRAW_JOIN_DEPTH, DRAW_KINDS };
 #define PLAIN_PROGRAMS (DRAW_KINDS - DRAW_PLAIN)
 static GLuint plain_programs[PLAIN_PROGRAMS]; /* DRAW_PLAIN's and on */
 static GLint up_picture_size[PLAIN_PROGRAMS], up_texel_back[PLAIN_PROGRAMS], up_pass_semi[PLAIN_PROGRAMS];
@@ -3632,15 +3648,18 @@ static const char *plain_vertex_source =
     "                 texture_bounds.x | texture_bounds.y << 8 | texture_bounds.z << 16 | texture_bounds.w << 24,\n"
     "                 bits | (flags & 3) << 5 | ((1 << bits) - 1) << 8 | texture_mode.y << 16 | texture_mode.z << 18 |\n"
     "                 (texture_mode.w & 255) << 24);\n"
-    "#ifdef FRAMEBUFFER_FETCH\n"
+    "#if defined(FRAMEBUFFER_FETCH) || defined(PLAIN_JOIN)\n"
     "    if ((flags & 4) == 0) what.w |= 128u;\n"
+    "#endif\n"
+    "#ifdef PLAIN_JOIN\n" /* VRAM's alone, so the bank's bits are free: which texels of it */
+    "    what.w |= uint((texture_mode.w >> 14) & 3) << 18;\n"
     "#endif\n"
     "}\n";
 
 /* what: page x in bits | page y << 16; palette x | y << 16; the texels'
  * bounds, a byte each; then the bits of a texel, 32 raw, 64
- * semi-transparent, 128 untextured (FRAMEBUFFER_FETCH only), the texel's mask << 8,
- * blend mode << 16, bank << 18, fade << 24. */
+ * semi-transparent, 128 untextured (FRAMEBUFFER_FETCH and PLAIN_JOIN only), the texel's mask << 8,
+ * blend mode << 16, bank << 18 (PLAIN_JOIN: 1 only the opaque texels, 2 only the semi-transparent), fade << 24. */
 static const char *plain_fragment_source =
 #ifdef __APPLE__
     "#version 150\n"
@@ -3699,7 +3718,7 @@ static const char *plain_fragment_source =
     "#ifdef PLAIN_WINDOW\n"
     "    at = (at & ~ivec2(int(window & 255u), int((window >> 8) & 255u))) | ivec2(int((window >> 16) & 255u), int(window >> 24));\n"
     "#endif\n"
-    "#ifdef FRAMEBUFFER_FETCH\n"
+    "#if defined(FRAMEBUFFER_FETCH) || defined(PLAIN_JOIN)\n"
     "    uint word = 32768u;\n" /* an untextured one's: semi-transparent if it is */
     "    if ((what.w & 128u) == 0u) {\n"
     "#else\n"
@@ -3712,6 +3731,9 @@ static const char *plain_fragment_source =
     "    if (word == 0u) discard;\n"
     "#ifdef PLAIN_PASS\n"
     "    if (int(what.w & (word >> 9) & 64u) != pass_semi) discard;\n"
+    "#endif\n"
+    "#ifdef PLAIN_JOIN\n"
+    "    if ((what.w & ((word & 32768u) != 0u ? 262144u : 524288u)) != 0u) discard;\n"
     "#endif\n"
     "    uvec3 k = uvec3(word, word >> 5, word >> 10) & 31u;\n"
     "    vec3 t = vec3((k << 3u) | (k >> 2u));\n"
@@ -3833,11 +3855,14 @@ static void plain_subtractive(int depths)
     if (plain_subtractive_tried[depths]) return;
     plain_subtractive_tried[depths] = 1;
     programs[0] = plain_link(depths ? DRAW_PASS_DEPTH : DRAW_PASS, depths ? "#define PLAIN_PASS 1\n#define PLAIN_DEPTH 1\n" : "#define PLAIN_PASS 1\n", NULL);
-    if (plain_smooth) programs[1] = 0; /* framebuffer fetch is not used with anti-aliasing (fetch_join) */
+    if (subtract_way() == WAY_JOIN)
+        plain_programs[(depths ? DRAW_JOIN_DEPTH : DRAW_JOIN) - DRAW_PLAIN] =
+            plain_link(depths ? DRAW_JOIN_DEPTH : DRAW_JOIN, depths ? "#define PLAIN_JOIN 1\n#define PLAIN_DEPTH 1\n" : "#define PLAIN_JOIN 1\n", NULL);
     else if (fetch_ext) programs[1] = plain_link(depths ? DRAW_FETCH_DEPTH : DRAW_FETCH, depths ? "#define PLAIN_DEPTH 1\n" FETCH_EXT_DEFINE : FETCH_EXT_DEFINE, FETCH_EXT_LINE);
     else if (fetch_allowed) programs[1] = plain_link(depths ? DRAW_FETCH_DEPTH : DRAW_FETCH, depths ? "#define PLAIN_DEPTH 1\n" FETCH_ARM_DEFINE : FETCH_ARM_DEFINE, FETCH_ARM_LINE);
-    LOG(LOG_FRAMES, "OpenGL picture: the plain programs for subtractive ones%s: %s, framebuffer fetch's %s", depths ? " with depths" : "",
-        programs[0] ? "made" : "refused", programs[1] ? "made" : fetch_allowed && !plain_smooth ? "refused" : "not wanted");
+    LOG(LOG_FRAMES, "OpenGL picture: the plain programs for subtractive ones%s: %s, framebuffer fetch's %s, for two passes put together %s", depths ? " with depths" : "",
+        programs[0] ? "made" : "refused", programs[1] ? "made" : fetch_allowed && subtract_way() != WAY_JOIN ? "refused" : "not wanted",
+        plain_programs[(depths ? DRAW_JOIN_DEPTH : DRAW_JOIN) - DRAW_PLAIN] ? "made" : subtract_way() == WAY_JOIN ? "refused" : "not wanted");
 }
 
 /* Anti-aliasing is turned on or off: the programs are other ones, made as something needs them. The models' are as the next
@@ -3956,6 +3981,12 @@ static int kinds_mark(void)
         const int plains = fine && !ground && !whole && !run->window[0] && !run->window[1];
         unsigned deep = 0;
         if (!leans) lean_runs[r].head = 0;
+        if (run->join) {
+            any = 1;
+            memset(kind_of + run->first / 3, depths ? DRAW_JOIN_DEPTH : DRAW_JOIN, run->count / 3);
+            for (t = run->first; t + 2 < run->first + run->count; t += 3) stats.deep += vertices[t].flags >> 5 & 1;
+            continue;
+        }
         if (whole && fine && !ground && !run->model && !run->window[0] && !run->window[1]) {
             const int kind = plain_whole(run, depths, &deep);
             if (kind != DRAW_MAIN) {
@@ -4082,6 +4113,17 @@ static int fetch_joinable(const Run *a, const Run *b)
            !memcmp(a->clip, b->clip, sizeof(b->clip)) && !memcmp(a->window, b->window, sizeof(b->window));
 }
 
+#include "gl_join.inc"
+
+/* The way it is now. */
+static int subtract_way(void)
+{
+    if (way_asked == WAY_TWO || way_asked == WAY_JOIN) return way_asked;
+    if (samples && es && (!way_asked || !fetch_program || (way_asked == WAY_SAMPLE && !plain_offset))) return WAY_JOIN;
+    if (!fetch_program) return WAY_TWO;
+    return samples ? way_asked : WAY_PIXEL;
+}
+
 /* Subtractive runs a flush needs for fetch_join: below that the two passes
  * cost the CPU less than fetch_program costs the GPU. Measured on the A22 at
  * 4x: the campaign map has 64 to 94 subtractive runs in every flush and fell
@@ -4094,12 +4136,13 @@ static int fetch_joinable(const Run *a, const Run *b)
 #define FETCH_MIN_RUNS 128
 
 /* A flush with at least FETCH_MIN_RUNS subtractive runs for one target,
- * drawn with fetch_program's help when there is one. Not with
- * anti-aliasing: the shader gets one color for a pixel whose samples
+ * drawn with fetch_program's help when there is one. With anti-aliasing only
+ * when asked to: the shader gets one color for a pixel whose samples
  * differ, and what it writes goes to all of them. On a Galaxy A22 (Mali-G52)
  * a monster under smoke got dark lines along its triangles' edges and a jagged
- * outline. Run once a sample it would shade the smoke four times. The two
- * passes subtract from each sample. In each stretch of joinable runs, the runs from its first subtractive one to its last are
+ * outline. WAY_SAMPLE runs it once a sample, which is right and costs that many
+ * times the pixels; only the plain program can, which takes its attributes at the
+ * pixel's corner whichever sample it is run for. In each stretch of joinable runs, the runs from its first subtractive one to its last are
  * joined into one, drawn with fetch_program (`fetch`); the runs before and
  * after them stay as they are, drawn with `program`, so the picture's other
  * pixels are shaded as before. None is left subtractive but a model the GPU
@@ -4108,20 +4151,22 @@ static int fetch_joinable(const Run *a, const Run *b)
 static int fetch_join(void)
 {
     size_t i, j, k, count = 0, subtractive[WIDE_TARGETS + 1] = {0}, most = 0;
-    if (!fetch_program || samples) return 0;
+    const int way = subtract_way(), depths = Settings_Get(SET_PGXP) != 0;
+    if (!fetch_program || (way != WAY_PIXEL && way != WAY_SAMPLE)) return 0;
+    if (way == WAY_SAMPLE && (tex_xbr_now || !plain_wanted() || !plain_programs[(depths ? DRAW_FETCH_DEPTH : DRAW_FETCH) - DRAW_PLAIN])) return 0;
     for (i = 0; i < run_count; i++) {
         if (runs[i].subtractive && !runs[i].model && ++subtractive[runs[i].wide + 1] > most) most = subtractive[runs[i].wide + 1];
     }
     if (most < FETCH_MIN_RUNS) return 0;
     for (i = 0; i < run_count; i = j) {
         size_t first_sub = run_count, last_sub = 0;
-        if (runs[i].model) { /* model_run_draw's, subtractive or not */
+        if (runs[i].model || (way == WAY_SAMPLE && !run_plain(&runs[i], depths))) { /* model_run_draw's, subtractive or not; or the picture's program's */
             runs[count] = runs[i];
             runs[count++].fetch = 0;
             j = i + 1;
             continue;
         }
-        for (j = i + 1; j < run_count && fetch_joinable(&runs[j - 1], &runs[j]); j++) {}
+        for (j = i + 1; j < run_count && fetch_joinable(&runs[j - 1], &runs[j]) && (way != WAY_SAMPLE || run_plain(&runs[j], depths)); j++) {}
         for (k = i; k < j; k++) {
             if (!runs[k].subtractive) continue;
             if (first_sub == run_count) first_sub = k;
@@ -4196,6 +4241,7 @@ static void fills_vram(void)
         const GLuint value[4] = {fills[i].word, 0, 0, 0};
         glScissor(fills[i].x, fills[i].y, fills[i].w, fills[i].h);
         gl_ClearBufferuiv(GL_COLOR, 0, value);
+        mirror_fill(fills[i].x, fills[i].y, fills[i].w, fills[i].h, fills[i].word);
     }
     glDisable(GL_SCISSOR_TEST);
     gl_BindFramebuffer(GL_FRAMEBUFFER, 0);
@@ -4269,7 +4315,7 @@ static void flush_runs(void)
         return;
     }
     group_runs();
-    flush_fetching = fetch_join(); /* before kinds_mark, which takes the runs by index */
+    flush_fetching = !join_runs() && fetch_join(); /* before kinds_mark, which takes the runs by index */
     for (i = 0; i < run_count && !pack_drawn; i++) pack_drawn = runs[i].pack > 0;
     stats.flushes++;
     sync_banks();
@@ -4302,6 +4348,7 @@ static void flush_runs(void)
     for (i = 0; i < run_count; i++) {
         const Run *run = &runs[i];
         int tested;
+        if (!run->join || (i && run->wide != runs[i - 1].wide)) join_done();
         if (i == 0 || run->wide != runs[i - 1].wide) {
             if (i) scene_unbound(runs[i - 1].wide);
             /* The picture, or a widescreen target: the whole picture's
@@ -4322,7 +4369,15 @@ static void flush_runs(void)
             scene_bound(i, origin_x, origin_y);
         }
         if (flush_fetching) fetch_use(run->fetch); /* before the run's uniforms: they are its program's */
+        if (run->join && join_in_use && !memcmp(run->clip, runs[i - 1].clip, sizeof(run->clip))) {
+            join_draw(run);
+            continue;
+        }
         scissor_words(run->clip[0], run->clip[1], run->clip[2], run->clip[3], origin_x, origin_y);
+        if (run->join) {
+            join_draw(run);
+            continue;
+        }
         if (run->scene) {
             scene_run_draw(run);
             continue;
@@ -4341,9 +4396,12 @@ static void flush_runs(void)
             gl_Uniform4i(u_bank_source, 0, 0, 0, 0);
         }
         if (!run->subtractive) {
+            const int each = flush_fetching && run->fetch && samples && !fetch_ext && way_asked == WAY_SAMPLE;
             gl_Uniform1i(u_pass, 0);
+            if (each) glEnable(GL_FETCH_PER_SAMPLE_ARM); /* EXT's always is */
             if (kinds) kinds_draw(i, bound);
             else glDrawArrays(GL_TRIANGLES, (GLint)run->first, (GLsizei)run->count);
+            if (each) glDisable(GL_FETCH_PER_SAMPLE_ARM);
         } else {
             /* Its opaque texels, then its semi-transparent ones subtracted. */
             const int kind = kinds ? kind_of[run->first / 3] : DRAW_MAIN; /* DRAW_PASS, or that with depths: all of it (plain_whole) */
@@ -4367,6 +4425,7 @@ static void flush_runs(void)
         }
         if (tested) scene_tested(run);
     }
+    join_done();
     scene_unbound(runs[run_count - 1].wide);
     for (t = -1; fill_count && t < WIDE_TARGETS; t++) {
         if (!(filled & 1u << (t + 1))) fills_target(t, 0);
@@ -4451,6 +4510,7 @@ static void load_upload(int x, int y, int w, int cw, int ch, const uint16_t *pix
     glPixelStorei(GL_UNPACK_ROW_LENGTH, w);
     glPixelStorei(GL_UNPACK_ALIGNMENT, 2);
     glTexSubImage2D(GL_TEXTURE_2D, 0, x, y, cw, ch, GL_RED_INTEGER, GL_UNSIGNED_SHORT, pixels);
+    mirror_put(x, y, cw, ch, w, pixels);
     glPixelStorei(GL_UNPACK_ROW_LENGTH, 0);
     glPixelStorei(GL_UNPACK_ALIGNMENT, 4);
 }
@@ -4546,6 +4606,7 @@ static void apply_fill(int x, int y, int w, int h, uint32_t rgb24)
     {
         GLuint value[4] = {word, 0, 0, 0};
         gl_ClearBufferuiv(GL_COLOR, 0, value);
+        mirror_fill(x, y, w, h, word);
     }
     target_bind(picture_draw());
     glScissor(x * scale, y * scale, w * scale, h * scale);
@@ -4586,6 +4647,7 @@ static void apply_move(int sx, int sy, int dx, int dy, int w, int h)
     gl_BindFramebuffer(GL_READ_FRAMEBUFFER, vram_scratch_fbo);
     glBindTexture(GL_TEXTURE_2D, vram_texture);
     glCopyTexSubImage2D(GL_TEXTURE_2D, 0, dx, dy, 0, 0, w, h);
+    mirror_move(sx, sy, dx, dy, w, h);
     picture_resolve(sx, sy, w, h);
     gl_BindFramebuffer(GL_READ_FRAMEBUFFER, picture_fbo);
     glBindTexture(GL_TEXTURE_2D, picture_scratch);
@@ -4677,6 +4739,7 @@ static void upload_vram(void)
     glPixelStorei(GL_UNPACK_ALIGNMENT, 2);
     glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, SOFT_GPU_WIDTH, SOFT_GPU_HEIGHT, GL_RED_INTEGER, GL_UNSIGNED_SHORT,
                     SoftGpu_VramRaw());
+    mirror_take(SoftGpu_VramRaw());
     SoftGpu_CopyTaken(&recorder);
     sigprocmask(SIG_SETMASK, &previous, NULL);
     glPixelStorei(GL_UNPACK_ALIGNMENT, 4);
@@ -4696,6 +4759,7 @@ static void apply_patch(int x, int y, int w, int h, const uint16_t *words)
     glPixelStorei(GL_UNPACK_ROW_LENGTH, w);
     glPixelStorei(GL_UNPACK_ALIGNMENT, 2);
     glTexSubImage2D(GL_TEXTURE_2D, 0, x, y, w, h, GL_RED_INTEGER, GL_UNSIGNED_SHORT, words);
+    mirror_put(x, y, w, h, w, words);
     glPixelStorei(GL_UNPACK_ROW_LENGTH, 0);
     glPixelStorei(GL_UNPACK_ALIGNMENT, 4);
     stats.patches++;
@@ -4966,6 +5030,10 @@ int GlPicture_Replay(void)
                 stats.blit_px / 120e6, stats.copies / 120.0, stats.copy_px / 120e6, stats.quads / 120.0,
                 stats.quad_px / 120e6, stats.draws / 120.0, stats.triangles / 120.0, stats.plain / 120.0, stats.deep / 120.0,
                 stats.plain_subtracted / 120.0, stats.plain_fetched / 120.0);
+            if (stats.join_draws) {
+                LOG(LOG_FRAMES, "OpenGL picture: subtractive triangles put together per replay: %.1f (%.1f with opaque texels), with what lies between in %.1f draws",
+                    stats.join_triangles / 120.0, stats.join_opaque / 120.0, stats.join_draws / 120.0);
+            }
             if (es && samples) {
                 LOG(LOG_FRAMES, "OpenGL picture's anti-aliasing per replay, in %s: %.2f passes; a list half drawn gone on with %.2f times, %.2f of them in another pass",
                     picture_ms_fbo && !picture_ms_buffer ? "the tiles" : "renderbuffers", stats.passes / 120.0,

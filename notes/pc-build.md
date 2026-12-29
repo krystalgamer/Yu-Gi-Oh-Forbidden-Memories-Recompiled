@@ -3432,14 +3432,19 @@ Precise geometry at "Textures and positions", game and present a frame):
 | ten monsters, 4:3, 4x, 2 samples | 13.8 ms | 46.5 | 14.0 to 14.2 |
 | the same with 4 samples | 13.8 | - | 14.0 |
 | ten monsters, widescreen, 4x, 2 samples | 14.0 | 42.0 | 13.8 |
-| card 37's battle, 2x, 4 samples: VBlanks missed | 0 | 360 | 0 |
-| card 37's battle, 4x, 2 samples: VBlanks missed | 77 | 370 to 601 | 318 |
-| card 272's battle, 4x, 2 samples: VBlanks missed | 188 | 291, cut off early | 224 |
 
-The battles at 4x are at the GPU's limit without anti-aliasing too, 21 to 25 frames a second in their
-slowest seconds, and one run differs from the next (96 and 224 for the same thing), so nothing here promises 60. The one at 2x was
-measured with framebuffer fetch, which is no longer used with anti-aliasing (below); those at 4x are without it.
-"As it was" for the battles is with the samples in the tiles already, but not the plain programs.
+A 3D battle runs at 30. VBlanks missed over the whole of one, by the way its subtractive primitives were drawn (below):
+
+| | no anti-aliasing | without the plain programs | two passes as they come | framebuffer fetch |
+|---|---|---|---|---|
+| card 37, 2x, 4 samples | 0 | 360 | 249 | 0 |
+| card 272, 2x, 4 samples | 0 | - | 119 | 5 |
+| card 37, 4x, 2 samples | 77 | 370 to 601 | 304, 318 | 96, 224 |
+| card 272, 4x, 2 samples | 188 | 291, cut off early | 224, 369 | 355 |
+
+Fetch draws edges wrong with anti-aliasing, so it is not used; what is used, two passes put together (`gl_join.inc`), is not
+measured on a phone yet. At 4x the battles are at the GPU's limit without anti-aliasing too, 21 to 25 frames a second in their
+slowest seconds, and one run differs from the next, so nothing here promises 60.
 
 - **Only what is shown is resolved.** OpenGL ES's presenter named the picture by
   `GlPicture_Texture`, which resolves all of VRAM: 16.8 Msamples a frame at 4x
@@ -4749,11 +4754,25 @@ Not used with anti-aliasing. The shader is given one color for a pixel whose sam
 goes to all of them, so an edge drawn before is lost under it. On the A22, from the same saved states with and without it, card
 37's attack was the same picture; in five of 14 of card 272's, a fighter under thick smoke, some 2,000 pixels a picture differed by up to 65
 levels: dark lines along the inner edges of the model's triangles, and a jagged outline. The two passes subtract from
-each sample. `FETCH_PER_SAMPLE_ARM` would do it right, by running the shader once a sample: four times the smoke's
-cost, where the GPU is what holds the game back. Fetch gained nothing there either (card 272: 355 VBlanks
-missed with it, 224 without; card 37: 96 and 224 with, 318 without). Mesa's EXT extension runs once a sample and gives the two passes' picture,
+each sample, as they do in renderbuffers. Mesa's EXT extension runs once a sample and gives the two passes' picture,
 so no test on a PC shows this; `test_gpu_models.py` asks that no flush was drawn with it.
-Nor where the extension is missing (desktop
+
+**Two passes put together** (`gl_join.inc`) is what anti-aliasing on OpenGL ES has instead. What makes the two passes slow is not the
+pixels but the draws: a frame of card 272's attack has over a thousand, each with its program, uniforms and
+blending. Yet the opaque texels of a subtractive primitive blend as a normal one's do, and primitives that do
+not lie over each other have no order. So a flush's plain triangles are put in layers, normal and subtracting in turn, and each layer
+is one draw by one program (`PLAIN_JOIN`); from one to the next only the blending equation changes. A triangle goes into the
+first layer of its kind that is not under one drawn before it in the same place, by a grid of cells of 4 x 4 words. In the
+last windows of 120 frames of these battles 454 draws a frame became 114 (card 272) and 248 became 71 (card 37), 908 became 225 in
+widescreen. And a palette without an opaque colour, which all but a few of these have, needs no first pass: 3.6 cycles a pixel for 7.0
+(`malioc`). For that the renderer keeps a copy of VRAM's words (`mirror`) while there are such primitives, a megabyte copied a
+frame. The pictures are the two passes' byte for byte over both whole battles, in 4:3 and widescreen, and without anti-aliasing. Whatever the
+plain programs cannot draw ends a stretch and is drawn as before.
+
+`MEMORIES_GL_FETCH` has a word for each way, to compare: `0` two passes as they come; `join`, also without anti-aliasing;
+`sample`, fetch with the shader run once a sample (`FETCH_PER_SAMPLE_ARM`): right by construction, as the plain program takes its attributes at the
+pixel's corner whichever sample it is run for, and 18.5 cycles a pixel with 4 samples; `pixel`, fetch as without anti-aliasing, with its wrong edges.
+Fetch is not used, either, where the extension is missing (desktop
 GL, GPUs without it), where its program does not build (once: "no
 framebuffer fetch" in the log), or with `MEMORIES_GL_FETCH=0` (the
 subtractive primitives then draw in two passes as before). "framebuffer
