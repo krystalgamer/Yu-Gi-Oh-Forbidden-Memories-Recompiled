@@ -584,6 +584,7 @@ static void project(const GpuModelPose *from, const GpuModelMesh *m, int which, 
         out[i].y = (int16_t)y;
         out[i].z = (uint16_t)z;
         out[i].error = (uint8_t)error;
+        out[i].entered = 0;
         out[i].error_last = (uint8_t)(error || cue != (int32_t)cue);
     }
 }
@@ -1012,14 +1013,21 @@ static int parts_there(const GpuModelPolygon *p)
     return 1;
 }
 
+/* Whether the drivers go on to a quad's fourth corner: its first three face us, or do exactly (left_out there). */
+static int fourth_too(const GpuModelPolygon *p)
+{
+    const GpuModelPoint *a = &points[p->vertex[0]], *b = &points[p->vertex[1]], *c = &points[p->vertex[2]];
+    return (p->kind & GPU_MODEL_QUAD) && !a->error && !b->error && !c->error_last &&
+           (!(p->kind & GPU_MODEL_CULL) || nclip(a, b, c) > 0 || (pose->exact && faces_us(p, 0)));
+}
+
 /* MEMORIES_GPU_MODELS_CHECK=depths: the GTE projects the corners after all, as the drivers have it do, so that what is looked
  * up by its screen word (pgxp.h) finds what it finds with the models off. */
 static void project_again(const GpuModelPolygon *p)
 {
-    const int quad = p->kind & GPU_MODEL_QUAD, sent_so_far = !quad || sent(p, points);
     int i;
     if (p->kind & GPU_MODEL_SHARED) return; /* the pre-pass did */
-    for (i = 0; i < (quad && sent_so_far ? 4 : 3); i++) {
+    for (i = 0; i < (fourth_too(p) ? 4 : 3); i++) {
         const GpuModelVector *v = &mesh->vertices[p->vertex[i]];
         Memories_GteWriteData(0, (uint16_t)v->x | (uint32_t)(uint16_t)v->y << 16);
         Memories_GteWriteData(1, (uint16_t)v->z);
@@ -1036,6 +1044,32 @@ static void meet(int entry)
     befores[entry] = table_tags == own_tags && entry >= OWN_TABLE ? 0 : word_at(AT(table_tags + (uint32_t)entry * 4, 4)) & LINK_MASK;
 }
 
+/* With Precise geometry what the port does not follow, an attack's light say, is given the depth of what was projected to its
+ * screen word. That may be a corner of the monster, or two things that then are no one's: so the corners the drivers would have
+ * the GTE project are entered as it does, each once, and the picture is what it is with the models off. */
+static void enter_corners(const GpuModelPolygon *p)
+{
+    int i, k;
+    if (p->kind & GPU_MODEL_SHARED) return; /* the pre-pass did */
+    for (i = 0; i < (fourth_too(p) ? 4 : 3); i++) {
+        const GpuModelVector *v = &mesh->vertices[p->vertex[i]];
+        GpuModelPoint *at = &points[p->vertex[i]];
+        const uint32_t *words = pose->part[v->part];
+        int16_t r[9];
+        int64_t sum[3];
+        double place[3];
+        if (at->entered) continue;
+        at->entered = 1;
+        read_matrix(r, words);
+        for (k = 0; k < 3; k++) {
+            sum[k] = (int64_t)(int32_t)words[5 + k] * 4096 + (int64_t)r[k * 3] * v->x + (int64_t)r[k * 3 + 1] * v->y +
+                     (int64_t)r[k * 3 + 2] * v->z;
+        }
+        if (Pgxp_Place(sum[0], sum[1], sum[2], 4096, pose->h & 0xffffu, (int32_t)pose->ofx, (int32_t)pose->ofy, at->z, at->x, at->y, place))
+            Pgxp_Project((uint32_t)(uint16_t)at->x | (uint32_t)(uint16_t)at->y << 16, place[0], place[1], place[2]);
+    }
+}
+
 static void pose_polygon(int which)
 {
     const GpuModelPolygon *p = &mesh->polygons[which];
@@ -1043,6 +1077,7 @@ static void pose_polygon(int which)
     int i, *b = pose->bounds;
     Kept *k;
     if (Pgxp_Active && checking() == CHECK_DEPTHS) project_again(p);
+    else if (Pgxp_Active && pose->own) enter_corners(p);
     if (!sent(p, points)) {
         if (pose->exact && on_edge(p, points) && entry_of(pose, p, points) < TABLE_ENTRIES) {
             Edge *e = &edges[edge_count++];

@@ -224,7 +224,7 @@ typedef struct GpuModelPose {
 typedef struct GpuModelPoint {
     int16_t x, y;
     uint16_t z;
-    uint8_t error, error_last;
+    uint8_t error, error_last, entered; /* `entered`: what is looked up by its screen word may find it (pgxp.h) */
 } GpuModelPoint;
 
 /* Whether the picture can draw markers (gl_picture.c, at each replay). */

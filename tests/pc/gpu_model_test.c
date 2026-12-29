@@ -1238,11 +1238,13 @@ static void check_shared(int round)
 
 /* The same two in one table with positions: the polygons that face us only exactly (PgxpEdge, GpuModelEdge) lie among all the
  * others where the drivers' do. */
-static unsigned shared_edges, edges_misplaced, edges_alone;
+static unsigned shared_edges, edges_misplaced, edges_alone, words_found;
 static void check_shared_edges(int round)
 {
     static u32 pose_of[2][UNITS][13];
     static struct { int entry; u32 color; } others[3][300];
+    static struct { u32 word; int found; float at[3]; } words[UNITS * BLOCKS * RECORDS * 28]; /* what a word of a packet finds by itself */
+    int word_count = 0;
     static const PgxpEdge none;
     const PgxpEdge *list = &none;
     const int crowd = 1 + round % 4 * 12;
@@ -1276,6 +1278,7 @@ static void check_shared_edges(int round)
         int k = 0;
         Pgxp_DropEdges(0);
         Pgxp_NextFrame();
+        Pgxp_NextFrame(); /* the last frame's are found, too: none of the other way's */
         for (i = 1; i < OWN; i++) OWN_TAGS[i] = (u32)(uintptr_t)&OWN_TAGS[i - 1] & LINK;
         OWN_TAGS[0] = END;
         gGraphics_pPacketWorkCursor = (u32)(uintptr_t)PACKETS;
@@ -1335,7 +1338,22 @@ static void check_shared_edges(int round)
                 }
             } else {
                 drawn_of(&to[n[way]++], packet + 1, (u32)(uintptr_t)packet, NULL);
+                for (i = 1; i <= (int)(packet[0] >> 24); i++, word_count++) {
+                    float *at = words[word_count].at;
+                    words[word_count].word = packet[i];
+                    memset(at, 0, sizeof(words[0].at));
+                    words[word_count].found = Pgxp_Find(packet[i], &at[0], &at[1], &at[2]);
+                }
             }
+        }
+        for (i = 0; way && both && i < word_count; i++) {
+            float at[3] = {0, 0, 0};
+            const int found = Pgxp_Find(words[i].word, &at[0], &at[1], &at[2]);
+            if (found != words[i].found || memcmp(at, words[i].at, sizeof(at)))
+                printf("gpu_model_test: word %08x: %d at %f %f %f, the drivers' %d at %f %f %f\n", words[i].word, found, at[0], at[1], at[2],
+                       words[i].found, words[i].at[0], words[i].at[1], words[i].at[2]);
+            EXPECT(found == words[i].found && !memcmp(at, words[i].at, sizeof(at)));
+            words_found += (unsigned)found;
         }
     }
     if (both) {
@@ -1512,7 +1530,7 @@ static void check_vram_models(void)
     for (round = 0; round < 400; round++) check_shared_edges(round);
     printf("gpu_model_test: %u edges of two models among others' polygons, %u markers of edges alone, %u not in their place\n", shared_edges,
            edges_alone, edges_misplaced);
-    EXPECT(shared_edges > 500 && edges_alone > 20 && !edges_misplaced);
+    EXPECT(shared_edges > 500 && edges_alone > 20 && !edges_misplaced && words_found > 1000);
     GpuModel_Forget(GPU_MODEL_SLOT(1));
 
     /* A texture of 16 bits, which may be a capture's: polygons. */

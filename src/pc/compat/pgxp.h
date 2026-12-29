@@ -52,6 +52,36 @@ static inline int32_t Pgxp_Exactly(int32_t side, int32_t ahead, uint32_t h, int3
     return (side < 0 ? -(int32_t)n : (int32_t)n) + (offset >> 8);
 }
 
+/* Where a vertex really falls, from the view position before the GTE's shift and the division in full: the rows' sums (4096 to a
+ * unit), what a unit of the first two is, H and the offsets, and the SZ3 and the word the GTE made. 0 when it does not round to
+ * that word (clamped off the screen, say). */
+static inline int Pgxp_Place(int64_t side, int64_t down, int64_t ahead, uint32_t unit, uint32_t h, int32_t ofx, int32_t ofy,
+                             uint32_t sz, int32_t wx, int32_t wy, double to[3])
+{
+    double depth, sx, sy, cx, cy, far, slack;
+    if (h >= sz * 2 || ahead <= 0) return 0;
+    depth = (double)ahead / 4096.0;
+    sx = (double)ofx / 65536.0 + (double)h * ((double)side / unit) / depth;
+    sy = (double)ofy / 65536.0 + (double)h * ((double)down / unit) / depth;
+    /* The GTE truncates IR1 and IR2 before it divides, which moves the
+     * word by up to H / SZ3 pixels, and SZ3 itself, which moves it by up
+     * to its distance from the centre / SZ3: close to the camera a few
+     * pixels in all, so the window widens by as much. */
+    cx = sx - (double)ofx / 65536.0;
+    cy = sy - (double)ofy / 65536.0;
+    far = (cx < 0 ? -cx : cx) > (cy < 0 ? -cy : cy) ? (cx < 0 ? -cx : cx) : (cy < 0 ? -cy : cy);
+    slack = ((double)h + far) / (double)sz;
+    if (!(sx > wx - 1 - slack && sx < wx + 2 + slack && sy > wy - 1 - slack && sy < wy + 2 + slack)) return 0;
+    if (Pgxp_Positions && unit == 4096 && ahead >> 28 == 0 && side >> 27 == side >> 63 && down >> 27 == down >> 63) {
+        sx = Pgxp_Exactly((int32_t)(side >> 8), (int32_t)(ahead >> 8), h, ofx) / 256.0;
+        sy = Pgxp_Exactly((int32_t)(down >> 8), (int32_t)(ahead >> 8), h, ofy) / 256.0;
+    }
+    to[0] = sx;
+    to[1] = sy;
+    to[2] = depth;
+    return 1;
+}
+
 /* Twice the area of a, b, c: over 0 when it faces us, as NCLIP has it. The
  * places are in 1/256 of a pixel, so this is exact. */
 static inline double Pgxp_Area(const float *a, const float *b, const float *c)

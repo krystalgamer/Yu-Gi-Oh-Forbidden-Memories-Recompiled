@@ -86,6 +86,9 @@ What is different from a mod's model on the field:
   their place too. A pose's own that lies alone between other things has a marker of no polygons
   (`GpuModel_EdgesAlone`); one of what is polygons still, that came after the pose, is moved
   onto its marker (`Pgxp_EdgesOnto`), or it would lie under the monster.
+- **What is looked up by its screen word** with Precise geometry (an attack's light: `Pgxp_Find`)
+  may meet a corner of a monster, so a pose of the game's own enters its corners there as the
+  GTE does, each once (`enter_corners`, `Pgxp_Place`). A mod's model on the field does not.
 - **Past the table's end.** With a mod's model in the battle the drivers sort into a copy
   of all the depths there are (`BattleModels_Deep`), what is past the 4096th entry going
   in front of the last. The pose does the same. Without that copy, a polygon past the
@@ -118,8 +121,7 @@ little wrong in them: 208 pixels in one frame of 382 at 2x, 31 to 158 in 3 of 20
 others at other moments. Master has them with the setting off all the same. On, the
 card is as in the frames round it. A corner whose place is not known by address takes the depth of what
 was projected to the same screen word (`Pgxp_Find`), and most likely a corner of the
-monster was; the GPU's models are not projected there. In a battle an attack's
-effects can differ for the same reason, a few pixels in a frame here and there. The test looks at every eighth
+monster was; the GPU's models are not projected there. The test looks at every eighth
 frame and does not meet it; one that looks at every frame will (`--every 1 --set pgxp=2`).
 
 **In a state** a marker of a frame already drawn is made nothing (`blank_markers`), as its
@@ -164,9 +166,8 @@ all. `MEMORIES_GPU_MODELS_CHECK=packets` has the drivers sort their polygons as
 ever and compares each with what the pose gives (any scale, no picture needed).
 `MEMORIES_GPU_MODELS_CHECK=shader` reads back what the vertex shader made of
 every polygon drawn and compares it with the CPU's.
-`MEMORIES_GPU_MODELS_CHECK=depths` has the GTE project the game's own monsters too, so that
-what is looked up by its screen word with Precise geometry finds what it does with the
-setting off: the pictures may not differ then.
+`MEMORIES_GPU_MODELS_CHECK=depths` has the GTE project a mod's models too, so that what is
+looked up by its screen word with Precise geometry finds what it does with the setting off.
 `MEMORIES_GPU_MODELS_CHECK=parted` gives a list up at more than 3 pieces.
 `MEMORIES_GPU_MODELS_CHECK=refuse` has the driver fail its trial,
 `MEMORIES_GPU_MODELS_CHECK=memory` has the first trial find no memory.

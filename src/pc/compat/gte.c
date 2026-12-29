@@ -364,32 +364,15 @@ static void rtp(unsigned index, unsigned shift, int lm, int last)
     set_mac0(x);
     set_mac0(y);
     push_sxy((int32_t)(x >> 16), (int32_t)(y >> 16));
-    if (Pgxp_Active && gte.h < (uint32_t)gte.sz[3] * 2 && z > 0) {
-        /* Where the vertex really falls, from the view position before the
-         * shift and the division in full; kept when it rounds to the word
-         * the GTE made (not clamped off the screen, say). */
-        double depth = (double)z / 4096.0, unit = (double)(1u << shift);
-        double sx = (double)gte.ofx / 65536.0 + (double)gte.h * ((double)row_sums[0] / unit) / depth;
-        double sy = (double)gte.ofy / 65536.0 + (double)gte.h * ((double)row_sums[1] / unit) / depth;
-        /* The GTE truncates IR1 and IR2 before it divides, which moves the
-         * word by up to H / SZ3 pixels, and SZ3 itself, which moves it by up
-         * to its distance from the centre / SZ3: close to the camera a few
-         * pixels in all, so the window widens by as much. */
-        double cx = sx - (double)gte.ofx / 65536.0, cy = sy - (double)gte.ofy / 65536.0;
-        double far = (cx < 0 ? -cx : cx) > (cy < 0 ? -cy : cy) ? (cx < 0 ? -cx : cx) : (cy < 0 ? -cy : cy);
-        double slack = ((double)gte.h + far) / (double)gte.sz[3];
-        int32_t wx = gte.sxy[2][0], wy = gte.sxy[2][1];
-        if (sx > wx - 1 - slack && sx < wx + 2 + slack && sy > wy - 1 - slack && sy < wy + 2 + slack) {
-            if (Pgxp_Positions && shift == 12 && z >> 28 == 0 && row_sums[0] >> 27 == row_sums[0] >> 63 &&
-                row_sums[1] >> 27 == row_sums[1] >> 63) {
-                sx = Pgxp_Exactly((int32_t)(row_sums[0] >> 8), (int32_t)(z >> 8), gte.h, gte.ofx) / 256.0;
-                sy = Pgxp_Exactly((int32_t)(row_sums[1] >> 8), (int32_t)(z >> 8), gte.h, gte.ofy) / 256.0;
-            }
-            precise[2].x = (float)sx;
-            precise[2].y = (float)sy;
-            precise[2].w = (float)depth;
+    if (Pgxp_Active) {
+        const int32_t wx = gte.sxy[2][0], wy = gte.sxy[2][1];
+        double at[3];
+        if (Pgxp_Place(row_sums[0], row_sums[1], z, 1u << shift, gte.h, gte.ofx, gte.ofy, gte.sz[3], wx, wy, at)) {
+            precise[2].x = (float)at[0];
+            precise[2].y = (float)at[1];
+            precise[2].w = (float)at[2];
             precise[2].known = 1;
-            Pgxp_Project((uint32_t)(uint16_t)wx | (uint32_t)(uint16_t)wy << 16, sx, sy, depth);
+            Pgxp_Project((uint32_t)(uint16_t)wx | (uint32_t)(uint16_t)wy << 16, at[0], at[1], at[2]);
         }
     }
     if (last) {
