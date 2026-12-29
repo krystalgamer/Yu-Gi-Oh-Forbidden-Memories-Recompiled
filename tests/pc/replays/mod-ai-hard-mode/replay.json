@@ -2,11 +2,11 @@
  "format": 1,
  "kind": "recorded",
  "header": {
-  "build": "38ad38e4",
+  "build": "fb55ef5c",
   "clock": "virtual",
-  "os": "Windows 10.0 build 26300, 64-bit",
-  "recorded_on": "win32",
-  "commit": "38ad38e4 (commit v0.2.0-341-g4bc797c858-dirty)",
+  "os": "Ubuntu 26.04.1 LTS, Linux 7.0.0-48-generic x86_64; session tty, desktop ?",
+  "recorded_on": "linux",
+  "commit": "fb55ef5c (commit unknown)",
   "settings": {
    "master_volume": "100",
    "music_volume": "100",
@@ -59,6 +59,21 @@
    "language": "0",
    "confirm_quit": "1",
    "touch_controls": "0",
+   "offer_crash_reports": "1",
+   "screen_rotation": "0",
+   "hd_fast": "2",
+   "touch_opacity": "0",
+   "touch_style": "0",
+   "duel_hud_edges": "0",
+   "library_fold_variants": "1",
+   "build_deck_fold_variants": "1",
+   "audio_reverb": "1",
+   "skip_intro": "0",
+   "campaign_duel_music": "0",
+   "card_click_edit": "0",
+   "card_precise": "1",
+   "gpu_models": "1",
+   "original_look": "0",
    "mod.3d-monsters": "0",
    "mod.hand-camera": "0",
    "mod.ai-hard-mode": "1",
@@ -68,7 +83,39 @@
   "mods": [
    "ai-hard-mode"
   ],
-  "language": "0"
+  "language": "0",
+  "mod_set": {
+   "ai-hard-mode": "29b7f527/code/2.0"
+  },
+  "mod_settings": {
+   "mod.ai-hard-mode.order": "0",
+   "mod.ai-hard-mode.hand_planning": "1",
+   "mod.ai-hard-mode.effects": "1",
+   "mod.ai-hard-mode.fusion_search": "1",
+   "mod.ai-hard-mode.guardian_stars": "1",
+   "mod.ai-hard-mode.attack_planning": "1",
+   "mod.ai-hard-mode.defensive_positions": "1",
+   "mod.ai-hard-mode.spell_timing": "1",
+   "mod.ai-hard-mode.effective_stats": "1",
+   "mod.ai-hard-mode.equal_trades": "1",
+   "mod.ai-hard-mode.persistent_shield_attacks": "1",
+   "mod.ai-hard-mode.preserve_hand": "1",
+   "mod.ai-hard-mode.deck_access": "0",
+   "mod.ai-hard-mode.deck_window": "20",
+   "mod.ai-hard-mode.hidden_cards": "0",
+   "mod.ai-hard-mode.fusion_materials": "4",
+   "mod.ai-hard-mode.search_budget": "6000",
+   "mod.ai-hard-mode.blind_risk": "50",
+   "mod.ai-hard-mode.blind_defense": "1",
+   "mod.ai-hard-mode.material_cost": "150",
+   "mod.ai-hard-mode.trace": "0"
+  },
+  "data_signatures": {
+   "cards": "00000000",
+   "packs": "00000000",
+   "disc": "00000000"
+  },
+  "mod_signature": "ef8d8948"
  },
  "start": {
   "kind": "boot"

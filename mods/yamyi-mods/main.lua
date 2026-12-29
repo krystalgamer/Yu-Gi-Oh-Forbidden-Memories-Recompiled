@@ -1,6 +1,6 @@
--- The Yamyi Mods (mods/yamyi-mods, in C) as a script, in three parts: card names coloured by how rare the card is to win, the
--- Library's table of who drops the card under the cursor, and a question before Circle leaves the menu wheel for the title.
--- It reaches into the game by the decompilation's names ("script_game" in mod.json).
+-- The Yamyi Mods (mod.json beside this file; notes/modding.md, "Yamyi Mods"), in three parts: card names coloured by how rare the
+-- card is to win, the Library's table of who drops the card under the cursor, and a question before Circle leaves the menu wheel
+-- for the title. It reaches into the game by the decompilation's names ("script_game" in mod.json).
 assert(yfm.version >= 3, "this script needs a newer version of the game (script API 3)")
 local game = yfm.game
 local ARCHIVE = "DATA/WA_MRG.MRG"
@@ -35,7 +35,7 @@ local function upload(x, y, w, h, pixels)
     game.call("DrawSync", 0)
 end
 
----- What decides a card's colour: card_name_color.ini, in the player's own folder (mod-data/lua-yamyi-mods) ------------------
+---- What decides a card's colour: card_name_color.ini, in the player's own folder (mod-data/yamyi-mods) ----------------------
 --
 --   [cards]   pins one card outright, and wins over everything else
 --   [tiers]   colours the rest by how rare the card is to win
@@ -219,7 +219,7 @@ local function read_ini(text)
         by_name[letters(name)] = by_name[letters(name)] or id
     end
     for _, line in lines("duelisttiers") do
-        local id = by_name[letters(line[1])]
+        local id = by_name[letters(line[1])] or yfm.duelists.find(line[1]) -- one that a mod renamed, by the disc's name too
         if id then duelist_mult[id] = tier_mult[letters(line[2])] or ONE end
     end
     for pool in ipairs(POOLS) do pool_mult[pool] = ONE end
@@ -577,10 +577,11 @@ local YES, NO = 0, 1
 --   wheel_seen   the wheel ran in this frame
 local agreed = false -- the leave that begins now is the answer YES
 
--- The port's menus that the pad works in: "bar", or "save" and "decks", which stand before the game. Nil for none.
+-- The port's menus that the pad works in: "bar", or "save" and "decks", which stand before the game. Nil for none, and for the bar
+-- with none of its menus down, which a phone shows over the picture: no press closes it.
 local function port_menu()
-    local menu = yfm.menu_open()
-    return (menu == "bar" or menu == "save" or menu == "decks") and menu or nil
+    local menu, down = yfm.menu_open()
+    return down and (menu == "bar" or menu == "save" or menu == "decks") and menu or nil
 end
 
 local function sound(id) game.call("SD_SEPlay", id, 0xFF, 0) end
@@ -801,6 +802,7 @@ end
 
 function reset()
     shown = nil
+    if not on("rarity_name_colors") then unpaint() end -- a state made with them on
     use_own()
 end
 

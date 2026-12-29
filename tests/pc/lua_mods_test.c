@@ -354,6 +354,27 @@ static void script_moments(void)
     assert(!Mods_Subscribe(mod, MODS_EVENT_DROP, 0, c_callback) && !Mods_Subscribe(mod, MODS_EVENT_TURN, 0, c_callback));
 }
 
+/* The Reward Pool Selector as it ships: the chosen pool for every card, and the rank's where the setting is none of the pools. */
+static void reward_pool(void)
+{
+    static const int chosen[] = {0, 1, 2, 3, 4, -1};
+    const int mod = find("reward-pool-selector");
+    assert(!Mods_Active(mod));
+    Mods_SetEnabled(mod, 1);
+    for (int i = 0; i < 6; i++) {
+        if (i) Settings_SetNamed("mod.reward-pool-selector.pool", chosen[i]); /* first with none saved */
+        for (int rank = 0; rank < 3; rank++) {
+            const int pool = chosen[i] >= 1 && chosen[i] <= 3 ? chosen[i] - 1 : rank;
+            rolled = -1;
+            assert(Mods_RollDrop(rank, roll_drop, drop_valid) == 100 + pool && rolled == pool);
+        }
+    }
+    assert(!Mods_Failed(mod));
+    Mods_SetEnabled(mod, 0);
+    Settings_SetNamed("mod.reward-pool-selector.pool", 3);
+    assert(Mods_RollDrop(0, roll_drop, drop_valid) == 100);
+}
+
 /* The mod that may reach the game (yfm.game). */
 static void reach(const char *text)
 {
@@ -1029,13 +1050,14 @@ static void script_host(void)
     well(mod);
     Mods_SetMenu(menus_are_up, bar_is_high);
     menus_up = 0;
-    in_event("assert(yfm.menu_open() == false)");
+    in_event("local up, down = yfm.menu_open() assert(up == false and down == false)");
     for (int i = 0; i < 8; i++) { /* the player is in the first of several */
         menus_up = (0xFFu << i) & 0xFF;
         snprintf(text, sizeof(text), "assert(yfm.menu_open() == '%s')", words[i]);
         in_event(text);
         menus_up = 1u << i;
         in_event(text);
+        in_event(i == 6 ? "assert(not select(2, yfm.menu_open()))" : "assert(select(2, yfm.menu_open()))"); /* the bar alone, over a phone's picture */
     }
     script("assert(yfm.draw.menu_height() == 0) function overlay() assert(yfm.draw.menu_height() == 33) end");
     one_overlay();
@@ -1698,6 +1720,9 @@ int main(void)
     make_dir("mods/lua-rules");
     copy_text_file("examples/mods/lua-rules/mod.json", "mods/lua-rules/mod.json");
     copy_text_file("examples/mods/lua-rules/main.lua", "mods/lua-rules/main.lua");
+    make_dir("mods/reward-pool-selector");
+    copy_text_file("mods/reward-pool-selector/mod.json", "mods/reward-pool-selector/mod.json");
+    copy_text_file("mods/reward-pool-selector/main.lua", "mods/reward-pool-selector/main.lua");
     /* A script that leaves its mod: refused like a library that does. */
     make_dir("mods/script-outside");
     write_text("mods/script-outside/mod.json",
@@ -1742,6 +1767,7 @@ int main(void)
     script_state();
     script_reads();
     script_moments();
+    reward_pool();
     script_left();
     script_models();
     script_buffers();

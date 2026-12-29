@@ -7145,12 +7145,16 @@ static void script_pad_take(void *context, int port, unsigned buttons) { take_pa
 static unsigned (*menu_up_source)(void);
 static int (*menu_height_source)(void);
 void Mods_SetMenu(unsigned (*up)(void), int (*height)(void)) { menu_up_source = up, menu_height_source = height; }
-static const char *script_menu_open(void *context)
+static const char *script_menu_open(void *context, int *down)
 {
     static const char *const words[] = {"window", "notice", "window", "bar", "save", "decks", "bar", "window"}; /* MODS_MENU_*, in order */
     const unsigned up = menu_up_source ? menu_up_source() : 0;
     (void)context;
-    for (int i = 0; i < 8; i++) if (up >> i & 1) return words[i];
+    for (int i = 0; i < 8; i++) {
+        if (!(up >> i & 1)) continue;
+        *down = 1u << i != MODS_MENU_BAR;
+        return words[i];
+    }
     return NULL;
 }
 /* A picture's dump (Mods_DrawPictureOverlay) has no bar on it. */

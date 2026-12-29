@@ -4,7 +4,7 @@
 #include <assert.h>
 #include <stdio.h>
 #include <string.h>
-#include "planner.h"
+#include "ai_hard_script.h"
 
 static int probes;
 static HmCard card(int id)
@@ -838,7 +838,7 @@ static void immunity_and_piercing_cases(void)
     d = Hm_PlanField(&b, &o, &rules, 0);
     assert(d.score < HM_WIN);
 
-    /* Regression test: enemy with 0x0200 does not pierce defenders (planner.c:98). */
+    /* Regression test: enemy with 0x0200 does not pierce defenders. */
     b = empty();
     b.enemy_lp = 8000;
     b.enemy[0] = monster(20, 2500, 1000);
@@ -1083,6 +1083,7 @@ static void regression_boards(void)
 
 int main(void)
 {
+    hm_start(NULL, NULL);
     tactical_cases(); spell_cases(); hand_cases(); retail_cases(); combat_cases();
     immunity_and_piercing_cases(); doom_cases(); does_not_attack_into_lethal_combat_damage(); kill_the_drain_not_the_big_one(); heal_100_vs_5000(); lost_attack_needs_real_lethal(); enemy_heal_uses_enemy_life(); boost_follows_target(); boost_target_selects_slots(); magic_recursion_ends(); boost_recursion_ends(); combat_damage_counts_each(); battle_destroy_takes_one(); heal_saves_the_duel(); flip_is_the_only_chance(); play_the_booster(); die_on_purpose(); bounded_fixtures(); regression_boards();
     puts("AI hard mode: tactical, spell, fusion, combat, immunity/piercing, 500 bounded and 200 regression fixtures passed");

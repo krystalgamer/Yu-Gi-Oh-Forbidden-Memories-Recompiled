@@ -47,8 +47,14 @@
 #include "pc/cards/monster_effects_duel.h"
 #include "types.h"
 
-#include "../../mods/ai-hard-mode/planner.h"
-#include "../../mods/ai-hard-mode/ai_hard_mode.c"
+#define AI_GET_HAND_SIZE_RETURNS_S32
+#include "game/ai_script.h"
+#include "game/duel_card_stat_rules.h"
+#include "pc/cards/cards.h"
+#include "pc/cards/fields.h"
+#include "pc/cards/tables.h"
+#define HM_READS_THE_GAME
+#include "ai_hard_script.h"
 
 void CardInfo_Announce(int id, int side, int record) { (void)id; (void)side; (void)record; }   /* a mod's card info panel seam */
 
@@ -258,23 +264,33 @@ DisplayObject *Duel_CreateHandCardDisplayObject(DuelCardRecord *record, s32 x, s
 
 void DisplayObject_ReleaseIfPresent(DisplayObject *p) { (void)p; }
 
-static int host_setting(const MemoriesModHost *h, const char *key, int fallback)
+static int host_setting(void *context, const char *key, int fallback)
 {
-    (void)h;
+    (void)context;
     if (!strcmp(key, "deck_access")) return 0;
     if (!strcmp(key, "hidden_cards")) return 2; /* Full visibility for testing */
     if (!strcmp(key, "hand_planning")) return 1;
     return fallback;
 }
 
-static int host_hook(const MemoriesModHost *h, void *fn, void *replacement, void **previous)
-{
-    (void)h; (void)fn; (void)replacement;
-    if (previous) *previous = fn;
-    return 1;
-}
-
-static MemoriesModHost s_test_host;
+/* The names the script asks for (the port's among them), and what stands there. */
+static const ScriptName names[] = {
+    VARIABLE_NAME(gAiScript_State), VARIABLE_NAME(gDuel_aActiveCards), VARIABLE_NAME(gAiScript_aMemory), VARIABLE_NAME(gDuel_bOpponentID),
+    VARIABLE_NAME(gDuel_bSide0ControllerSelector), VARIABLE_NAME(gDuel_bActiveSide), VARIABLE_NAME(gDuel_aSideStates),
+    VARIABLE_NAME(gDuel_pActiveSideState), VARIABLE_NAME(gFile_StagingBuffer), VARIABLE_NAME(gAi_Selection),
+    VARIABLE_NAME(gAiScript_abFieldScript), VARIABLE_NAME(gDuel_abHandCardRecordIndices), VARIABLE_NAME(gDuel_aDeckCardRecords),
+    VARIABLE_NAME(gDuel_aCardRecords), VARIABLE_NAME(gDuelHand_aSlots), VARIABLE_NAME(gDuel_bTerrain), VARIABLE_NAME(gDuel_aTerrainBoost),
+    VARIABLE_NAME(gDuel_adwCardStats),
+    FUNCTION_NAME(Fields_Active), FUNCTION_NAME(MonsterEffects_BattleImmunity), FUNCTION_NAME(MonsterEffects_DestroysBoth),
+    FUNCTION_NAME(MonsterEffects_HasPiercingDamage), FUNCTION_NAME(MonsterEffects_AiBattleEdge), FUNCTION_NAME(Cards_Valid),
+    FUNCTION_NAME(Cards_EffectId), FUNCTION_NAME(Cards_AiId), FUNCTION_NAME(Cards_MonsterEffects), FUNCTION_NAME(Cards_MonsterEffectsEx),
+    FUNCTION_NAME(Tables_TerrainBonus), FUNCTION_NAME(Tables_Value), FUNCTION_NAME(Duel_CalcGuardianStarMatchup),
+    FUNCTION_NAME(Duel_CheckFusion), FUNCTION_NAME(Duel_CheckEquip), FUNCTION_NAME(Duel_CheckRitual), FUNCTION_NAME(Ai_RefreshBoardSnapshot),
+    FUNCTION_NAME(AiScript_Init), FUNCTION_NAME(AiScript_Run), FUNCTION_NAME(Ai_GetHandSearchCount), FUNCTION_NAME(Duel_ApplyAiHandSelection),
+    FUNCTION_NAME(AiScript_FindStrongest), FUNCTION_NAME(AiScript_FindWeakest), FUNCTION_NAME(AiScript_FindCard), FUNCTION_NAME(AiScript_MatchType),
+    FUNCTION_NAME(AiScript_FindDefenseStopper), FUNCTION_NAME(Duel_SetupCardRecord), FUNCTION_NAME(Duel_CreateHandCardDisplayObject),
+    FUNCTION_NAME(DisplayObject_ReleaseIfPresent), {NULL, NULL}};
+static void initialize(u8 *script) { CALL(AiScript_Init)(script); }
 
 /* --- Helpers to Configure Cards & Board --- */
 static void clear_all(void)
@@ -456,7 +472,7 @@ static void run_scenario_1(int is_3d)
     assert(b.own_pierce[0] & (1u << 0));           /* CPU slot 0 pierces Player slot 0 */
     assert(b.enemy_immune[0] & 1);                 /* Player slot 0 has battle immunity */
 
-    HmDecision dec = Hm_PlanField(&b, &opt, &rules, NULL);
+    HmDecision dec = Hm_PlanField(&b, &opt, &rules_of_the_script, NULL);
     assert(dec.result == 2);
     assert(dec.selection[9] == 1);                 /* CPU slot 0 attacks */
     assert(dec.selection[10] == 56);               /* Targets Player slot 0 */
@@ -498,7 +514,7 @@ static void run_scenario_2(int is_3d)
     HmBoard b = board(&opt);
     assert(b.enemy_shields[0] == 1);               /* 1-hit shield recognized */
 
-    HmDecision dec1 = Hm_PlanField(&b, &opt, &rules, NULL);
+    HmDecision dec1 = Hm_PlanField(&b, &opt, &rules_of_the_script, NULL);
     assert(dec1.result == 2);
     assert(dec1.selection[10] == 56);              /* First attack targets slot 0 */
 
@@ -512,7 +528,7 @@ static void run_scenario_2(int is_3d)
     b = board(&opt);
     assert(b.enemy_shields[0] == 0);
     b.own[dec1.selection[9]-1].flags |= HM_USED;
-    HmDecision dec2 = Hm_PlanField(&b, &opt, &rules, NULL);
+    HmDecision dec2 = Hm_PlanField(&b, &opt, &rules_of_the_script, NULL);
     assert(dec2.result == 2);
     assert(dec2.selection[10] == 56);              /* Second attack finishes slot 0! */
 
@@ -595,7 +611,7 @@ static void run_scenario_4(int is_3d)
     HmOptions opt = options();
     opt.attacks = 1;
     HmBoard b = board(&opt);
-    HmDecision dec = Hm_PlanField(&b, &opt, &rules, NULL);
+    HmDecision dec = Hm_PlanField(&b, &opt, &rules_of_the_script, NULL);
     assert(dec.result == 2);
     assert(dec.selection[9] == 1);
     assert(dec.selection[10] == 56);
@@ -658,7 +674,7 @@ static void run_scenario_6(int is_3d)
     HmOptions o = options();
     gDuel_bActiveSide = 1;
     HmBoard b = board(&o);
-    HmDecision dec = Hm_PlanField(&b, &o, &rules, NULL);
+    HmDecision dec = Hm_PlanField(&b, &o, &rules_of_the_script, NULL);
 
     /* CPU attacks to chip the persistent shield */
     assert(dec.selection[9] == 1);
@@ -679,7 +695,7 @@ static void run_scenario_6(int is_3d)
     b = board(&o);
     assert(b.enemy_shields[0] == 0);
     assert(b.enemy_shield_reset[0] == HM_RESET_SUMMON);
-    dec = Hm_PlanField(&b, &o, &rules, NULL);
+    dec = Hm_PlanField(&b, &o, &rules_of_the_script, NULL);
     assert(dec.selection[9] == 1);
     assert(dec.selection[10] == 56);
 
@@ -736,11 +752,7 @@ static void run_scenario_7(int is_3d)
 
 int main(void)
 {
-    MemoriesMod mod = {0};
-    s_test_host.api = 4;
-    s_test_host.setting = host_setting;
-    s_test_host.hook = host_hook;
-    assert(MemoriesModInit(&s_test_host, &mod));
+    hm_start(names, host_setting);
 
     puts("--- Running 2D Battle Mode Scenarios ---");
     run_scenario_1(0);

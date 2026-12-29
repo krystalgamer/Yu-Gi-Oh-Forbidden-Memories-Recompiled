@@ -1,12 +1,13 @@
 {
   "id": "ai-hard-mode",
   "name": "AI Hard Mode",
-  "version": "0.1.0",
+  "version": "2.0",
   "author": "DecompRecomp",
   "description": "Configurable hand planning, fusions, guardian stars, attacks, defense, spells and information advantages.",
   "min_api": 4,
   "game": "slus_01411",
-  "library": "ai-hard-mode",
+  "script": "main.lua",
+  "script_game": true,
   "enabled": false,
   "settings": [
     {

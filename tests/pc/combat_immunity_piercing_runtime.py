@@ -20,6 +20,7 @@ ROOT = Path(__file__).resolve().parents[2]
 OUT = ROOT / "tmp/pc/combat-immunity-piercing-tests"
 sys.path.insert(0, str(ROOT / "tools/pc"))
 import build_win32_deps
+import test_ai_hard_mode
 
 
 def run_scenarios(target: str = "windows") -> int:
@@ -30,9 +31,8 @@ def run_scenarios(target: str = "windows") -> int:
         "-std=gnu11",
         "-O1",
         "-g",
-        "-DMEMORIES_PC",
+        "-DMEMORIES_PC", "-D_LANGUAGE_C", "-DLANGUAGE_C",
         "-Isrc",
-        "-Imods/ai-hard-mode",
     ]
 
     if target == "linux":
@@ -57,11 +57,11 @@ def run_scenarios(target: str = "windows") -> int:
     sources = [
         "tests/pc/combat_immunity_piercing_runtime.c",
         "src/pc/cards/monster_effects_duel.c",
-        "mods/ai-hard-mode/planner.c",
+        *test_ai_hard_mode.SCRIPT_RUNTIME,
     ]
 
     print(f"[TEST] Compiling {target} combat immunity and piercing runtime scenarios...", flush=True)
-    compile_cmd = [*compiler, *flags, *sources, "-o", str(program)]
+    compile_cmd = [*compiler, *flags, *sources, *test_ai_hard_mode.libraries(target), "-o", str(program)]
     subprocess.run(compile_cmd, check=True)
 
     print(f"[TEST] Executing 10 scenarios in 2D and 3D presentation ({target})...\n", flush=True)

@@ -7,3 +7,5 @@ languages/*.txt text eol=lf
 tests/pc/packs_golden.txt text eol=lf
 # The scripts of the mods that ship: a save state and a replay know a mod by their bytes, on every system.
 mods/**/*.lua text eol=lf
+# AI Hard Mode's decisions, compared line by line (tests/pc/ai_hard_lua_test.c).
+tests/pc/ai_hard_decisions.txt text eol=lf

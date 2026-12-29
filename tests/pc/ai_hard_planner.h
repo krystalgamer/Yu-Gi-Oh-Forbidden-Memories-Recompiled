@@ -1,7 +1,8 @@
 #ifndef AI_HARD_MODE_PLANNER_H
 #define AI_HARD_MODE_PLANNER_H
 
-/* Independent of guest pointers: fixtures exercise the exact shipped planner. */
+/* What AI Hard Mode's planner takes and gives, as C: the script's tables (mods/ai-hard-mode/main.lua) have the same names.
+ * ai_hard_script.h has the functions, which call the script. */
 #define HM_ROW 5
 #define HM_HAND 20
 #define HM_USED 0x4000
@@ -105,11 +106,11 @@ typedef struct {
     int result, score, nodes;
 } HmDecision;
 
-/* The matchup the planner scores guardian stars by: the game's when the
- * adapter sets it (Duel_CalcGuardianStarMatchup), else the disc's cycles. */
+/* The matchup the planner scores guardian stars by when a test sets one;
+ * else the game's (Duel_CalcGuardianStarMatchup), or without a game the
+ * disc's cycles. */
 extern int (*Hm_StarMatchup)(int attacker, int defender);
 int Hm_StarBonus(int a, int b);
-int Hm_KeepValue(HmCard card);
 int Hm_ChooseStar(const HmBoard *, const HmOptions *, HmCard, int pinned);
 HmDecision Hm_PlanHand(const HmBoard *, const HmOptions *, const HmRules *);
 HmDecision Hm_PlanField(const HmBoard *, const HmOptions *, const HmRules *,

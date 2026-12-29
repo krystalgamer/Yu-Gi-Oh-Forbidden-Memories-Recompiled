@@ -81,16 +81,15 @@ def main():
     (fixture / "fixture.c").write_text(FIXTURE)
     subprocess.run(["python3", str(ROOT / "tools/pc/build_mod.py"), str(fixture)], check=True)
     shutil.copytree(build / "mods/yamyi-mods", mods / "yamyi-mods", dirs_exist_ok=True)
-    shutil.copytree(ROOT / "examples/mods/lua-yamyi-mods", mods / "lua-yamyi-mods", dirs_exist_ok=True)
 
-    def run(name, sequence, frame, settings="", state=None, shots=(), ini=()):
+    def run(name, sequence, frame, settings="", state=None, shots=(), ini=None):
         folder = OUT / (name + ("-windows" if options.windows else "-linux"))
         folder.mkdir(exist_ok=True)
-        (folder / "settings").write_text(("" if "mod.yamyi-mods=" in settings else "mod.yamyi-mods=1\n") + settings)
+        (folder / "settings").write_text("mod.yamyi-mods=1\n" + settings)
         if ini:
-            data = folder / "user/mod-data" / ini[0]
+            data = folder / "user/mod-data/yamyi-mods"
             data.mkdir(parents=True, exist_ok=True)
-            (data / "card_name_color.ini").write_text(ini[1])
+            (data / "card_name_color.ini").write_text(ini)
         env = {k: v for k, v in os.environ.items() if not k.startswith("MEMORIES_")}
         env.update(SDL_VIDEODRIVER="offscreen", MEMORIES_DETERMINISTIC="1",
             MEMORIES_NO_AUDIO="1", MEMORIES_NO_GAMEPAD="1", MEMORIES_SPEED="-1",
@@ -135,22 +134,20 @@ def main():
     loaded, shot = run("reload", "", 1700, state=saved)
     assert memory(loaded)[0x9B26C] & 0x5F == 0x44
     if not options.skip_pixel_checks: assert pixels(shot, 0x7FC9FF) > 0
-    # The panel is there in every picture while the cursor goes to the next card, in the C mod and in the script.
-    for mod in ("yamyi-mods", "lua-yamyi-mods"):
-        moving = range(1601, 1613)
-        settings = (f"mod.yamyi-mods={int(mod == 'yamyi-mods')}\nmod.lua-yamyi-mods={int(mod == 'lua-yamyi-mods')}\n"
-                    f"mod.{mod}.rarity_name_colors=1\n")
-        saved, taken = run(f"moved-{mod}", library + ",1600:0020,1606:0000", 1650, settings, shots=moving,
-                           ini=(mod, name_colors("magenta", "7 (255,0,255)")))
-        assert len(taken) > len(moving), f"{mod}: {len(taken)} pictures"
-        if not options.skip_pixel_checks:
-            bare = [picture.name for picture in taken if not pixels(picture, 0x7FC9FF)]
-            assert not bare, f"{mod}: no panel in {bare}"
-        # The name of the state is on the screen still where the ini no longer has its colour.
-        _, shot = run(f"ini-{mod}", "", 1700, settings, state=saved, ini=(mod, name_colors("green", "3")))
-        if not options.skip_pixel_checks:
-            assert pixels(taken[-1], 0xFF00FF) > 0, f"{mod}: the name has no colour of the ini's"
-            assert pixels(shot, 0xFF00FF) > 0, f"{mod}: the name is gone after a load with another ini"
+    # The panel is there in every picture while the cursor goes to the next card.
+    moving = range(1601, 1613)
+    settings = "mod.yamyi-mods.rarity_name_colors=1\n"
+    saved, taken = run("moved", library + ",1600:0020,1606:0000", 1650, settings, shots=moving,
+                       ini=name_colors("magenta", "7 (255,0,255)"))
+    assert len(taken) > len(moving), f"{len(taken)} pictures"
+    if not options.skip_pixel_checks:
+        bare = [picture.name for picture in taken if not pixels(picture, 0x7FC9FF)]
+        assert not bare, f"no panel in {bare}"
+    # The name of the state is on the screen still where the ini no longer has its colour.
+    _, shot = run("ini", "", 1700, settings, state=saved, ini=name_colors("green", "3"))
+    if not options.skip_pixel_checks:
+        assert pixels(taken[-1], 0xFF00FF) > 0, "the name has no colour of the ini's"
+        assert pixels(shot, 0xFF00FF) > 0, "the name is gone after a load with another ini"
     print("Yamyi Mods: prompt NO/YES/bypass, Library and save/load passed; " +
           ("pixel checks skipped" if options.skip_pixel_checks else "pixel checks passed"))
 

@@ -5,6 +5,8 @@ Mods on (its default settings) and every other code mod off:
         --session tests/pc/replays/mod-yamyi-mods/session.py --hash-every 4
         --settings mod.3d-monsters=0 mod.hand-camera=0 mod.ai-hard-mode=0
                    mod.yamyi-mods=1 mod.drop-missing-cards=0
+                   mod.yamyi-mods.tint_title=1 mod.yamyi-mods.tint_chosen=1
+                   mod.yamyi-mods.tint_dimmed=0
 
 The mode-select wheel, reached from the debug menu as Main_RunMenu opens
 it (gMain_bRequestedMenuID = 5, then gMain_bActiveModeState = 8: two pokes, which the recording
@@ -15,7 +17,9 @@ by the host, which the frame hashes do not cover; the rows it builds from
 the disc are), then back to the wheel and Circle: the mod's "RETURN TO
 TITLE?" prompt, NO (the wheel stays), Circle again, YES, and the title.
 The 64-bit game must draw every frame the same (the 64-bit mod SDK's
-milestone M1). Kept to record it again; playing does not run it."""
+milestone M1). It was recorded with the mod in C, which drew the prompt in
+the colours 1, 1, 0 where none was saved: replay.json's settings say so for
+the script, whose own are the manifest's. Kept to record it again; playing does not run it."""
 
 CHEST = 0x801D0250   # a byte per card: 1, in the chest (shown in the Library)
 

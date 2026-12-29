@@ -1,12 +1,12 @@
 {
     "id": "reward-pool-selector",
     "name": "Reward Pool Selector",
-    "version": "1.0",
+    "version": "2.0",
     "author": "Lycan326beta",
     "description": "Choose which of the opponent's card pools a won duel gives its cards from, whatever your rank.",
     "min_api": 4,
     "game": "slus_01411",
-    "library": "reward-pool-selector",
+    "script": "main.lua",
     "enabled": false,
     "settings": [
         {
