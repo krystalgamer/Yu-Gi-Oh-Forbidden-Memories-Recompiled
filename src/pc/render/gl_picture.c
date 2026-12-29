@@ -1604,6 +1604,14 @@ static void free_picture_targets(void)
 
 static void models_lapse(void);
 static void scene_lapse(void); /* gl_models.inc */
+static void plain_smoothed(int smooth); /* below, with plain_programs */
+
+/* No room for a buffer of samples: none, and the programs for a picture without them. */
+static void samples_lost(void)
+{
+    samples = 0;
+    plain_smoothed(0);
+}
 
 /* The picture and its scratch copy at the scale, made or remade. A refusal
  * leaves no picture (scale 0) and is noted for the platform, which asks for
@@ -1653,7 +1661,9 @@ static int make_picture(int wanted)
     }
     samples = samples_given; /* what the last scale could not make, this one may */
     if (samples && !(picture_ms_fbo = make_multisampled_fitting(picture_texture, w, h, &picture_ms_buffer)))
-        samples = 0; /* no room: drawn without, until the setting or the scale changes */
+        samples_lost(); /* no room: drawn without, until the setting or the scale changes */
+    else
+        plain_smoothed(samples != 0); /* they were lost at another scale */
     scale = wanted;
     models_lapse();
     scene_lapse();
@@ -1748,7 +1758,8 @@ int GlPicture_Init(void)
         fill_count = 0;
     }
     if (!make_program(Settings_Get(SET_XBR) != 0)) return refuse();
-    if (fetch_program) fprintf(stderr, "memories-pc: OpenGL picture: framebuffer fetch on (GL_%s_shader_framebuffer_fetch)\n", fetch_ext ? "EXT" : "ARM");
+    if (fetch_program) fprintf(stderr, "memories-pc: OpenGL picture: framebuffer fetch on (GL_%s_shader_framebuffer_fetch)%s\n", fetch_ext ? "EXT" : "ARM",
+                                Settings_Get(SET_MSAA) && !way_asked ? ", but not with anti-aliasing" : "");
     vram_texture = make_texture(GL_R16UI, SOFT_GPU_WIDTH, SOFT_GPU_HEIGHT, GL_RED_INTEGER, GL_UNSIGNED_SHORT);
     vram_scratch = make_texture(GL_R16UI, SOFT_GPU_WIDTH, SOFT_GPU_HEIGHT, GL_RED_INTEGER, GL_UNSIGNED_SHORT);
     vram_fbo = make_framebuffer(vram_texture);
@@ -2713,7 +2724,7 @@ static int wide_target(void)
         wt->height = height;
     }
     if (samples && !wt->ms_fbo) wt->ms_fbo = make_multisampled(wt->texture, width, height, &wt->ms_buffer);
-    if (samples && !wt->ms_fbo) samples = 0; /* no room: the picture's is dropped too, below */
+    if (samples && !wt->ms_fbo) samples_lost(); /* no room: the picture's is dropped too, below */
     if (!samples && picture_ms_fbo) {
         flush_runs();
         picture_unresolved = 1; /* whatever was drawn in this replay so far */
@@ -4819,13 +4830,13 @@ static void set_samples(int wanted)
     picture_resolve_all(); /* the picture carries on from its texture */
     free_multisampled(&picture_ms_fbo, &picture_ms_buffer);
     samples = samples_given = given;
-    plain_smoothed(given != 0);
+    plain_smoothed(given != 0); /* made anew as something needs them */
     scene_lapsed = 0; /* the player chose another: what had no room may have it now */
     scene_lapse();
     if (!samples || scale < 2) return;
     picture_ms_fbo = make_multisampled_fitting(picture_texture, SOFT_GPU_WIDTH * scale, SOFT_GPU_HEIGHT * scale, &picture_ms_buffer);
     if (!picture_ms_fbo) {
-        samples = 0; /* no room: drawn without, until the setting or the scale changes */
+        samples_lost(); /* no room: drawn without, until the setting or the scale changes */
         return;
     }
     if (!picture_ms_buffer) return; /* drawn into the texture, which has the picture */

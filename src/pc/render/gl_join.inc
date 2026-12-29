@@ -86,7 +86,10 @@ static int palette_has(const GlVertex *v)
 }
 
 /* --- a flush's runs ------------------------------------------------------------------------------------------------------------------ */
-#define JOIN_MIN_RUNS 8 /* subtractive ones of a flush: fewer are drawn as they come */
+/* Subtractive runs that a flush needs for one target: with fewer they are drawn as they come. The layers cost the CPU more than those draws do: on
+ * the A22 the campaign map, which has 64 to 94, took 17.0 ms a frame at 2x with layers and 15.6 without, and lost its 60. An attack's flushes have hundreds.
+ * As FETCH_MIN_RUNS, and for a target, too: in widescreen each primitive is drawn into two. */
+#define JOIN_MIN_RUNS 128
 #define JOIN_CELL 4       /* words, a side of the grid's cells */
 #define JOIN_ACROSS (SOFT_GPU_WIDTH / JOIN_CELL)
 #define JOIN_DOWN (SOFT_GPU_HEIGHT / JOIN_CELL)
@@ -119,6 +122,7 @@ static JoinItem *join_items;
 static int *join_heads; /* per layer: its first item and its last, + 1 */
 static size_t join_room, join_run_room, join_item_room, join_count, join_run_count, join_item_count;
 static int join_top[JOIN_DOWN][JOIN_ACROSS]; /* the highest layer in each cell, + 1 */
+static int join_clip[4]; /* the stretch's drawing area in cells, its last ones too: nothing is drawn outside */
 static int join_layers;
 
 /* The cells from one place of the picture to another, held to the grid: what lies past an end shares the last cell there. */
@@ -128,7 +132,7 @@ static int join_cell(float at, int most)
     return cell < 0 ? 0 : cell >= most ? most - 1 : cell;
 }
 
-/* The cells that a triangle touches in a row of them, a pixel wider on each side for the GPU's own rounding of corners. */
+/* The cells of the drawing area that a triangle touches in a row of them, a pixel wider on each side for the GPU's own rounding of corners. */
 static void join_span(const GlVertex *v, int row, int *left, int *right)
 {
     const float side = (float)(scale * JOIN_CELL), y0 = row ? (float)row * side - 1.0f : -1.0e9f, y1 = row < JOIN_DOWN - 1 ? (float)(row + 1) * side + 1.0f : 1.0e9f;
@@ -146,15 +150,23 @@ static void join_span(const GlVertex *v, int row, int *left, int *right)
         x0 = fminf(x0, fminf(at[0], at[1]));
         x1 = fmaxf(x1, fmaxf(at[0], at[1]));
     }
-    *left = x0 > x1 ? 1 : join_cell(x0 - 1.0f, JOIN_ACROSS);
-    *right = x0 > x1 ? 0 : join_cell(x1 + 1.0f, JOIN_ACROSS);
+    if (x0 > x1) {
+        *left = 1;
+        *right = 0;
+        return;
+    }
+    *left = join_cell(x0 - 1.0f, JOIN_ACROSS);
+    *right = join_cell(x1 + 1.0f, JOIN_ACROSS);
+    if (*left < join_clip[0]) *left = join_clip[0];
+    if (*right > join_clip[2]) *right = join_clip[2];
 }
 
 static void join_add(size_t vertex, int part)
 {
     const GlVertex *v = &vertices[vertex];
-    const int top = join_cell(fminf(v[0].y, fminf(v[1].y, v[2].y)) - 1.0f, JOIN_DOWN);
-    const int bottom = join_cell(fmaxf(v[0].y, fmaxf(v[1].y, v[2].y)) + 1.0f, JOIN_DOWN), kind = part == JOIN_SEMI;
+    const int above = join_cell(fminf(v[0].y, fminf(v[1].y, v[2].y)) - 1.0f, JOIN_DOWN), top = above < join_clip[1] ? join_clip[1] : above;
+    const int below = join_cell(fmaxf(v[0].y, fmaxf(v[1].y, v[2].y)) + 1.0f, JOIN_DOWN), bottom = below > join_clip[3] ? join_clip[3] : below;
+    const int kind = part == JOIN_SEMI;
     static int left[JOIN_DOWN], right[JOIN_DOWN];
     JoinItem *item = &join_items[join_item_count++];
     int x, y, layer = kind;
@@ -202,10 +214,12 @@ static void join_emit(const Run *like)
 static int join_runs(void)
 {
     const int depths = Settings_Get(SET_PGXP) != 0;
-    size_t i, j, k, t, subtractive = 0;
+    size_t i, j, k, t, subtractive[WIDE_TARGETS + 1] = {0}, most = 0;
     if (subtract_way() != WAY_JOIN || tex_xbr_now || !plain_wanted() || !plain_programs[(depths ? DRAW_JOIN_DEPTH : DRAW_JOIN) - DRAW_PLAIN]) return 0;
-    for (i = 0; i < run_count; i++) subtractive += runs[i].subtractive && !runs[i].model;
-    if (subtractive < JOIN_MIN_RUNS) return 0;
+    for (i = 0; i < run_count; i++) {
+        if (runs[i].subtractive && !runs[i].model && ++subtractive[runs[i].wide + 1] > most) most = subtractive[runs[i].wide + 1];
+    }
+    if (most < JOIN_MIN_RUNS) return 0;
     mirror_wanted = MIRROR_REPLAYS;
     if (join_room < vertex_count * 2) {
         GlVertex *more = realloc(join_out, vertex_count * 2 * sizeof(*more));
@@ -242,6 +256,10 @@ static int join_runs(void)
                 join_count += runs[k].count;
             }
             continue;
+        }
+        for (k = 0; k < 4; k++) {
+            const int most = k & 1 ? JOIN_DOWN - 1 : JOIN_ACROSS - 1, cell = runs[i].clip[k] / JOIN_CELL;
+            join_clip[k] = cell < 0 ? 0 : cell > most ? most : cell;
         }
         join_layers = 0;
         join_item_count = 0;
