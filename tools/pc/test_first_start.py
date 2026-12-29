@@ -21,6 +21,7 @@ phone's cases see it go Off, and the watch is not tried.
 import argparse
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
+import re
 import shutil
 import sys
 
@@ -92,9 +93,9 @@ PHONE = {
                                      ({}, "0", "", OFF)]),
     "phone, closed": (NOTHING, [({"end": "quit"}, "4 mark 1", "", OFF), ({}, "4 mark 1", "works here", OFF)]),
     "phone, restarted": (NOTHING, [({"end": "restart"}, "4 mark 1", "works here", OFF)]),
-    "phone, the driver fails its trial": (NOTHING, [({"MEMORIES_GL_SAMPLES_CHECK": "wrong"}, "0", OFF + ": the samples do not stay", "notice \"")]),
-    "phone, no complete framebuffer": (NOTHING, [({"MEMORIES_GL_SAMPLES_CHECK": "refuse"}, "0", OFF + ": the samples do not stay", "notice \"")]),
-    "phone, no extension": (NOTHING, [({"MEMORIES_GL_TILE_MSAA": "0"}, "0", OFF + ": the samples would not stay", "notice \""), ({}, "0", "", OFF)]),
+    "phone, the driver fails its trial": (NOTHING, [({"MEMORIES_GL_SAMPLES_CHECK": "wrong"}, "0", OFF + ": the samples do not stay", "notice \"Anti")]),
+    "phone, no complete framebuffer": (NOTHING, [({"MEMORIES_GL_SAMPLES_CHECK": "refuse"}, "0", OFF + ": the samples do not stay", "notice \"Anti")]),
+    "phone, no extension": (NOTHING, [({"MEMORIES_GL_TILE_MSAA": "0"}, "0", OFF + ": the samples would not stay", "notice \"Anti"), ({}, "0", "", OFF)]),
     "phone, a player's 4x in renderbuffers": ({"settings.txt": "internal_scale=2\nmsaa=4\n"}, [({"MEMORIES_GL_TILE_MSAA": "0"}, "4", "", OFF)]),
     "phone, 2x refused": (NOTHING, [({"MEMORIES_GL_FAIL_SCALE": "2"}, "0", OFF, TOLD)]),
     "phone, no OpenGL picture": (NOTHING, [({"MEMORIES_GL_PICTURE": "0"}, "0", OFF, TOLD)]),
@@ -107,7 +108,8 @@ PHONE = {
 
 # The watch. name: (variables, settings besides MINE's, the screen, VBlanks of it, the anti-aliasing saved then, "off", "proved" or "").
 FIRED, PROVED, SLOW = "turned off: too slow here", "anti-aliasing stays", "MEMORIES_TEST_SLOW_PICTURE"
-LONG = 2700     # VBlanks in which it would have gone off: 27 seconds is what it takes
+LONG = 1800      # VBlanks in which it would have gone off, 27 seconds; it ends sooner once it has
+BRIEF = 800      # and in which it would have looked, 9 seconds
 
 WATCH = {
     "a slow map": ({SLOW: "20000"}, "", "map", LONG, "0", "off"),
@@ -117,18 +119,19 @@ WATCH = {
     "a map in time": ({SLOW: "15000"}, "", "map", LONG, "4 mark 1", ""),
     "a battle at its own 30": ({SLOW: "16000"}, "", "battle", LONG, "4 mark 1", ""),
     "a slow CPU": ({SLOW: "25000,cpu"}, "", "map", LONG, "4 mark 1", ""),
-    "a control client": ({SLOW: "25000,held"}, "", "map", LONG, "4 mark 1", ""),
+    "a control client": ({SLOW: "25000,held"}, "", "map", BRIEF, "4 mark 1", ""),
     "a hitch": ({SLOW: "900000,900-901"}, "", "map", LONG, "4 mark 1", ""),
     "hot for a moment": ({SLOW: "25000,900-1500"}, "", "map", LONG, "4 mark 1", ""),
-    "twice the speed": ({SLOW: "25000", "MEMORIES_SPEED": "200"}, "", "map", LONG, "4 mark 1", ""),
-    "uncapped": ({SLOW: "25000", "MEMORIES_SPEED": "-1"}, "", "map", LONG, "4 mark 1", ""),
-    "30 frames shown": ({SLOW: "25000", "MEMORIES_FPS": "30"}, "", "map", LONG, "4 mark 1", ""),
-    "the logos, the movie and the title": ({SLOW: "45000"}, "", "", 6000, "4 mark 1", ""),
-    "a recording": ({SLOW: "25000", "record": "1"}, "", "map", LONG, "4 mark 1", ""),
-    "the console look": ({SLOW: "25000", "MEMORIES_ORIGINAL_LOOK": "1"}, "", "map", LONG, "4 mark 1", ""),
-    "a variable": ({SLOW: "25000", "MEMORIES_MSAA": "4"}, "", "map", LONG, "4 mark 1", ""),
-    "a player's own 4x": ({SLOW: "25000"}, None, "map", LONG, "4", ""),
-    "the menu open": ({SLOW: "25000", "MEMORIES_SDL_SCRIPT": "600:key:f10,603:key:down"}, "", "map", LONG, "4 mark 1", ""),
+    "twice the speed": ({SLOW: "25000", "MEMORIES_SPEED": "200"}, "", "map", BRIEF, "4 mark 1", ""),
+    "uncapped": ({SLOW: "25000", "MEMORIES_SPEED": "-1"}, "", "map", BRIEF, "4 mark 1", ""),
+    "30 frames shown": ({SLOW: "25000", "MEMORIES_FPS": "30"}, "", "map", BRIEF, "4 mark 1", ""),
+    "the logos, the movie and the title": ({SLOW: "45000"}, "", "", 3000, "4 mark 1", ""),
+    "a recording": ({SLOW: "25000", "record": "1"}, "", "map", BRIEF, "4 mark 1", ""),
+    "a replay": ({SLOW: "25000", "play": "1"}, "", "", 1400, "4 mark 1", ""),   # of the map, from the boot
+    "the console look": ({SLOW: "25000", "MEMORIES_ORIGINAL_LOOK": "1"}, "", "map", BRIEF, "4 mark 1", ""),
+    "a variable": ({SLOW: "25000", "MEMORIES_MSAA": "4"}, "", "map", BRIEF, "4 mark 1", ""),
+    "a player's own 4x": ({SLOW: "25000"}, None, "map", BRIEF, "4", ""),
+    "the menu open": ({SLOW: "25000", "MEMORIES_SDL_SCRIPT": "600:key:f10,603:key:down"}, "", "map", BRIEF, "4 mark 1", ""),
     "proved in a battle": ({SLOW: "15000"}, "new_install_msaa_good=898\n", "battle", LONG, "4", "proved"),
     "not proved on the map": ({SLOW: "15000"}, "new_install_msaa_good=869\n", "map", LONG, "4 mark 1", ""),
 }
@@ -194,8 +197,8 @@ def phone(arguments, name, files, starts):
             wrong.append(f"start {at}: the log lacks {said!r} or has {unsaid!r}")
         # The driver is tried, and what draws with the samples made, while 2x is.
         works = log.find("works here")
-        if works >= 0 and (kept or "").startswith("4 mark"):
-            for what in ("4x anti-aliasing: the driver was tried", "plain programs with depths are made", "models on the GPU: the driver was tried"):
+        if works >= 0 and (kept or "").startswith("4 mark") and "MEMORIES_MSAA" not in env:
+            for what in ("4x anti-aliasing: the driver was tried", "plain programs with depths for anti-aliasing", "for two passes put together made", "models on the GPU: the driver was tried"):
                 if not 0 <= log.find(what) < works:
                     wrong.append(f"start {at}: {what!r} is not in the log before 2x works")
     print(f"{name}: {'; '.join(wrong) or 'ok'}", flush=True)
@@ -209,6 +212,12 @@ def watch(arguments, name, env, more, screen, vblanks, kept, does):
     wrong, env = [], {"MEMORIES_TEST_PHONE": "1", **env}
     if env.pop("record", None):
         env["MEMORIES_RECORD"] = str(out / "it.yfmreplay")
+    if env.pop("play", None):
+        with Game(arguments.executable, out=out / "recorded", env=environment(arguments, out / "another", {"MEMORIES_RECORD": str(out / "it.rec")}),
+                  headless=False, timeout=900) as game:
+            game.goto("map")
+            game.step(BRIEF)
+        env["MEMORIES_PLAY"] = str(out / "it.rec")
     with Game(arguments.executable, out=out / "run", env=environment(arguments, user, env), headless=False, timeout=900) as game:
         if screen == "battle":
             game.goto("debug")
@@ -221,11 +230,14 @@ def watch(arguments, name, env, more, screen, vblanks, kept, does):
             game.duel_ready()
         elif screen:
             game.goto(screen)
-        until = game.vblank + vblanks
-        while game.vblank < until:
+        until, run = game.vblank + vblanks, out / "run/game.log"
+        while game.vblank < until and not (does and (FIRED if does == "off" else PROVED) in run.read_text(errors="replace")):
             if screen == "battle" and game.u8("gMain_bActiveModeState") & 31 != 1:   # over: the same one again
                 game.poke("gMain_bActiveModeState", bytes([1]))
             game.step(60)
+        if name == "a replay" and (game.info()["replay"] != "playing" or game.u8("gMain_bActiveModeState") & 31 != 5):
+            wrong.append(f"no replay of the map plays: {game.info()}")
+        game.step(200)   # the notice, and nothing more
     log = (out / "run/game.log").read_text(errors="replace")
     if smooth(user) != kept:
         wrong.append(f"{smooth(user)!r} is saved, not {kept!r}")
@@ -238,6 +250,11 @@ def watch(arguments, name, env, more, screen, vblanks, kept, does):
     looked = log.count("anti-aliasing's watch: mode")
     if (looked > 0) != (name in LOOKED):
         wrong.append(f"{looked} windows were looked at")
+    frames = [int(n) for n in re.findall(r"watch: mode 1, (\d+) frames", log)]
+    if screen == "battle" and not (frames and max(frames) <= 62):   # 30 a second is all the game wants of them
+        wrong.append(f"windows of {frames} frames in a battle")
+    if name == "a map in time" and int(precise(user, "new_install_msaa_good") or 0) < looked - 1:
+        wrong.append("the good windows are not kept for the next run")
     print(f"watch, {name}: {'; '.join(wrong) or 'ok'} ({looked} windows)", flush=True)
     return not wrong
 
@@ -316,7 +333,7 @@ def main():
         cases += [("watch, " + name, lambda name=name, case=case: watch(arguments, name, *case)) for name, case in WATCH.items()]
     elif arguments.gles:
         print("test_first_start: no samples in the tiles here: a phone's anti-aliasing is only seen to go Off")
-        cases.append(("phone, no tiles", lambda: phone(arguments, "phone, no tiles", NOTHING, [({}, "0", OFF + ": the samples would not stay", "notice \"")])))
+        cases.append(("phone, no tiles", lambda: phone(arguments, "phone, no tiles", NOTHING, [({}, "0", OFF + ": the samples would not stay", "notice \"Anti")])))
     cases = [case for name, case in cases if arguments.only in name]
     with ThreadPoolExecutor(arguments.jobs) as pool:
         good = list(pool.map(lambda case: case(), cases))
