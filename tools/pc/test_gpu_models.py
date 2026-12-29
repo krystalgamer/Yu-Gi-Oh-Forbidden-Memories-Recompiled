@@ -30,6 +30,8 @@ first LIBRARY cards, each turning for a while. Each card has to open, and its mo
 models off as well, as polygons (29 pixels in 247 frames, the same ones), so that scene has a fourth run, off and by the
 picture's own program: with each program the pictures off and on must be the same byte for byte, and the roundings are
 only told. Scene `library-kept` is the same with the light kept, as a 3D battle's monsters have it.
+Scene `boot-window` is the window of the first frames with the menu open, before the game draws anything: the models' trial,
+made there, has to leave SDL's renderer able to draw (with --gles they share a context).
 Scene `library-states` saves a state in every one of STATES frames of each monster's view, and walks the lists of the frame
 being made in it, as the game would once it is loaded: every link leads to a packet, none is a marker, and the words are the
 polygons' that the setting off leaves. Every STATE_LOADS-th is loaded.
@@ -68,6 +70,7 @@ DRAWN = 60  # models drawn for each of them at the least; some 88 are
 FADING = 0x80  # FADE_FLAG_ACTIVE, in FadeTransitionState.flags, its byte 6
 ACTIVE = 0xE1F  # ModelSlot.is_active
 STATES, STATE_LOADS = 60, 10
+BOOT = 20  # the game draws its first primitive some frames later
 LIGHTS = 0xE11  # ModelSlot.draw_mode_request: 1 lights the model once and keeps that, as a battle does; 4 lights it always
 BATTLES = (37, 272)  # the attackers: subtractive in two passes with fetch too, and in fetch's runs
 BATTLE_FRAMES = 500, 2900  # the summons, the attack and the loser's death
@@ -429,6 +432,34 @@ def battle(arguments, settings, env, card):
     return not problems
 
 
+def boot_window(arguments, settings, env):
+    """The window with the menu open at BOOT, models off and on: the game's picture is black there, the menu is not."""
+    from PIL import Image
+
+    name, windows, problems = "boot-window", [], []
+    if arguments.only and name not in arguments.only:
+        return True
+    shutil.rmtree(OUT / name, ignore_errors=True)
+    for way in ("0", "1"):
+        out = OUT / name / way
+        shots = {"SDL_VIDEODRIVER": "offscreen", "SDL_AUDIODRIVER": "dummy", "MEMORIES_SDL_SCRIPT": "4:key:f10", "MEMORIES_GPU_MODELS": way,
+                 "MEMORIES_WINDOW_SHOT": str(BOOT), "MEMORIES_SCREENSHOT_DIR": str(out / "shots"), **env}
+        with Game(arguments.executable, out=out, settings={"touch_controls": 0, "internal_scale": arguments.scale, **settings}, env=shots,
+                  headless=False, timeout=300) as game:
+            game.step(BOOT + 4)
+        windows += [Image.open(path).convert("RGB") for path in (out / "shots").glob("*.bmp")]
+        if ("the driver was tried" in (out / "game.log").read_text(errors="replace")) != (way == "1"):
+            problems.append(f"the models' trial with them {'on' if way == '1' else 'off'} is not as it should")
+    if len(windows) != 2:
+        problems.append(f"{len(windows)} windows were saved, not 2")
+    elif not windows[0].getbbox():
+        problems.append("no menu shows with the models off: nothing was tried")
+    elif windows[0].tobytes() != windows[1].tobytes():
+        problems.append("the window is not the same with the models on" + ("" if windows[1].getbbox() else ": it is black"))
+    print(f"{name}: {'; '.join(problems) or 'ok'}", flush=True)
+    return not problems
+
+
 def sweep(arguments, first, last):
     """Every model as its polygons are sorted at 1x, ten at a time."""
     def ten(start):
@@ -478,7 +509,8 @@ def main():
     settings = dict(item.split("=", 1) for item in arguments.set)
     env = {"MEMORIES_GLES": "1"} if arguments.gles else {}
     env["MEMORIES_GL_OFFSET"] = str(int(arguments.offset))  # 0: with anti-aliasing the same sums as the picture's program
-    ok = compare(arguments, settings, env, "field", arguments.first, 48, 0)
+    ok = boot_window(arguments, settings, env)
+    ok = compare(arguments, settings, env, "field", arguments.first, 48, 0) and ok
     ok = compare(arguments, settings, env, "turned", arguments.first, 480, 0, turned=True) and ok
     if arguments.turns:
         ok = compare(arguments, settings, env, "duel", 0, 0, arguments.turns) and ok

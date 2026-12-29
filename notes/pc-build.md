@@ -6015,8 +6015,8 @@ bit-identical. How (details in `src/pc/guest/state.h`):
   `GsU_*` in its model data; a state taken there broke as soon as `libgs.c`
   grew). Every build files all of its functions and the game objects'
   variables in `tmp/pc/game32/symbols/<build id>.txt`, the id being the
-  table's hash (also written to `tmp/pc/game32/buildid`, which the runtime
-  reads; beside it, `<build id>.vars.txt` names the variables the build
+  table's hash (written into the executable after the link, `stamp_build_id`,
+  and to `tmp/pc/game32/buildid`; beside it, `<build id>.vars.txt` names the variables the build
   defines (game, module and native) and pins, and where, for the control
   channel's `peek @NAME`, notes/agent-control.md; it is shipped with the
   build); the state header carries the id (format version 3; version 1
@@ -6033,6 +6033,19 @@ bit-identical. How (details in `src/pc/guest/state.h`):
   before the pointer-sign fix below load in the fixed build (about 425
   addresses moved each). A new native static that the game depends on still
   needs a field in its subsystem's `*_State`.
+- **Two ways a sound state ended the game when it was loaded** (2026-12-29,
+  `tools/pc/test_state_builds.py`). The runtime took its build id from the
+  `buildid` file, which is of the build made last in the folder: an executable
+  kept beside a newer one had its own states "carried over" to the newer one's
+  addresses (map and 3D battle: `GsU_*`, `Model_Draw*`), and the first frame
+  drawn ended it, with that build's names in the crash trace too. The
+  executable now knows its own id, and goes by the file only without one. And
+  a state truly of another build had the links of the frame's ordering tables
+  moved where they looked like a function: the port's code is at 0x08000000 on
+  Linux, so a link of eight words to 0x0C9E10 is the address 0x080C9E10. The
+  packets of the frame are left alone now (`Memories_StateFramePackets`).
+  Elsewhere in guest RAM a word is still taken for a function by its value
+  alone.
 - **States from before the indirect-branch thunks are refused** ("made by an
   older version of the game; save states don't carry over across this
   update", on screen). The thunk flags changed the code of every game

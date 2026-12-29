@@ -154,7 +154,7 @@ int Memories_StateStartupDone(void);
 /* MEMORIES_LOAD_STATE's load at startup was tried and refused (the reason
  * is in the log): what a replay's start state needs to know. */
 int Memories_StateStartupFailed(void);
-/* The running build's id (the `buildid` file beside the executable). */
+/* The running build's id (the executable's own; the translated game's, the `buildid` file beside it). */
 uint32_t Memories_StateBuildId(void);
 /* Locate the running build's symbol table beside the executable. */
 int Memories_SymbolTablePath(char *out, size_t size);

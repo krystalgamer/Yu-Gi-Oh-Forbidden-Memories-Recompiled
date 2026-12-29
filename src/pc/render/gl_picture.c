@@ -5052,8 +5052,12 @@ int GlPicture_Replay(void)
             replays = total_us = 0;
         }
     }
-    /* Release the game program and targets before the window draws its quad. */
+    /* Release the game program and targets before the window draws its quad.
+     * The buffer too: SDL's OpenGL ES renderer draws from its own memory, and
+     * with one bound its pointers would be taken as places in that buffer. The
+     * models' trial leaves one after the last flush (model_kept). */
     gl_UseProgram(0);
+    gl_BindBuffer(GL_ARRAY_BUFFER, 0);
     gl_BindFramebuffer(GL_FRAMEBUFFER, 0);
     gl_ActiveTexture(GL_TEXTURE1);
     glBindTexture(GL_TEXTURE_2D, 0);
