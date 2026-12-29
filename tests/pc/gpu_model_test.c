@@ -327,7 +327,7 @@ static void keep_lights(void)
 }
 
 /* As an attack's effects: flat triangles in entries of their own choosing, sorted after the model. */
-static struct { int entry; u32 color; } extras[12];
+static struct { int entry; u32 color; } extras[300];
 static int extra_count;
 static void draw_extras(void)
 {
@@ -336,9 +336,9 @@ static void draw_extras(void)
         u32 *p = (u32 *)(uintptr_t)gGraphics_pPacketWorkCursor, *tag = &own_table[extras[i].entry];
         p[0] = 4u << 24 | (*tag & LINK);
         p[1] = 0x20000000u | extras[i].color;
-        p[2] = pair(60 + i * 8, 40);
-        p[3] = pair(140 + i * 8, 60);
-        p[4] = pair(70 + i * 8, 170);
+        p[2] = pair(60 + i % 12 * 8, 40);
+        p[3] = pair(140 + i % 12 * 8, 60);
+        p[4] = pair(70 + i % 12 * 8, 170);
         *tag = (*tag & ~LINK) | ((u32)(uintptr_t)p & LINK);
         gGraphics_pPacketWorkCursor += 20;
     }
@@ -1124,8 +1124,8 @@ static unsigned shared_lists, shared_markers, shared_parted;
 static void check_shared(int round)
 {
     static u32 pose_of[2][UNITS][13], tags[OWN], results[UNITS * VECTORS * 4], view_of[2][14];
-    static struct { int entry; u32 color; } others[3][12];
-    const int deep = round % 3 == 1, crowd = round % 5 == 4 ? 12 : any(5), save_first = any(2);
+    static struct { int entry; u32 color; } others[3][300];
+    const int deep = round % 3 == 1, crowd = round % 5 == 4 ? 300 : any(5), save_first = any(2);
     int way, m, i, u, counts[3], marks = 0, posed = 0;
     u32 ever = 0, state_ever[6], state_now[6];
     size_t words = 0, now, k;
@@ -1148,7 +1148,7 @@ static void check_shared(int round)
         memcpy(view_of[m], view, sizeof(view));
     }
     for (m = 0; m < 3; m++) {
-        counts[m] = crowd ? any(crowd) : 0;
+        counts[m] = crowd == 300 ? 299 : crowd ? any(crowd) : 0;
         for (i = 0; i < counts[m]; i++) {
             others[m][i].entry = any(4) ? between(900, 1800) : any(6) ? between(1, OWN - 1) : OWN - 1;
             others[m][i].color = (u32)any(0x1000000);
@@ -1165,7 +1165,7 @@ static void check_shared(int round)
         for (m = 0; m < 3; m++) {
             int bytes = 0;
             extra_count = counts[m];
-            memcpy(extras, others[m], sizeof(others[m]));
+            memcpy(extras, others[m], sizeof(others[m])); 
             draw_extras();
             if (m == 2) break;
             for (u = 0; u < UNITS; u++) memcpy(units[u].matrix, pose_of[m][u], sizeof(pose_of[m][u]));
@@ -1211,14 +1211,9 @@ static void check_shared(int round)
     }
     before = stats_since();
     EXPECT(!before.lost && posed == 2);
-    if (before.parted) {
-        EXPECT(!marks && now == words && !memcmp(list_now, list_as_ever, words * 4) && !memcmp(OWN_TAGS, tags, sizeof(tags)));
-        shared_parted++;
-    } else {
-        EXPECT(marks >= posed && marks <= 64);
-        shared_lists++;
-        shared_markers += (unsigned)marks;
-    }
+    EXPECT(marks >= posed && marks == (int)before.most);
+    shared_lists++;
+    shared_markers += (unsigned)marks;
     SoftGpu_SetDeferred(any(2), any(2));
     draw_list(list_now, now, vram_of, state_now);
     SoftGpu_SetDeferred(0, 0);
@@ -1226,6 +1221,17 @@ static void check_shared(int round)
     GpuModel_Frame();
     GpuModel_FrameOver();
     GpuModel_Replayed();
+    EXPECT((before.parted != 0) == (marks > GpuModel_Pieces));
+    if (before.parted) { /* the drivers have them for a while */
+        shared_parted++;
+        for (i = 1; !begin(GPU_MODEL_SLOT(0), 0, 0, 0, 0); i++) {
+            GpuModel_Frame();
+            GpuModel_FrameOver();
+            GpuModel_Replayed();
+        }
+        GpuModel_End();
+        EXPECT(i == 60);
+    }
     sort_into = own_table = TAGS;
     extra_count = 0;
 }
@@ -1373,10 +1379,12 @@ static void check_vram_models(void)
         GpuModel_SetPackMap(NULL, NULL);
     }
 
+    GpuModel_Pieces = 60;
     for (round = 0; round < 60; round++) check_shared(round);
-    printf("gpu_model_test: two models of the game's own in its table: %u lists of 60 as markers, %u of them, %u in polygons for being too parted\n",
+    GpuModel_Pieces = 160;
+    printf("gpu_model_test: two models of the game's own in its table: %u lists, %u markers, %u lists too parted\n",
            shared_lists, shared_markers, shared_parted);
-    EXPECT(shared_lists > 40 && shared_markers > 3 * shared_lists && shared_parted > 2);
+    EXPECT(shared_lists == 60 && shared_markers > 3 * shared_lists && shared_parted > 1);
     GpuModel_Forget(GPU_MODEL_SLOT(1));
 
     /* A texture of 16 bits, which may be a capture's: polygons. */

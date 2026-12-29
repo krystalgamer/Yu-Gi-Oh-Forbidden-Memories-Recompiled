@@ -84,7 +84,11 @@ typedef struct Group {
     uint32_t before, at; /* the link they go before, and where the first of them lies */
 } Group;
 #define WAITING 6 /* the two slots', and some more drawn twice */
-#define PIECES 64 /* the most markers of them in a list: past that they are polygons, for less than so many draws cost */
+/* The most markers of them in a list, each a draw of its own. One with more is drawn as it is, and after it the drivers have
+ * these models for so many frames (REST; two counts of `frames` each): both ways give the same picture. */
+int GpuModel_Pieces = 160;
+#define REST 60
+static unsigned rested;         /* `frames` up to which they have */
 static struct Waiting {
     uint32_t number, tags;
     Group *groups;
@@ -108,14 +112,14 @@ static int room_last[GPU_MODEL_ROOMS]; /* the one used last */
 static GpuModelStats stats;
 static unsigned long long started_us, spent_us; /* SoftGpu_Clock's */
 
-enum { CHECK_NONE, CHECK_PACKETS, CHECK_SHADER, CHECK_DEPTHS };
+enum { CHECK_NONE, CHECK_PACKETS, CHECK_SHADER, CHECK_DEPTHS, CHECK_PARTED };
 static int checking(void)
 {
     static int what = -1;
     if (what < 0) {
         const char *env = getenv("MEMORIES_GPU_MODELS_CHECK");
         what = !env ? CHECK_NONE : !strcmp(env, "packets") ? CHECK_PACKETS : !strcmp(env, "shader") ? CHECK_SHADER :
-               !strcmp(env, "depths") ? CHECK_DEPTHS : CHECK_NONE;
+               !strcmp(env, "depths") ? CHECK_DEPTHS : !strcmp(env, "parted") ? CHECK_PARTED : CHECK_NONE;
     }
     return what;
 }
@@ -763,7 +767,7 @@ int GpuModel_Begin(int model, int bank, int fade, int solid, int verify, uint32_
     phase = OFF;
     pose = NULL;
     own_tags = 0;
-    if (own && (waiting_count == WAITING || retaken[model - GPU_MODEL_SLOT(0)] >= RETAKES)) return 0;
+    if (own && (waiting_count == WAITING || (int)(rested - frames) > 0 || retaken[model - GPU_MODEL_SLOT(0)] >= RETAKES)) return 0;
     if (!able && checking() != CHECK_PACKETS) return 0;
     /* Another recorder than the picture that said it can, a texture dump that wants each polygon, a card burning away
      * that takes what stands on it along polygon by polygon, a bank never made (its polygons sample VRAM). */
@@ -1314,9 +1318,8 @@ static int keep_bytes(uint32_t at, uint32_t size);
 static void make(Room *room, const GpuModelPose *from);
 static Room *room_of(int which, const GpuModelPose *from);
 
-/* The polygons of the poses that wait, as the drivers would have left them, table and all; `save`: what was there is kept
- * (keep_bytes). The last pose first: of two that found the same thing at an entry's head the later lies in front. */
-static void put_waiting(int save)
+/* Into a state: the polygons of the poses that wait, as the drivers would have left them, table and all (keep_bytes). The last pose first: of two that found the same thing at an entry's head the later lies in front. */
+static void put_waiting(void)
 {
     int w, g, k, i;
     for (w = waiting_count - 1; w >= 0; w--) {
@@ -1326,7 +1329,7 @@ static void put_waiting(int save)
         Room *room = room_of(GPU_MODEL_ROOM_STATE, p);
         uint32_t *offsets, at = 0;
         if (p->number != one->number || m->generation != p->generation || !(offsets = malloc((size_t)m->polygon_count * sizeof(*offsets)))) continue;
-        if (save && !keep_bytes(p->at, (uint32_t)p->bytes)) {
+        if (!keep_bytes(p->at, (uint32_t)p->bytes)) {
             free(offsets);
             continue;
         }
@@ -1351,7 +1354,7 @@ static void put_waiting(int save)
                 put_word(packet, (next & LINK_MASK) | (uint32_t)words << 24);
                 for (i = 0; i < words; i++) put_word(packet + 4 + i * 4, made[i]);
             }
-            if (save && !keep_bytes(from, 4)) break;
+            if (!keep_bytes(from, 4)) break;
             put_link(from, group->at);
         }
         free(offsets);
@@ -1371,9 +1374,9 @@ static int waits_at(uint32_t at)
     return -1;
 }
 
-/* From table entry `far` to entry `near` through what lies in them: markers of one pose with nothing between made one, or
- * (`out`) all of them taken out again. How many there are after it. */
-static int join_markers(uint32_t tags, int far_entry, int near_entry, int out)
+/* From table entry `far` to entry `near` through what lies in them: markers of one pose with nothing between made one. How
+ * many there are after it. */
+static int join_markers(uint32_t tags, int far_entry, int near_entry)
 {
     const uint32_t stop = (tags + (uint32_t)(near_entry - 1) * 4) & LINK_MASK;
     uint32_t at = tags + (uint32_t)far_entry * 4, link, last = 0;
@@ -1385,12 +1388,10 @@ static int join_markers(uint32_t tags, int far_entry, int near_entry, int out)
         if (w < 0) {
             if (word_at(marker) >> 24) last_of = -1;
             at = next;
-        } else if (out || w == last_of) {
+        } else if (w == last_of) {
+            uint8_t *whole = AT(last, 4 * (2 + GPU_MODEL_MARK_WORDS));
             marker = AT(next, 4 * (2 + GPU_MODEL_MARK_WORDS));
-            if (!out) {
-                uint8_t *whole = AT(last, 4 * (2 + GPU_MODEL_MARK_WORDS));
-                put_word(whole + 16, word_at(whole + 16) + word_at(marker + 16));
-            }
+            put_word(whole + 16, word_at(whole + 16) + word_at(marker + 16));
             put_link(at, word_at(marker));
         } else {
             last = at = next;
@@ -1403,7 +1404,7 @@ static int join_markers(uint32_t tags, int far_entry, int near_entry, int out)
 
 void GpuModel_LinkNow(void)
 {
-    int w, g, far_entry = 0, near_entry = OWN_TABLE;
+    int w, g, pieces, far_entry = 0, near_entry = OWN_TABLE;
     if (!waiting_count) return;
     started_us = now_us();
     for (w = waiting_count - 1; w >= 0; w--) {
@@ -1424,27 +1425,27 @@ void GpuModel_LinkNow(void)
     }
     far_entry = far_entry < OWN_TABLE ? far_entry : OWN_TABLE - 1;
     near_entry = near_entry < OWN_TABLE ? near_entry : OWN_TABLE - 1;
-    if (join_markers(waiting[0].tags, far_entry, near_entry, 0) > PIECES) {
-        join_markers(waiting[0].tags, far_entry, near_entry, 1);
-        put_waiting(0);
+    pieces = join_markers(waiting[0].tags, far_entry, near_entry);
+    if (pieces > (int)stats.most) stats.most = (unsigned)pieces;
+    if (pieces > GpuModel_Pieces || (checking() == CHECK_PARTED && pieces > 3)) {
+        rested = frames + 2 * REST;
         stats.parted++;
-    } else {
-        for (w = 0; w < waiting_count; w++) {
-            const struct Waiting *one = &waiting[w];
-            GpuModelPose *p = &poses[one->number % POSES];
-            for (g = 0; g < one->count;) {
-                const Group *group = &one->groups[g];
-                const uint8_t *marker = AT(group->at, 4 * (2 + GPU_MODEL_MARK_WORDS));
-                GpuModelStretch *s;
-                if (!grow((void **)&p->stretches, &p->stretch_room, p->stretch_count + 1, sizeof(*p->stretches))) break;
-                s = &p->stretches[p->stretch_count++];
-                s->first = group->first;
-                s->count = (int)word_at(marker + 16);
-                s->at = group->at;
-                s->entry = group->entry < OWN_TABLE ? group->entry : TABLE_ENTRIES;
-                while (g < one->count && one->groups[g].first < s->first + s->count) g++;
-                stats.markers++;
-            }
+    }
+    for (w = 0; w < waiting_count; w++) {
+        const struct Waiting *one = &waiting[w];
+        GpuModelPose *p = &poses[one->number % POSES];
+        for (g = 0; g < one->count;) {
+            const Group *group = &one->groups[g];
+            const uint8_t *marker = AT(group->at, 4 * (2 + GPU_MODEL_MARK_WORDS));
+            GpuModelStretch *s;
+            if (!grow((void **)&p->stretches, &p->stretch_room, p->stretch_count + 1, sizeof(*p->stretches))) break;
+            s = &p->stretches[p->stretch_count++];
+            s->first = group->first;
+            s->count = (int)word_at(marker + 16);
+            s->at = group->at;
+            s->entry = group->entry < OWN_TABLE ? group->entry : TABLE_ENTRIES;
+            while (g < one->count && one->groups[g].first < s->first + s->count) g++;
+            stats.markers++;
         }
     }
     waiting_count = 0;
@@ -1651,7 +1652,7 @@ void GpuModel_InPackets(int polygons)
             if (p->frame == frames) put_packets(p);
             else blank_markers(p);
         }
-        put_waiting(1);
+        put_waiting();
         return;
     }
     while (saved_count) { /* the last first: rooms of older poses may lie under newer ones */

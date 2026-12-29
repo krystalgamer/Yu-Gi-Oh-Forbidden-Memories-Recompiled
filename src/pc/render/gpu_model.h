@@ -62,6 +62,7 @@ void GpuModel_Table(uint32_t own);
  * was sorted before and after lies where it would, other poses that wait too. */
 void GpuModel_LinkLater(void);
 void GpuModel_LinkNow(void);
+extern int GpuModel_Pieces; /* a list with more markers of them than this has the drivers take over for a while; a test sets it */
 /* The game begins another frame: the last one's list was drawn, or it never will be, and its tables and packets are
  * another's from here on. */
 void GpuModel_FrameOver(void);
@@ -277,7 +278,7 @@ int GpuModel_Behind(void);
 /* For MEMORIES_TRACE=frames (libgpu.c), since the last call. */
 typedef struct GpuModelStats {
     unsigned poses, markers, taken, refused, expanded, undone;
-    unsigned parted, lost; /* lists whose own models lay in too many pieces: polygons; and entries that had lost their place */
+    unsigned parted, most, lost; /* lists whose own models lay in too many pieces; the most in one; entries that had lost their place */
     unsigned compared, wrong; /* MEMORIES_GPU_MODELS_CHECK=packets */
     unsigned us;              /* what the poses cost */
 } GpuModelStats;
