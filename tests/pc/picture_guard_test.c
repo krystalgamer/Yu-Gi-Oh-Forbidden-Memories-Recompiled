@@ -163,6 +163,9 @@ static void moments(void)
     for (i = 0; i < 60 * 120 && said == PICTURE_GUARD_ON; i++) said = frame(&a22_duel, i % 12 ? 0 : 1000000, 1);
     check("a second of waiting every twelve frames", said, PICTURE_GUARD_OFF);
     begin(0);
+    for (said = i = 0; i < 60 * 120 && said == PICTURE_GUARD_ON; i++) said = frame(&a22_duel, i % 19 ? 0 : 100000, 1);
+    check("a tenth of one every nineteen", said, PICTURE_GUARD_OFF);
+    begin(0);
     for (said = i = 0; i < 60 * 120 && said == PICTURE_GUARD_ON; i++) said = frame(&a22_duel, i % 12 ? 0 : 1000000, 0);
     check("a second of a script's every twelve frames", said, PICTURE_GUARD_ON);
     said = PICTURE_GUARD_ON;

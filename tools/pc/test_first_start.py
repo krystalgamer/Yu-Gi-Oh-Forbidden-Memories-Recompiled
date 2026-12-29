@@ -127,7 +127,7 @@ WATCH = {
     "30 frames shown": ({SLOW: "25000", "MEMORIES_FPS": "30"}, "", "map", BRIEF, "4 mark 1", ""),
     "the logos, the movie and the title": ({SLOW: "45000"}, "", "", 3000, "4 mark 1", ""),
     "a recording": ({SLOW: "25000", "record": "1"}, "", "map", BRIEF, "4 mark 1", ""),
-    "a replay": ({SLOW: "25000", "play": "1"}, "", "", 1400, "4 mark 1", ""),   # of the map, from the boot
+    "a replay": ({SLOW: "25000", "play": "1"}, "", "", 1100, "4 mark 1", ""),   # of the map, from the boot
     "the console look": ({SLOW: "25000", "MEMORIES_ORIGINAL_LOOK": "1"}, "", "map", BRIEF, "4 mark 1", ""),
     "a variable": ({SLOW: "25000", "MEMORIES_MSAA": "4"}, "", "map", BRIEF, "4 mark 1", ""),
     "a player's own 4x": ({SLOW: "25000"}, None, "map", BRIEF, "4", ""),
@@ -235,9 +235,11 @@ def watch(arguments, name, env, more, screen, vblanks, kept, does):
             if screen == "battle" and game.u8("gMain_bActiveModeState") & 31 != 1:   # over: the same one again
                 game.poke("gMain_bActiveModeState", bytes([1]))
             game.step(60)
-        if name == "a replay" and (game.info()["replay"] != "playing" or game.u8("gMain_bActiveModeState") & 31 != 5):
-            wrong.append(f"no replay of the map plays: {game.info()}")
-        game.step(200)   # the notice, and nothing more
+        if name == "a replay":   # it ends the game soon
+            if game.info()["replay"] != "playing" or game.u8("gMain_bActiveModeState") & 31 != 5:
+                wrong.append(f"no replay of the map plays: {game.info()}")
+        else:
+            game.step(200)   # the notice, and nothing more
     log = (out / "run/game.log").read_text(errors="replace")
     if smooth(user) != kept:
         wrong.append(f"{smooth(user)!r} is saved, not {kept!r}")
