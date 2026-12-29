@@ -15,7 +15,7 @@
  *
  * The fragment shader is the picture's own (fragment_source with MODEL): what
  * no model's polygon can be is left out of it, and nothing else. Without
- * anti-aliasing or xBR it is plain_fragment_source instead (model_plain, one
+ * xBR it is plain_fragment_source instead (model_plain, one
  * without depths and one with): the same but for rare roundings of 1 or 2
  * levels, for half the cycles. */
 #define MODEL_ROWS 64           /* models drawn in one flush: past them it is flushed */
@@ -270,7 +270,7 @@ static int model_link(ModelProgram *p, const char *fragment, const char *vertex_
     int i;
     snprintf(view, sizeof(view), "#define POSE_VIEW %d\n#define TABLE_ROW %d\n%s", POSE_VIEW, MODEL_ROWS, vertex_defines);
     vs = compile(GL_VERTEX_SHADER, model_vertex_source, view, NULL);
-    fs = vs ? compile(GL_FRAGMENT_SHADER, fragment, defines, NULL) : 0;
+    fs = vs ? compile(GL_FRAGMENT_SHADER, fragment, defines, fragment == plain_fragment_source ? plain_extension(NULL) : NULL) : 0;
     if (!fs) {
         if (vs) gl_DeleteShader(vs);
         return 0;
@@ -862,8 +862,8 @@ static int models_ready(void)
     if (plain_wanted() && !model_plain_tried[depths]) {
         model_plain_tried[depths] = 1;
         if (!model_link(&model_plain[depths], plain_fragment_source, "#define PLAIN 1\n",
-                        depths ? "#define PLAIN_BANK 1\n#define PLAIN_WINDOW 1\n#define PLAIN_DEPTH 1\n"
-                               : "#define PLAIN_BANK 1\n#define PLAIN_WINDOW 1\n"))
+                        plain_defines(depths ? "#define PLAIN_BANK 1\n#define PLAIN_WINDOW 1\n#define PLAIN_DEPTH 1\n"
+                                             : "#define PLAIN_BANK 1\n#define PLAIN_WINDOW 1\n")))
             memset(&model_plain[depths], 0, sizeof(model_plain[depths])); /* the other draws them all */
     }
     model_program = made;
@@ -935,7 +935,7 @@ static void model_run_draw(const Run *run)
     const int depths = model_texels[run->model_row][POSE_VIEW + 3][1] >> 3 & 1; /* its pose has them (pose_texels) */
     int tested;
     models_look(0);
-    ModelProgram *p = model_plain[depths].name && !smooth && !run->subtractive && run->model_bank && !tex_xbr_now &&
+    ModelProgram *p = model_plain[depths].name && smooth == plain_smooth && !run->subtractive && run->model_bank && !tex_xbr_now &&
                                     !gl_meshes[run->model - 1].deep ? &model_plain[depths] : &model_program;
     model_stats.draws++;
     model_stats.plain += p != &model_program;
@@ -999,6 +999,17 @@ static void models_log(void)
         LOG(LOG_FRAMES, "models on the GPU, the shader against the CPU: %u polygons, wrong: %u place, %u light, %u texels",
             model_stats.checked, model_stats.wrong_place, model_stats.wrong_light, model_stats.wrong_texels);
     memset(&model_stats, 0, sizeof(model_stats));
+}
+
+/* The plain ones are to be other programs (plain_smoothed): made as the next replay ends. */
+static void models_plain_drop(void)
+{
+    int i;
+    for (i = 0; i < 2; i++) {
+        if (model_plain[i].name) gl_DeleteProgram(model_plain[i].name);
+        model_plain_tried[i] = 0;
+    }
+    memset(model_plain, 0, sizeof(model_plain));
 }
 
 static void models_forget(void)

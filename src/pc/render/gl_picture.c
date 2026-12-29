@@ -292,6 +292,8 @@ static GLuint picture_ms_fbo, picture_ms_buffer;
  * (target_bind), to test (notes/pc-build.md). */
 static int tile_msaa, tile_drop, msaa_whole;
 static int tile_samples; /* how many it gave for `samples`, 4 for 2, say: asked for by that number the picture and a depth buffer agree */
+static int plain_offset; /* the plain programs find a pixel's corner by interpolateAtOffset, which a Mali-G52 does for nothing: 2.8 to
+                          * 3.7 cycles a pixel, as without anti-aliasing, for 4.5 to 5.6 by derivatives (malioc) */
 static int tile_used; /* some framebuffer has its samples there, in this context */
 static void (APIENTRY *tile_texture)(GLenum, GLenum, GLenum, GLuint, GLint, GLsizei);
 static void (APIENTRY *tile_storage)(GLenum, GLsizei, GLenum, GLsizei, GLsizei);
@@ -1473,6 +1475,10 @@ int GlPicture_Init(void)
         if (es) fprintf(stderr, "memories-pc: OpenGL picture: anti-aliasing, if on, is in %s%s%s\n", tile_msaa ? "the tiles" : "renderbuffers",
                         tiles ? ", MEMORIES_GL_TILE_MSAA=" : "", tiles ? tiles : "");
     }
+    {
+        const char *offset = getenv("MEMORIES_GL_OFFSET"); /* 0: by derivatives all the same, to compare */
+        plain_offset = es && has_extension("GL_OES_shader_multisample_interpolation") && (!offset || strcmp(offset, "0"));
+    }
     if (!make_program(Settings_Get(SET_XBR) != 0)) return refuse();
     if (fetch_program) fprintf(stderr, "memories-pc: OpenGL picture: framebuffer fetch on (GL_%s_shader_framebuffer_fetch)\n", fetch_ext ? "EXT" : "ARM");
     vram_texture = make_texture(GL_R16UI, SOFT_GPU_WIDTH, SOFT_GPU_HEIGHT, GL_RED_INTEGER, GL_UNSIGNED_SHORT);
@@ -2450,6 +2456,9 @@ static int wide_target(void)
 #include "gl_mesh.inc"
 static const char *plain_fragment_source; /* below, with plain_programs */
 static int plain_wanted(void);
+static int plain_smooth; /* they are made with PLAIN_CORNER, and the models' too: with anti-aliasing (plain_smoothed) */
+static const char *plain_defines(const char *more);
+static const char *plain_extension(const char *more);
 #include "gl_models.inc"
 #include "gl_scene.inc"
 
@@ -3284,8 +3293,12 @@ static int lean_triangle(GlVertex *t, const LeanEntry *e)
  * Opaque and semi-transparent (modes 0, 1 and 3), 4 and 8 bits are told
  * apart by flat words, so that a run is cut in few draws. The second program
  * (PLAIN_BANK) is the same for a primitive that samples a texture bank,
- * which can also fade. With anti-aliasing a polygon (flag 64) is `program`'s;
- * a rectangle, which stands on whole pixels, is plain as without it.
+ * which can also fade.
+ *
+ * With anti-aliasing a polygon (flag 64) takes its attributes half a pixel up and
+ * left, as in `program`: all of these are then made with PLAIN_CORNER, which
+ * does that and holds a color below 0 there. A rectangle, which stands on whole
+ * pixels, moves by nothing in them. Without anti-aliasing none has that code.
  *
  * With Precise geometry on, a triangle with its depths (flag 32) has the same
  * two programs again (PLAIN_DEPTH), which divide its texels by 1 / w: 3.2 and
@@ -3333,6 +3346,9 @@ static const char *plain_vertex_source =
     "in float persp;\n"
     "noperspective out float q;\n"
     "#endif\n"
+    "#ifdef PLAIN_CORNER\n"
+    "flat out float half_back;\n"
+    "#endif\n"
     "void main() {\n"
     "    int flags = int(color.a), bits = texture_mode.x == 0 ? 4 : 8;\n"
     "    gl_Position = vec4(position.x / picture_size.x * 2.0 - 1.0, position.y / picture_size.y * 2.0 - 1.0, 0.0, 1.0);\n"
@@ -3342,6 +3358,9 @@ static const char *plain_vertex_source =
     "    q = persp;\n"
     "#endif\n"
     "    rgb = color.rgb;\n"
+    "#ifdef PLAIN_CORNER\n"
+    "    half_back = (flags & 64) != 0 ? 0.5 : 0.0;\n"
+    "#endif\n"
     "    what = uvec4(texture_page.x * 16 | texture_page.y << 16, texture_page.z | texture_page.w << 16,\n"
     "                 texture_bounds.x | texture_bounds.y << 8 | texture_bounds.z << 16 | texture_bounds.w << 24,\n"
     "                 bits | (flags & 3) << 5 | ((1 << bits) - 1) << 8 | texture_mode.y << 16 | texture_mode.z << 18 |\n"
@@ -3375,6 +3394,20 @@ static const char *plain_fragment_source =
     "#endif\n"
     "uniform vec2 texel_back;\n" /* `back`: the scale, and (scale - 1) / scale */
     "flat in uvec4 what;\n"
+    "#ifdef PLAIN_CORNER\n"
+    "#ifdef PLAIN_WINDOW\n"   /* half a pixel up and left; a rectangle 0, which no model has */
+    "const float half_back = 0.5;\n"
+    "#else\n"
+    "flat in float half_back;\n"
+    "#endif\n"
+    "#ifdef PLAIN_OFFSET\n"
+    "#define AT_CORNER(x) interpolateAtOffset(x, vec2(-half_back))\n"
+    "#else\n"
+    "#define AT_CORNER(x) (x - half_back * (dFdx(x) + dFdy(x)))\n"
+    "#endif\n"
+    "#else\n"
+    "#define AT_CORNER(x) x\n"
+    "#endif\n"
     "#ifdef PLAIN_WINDOW\n"   /* a model's polygon (gl_models.inc): mask x, y, offset x, y, a byte each */
     "flat in uint window;\n"
     "#endif\n"
@@ -3387,10 +3420,10 @@ static const char *plain_fragment_source =
     "out vec4 fragment;\n"
     "#endif\n"
     "void main() {\n"
-    "    vec3 c = floor(rgb + 1.0 / 256.0);\n"
-    "    vec2 st = uv;\n"
+    "    vec3 c = floor(AT_CORNER(rgb) + 1.0 / 256.0);\n"
+    "    vec2 st = AT_CORNER(uv);\n"
     "#ifdef PLAIN_DEPTH\n"
-    "    st /= q;\n"
+    "    st /= AT_CORNER(q);\n"
     "#endif\n"
     "    st += (min(max(-dFdx(st), 0.0) * texel_back.x, 1.0) + min(max(-dFdy(st), 0.0) * texel_back.x, 1.0)) * texel_back.y;\n"
     "    st += 1.0 / 256.0;\n"
@@ -3417,7 +3450,11 @@ static const char *plain_fragment_source =
     "    vec3 t = vec3((k << 3u) | (k >> 2u));\n"
     "    c = (what.w & 32u) != 0u ? t : floor(t * c / 128.0);\n"
     "    }\n"
+    "#ifdef PLAIN_CORNER\n"
+    "    c = clamp(c, 0.0, 255.0);\n"
+    "#else\n"
     "    c = min(c, 255.0);\n"
+    "#endif\n"
     "    float alpha = 0.0;\n"
     "    if ((what.w & (word >> 9) & 64u) != 0u) {\n"
     "        uint blend = (what.w >> 16) & 3u;\n"
@@ -3441,15 +3478,34 @@ static const char *plain_fragment_source =
     "    fragment = vec4(c / 255.0, alpha);\n"
     "}\n";
 
+/* What stands before a plain source besides `more`, for the anti-aliasing there is: until the next call. */
+static const char *plain_defines(const char *more)
+{
+    static char all[256];
+    if (!plain_smooth) return more;
+    snprintf(all, sizeof(all), "#define PLAIN_CORNER 1\n%s%s", plain_offset ? "#define PLAIN_OFFSET 1\n" : "", more ? more : "");
+    return all;
+}
+
+static const char *plain_extension(const char *more)
+{
+    static char all[160];
+    if (!plain_smooth || !plain_offset) return more;
+    snprintf(all, sizeof(all), "#extension GL_OES_shader_multisample_interpolation : require\n%s", more ? more : "");
+    return all;
+}
+
 /* The program that draws `kind`, its uniforms found; 0 when it does not build. */
 static GLuint plain_link(int kind, const char *define, const char *extension)
 {
     static const char *const names[7] = {"position", "texcoord", "color", "texture_page", "texture_mode", "persp", "texture_bounds"};
     const int which = kind - DRAW_PLAIN, bank = kind == DRAW_BANK || kind == DRAW_BANK_DEPTH;
-    GLuint vs = compile(GL_VERTEX_SHADER, plain_vertex_source, define, NULL), fs, made;
+    GLuint vs, fs, made;
     GLint ok = 0;
     int i;
-    fs = vs ? compile(GL_FRAGMENT_SHADER, plain_fragment_source, define, extension) : 0;
+    define = plain_defines(define);
+    vs = compile(GL_VERTEX_SHADER, plain_vertex_source, define, NULL);
+    fs = vs ? compile(GL_FRAGMENT_SHADER, plain_fragment_source, define, plain_extension(extension)) : 0;
     if (!fs) {
         if (vs) gl_DeleteShader(vs);
         return 0;
@@ -3486,6 +3542,10 @@ static int plain(int depths)
     if (plain_tried[depths]) return programs[0] != 0;
     plain_tried[depths] = 1;
     programs[0] = plain_link(depths ? DRAW_DEPTH : DRAW_PLAIN, depths ? "#define PLAIN_DEPTH 1\n" : NULL, NULL);
+    if (!programs[0] && plain_smooth && plain_offset) { /* the extension is there and does not work: without it */
+        plain_offset = 0;
+        programs[0] = plain_link(depths ? DRAW_DEPTH : DRAW_PLAIN, depths ? "#define PLAIN_DEPTH 1\n" : NULL, NULL);
+    }
     if (programs[0]) {
         programs[1] = plain_link(depths ? DRAW_BANK_DEPTH : DRAW_BANK, depths ? "#define PLAIN_BANK 1\n#define PLAIN_DEPTH 1\n" : "#define PLAIN_BANK 1\n", NULL);
         if (!programs[1]) {
@@ -3493,7 +3553,8 @@ static int plain(int depths)
             programs[0] = 0;
         }
     }
-    LOG(LOG_FRAMES, "OpenGL picture: the plain programs%s are %s", depths ? " with depths" : "", programs[0] ? "made" : "refused");
+    LOG(LOG_FRAMES, "OpenGL picture: the plain programs%s%s are %s", depths ? " with depths" : "",
+        !plain_smooth ? "" : plain_offset ? " for anti-aliasing, by offset," : " for anti-aliasing, by derivatives,", programs[0] ? "made" : "refused");
     return programs[0] != 0;
 }
 
@@ -3511,12 +3572,28 @@ static void plain_subtractive(int depths)
         programs[0] ? "made" : "refused", programs[1] ? "made" : fetch_allowed ? "refused" : "not wanted");
 }
 
+/* Anti-aliasing is turned on or off: the programs are other ones, made as something needs them. The models' are as the next
+ * replay ends (models_ready): until then the picture's own draws them. */
+static void plain_smoothed(int smooth)
+{
+    int i;
+    if (smooth == plain_smooth) return;
+    plain_smooth = smooth;
+    for (i = 0; i < PLAIN_PROGRAMS; i++) {
+        if (plain_programs[i]) gl_DeleteProgram(plain_programs[i]);
+        plain_programs[i] = 0;
+    }
+    plain_tried[0] = plain_tried[1] = plain_subtractive_tried[0] = plain_subtractive_tried[1] = 0;
+    models_plain_drop();
+}
+
 /* What draws the triangle at t of a run without a window: DRAW_PLAIN,
  * DRAW_BANK, with `depths` (Precise geometry on: a big card's pieces have
  * theirs without it) the same of one with depths, or DRAW_MAIN. */
 static int plain_triangle(const GlVertex *t, int depths)
 {
-    if ((t->flags & (4 | 8 | 16 | 64 | 128)) != 4 || t->depth > 1) return DRAW_MAIN;
+    if ((t->flags & (4 | 8 | 16 | 128)) != 4 || t->depth > 1) return DRAW_MAIN;
+    if ((t->flags & 64) && !plain_smooth) return DRAW_MAIN;
     if ((t->flags & 32) && !depths) return DRAW_MAIN;
     if (t->unused & (t->bank ? ~(256 | 255) : ~256)) return DRAW_MAIN; /* burning, or a pack's */
     if (t->bounds[0] > t->bounds[2] || t->bounds[1] > t->bounds[3] || t->bounds[2] > 255 || t->bounds[3] > 255)
@@ -3553,7 +3630,7 @@ static int plain_whole(const Run *run, int depths, unsigned *deep)
     for (t = run->first; t + 2 < run->first + run->count; t += 3) {
         const GlVertex *v = &vertices[t];
         if (!(v->flags & 4)) {
-            if (run->subtractive || (v->flags & (8 | 16 | 64 | 128)) || (v->unused & ~256)) return DRAW_MAIN;
+            if (run->subtractive || (v->flags & (8 | 16 | 128)) || ((v->flags & 64) && !plain_smooth) || (v->unused & ~256)) return DRAW_MAIN;
         } else {
             const int one = v->bank ? DRAW_MAIN : plain_triangle(v, depths);
             if (one == DRAW_MAIN) return DRAW_MAIN;
@@ -4327,6 +4404,7 @@ static void set_samples(int wanted)
     picture_resolve_all(); /* the picture carries on from its texture */
     free_multisampled(&picture_ms_fbo, &picture_ms_buffer);
     samples = samples_given = given;
+    plain_smoothed(given != 0);
     scene_lapsed = 0; /* the player chose another: what had no room may have it now */
     scene_lapse();
     if (!samples || scale < 2) return;
