@@ -106,21 +106,23 @@ static void make_model(void)
     EXPECT(at < RAM + RAM_SIZE);
 }
 
+/* `near`: 1 corners behind us and too close; 2 all of it small and in the first entries of the table. */
 static void make_view(int near)
 {
+    const int most = near == 2 ? 180 : 3000;
     int u, i;
     for (u = 0; u < UNITS; u++) {
-        for (i = 0; i < 5; i++) units[u].matrix[i] = (u16)between(-3000, 3000) | (u32)(i < 4 ? between(-3000, 3000) : 0) << 16;
-        for (i = 0; i < 2; i++) units[u].matrix[5 + i] = (u32)between(-300, 300);
-        units[u].matrix[7] = (u32)(near ? between(-200, 600) : between(700, 4000));
+        for (i = 0; i < 5; i++) units[u].matrix[i] = (u16)between(-most, most) | (u32)(i < 4 ? between(-most, most) : 0) << 16;
+        for (i = 0; i < 2; i++) units[u].matrix[5 + i] = (u32)between(near == 2 ? -20 : -300, near == 2 ? 20 : 300);
+        units[u].matrix[7] = (u32)(near == 2 ? between(60, 100) : near ? between(-200, 600) : between(700, 4000));
         for (i = 0; i < 5; i++) units[u].matrix[8 + i] = (u16)between(-4096, 4096) | (u32)between(-4096, 4096) << 16;
     }
     for (i = 0; i < 5; i++) color[i] = (u16)between(0, 4096) | (u32)between(0, 4096) << 16;
     for (i = 0; i < 3; i++) back[i] = (u32)between(-1000, 1500), view[i] = any(2) ? 0 : (u32)between(0, 0xff0);
     view[3] = 160u << 16;
     view[4] = 120u << 16;
-    view[5] = (u32)between(200, 600);
-    view[6] = (u32)-between(0, 6000);
+    view[5] = (u32)(near == 2 ? between(20, 50) : between(200, 600));
+    view[6] = (u32)(any(3) ? -between(0, 6000) : -between(20000, 32767)); /* the last: a cue that overflows, near */
     view[7] = (u32)between(0x400000, 0x1800000);
     gModel_dwFogBaseColor = any(2) ? 0x808080u : any(0x1000000);
     for (i = 0; i < 0x400; i++) ((u8 *)SCRATCHPAD)[i] = (u8)any(256);
@@ -221,6 +223,7 @@ static void from_words(Drawn *d, const u32 *words, u32 packet, const PgxpEdge *e
     }
 }
 
+static unsigned turned;
 static void from_pose(Drawn *d, const GpuModelPose *p, u16 which, int edge)
 {
     const GpuModelPolygon *polygon = &p->mesh->polygons[which & 0x3fff];
@@ -233,6 +236,12 @@ static void from_pose(Drawn *d, const GpuModelPose *p, u16 which, int edge)
         GpuModel_Exactly(p, polygon->vertex[k], at);
         d->at[k][0] = (float)at[0] / 256.0f;
         d->at[k][1] = (float)at[1] / 256.0f;
+    }
+    /* A triangle that turned to us in whole pixels alone is drawn all the same. */
+    if (!edge && p->exact && Pgxp_Area(d->at[0], d->at[1], d->at[2]) < 0 && d->at[0][0] - d->at[1][0] < 200 && d->at[1][0] - d->at[0][0] < 200 &&
+        d->at[0][0] - d->at[2][0] < 200 && d->at[2][0] - d->at[0][0] < 200) {
+        EXPECT(which & 0x4000);
+        turned++;
     }
 }
 
@@ -316,7 +325,8 @@ static void draw_list(const u32 *words, size_t count, u16 *vram)
 static u8 packets_ever[PACKETS_SIZE], packets_before[PACKETS_SIZE];
 static u32 tags_ever[1024], tags_before[1024], words_now[DRAWN * 12];
 static u16 vram_now[1024 * 512];
-static unsigned posed, polygons, edges_seen, given_up, markers;
+static int as_first;
+static unsigned first_ones, posed, polygons, edges_seen, given_up, markers;
 
 static void frame(int near, int precise, int crowd)
 {
@@ -348,7 +358,9 @@ static void frame(int near, int precise, int crowd)
     if (begun) GpuModel_Table((u32)(uintptr_t)TAGS, entries);
     draw_model();
     bytes = GpuModel_End();
+    as_first = (TAGS[0] & LINK) == LINK;
     if (bytes > 0) GpuModel_LinkLater();
+    as_first = as_first && (TAGS[0] & LINK) != LINK; /* it has its place in entry 0 already */
     draw_others(1, crowd);
     EXPECT(gGraphics_pPacketWorkCursor == cursor);
     if (bytes <= 0) { /* it was the drivers' in the end: all of it as ever */
@@ -363,6 +375,7 @@ static void frame(int near, int precise, int crowd)
         GpuModel_InPackets(0);
         EXPECT(!memcmp(PACKETS, packets_before, PACKETS_SIZE) && !memcmp(TAGS, tags_before, (size_t)entries * 4));
         posed++;
+        first_ones += as_first && begun && (*(u32 *)(uintptr_t)(0x80000000u | (TAGS[0] & LINK)) >> 24) == 0;
     }
     join_tables();
     GpuModel_LinkNow();
@@ -411,15 +424,15 @@ int main(void)
     EXPECT(GpuModel_End() == -1);
     for (round = 0; round < 240; round++) {
         entries = round % 5 == 4 ? 64 : 1024; /* past a short table's end are entries that are none: near ones only */
-        frame(entries == 64 || round % 4 == 3, round & 1, round % 3 * 20);
+        frame(round % 7 == 6 ? 2 : entries == 64 || round % 4 == 3, round & 1, round % 3 * 20);
         GpuModel_Stats(&s);
         sum.taken += s.taken, sum.undone += s.undone, sum.refused += s.refused, sum.lost += s.lost, markers += s.markers;
     }
     /* What could not be a pose of one frame is one in the next: the mesh was taken the once. */
     EXPECT(sum.taken == 1 && !sum.refused && !sum.lost && sum.undone == given_up);
     printf("gpu_fog_test: %u frames as poses, %u polygons, %u markers, %u edges; %u the drivers' for a polygon that has no place; "
-           "%u taken, %u refused, %u lost\n", posed, polygons, markers, edges_seen, given_up, sum.taken, sum.refused, sum.lost);
-    EXPECT(posed > 120 && polygons > 5000 && edges_seen > 60 && given_up > 10);
+           "%u in the first entry, %u only whole pixels turn to us; %u taken, %u refused, %u lost\n", posed, polygons, markers, edges_seen, given_up, first_ones, turned, sum.taken, sum.refused, sum.lost);
+    EXPECT(posed > 120 && polygons > 5000 && edges_seen > 60 && given_up > 10 && first_ones > 4 && turned > 10);
     /* The opening's lines, and a model that is another. */
     entries = 1024;
     make_view(0);
