@@ -16,7 +16,7 @@ playing Blue-eyes face up and attacking with it, and one of a save state:
     big     as mod, with the model data followed by BIG_PADDING sectors of
             zeros: a model bigger than a record, whose model data is parsed
             in the slot's arena past guest RAM and whose packets go to the
-            slot's own RAM (src/pc/cards/battle_models.h); it must fight as
+            slot's own room (src/pc/cards/battle_models.h); it must fight as
             the disc's frame for frame, and 3D Monsters stands its base. A
             state saved mid-fight is loaded there, and in
     bigload a game just started (its arenas empty), which must fight on
@@ -31,6 +31,15 @@ playing Blue-eyes face up and attacking with it, and one of a save state:
             is made again from VRAM and the file, frame for frame as pages
     pagesmissing  the same polygons with no page given: the check refuses
             the model, which fights as its base (Dark Magician's record)
+
+    finer   the same monster with its triangles cut finer until a frame of it
+            is all that a model may have (finer_model.py, 13,000 polygons),
+            and middle, with 5,000: at Internal 2x with the models drawn by
+            the GPU and as polygons, the fight must be the same picture for
+            picture, from a state saved in it too, and finerload is that
+            state in a game just started
+    past    one triangle more: refused, with the reason beside the mod, and
+            it fights as its base
 
 The mod's record is read from its file: by 3D Monsters directly, and by the
 battle through the slot's window past the disc. So in mod and disc 3D
@@ -51,6 +60,7 @@ from pathlib import Path
 
 import importlib.util
 
+import finer_model
 from yfm_control import Game
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -68,6 +78,7 @@ SESSION_PATH = ROOT / "tests/pc/replays/full-duel/session.py"
 _spec = importlib.util.spec_from_file_location("full_duel_session", SESSION_PATH)
 SESSION = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(SESSION)
+FINER = {"middle": 200000, "finer": finer_model.MOST, "past": finer_model.MOST + 40}   # bytes of packets a frame
 LOADED = re.compile(r"card (\d+) stance 0 loaded in \d+ us: (\d+) units, (\d+) parts")
 
 
@@ -134,8 +145,10 @@ def write_mod(mods: Path, kind: str, record: bytes, words: list[int] | None = No
     folder = mods / "test-models"
     folder.mkdir(parents=True)
     manifest = {"id": "test-models", "name": "Test models", "enabled": True, "min_api": 21}
-    if kind in ("mod", "changed", "big", "bigload", "pages", "pagesblank", "pagesmissing", "pagesload"):
+    if kind in ("mod", "changed", "big", "bigload", "pages", "pagesblank", "pagesmissing", "pagesload", "finerload", *FINER):
         (folder / "models").mkdir()
+        if kind in FINER or kind == "finerload":
+            record = finer_model.finer(record, FINER.get(kind, finer_model.MOST))
         if kind in ("big", "bigload"):
             record = record[:MODEL_DATA] + bytes(BIG_PADDING * 2048) + record[MODEL_DATA:]
         elif kind.startswith("pages"):   # the record's first two pages (stage 1's first 32 sectors) as its own
@@ -162,7 +175,8 @@ def replay(game, result: dict) -> None:
 
 
 def run(binary: Path, disc: Path, out: Path, kind: str, record: bytes, state: Path | None = None,
-        words: list[int] | None = None) -> dict:
+        words: list[int] | None = None, gpu: int | None = None) -> dict:
+    """`gpu`: at Internal 2x, with the models drawn by the GPU (1) or as polygons (0)."""
     mods = out / "mods"
     if out.exists():
         shutil.rmtree(out)
@@ -172,10 +186,13 @@ def run(binary: Path, disc: Path, out: Path, kind: str, record: bytes, state: Pa
     result = {}
     with Game(binary, out=out, mods_dir=mods,
               settings={"mod.3d-monsters": 1, "mod.hand-camera": 0, "mod.ai-hard-mode": 0,
-                        "mod.yamyi-mods": 0, "mod.drop-missing-cards": 0, "mod.test-models": 1},
-              env={"MEMORIES_DISC": str(disc), "MEMORIES_TRACE": "mods", "MEMORIES_SPEED": "-1"}) as game:
+                        "mod.yamyi-mods": 0, "mod.drop-missing-cards": 0, "mod.test-models": 1,
+                        **({} if gpu is None else {"internal_scale": 2, "pgxp": 2, "touch_controls": 0, "gpu_models": gpu})},
+              env={"MEMORIES_DISC": str(disc), "MEMORIES_TRACE": "mods,frames", "MEMORIES_SPEED": "-1",
+                   **({} if gpu is None else {"SDL_VIDEODRIVER": "offscreen", "SDL_AUDIODRIVER": "dummy", "MEMORIES_DUMP_PICTURE": "1"})},
+              headless=gpu is None, timeout=300) as game:
         game.wait_until(lambda g: g.resident("main_menu"), 3000)
-        if kind in ("bigload", "pagesload"):   # the big (pages) run's state, in a game just started
+        if kind in ("bigload", "pagesload", "finerload"):   # the big (pages) run's state, in a game just started
             game.load(state)
             replay(game, result)
             result["log"] = ""
@@ -199,7 +216,7 @@ def run(binary: Path, disc: Path, out: Path, kind: str, record: bytes, state: Pa
         # has had a second to load.
         wanted = {"mod": MOD_MODEL_CARD - 1, "changed": MOD_MODEL_CARD - 1, "big": MOD_MODEL_CARD - 1,
                   "pages": MOD_MODEL_CARD - 1, "pagesblank": MOD_MODEL_CARD - 1, "pagesmissing": MOD_MODEL_CARD - 1,
-                  "disc": DARK_MAGICIAN - 1}.get(kind)
+                  **dict.fromkeys(FINER, MOD_MODEL_CARD - 1), "disc": DARK_MAGICIAN - 1}.get(kind)
         settle = SESSION.settle
 
         def watch(game, timeout=8000):
@@ -211,13 +228,13 @@ def run(binary: Path, disc: Path, out: Path, kind: str, record: bytes, state: Pa
                         game.step(60)
                         result["slot"], result["data"] = slot, game.peek(SLOT_DATA[slot], MODEL_DATA)
                         for shot in range(14):   # the fight, a second apart: the monster is in by the twelfth
-                            if kind in ("big", "pages") and shot == SAVED_FROM:
+                            if kind in ("big", "pages", "finer") and shot == SAVED_FROM:
                                 game.save("battle.state")
                             game.step(60)
                             result.setdefault("battle", []).append(game.shot(f"battle-{shot + 1}.png").read_bytes())
                         if kind == "disc":   # parsed by now (page_words)
                             result["parsed"] = game.peek(SLOT_DATA[slot], MODEL_DATA)
-                        if kind in ("big", "pages"):   # the fight again from the save state
+                        if kind in ("big", "pages", "finer"):   # the fight again from the save state
                             game.load("battle.state")
                             replay(game, result)
             settle(game, timeout)
@@ -257,6 +274,12 @@ def main():
         runs[kind] = run(args.binary.resolve(), disc, args.output / kind, kind, record, words=words)
     runs["pagesload"] = run(args.binary.resolve(), disc, args.output / "pagesload", "pagesload", record,
                             (args.output / "pages" / "battle.state").resolve(), words)
+    for kind in ("middle", "finer"):
+        for gpu in (0, 1):
+            runs[kind, gpu] = run(args.binary.resolve(), disc, args.output / f"{kind}-{gpu}", kind, record, gpu=gpu)
+    runs["finerload"] = run(args.binary.resolve(), disc, args.output / "finerload", "finerload", record,
+                            (args.output / "finer-0" / "battle.state").resolve(), gpu=1)
+    runs["past"] = run(args.binary.resolve(), disc, args.output / "past", "past", record)
     mod, same, none, changed, big = runs["mod"], runs["disc"], runs["none"], runs["changed"], runs["big"]
     assert "test-models: 1 models" in mod["log"], "the test mod's model was not added"
     mine, theirs = mod["loaded"].get(MOD_MODEL_CARD), same["loaded"].get(DARK_MAGICIAN)
@@ -271,9 +294,9 @@ def main():
     assert changed.get("data") == same["data"], "a model that cannot be read did not fight as its base"
     assert changed["loaded"].get(MOD_MODEL_CARD) == theirs, "3D Monsters did not stand the changed model's base"
     checked = re.search(r"a bigger model, \d+ bytes of model data, \d+ parts, (\d+) bytes of packets", big["log"])
-    drawn = re.search(r"battle slot \d: (\d+) bytes of packets drawn in its own RAM", big["log"])
+    drawn = re.search(r"battle slot \d: (\d+) bytes of packets drawn in its own room", big["log"])
     assert checked and int(checked[1]) > 0, "the bigger model was not taken as one"
-    assert drawn and int(drawn[1]) > 0, "the bigger model's packets were not drawn in its slot's own RAM"
+    assert drawn and int(drawn[1]) > 0, "the bigger model's packets were not drawn in its slot's own room"
     assert big.get("slot") == mod["slot"], "the bigger model went to another battle slot"
     assert big["battle"] == same["battle"], "the bigger model fights differently from the disc's"
     # A state loaded fights on as from where it was saved, in the game that
@@ -290,11 +313,24 @@ def main():
     assert runs["pagesload"]["again"] == pages["again"], "a save state's load did not make the model's bank again"
     assert "is on texture page 14 of row 1" in missing["log"], "a polygon on a page not given was not refused"
     assert missing.get("data") == same["data"], "the model refused for its pages did not fight as its base"
+    for kind, most in (("middle", FINER["middle"]), ("finer", FINER["finer"])):
+        as_polygons, by_gpu = runs[kind, 0], runs[kind, 1]
+        for one in (as_polygons, by_gpu):
+            counted = re.search(r"a bigger model, \d+ bytes of model data, \d+ parts, (\d+) bytes of packets", one["log"])
+            assert counted and most - 40 < int(counted[1]) <= most, f"{kind}: not a model of {most} bytes of packets"
+        assert by_gpu["battle"] == as_polygons["battle"], f"{kind}: drawn by the GPU it is not as its polygons"
+        # The biggest pose of the log is a monster's: over the ground's and the other's.
+        assert "models on the GPU over" in by_gpu["log"] and "models on the GPU over" not in as_polygons["log"], f"{kind}: who drew it?"
+        assert not re.search(r"[1-9]\d* (refused|undone)", by_gpu["log"]), f"{kind}: the GPU could not have it"
+    assert runs["finer", 1]["again"] == runs["finer", 0]["again"], "from a save state the biggest model fights differently"
+    assert runs["finerload"]["again"] == runs["finer", 0]["again"], "a state of the biggest model, loaded in another game, fights differently"
+    assert "too many polygons: they may take 520000 bytes" in runs["past"]["log"], "one polygon past the limit was not refused"
+    assert runs["past"].get("data") == same["data"], "the model past the limit did not fight as its base"
     slot = mod["slot"]
     print(f"mod models: the mod's record stands on the field and fights in battle slot {slot} as the disc's, "
           f"a changed file fights and stands as its base, and the same model bigger than a record fights "
           f"as the disc's from its arena, and with {len(words)} polygons moved to a page of its own from "
-          f"its own texture bank; {args.output}")
+          f"its own texture bank; and with 5,000 and 13,000 polygons it fights the same by the GPU and as polygons; {args.output}")
 
 
 if __name__ == "__main__":
