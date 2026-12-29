@@ -3470,7 +3470,8 @@ With `drop` the pictures were byte for byte those of renderbuffers on a duel's f
 ten monsters, seen across and from above, the map, the Library, three battles and .glb scenes: with
 2 and 4 samples, at 2x and 4x, with `pgxp` 2, widescreen, HD text and xBR. That is what Zink's
 resolve gives; a phone's may round otherwise.
-`tools/pc/test_gpu_scenes.py --gles --set msaa=4` with those variables tries scenes this way.
+`tools/pc/test_gpu_scenes.py --gles --set msaa=4 --env MEMORIES_GL_TILE_MSAA=drop` with Zink's two
+variables tries scenes this way.
 
 #### Internal 8x
 
