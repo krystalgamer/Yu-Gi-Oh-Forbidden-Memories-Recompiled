@@ -5,8 +5,9 @@
 #define WINDOW_US 2000000
 #define FRAME_MOST 500000   /* a longer one is a stall, and no more than this of it is time */
 #define BEHIND 20           /* a window is behind by a 20th of its time, 5 %: 17.5 ms for a frame of 16.7 */
-#define WAITS 4000          /* us a frame waited for the GPU, on average, that blame it: a Galaxy A22 waits 2.0 to 2.8 ms
-                             * when it is in time or its CPU is late, 5.5 to 25 when its GPU is */
+#define WAITS 4000          /* us a late frame waited for the GPU, on average, that blame it: a Galaxy A22 waits 2.0 to 2.8 ms
+                             * when it is in time or its CPU is late, 5.5 to 25 when its GPU is. Of the late ones alone: a
+                             * driver may let ten frames pass and then wait for them all */
 #define SLOW_WINDOWS 10     /* of one mode, 20 seconds */
 #define SLOW_COSTS 30       /* good windows a slow one takes back */
 
@@ -24,7 +25,7 @@ const char *PictureGuard_Refuses(int mark, int tried_2x, int picture, int way)
 static void window_begin(PictureGuard *guard)
 {
     guard->time_us = guard->due_us = guard->over_us = guard->waited_us = 0;
-    guard->frames = 0;
+    guard->frames = guard->late = 0;
 }
 
 void PictureGuard_Begin(PictureGuard *guard, unsigned good)
@@ -63,12 +64,16 @@ int PictureGuard_Frame(PictureGuard *guard, const PictureGuardFrame *frame)
     guard->time_us += took;
     guard->due_us += due;
     guard->over_us += over;
-    guard->waited_us += frame->waited_us < 2 * PICTURE_GUARD_VBLANK ? frame->waited_us : 2 * PICTURE_GUARD_VBLANK;
+    if (over * BEHIND >= due) {
+        guard->waited_us += frame->waited_us < 2 * PICTURE_GUARD_VBLANK ? frame->waited_us : 2 * PICTURE_GUARD_VBLANK;
+        guard->late++;
+    }
     guard->frames++;
     if (guard->time_us < WINDOW_US) return PICTURE_GUARD_ON;
     guard->window_frames = guard->frames;
     guard->window_over = guard->over_us > 0 ? (unsigned)(guard->over_us * 1000 / guard->due_us) : 0;
-    guard->window_waited = (unsigned)(guard->waited_us / guard->frames);
+    guard->window_late = guard->late;
+    guard->window_waited = guard->late ? (unsigned)(guard->waited_us / guard->late) : 0;
     guard->window = guard->over_us * BEHIND < guard->due_us ? PICTURE_GUARD_GOOD
                     : guard->window_waited >= WAITS         ? PICTURE_GUARD_SLOW
                                                             : PICTURE_GUARD_CPU;

@@ -158,6 +158,14 @@ static void moments(void)
 {
     Screen hot = slower(&a22_ten, 1, 2), slow_battle = a22_battle;
     int i, at, said = PICTURE_GUARD_ON;
+    /* A driver that lets eleven frames pass and then waits a second for them all. */
+    begin(0);
+    for (i = 0; i < 60 * 120 && said == PICTURE_GUARD_ON; i++) said = frame(&a22_duel, i % 12 ? 0 : 1000000, 1);
+    check("a second of waiting every twelve frames", said, PICTURE_GUARD_OFF);
+    begin(0);
+    for (said = i = 0; i < 60 * 120 && said == PICTURE_GUARD_ON; i++) said = frame(&a22_duel, i % 12 ? 0 : 1000000, 0);
+    check("a second of a script's every twelve frames", said, PICTURE_GUARD_ON);
+    said = PICTURE_GUARD_ON;
     /* One long frame every two seconds: loading, a shader, a save, a mod; also when it is the GPU's. */
     begin(0);
     for (i = 0; i < 60 * 600 && said == PICTURE_GUARD_ON; i++) said = frame(&a22_ten, i % 120 ? 0 : 400000, i & 1);

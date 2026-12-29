@@ -1284,7 +1284,7 @@ enum { INSTALL_NEW = 1, INSTALL_TRYING };
 /* A new install's anti-aliasing (menu.h, Menu_FirstPicture): the mark, 0 once it is the player's or proved. */
 static int smooth_mark;
 static PictureGuard smooth_guard;
-static struct { int shown, busy, way, tell; unsigned waited_us; } smooth;
+static struct { int shown, busy, tell; unsigned waited_us; } smooth; /* the picture just shown; a notice is due */
 
 /* No longer the game's choice to take back. For the caller to save. */
 static void smooth_forget(void)
@@ -1553,16 +1553,16 @@ void Menu_PictureFrame(unsigned interval_us, unsigned vblanks)
     now = PictureGuard_Frame(&smooth_guard, &frame);
     if (smooth_guard.window) {
         static const char *const what[] = {"", "in time", "behind, but not for the GPU", "behind, waiting for the GPU"};
-        LOG(LOG_FRAMES, "anti-aliasing's watch: mode %d, %u frames, %u.%u%% behind, %u us of waiting a frame: %s; slow windows %d, good ones %u",
-            frame.mode, smooth_guard.window_frames, smooth_guard.window_over / 10, smooth_guard.window_over % 10, smooth_guard.window_waited,
-            what[smooth_guard.window], smooth_guard.score[frame.mode], smooth_guard.good);
+        LOG(LOG_FRAMES, "anti-aliasing's watch: mode %d, %u frames, %u late, %u.%u%% behind, a late one waited %u us: %s; slow windows %d, good ones %u",
+            frame.mode, smooth_guard.window_frames, smooth_guard.window_late, smooth_guard.window_over / 10, smooth_guard.window_over % 10,
+            smooth_guard.window_waited, what[smooth_guard.window], smooth_guard.score[frame.mode], smooth_guard.good);
     }
     if (now == PICTURE_GUARD_PROVED) {
         fprintf(stderr, "memories-pc: a new install's anti-aliasing stays: the game kept its pace with it\n");
         smooth_forget();
         Settings_Save();
     } else if (now == PICTURE_GUARD_OFF) {
-        fprintf(stderr, "memories-pc: the game did not keep its pace: in mode %d, %u.%u%% behind, %u us of waiting for the GPU a frame\n",
+        fprintf(stderr, "memories-pc: the game did not keep its pace: in mode %d, %u.%u%% behind, a late frame waiting %u us for the GPU\n",
                 frame.mode, smooth_guard.window_over / 10, smooth_guard.window_over % 10, smooth_guard.window_waited);
         smooth_off("too slow here");
         Settings_Save();

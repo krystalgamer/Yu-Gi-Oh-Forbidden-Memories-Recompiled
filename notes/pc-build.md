@@ -3287,7 +3287,8 @@ watched; without it all goes on.
   sake, and 5.5 to 25 where the GPU holds the frames up. Where the thread's time cannot be had (Windows), all of the picture's time counts.
 - Two seconds are a window. It is *behind* when it took 5 % more than its frames should have (17.5 ms for 16.7, where Fast HD pack drawing
   turns itself on too, and sooner: 4 seconds). A frame counts for twice its time at most, so a stall is one late frame. Behind with 4 ms or
-  more of waiting a frame, it is *slow*; behind with less, it says nothing.
+  more of waiting in its late frames, on average, it is *slow*; behind with less, it says nothing. The late ones alone, since a driver may let
+  ten frames pass and then wait for them all, as Zink does.
 - Ten slow windows of one mode of the game, 20 seconds, turn it off. A good window of that mode takes one back, so a phone hot for
   some seconds, or one bad scene, does not; a duel in time takes nothing from battles that are not.
 - Not looked at: the first 5 seconds of a run or after the app comes back, 2 after another mode, 1 after a menu, a notice, a panel. Nor what is not
@@ -3300,8 +3301,8 @@ In doubt it goes Off: when CPU and GPU are both late, or when a phone's GPU is t
 for the display as well, so there a slow CPU is blamed too. The resolution is left alone: at 1x the CPU draws, and the A22 is slower
 for it. The watch is four reads of the clocks a frame, and none once the mark is gone.
 
-`MEMORIES_TRACE=frames` has a line for each window ("anti-aliasing's watch: mode 5, 120 frames, 0.1% behind, 900 us of waiting a frame: in
-time; slow windows 0, good ones 12"). For tests, `MEMORIES_TEST_PHONE=1` has a desktop build start as Android's, and
+`MEMORIES_TRACE=frames` has a line for each window ("anti-aliasing's watch: mode 5, 120 frames, 2 late, 0.1% behind, a late one
+waited 900 us: in time; slow windows 0, good ones 12"). For tests, `MEMORIES_TEST_PHONE=1` has a desktop build start as Android's, and
 `MEMORIES_TEST_SLOW_PICTURE=<us>[,cpu][,held][,<from>-<to>]` makes each picture take that much longer, waiting or on the CPU,
 between two presented frames; on a phone it goes in `environment.txt`. On the virtual clock, where nothing takes time, the watch
 is told that the picture took so long, and looks at a control client's game as well, unless `held`.

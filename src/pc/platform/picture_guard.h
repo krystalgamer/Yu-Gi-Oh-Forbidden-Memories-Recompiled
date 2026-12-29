@@ -32,9 +32,9 @@ typedef struct {
     int mode;               /* the last frame's, -1 for none */
     long long settle_us;    /* to leave out yet */
     long long time_us, due_us, over_us, waited_us;   /* the window so far */
-    unsigned frames;
+    unsigned frames, late;
     int window;             /* what the last frame ended: PICTURE_GUARD_GOOD and so on */
-    unsigned window_frames, window_over, window_waited;   /* its frames, its thousandths behind, its wait a frame */
+    unsigned window_frames, window_late, window_over, window_waited;   /* its frames, the late ones, its thousandths behind, a late one's wait */
 } PictureGuard;
 
 /* Whether a start keeps the anti-aliasing. `mark` is the settings file's: 1, or 2 when the last run ended while it drew
