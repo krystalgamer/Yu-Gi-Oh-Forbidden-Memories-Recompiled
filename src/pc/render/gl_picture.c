@@ -42,6 +42,7 @@
 #include "pc/sdk/display.h"
 #include <SDL3/SDL.h>
 #include <SDL3/SDL_opengl.h>
+#include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -257,6 +258,8 @@ static struct {
     unsigned plain_subtracted, plain_fetched; /* and of these the subtractive in two passes, and those in framebuffer fetch's runs */
     unsigned flushes; /* that drew something, and the banks' bytes they compared and uploaded */
     size_t bank_compared, bank_uploaded;
+    unsigned passes, halves, parted; /* anti-aliased on OpenGL ES: times drawing went on in another target; a list half drawn was gone on with; and that in another pass */
+    unsigned join_triangles, join_opaque, join_draws; /* gl_join.inc: subtractive ones, those with opaque texels, and the draws they and what lies between took */
     double resolve_px, blit_px, copy_px, quad_px;
 } stats;
 static int scale;                 /* of the picture in the framebuffer, 0 before the first resync */
@@ -278,6 +281,28 @@ static int samples, samples_scale;
  * multisampled buffer did not fit, and a new scale tries again with these. */
 static int samples_given;
 static GLuint picture_ms_fbo, picture_ms_buffer;
+/* On OpenGL ES with GL_EXT_multisampled_render_to_texture (Mali, Adreno and
+ * PowerVR have it) those framebuffers have the textures themselves, drawn
+ * into with samples that live in the GPU's tiles for one pass and leave them
+ * resolved: a renderbuffer's go out to memory and back each time. Then
+ * there is no buffer (picture_ms_buffer, GlWide.ms_buffer 0), nothing to
+ * resolve, and a pass that comes after another begins with each pixel's
+ * samples alike. MEMORIES_GL_TILE_MSAA=0: renderbuffers, as without the
+ * extension; =old: those, and all of the picture resolved for each frame
+ * shown, as until December 2026, to compare; =drop: the samples and the
+ * depths are lost whenever a pass ends, which a driver may do or not
+ * (target_bind), to test (notes/pc-build.md). */
+static int tile_msaa, tile_drop, msaa_whole;
+static int tile_samples; /* how many it gave for `samples`, 4 for 2, say: asked for by that number the picture and a depth buffer agree */
+static int plain_offset; /* the plain programs find a pixel's corner by interpolateAtOffset, which a Mali-G52 does for nothing: 2.8 to
+                          * 3.7 cycles a pixel, as without anti-aliasing, for 4.5 to 5.6 by derivatives (malioc) */
+static int fill_count; /* fills that wait for the next flush (fills_vram) */
+static int fills_late; /* whether they do; MEMORIES_GL_LATE_FILLS=0: made as they come, to compare */
+static unsigned samples_tried; /* the counts the driver was tried with in this context, a bit each (samples_try) */
+static int tile_used; /* some framebuffer has its samples there, in this context */
+static void (APIENTRY *tile_texture)(GLenum, GLenum, GLenum, GLuint, GLint, GLsizei);
+static void (APIENTRY *tile_storage)(GLenum, GLsizei, GLenum, GLsizei, GLsizei);
+static PFNGLGETRENDERBUFFERPARAMETERIVPROC tile_parameter;
 /* A replay drew into the multisampled picture since it was last resolved
  * whole: its texture is current only where a resolve has reached since. */
 static int picture_unresolved;
@@ -1009,6 +1034,16 @@ static int make_program(int xbr)
 #define FETCH_EXT_DEFINE "#define FRAMEBUFFER_FETCH fragment\n#define FRAMEBUFFER_FETCH_INOUT 1\n"
 #define FETCH_EXT_LINE "#extension GL_EXT_shader_framebuffer_fetch : require\n"
 static int fetch_ext; /* EXT's, not ARM's */
+/* How subtractive primitives are drawn, and the word of MEMORIES_GL_FETCH that asks for it: as they come, in two passes (`0`); by
+ * framebuffer fetch (`pixel`; with anti-aliasing wrong along edges); the same with the shader run once a sample (`sample`); in
+ * two passes put together (`join`, gl_join.inc). Without a word: fetch where there is some, and with
+ * anti-aliasing on OpenGL ES `join`. */
+enum { WAY_NONE, WAY_TWO, WAY_PIXEL, WAY_SAMPLE, WAY_JOIN };
+static int way_asked; /* WAY_NONE: no word */
+static int subtract_way(void);
+#ifndef GL_FETCH_PER_SAMPLE_ARM
+#define GL_FETCH_PER_SAMPLE_ARM 0x8F65
+#endif
 static GLuint fetch_program;
 static int fetch_allowed; /* the driver has the extension and MEMORIES_GL_FETCH is not 0 */
 static int flush_fetching; /* the flush being drawn has runs for fetch_program (fetch_join) */
@@ -1092,10 +1127,303 @@ static GLuint make_framebuffer(GLuint texture)
 
 static void wide_free(void); /* widescreen's targets (below) */
 
-/* A multisampled framebuffer w x h pixels of `samples` samples; 0 if none. */
-static GLuint make_multisampled(int w, int h, GLuint *buffer_out)
+/* MEMORIES_GL_SAMPLES_CHECK, for tests of the trial below: `refuse`, no framebuffer in the tiles is complete; `error`, an
+ * OpenGL error comes of it; `wrong`, the samples are not there; `seam`, they are lost in the middle of a pass; `depth`, a depth
+ * buffer hides nothing; `depth-room`, a scene's has no room with 24 bits. */
+static int samples_check(const char *what)
+{
+    const char *env = getenv("MEMORIES_GL_SAMPLES_CHECK");
+    return env && !strcmp(env, what);
+}
+
+/* The texture's own framebuffer of `samples` samples in the tiles, or 0: also
+ * where a scene's depth buffer (gl_scene.inc) would not go with it. */
+static GLuint make_tiled(GLuint texture)
+{
+    static const GLenum kinds[2] = {GL_DEPTH_COMPONENT24, GL_DEPTH_COMPONENT16};
+    static int told;
+    GLuint fbo, depth;
+    GLenum status;
+    GLint given = 0;
+    int i;
+    framebuffers_made++;
+    while (glGetError() != GL_NO_ERROR) continue;
+    gl_GenRenderbuffers(1, &depth);
+    gl_BindRenderbuffer(GL_RENDERBUFFER, depth);
+    tile_storage(GL_RENDERBUFFER, samples, kinds[0], 16, 16);
+    tile_parameter(GL_RENDERBUFFER, GL_RENDERBUFFER_SAMPLES, &given);
+    tile_samples = given > samples ? given : samples;
+    gl_GenFramebuffers(1, &fbo);
+    gl_BindFramebuffer(GL_FRAMEBUFFER, fbo);
+    tile_texture(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, texture, 0, tile_samples);
+    status = gl_CheckFramebufferStatus(GL_FRAMEBUFFER);
+    for (i = 0; i < 2 && status == GL_FRAMEBUFFER_COMPLETE; i++) {
+        tile_storage(GL_RENDERBUFFER, tile_samples, kinds[i], 16, 16);
+        gl_FramebufferRenderbuffer(GL_FRAMEBUFFER, GL_DEPTH_ATTACHMENT, GL_RENDERBUFFER, depth);
+        status = gl_CheckFramebufferStatus(GL_FRAMEBUFFER);
+    }
+    gl_FramebufferRenderbuffer(GL_FRAMEBUFFER, GL_DEPTH_ATTACHMENT, GL_RENDERBUFFER, 0);
+    gl_BindRenderbuffer(GL_RENDERBUFFER, 0);
+    gl_DeleteRenderbuffers(1, &depth);
+    gl_BindFramebuffer(GL_FRAMEBUFFER, 0);
+    if (samples_check("refuse")) status = GL_FRAMEBUFFER_UNSUPPORTED;
+    if (glGetError() == GL_NO_ERROR && status == GL_FRAMEBUFFER_COMPLETE) {
+        if (told != samples * 100 + tile_samples) fprintf(stderr, "memories-pc: OpenGL picture: %dx anti-aliasing in the tiles, %d samples\n", samples, tile_samples);
+        told = samples * 100 + tile_samples;
+        tile_used = 1;
+        return fbo;
+    }
+    fprintf(stderr, "memories-pc: OpenGL picture: no %dx anti-aliasing in the tiles (framebuffer status 0x%x); in renderbuffers\n",
+            tile_samples, (unsigned)status);
+    gl_DeleteFramebuffers(1, &fbo);
+    return 0;
+}
+
+/* --- does the driver do what is asked of its samples? -----------------------
+ * Some have the extension, say the framebuffer is complete and draw wrong (ANGLE and Skia keep lists of them). So before anti-aliasing is
+ * used in a context, a small picture is drawn into such a framebuffer and read back through its texture, as the game's is:
+ * whole pixels as they should be, pixels between along a slanted edge, all of it kept by a second pass, no seam between two
+ * triangles of one pass, a depth buffer that hides, and a subtraction. Wrong, or an OpenGL error: renderbuffers, and the log says
+ * why. */
+#define TRY_SIDE 32
+typedef struct SamplesTrial {
+    GLuint texture, plain, fbo, depth, name; /* the last is its program */
+    GLint corners, color;
+    uint8_t seen[TRY_SIDE][TRY_SIDE][4];
+} SamplesTrial;
+
+static GLuint try_link(GLint *corners, GLint *color)
+{
+    static const char *const vertex = "#version 130\n"
+        "uniform vec4 corners[3];\n"
+        "void main() { gl_Position = corners[gl_VertexID]; }\n";
+    static const char *const fragment_text = "#version 130\n"
+        "uniform vec4 color;\n"
+        "out vec4 fragment;\n"
+        "void main() { fragment = color; }\n";
+    GLuint vs = compile(GL_VERTEX_SHADER, vertex, NULL, NULL), fs = vs ? compile(GL_FRAGMENT_SHADER, fragment_text, NULL, NULL) : 0, made = 0;
+    GLint ok = 0;
+    if (fs) {
+        made = gl_CreateProgram();
+        gl_AttachShader(made, vs);
+        gl_AttachShader(made, fs);
+        gl_LinkProgram(made);
+        gl_GetProgramiv(made, GL_LINK_STATUS, &ok);
+        gl_DeleteShader(fs);
+    }
+    if (vs) gl_DeleteShader(vs);
+    if (!ok) {
+        if (made) gl_DeleteProgram(made);
+        return 0;
+    }
+    *corners = gl_GetUniformLocation(made, "corners");
+    *color = gl_GetUniformLocation(made, "color");
+    return made;
+}
+
+/* A triangle of a color (0 to 255) at depth z, its corners in sides of the picture, past which it goes: half 0 what is under a
+ * slanted line, 1 what is over it, 2 all of it. */
+static void try_draw(const SamplesTrial *t, int half, float z, int r, int g, int b)
+{
+    static const float at[3][6] = {{-1, 1.4f, 2, -0.7f, -1, -0.7f}, {-1, 1.4f, 2, -0.7f, 2, 1.4f}, {0, 0, 3, 0, 0, 3}};
+    const float color[4] = {(float)r / 255.0f, (float)g / 255.0f, (float)b / 255.0f, 0.0f};
+    float corners[3][4];
+    int i;
+    for (i = 0; i < 3; i++) {
+        corners[i][0] = at[half][i * 2] * 2.0f - 1.0f;
+        corners[i][1] = at[half][i * 2 + 1] * 2.0f - 1.0f;
+        corners[i][2] = z;
+        corners[i][3] = 1.0f;
+    }
+    gl_UseProgram(t->name);
+    gl_Uniform4fv(t->corners, 3, &corners[0][0]);
+    gl_Uniform4fv(t->color, 1, color);
+    glDrawArrays(GL_TRIANGLES, 0, 3);
+}
+
+/* A pass begins, over a color or over what there is (r below 0); and it ends, the picture read as the game's is. */
+static void try_begin(const SamplesTrial *t, int r, int g, int b)
+{
+    gl_BindFramebuffer(GL_FRAMEBUFFER, t->fbo);
+    glViewport(0, 0, TRY_SIDE, TRY_SIDE);
+    if (r < 0) return;
+    glClearColor((float)r / 255.0f, (float)g / 255.0f, (float)b / 255.0f, 0.0f);
+    glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
+}
+
+static void try_end(SamplesTrial *t)
+{
+    gl_BindFramebuffer(GL_FRAMEBUFFER, 0);
+    gl_BindFramebuffer(GL_READ_FRAMEBUFFER, t->plain);
+    glPixelStorei(GL_PACK_ALIGNMENT, 4);
+    memset(t->seen, 0x5a, sizeof(t->seen));
+    glReadPixels(0, 0, TRY_SIDE, TRY_SIDE, GL_RGBA, GL_UNSIGNED_BYTE, t->seen);
+    gl_BindFramebuffer(GL_READ_FRAMEBUFFER, 0);
+}
+
+/* How far a pixel is from a color: the most of its three. */
+static int try_far(const uint8_t *seen, int r, int g, int b)
+{
+    const int want[3] = {r, g, b};
+    int i, apart = 0;
+    for (i = 0; i < 3; i++) apart = abs(seen[i] - want[i]) > apart ? abs(seen[i] - want[i]) : apart;
+    return apart;
+}
+
+/* The most that any pixel is from a color. */
+static int try_all(const SamplesTrial *t, int r, int g, int b)
+{
+    int x, y, apart = 0;
+    for (y = 0; y < TRY_SIDE; y++)
+        for (x = 0; x < TRY_SIDE; x++) apart = try_far(t->seen[y][x], r, g, b) > apart ? try_far(t->seen[y][x], r, g, b) : apart;
+    return apart;
+}
+
+/* The slanted half in one color over the rest in another: 0 when its whole pixels are as they should be and enough of the edge's lie between. */
+static int try_edge(const SamplesTrial *t, const int in[3], const int out[3])
+{
+    int x, y, i, between = 0;
+    for (y = 0; y < TRY_SIDE; y++) {
+        for (x = 0; x < TRY_SIDE; x++) {
+            const uint8_t *seen = t->seen[y][x];
+            /* Of the pixel's corners, how far the nearer and the farther are inside the line, in its own measure. */
+            const float line = 0.7f * TRY_SIDE, near_ = line - 0.7f * (float)x - (float)y, far_ = near_ - 1.7f;
+            if (far_ > 0.1f) {
+                if (try_far(seen, in[0], in[1], in[2]) > 1) return 1;
+            } else if (near_ < -0.1f) {
+                if (try_far(seen, out[0], out[1], out[2]) > 1) return 1;
+            } else {
+                for (i = 0; i < 3; i++) {
+                    if (seen[i] + 1 < (in[i] < out[i] ? in[i] : out[i]) || seen[i] > (in[i] > out[i] ? in[i] : out[i]) + 1) return 1;
+                }
+                between += try_far(seen, in[0], in[1], in[2]) > 4 && try_far(seen, out[0], out[1], out[2]) > 4;
+            }
+        }
+    }
+    return between < TRY_SIDE / 4;
+}
+
+static const char *samples_drawn(SamplesTrial *t)
+{
+    static const int in[3] = {200, 120, 40}, out[3] = {30, 60, 220};
+    uint8_t first[TRY_SIDE][TRY_SIDE][4], pixel[4];
+    int x, y;
+    try_begin(t, out[0], out[1], out[2]);
+    try_draw(t, 0, 0.0f, in[0], in[1], in[2]);
+    try_end(t);
+    if (try_edge(t, in, out)) return "an edge is not smooth, or a whole pixel is wrong";
+    memcpy(first, t->seen, sizeof(first));
+    /* Another pass, over one corner of it. */
+    try_begin(t, -1, 0, 0);
+    glEnable(GL_SCISSOR_TEST);
+    glScissor(TRY_SIDE - 6, TRY_SIDE - 6, 6, 6);
+    try_draw(t, 2, 0.0f, 10, 250, 10);
+    glDisable(GL_SCISSOR_TEST);
+    try_end(t);
+    for (y = 0; y < TRY_SIDE; y++) {
+        for (x = 0; x < TRY_SIDE; x++) {
+            const int drawn = x >= TRY_SIDE - 6 && y >= TRY_SIDE - 6;
+            const uint8_t *was = first[y][x];
+            if (drawn ? try_far(t->seen[y][x], 10, 250, 10) > 1 : try_far(t->seen[y][x], was[0], was[1], was[2]) > 1)
+                return "a second pass does not keep the first";
+        }
+    }
+    try_begin(t, 0, 0, 0);
+    try_draw(t, 0, 0.0f, in[0], in[1], in[2]);
+    if (samples_check("seam")) glReadPixels(0, 0, 1, 1, GL_RGBA, GL_UNSIGNED_BYTE, pixel);
+    try_draw(t, 1, 0.0f, in[0], in[1], in[2]);
+    try_end(t);
+    if (try_all(t, in[0], in[1], in[2]) > 2) return "a seam shows between two triangles";
+    /* The nearer half first, then all of it farther off. */
+    try_begin(t, 0, 0, 0);
+    if (!samples_check("depth")) glEnable(GL_DEPTH_TEST);
+    try_draw(t, 0, -0.5f, in[0], in[1], in[2]);
+    try_draw(t, 2, 0.5f, out[0], out[1], out[2]);
+    glDisable(GL_DEPTH_TEST);
+    try_end(t);
+    if (try_edge(t, in, out)) return "its depth buffer does not hide";
+    /* The subtraction, from each sample. */
+    try_begin(t, out[0], out[1], out[2]);
+    try_draw(t, 0, 0.0f, in[0], in[1], in[2]);
+    glEnable(GL_BLEND);
+    gl_BlendEquation(GL_FUNC_REVERSE_SUBTRACT);
+    glBlendFunc(GL_ONE, GL_ONE);
+    try_draw(t, 2, 0.0f, 20, 20, 20);
+    gl_BlendEquation(GL_FUNC_ADD);
+    glDisable(GL_BLEND);
+    try_end(t);
+    {
+        static const int less_in[3] = {180, 100, 20}, less_out[3] = {10, 40, 200};
+        return try_edge(t, less_in, less_out) ? "a subtraction comes out wrong" : NULL;
+    }
+}
+
+/* The reason the trial failed, or NULL. */
+static const char *samples_trial(void)
+{
+    static SamplesTrial t;
+    const char *why = NULL;
+    GLint bound = 0;
+    memset(&t, 0, sizeof(t));
+    while (glGetError() != GL_NO_ERROR) continue;
+    glGetIntegerv(GL_TEXTURE_BINDING_2D, &bound);
+    glDisable(GL_SCISSOR_TEST);
+    glDisable(GL_BLEND);
+    t.texture = make_texture(GL_RGBA8, TRY_SIDE, TRY_SIDE, GL_RGBA, GL_UNSIGNED_BYTE);
+    glBindTexture(GL_TEXTURE_2D, (GLuint)bound);
+    t.plain = make_framebuffer(t.texture);
+    t.name = try_link(&t.corners, &t.color);
+    t.fbo = make_tiled(t.texture);
+    if (t.fbo) {
+        gl_GenRenderbuffers(1, &t.depth);
+        gl_BindRenderbuffer(GL_RENDERBUFFER, t.depth);
+        tile_storage(GL_RENDERBUFFER, tile_samples, GL_DEPTH_COMPONENT24, TRY_SIDE, TRY_SIDE);
+        gl_BindRenderbuffer(GL_RENDERBUFFER, 0);
+        gl_BindFramebuffer(GL_FRAMEBUFFER, t.fbo);
+        gl_FramebufferRenderbuffer(GL_FRAMEBUFFER, GL_DEPTH_ATTACHMENT, GL_RENDERBUFFER, t.depth);
+        if (samples_check("wrong")) { /* as a driver that forgets them */
+            gl_FramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, t.texture, 0);
+            gl_FramebufferRenderbuffer(GL_FRAMEBUFFER, GL_DEPTH_ATTACHMENT, GL_RENDERBUFFER, 0);
+        }
+    }
+    if (!t.plain || !t.fbo || !t.name) why = "it could not be made";
+    if (!why) why = samples_drawn(&t);
+    if (samples_check("error")) glEnable(0xffff);
+    if (glGetError() != GL_NO_ERROR) why = "an OpenGL error";
+    gl_BindFramebuffer(GL_FRAMEBUFFER, 0);
+    if (t.fbo) gl_DeleteFramebuffers(1, &t.fbo);
+    if (t.plain) gl_DeleteFramebuffers(1, &t.plain);
+    if (t.depth) gl_DeleteRenderbuffers(1, &t.depth);
+    if (t.texture) glDeleteTextures(1, &t.texture);
+    if (t.name) gl_DeleteProgram(t.name);
+    gl_UseProgram(program);
+    return why;
+}
+
+/* Before the first framebuffer of so many samples in a context. */
+static void samples_try(void)
+{
+    const unsigned long long began = SoftGpu_Clock ? SoftGpu_Clock() : 0;
+    const char *why;
+    if (!tile_msaa || !samples || (samples_tried & 1u << samples)) return;
+    samples_tried |= 1u << samples;
+    why = samples_trial();
+    fprintf(stderr, "memories-pc: OpenGL picture: %dx anti-aliasing: the driver was tried in %u us: %s\n", samples,
+            SoftGpu_Clock ? (unsigned)(SoftGpu_Clock() - began) : 0u, why ? why : "the samples stay in the tiles");
+    if (!why) return;
+    fprintf(stderr, "memories-pc: OpenGL picture: anti-aliasing in renderbuffers, which is slower on a phone\n");
+    tile_msaa = tile_used = 0;
+}
+
+/* A multisampled framebuffer w x h pixels of `samples` samples, whose picture
+ * the texture gets, by itself or where it is resolved; 0 if none. */
+static GLuint make_multisampled(GLuint texture, int w, int h, GLuint *buffer_out)
 {
     GLuint fbo, buffer;
+    *buffer_out = 0;
+    samples_try();
+    if (tile_msaa && (fbo = make_tiled(texture))) return fbo;
+    tile_msaa = 0; /* until another context: not tried each time */
     framebuffers_made++;
     gl_GenRenderbuffers(1, &buffer);
     gl_BindRenderbuffer(GL_RENDERBUFFER, buffer);
@@ -1129,10 +1457,15 @@ static void free_multisampled(GLuint *fbo, GLuint *buffer)
     *fbo = *buffer = 0;
 }
 
-/* Pixels x,y,w,h of a multisampled framebuffer into its texture's. */
-static void resolve(GLuint from, GLuint to, int x, int y, int w, int h)
+/* Pixels x,y,w,h of a multisampled framebuffer into its texture's; with no
+ * buffer of its own (tile_msaa) they are there once it is not drawn into. */
+static void resolve(GLuint from, GLuint buffer_of, GLuint to, int x, int y, int w, int h)
 {
     glDisable(GL_SCISSOR_TEST);
+    if (!buffer_of) {
+        gl_BindFramebuffer(GL_FRAMEBUFFER, 0);
+        return;
+    }
     gl_BindFramebuffer(GL_READ_FRAMEBUFFER, from);
     gl_BindFramebuffer(GL_DRAW_FRAMEBUFFER, to);
     gl_BlitFramebuffer(x, y, x + w, y + h, x, y, x + w, y + h, GL_COLOR_BUFFER_BIT, GL_NEAREST);
@@ -1144,7 +1477,7 @@ static void resolve(GLuint from, GLuint to, int x, int y, int w, int h)
 /* Words x,y,w,h of the picture into its texture, before they are read. */
 static void picture_resolve(int x, int y, int w, int h)
 {
-    if (picture_ms_fbo) resolve(picture_ms_fbo, picture_fbo, x * scale, y * scale, w * scale, h * scale);
+    if (picture_ms_fbo) resolve(picture_ms_fbo, picture_ms_buffer, picture_fbo, x * scale, y * scale, w * scale, h * scale);
 }
 
 /* Pixels x,y,w,h of the picture into its texture, before something outside
@@ -1157,7 +1490,7 @@ static void picture_resolve_pixels(int x, int y, int w, int h)
     if (y < 0) y = 0;
     if (x1 > SOFT_GPU_WIDTH * scale) x1 = SOFT_GPU_WIDTH * scale;
     if (y1 > SOFT_GPU_HEIGHT * scale) y1 = SOFT_GPU_HEIGHT * scale;
-    if (x1 > x && y1 > y) resolve(picture_ms_fbo, picture_fbo, x, y, x1 - x, y1 - y);
+    if (x1 > x && y1 > y) resolve(picture_ms_fbo, picture_ms_buffer, picture_fbo, x, y, x1 - x, y1 - y);
 }
 
 /* All of it: before the texture is read whole, or the multisampled
@@ -1172,6 +1505,30 @@ static void picture_resolve_all(void)
 static GLuint picture_draw(void)
 {
     return picture_ms_fbo ? picture_ms_fbo : picture_fbo;
+}
+
+static void scene_pass_begins(GLuint fbo); /* gl_scene.inc */
+static unsigned pass_count;
+
+/* A target's framebuffer bound to be drawn into. With the samples in the
+ * tiles the binding of another ends the pass, and that of the same one may,
+ * by the extension's letter: it is left out. */
+static void target_bind(GLuint fbo)
+{
+    if (es && samples) { /* asking costs a desktop's driver more than a phone's */
+        GLint now = 0;
+        glGetIntegerv(GL_DRAW_FRAMEBUFFER_BINDING, &now);
+        if ((GLuint)now == fbo) {
+            if (tile_used) return;
+        } else {
+            pass_count++;
+            stats.passes++;
+        }
+        gl_BindFramebuffer(GL_FRAMEBUFFER, fbo);
+        if ((GLuint)now != fbo && tile_used) scene_pass_begins(fbo);
+        return;
+    }
+    gl_BindFramebuffer(GL_FRAMEBUFFER, fbo);
 }
 
 /* The scale a start of the picture was refused at (0: none) and why
@@ -1216,7 +1573,7 @@ static int fail_from(void)
 /* The multisampled buffer at the picture's size, or 0 (also past the largest
  * renderbuffer, which make_multisampled would only learn from a GL error). A
  * buffer that does not fit costs the picture its samples, not its scale. */
-static GLuint make_multisampled_fitting(int w, int h, GLuint *buffer_out)
+static GLuint make_multisampled_fitting(GLuint texture, int w, int h, GLuint *buffer_out)
 {
     GLint largest = 0;
     glGetIntegerv(GL_MAX_RENDERBUFFER_SIZE, &largest);
@@ -1230,7 +1587,7 @@ static GLuint make_multisampled_fitting(int w, int h, GLuint *buffer_out)
                 samples);
         return 0;
     }
-    return make_multisampled(w, h, buffer_out);
+    return make_multisampled(texture, w, h, buffer_out);
 }
 
 /* The picture's colour targets, freed (what a failed start must not keep:
@@ -1247,6 +1604,14 @@ static void free_picture_targets(void)
 
 static void models_lapse(void);
 static void scene_lapse(void); /* gl_models.inc */
+static void plain_smoothed(int smooth); /* below, with plain_programs */
+
+/* No room for a buffer of samples: none, and the programs for a picture without them. */
+static void samples_lost(void)
+{
+    samples = 0;
+    plain_smoothed(0);
+}
 
 /* The picture and its scratch copy at the scale, made or remade. A refusal
  * leaves no picture (scale 0) and is noted for the platform, which asks for
@@ -1295,8 +1660,10 @@ static int make_picture(int wanted)
         return 0;
     }
     samples = samples_given; /* what the last scale could not make, this one may */
-    if (samples && !(picture_ms_fbo = make_multisampled_fitting(w, h, &picture_ms_buffer)))
-        samples = 0; /* no room: drawn without, until the setting or the scale changes */
+    if (samples && !(picture_ms_fbo = make_multisampled_fitting(picture_texture, w, h, &picture_ms_buffer)))
+        samples_lost(); /* no room: drawn without, until the setting or the scale changes */
+    else
+        plain_smoothed(samples != 0); /* they were lost at another scale */
     scale = wanted;
     models_lapse();
     scene_lapse();
@@ -1362,13 +1729,37 @@ int GlPicture_Init(void)
     }
     fetch_allowed = 0;
     fetch = getenv("MEMORIES_GL_FETCH");
-    fetch_ext = es && fetch && !strcmp(fetch, "ext") && has_extension("GL_EXT_shader_framebuffer_fetch");
+    fetch_ext = es && fetch && !strncmp(fetch, "ext", 3) && has_extension("GL_EXT_shader_framebuffer_fetch"); /* `ext-sample` and so on, too */
+    way_asked = !fetch ? WAY_NONE : !strcmp(fetch, "0") ? WAY_TWO : strstr(fetch, "sample") ? WAY_SAMPLE : strstr(fetch, "pixel") ? WAY_PIXEL :
+                strstr(fetch, "join") ? WAY_JOIN : WAY_NONE;
     if (es && (fetch_ext || has_extension("GL_ARM_shader_framebuffer_fetch"))) {
         fetch_allowed = !fetch || strcmp(fetch, "0");
         if (!fetch_allowed) fprintf(stderr, "memories-pc: OpenGL picture: framebuffer fetch off (MEMORIES_GL_FETCH=0)\n");
     }
+    {
+        const char *tiles = getenv("MEMORIES_GL_TILE_MSAA");
+        tile_texture = (void (APIENTRY *)(GLenum, GLenum, GLenum, GLuint, GLint, GLsizei))SDL_GL_GetProcAddress("glFramebufferTexture2DMultisampleEXT");
+        tile_storage = (void (APIENTRY *)(GLenum, GLsizei, GLenum, GLsizei, GLsizei))SDL_GL_GetProcAddress("glRenderbufferStorageMultisampleEXT");
+        tile_parameter = (PFNGLGETRENDERBUFFERPARAMETERIVPROC)SDL_GL_GetProcAddress("glGetRenderbufferParameteriv");
+        tile_msaa = es && tile_texture && tile_storage && tile_parameter && has_extension("GL_EXT_multisampled_render_to_texture");
+        tile_used = 0;
+        samples_tried = 0;
+        msaa_whole = tiles && !strcmp(tiles, "old");
+        tile_drop = tiles && !strcmp(tiles, "drop");
+        if (tile_msaa && tiles && (msaa_whole || !strcmp(tiles, "0"))) tile_msaa = 0;
+        if (es) fprintf(stderr, "memories-pc: OpenGL picture: anti-aliasing, if on, is in %s%s%s\n", tile_msaa ? "the tiles" : "renderbuffers",
+                        tiles ? ", MEMORIES_GL_TILE_MSAA=" : "", tiles ? tiles : "");
+    }
+    {
+        const char *late = getenv("MEMORIES_GL_LATE_FILLS");
+        const char *offset = getenv("MEMORIES_GL_OFFSET"); /* 0: by derivatives all the same, to compare */
+        plain_offset = es && has_extension("GL_OES_shader_multisample_interpolation") && (!offset || strcmp(offset, "0"));
+        fills_late = !late || strcmp(late, "0");
+        fill_count = 0;
+    }
     if (!make_program(Settings_Get(SET_XBR) != 0)) return refuse();
-    if (fetch_program) fprintf(stderr, "memories-pc: OpenGL picture: framebuffer fetch on (GL_%s_shader_framebuffer_fetch)\n", fetch_ext ? "EXT" : "ARM");
+    if (fetch_program) fprintf(stderr, "memories-pc: OpenGL picture: framebuffer fetch on (GL_%s_shader_framebuffer_fetch)%s\n", fetch_ext ? "EXT" : "ARM",
+                                Settings_Get(SET_MSAA) && !way_asked ? ", but not with anti-aliasing" : "");
     vram_texture = make_texture(GL_R16UI, SOFT_GPU_WIDTH, SOFT_GPU_HEIGHT, GL_RED_INTEGER, GL_UNSIGNED_SHORT);
     vram_scratch = make_texture(GL_R16UI, SOFT_GPU_WIDTH, SOFT_GPU_HEIGHT, GL_RED_INTEGER, GL_UNSIGNED_SHORT);
     vram_fbo = make_framebuffer(vram_texture);
@@ -1409,9 +1800,11 @@ typedef struct Run {
     int model_row, model_bank;       /* its pose's row, and the bank it samples */
     size_t model_first, model_count; /* its part of model_order */
     int fetch; /* drawn with fetch_program (set by fetch_join, read only in a flush it joined) */
+    int join;  /* a JOIN_: a layer of a stretch put together (gl_join.inc) */
     int scene; /* a mod's own scene (gl_scene.inc): its mark + 1; `model` is -1 then */
     int depth; /* what it is tested by against that: 0 nothing, SCENE_GROUND, or an entry of its table + 1 */
 } Run;
+enum { JOIN_NONE, JOIN_NORMAL, JOIN_SUBTRACT };
 /* The widescreen target the primitive being read is drawn into, -1 the
  * picture (see "widescreen" below). */
 static int wide_now = -1;
@@ -2160,6 +2553,19 @@ static void apply_load(int x, int y, int w, int h, const uint16_t *pixels);
 static void apply_move(int sx, int sy, int dx, int dy, int w, int h);
 static void apply_fill(int x, int y, int w, int h, uint32_t rgb24);
 
+/* Fills not made yet, with anti-aliasing on OpenGL ES (fills_late): a frame
+ * begins with two of its drawing area. Made as they come, each goes to VRAM's
+ * texture, the picture and the widescreen target, and each change of target is a
+ * pass, which a tile GPU begins and ends by reading and writing the area: six a
+ * frame in widescreen. They wait for whatever flushes next: then VRAM's come
+ * first, and a target's where the flush draws into it, in the same pass. */
+#define FILLS_MOST 8
+static struct {
+    int x, y, w, h;
+    uint16_t word;
+    float r, g, b;
+} fills[FILLS_MOST];
+
 /* --- replay: widescreen -------------------------------------------------- */
 
 /* Widescreen's targets (soft_gpu.c), drawn here instead of by the software
@@ -2233,10 +2639,22 @@ static void wide_copy(const GlWide *wt, int x, int y, int w, int h)
     gl_BindFramebuffer(GL_FRAMEBUFFER, 0);
 }
 
+/* Words x (of the target's own), y, w, h of a target in a color. */
+static void wide_clear(const GlWide *wt, int x, int y, int w, int h, float r, float g, float b)
+{
+    target_bind(wt->ms_fbo ? wt->ms_fbo : wt->fbo);
+    glEnable(GL_SCISSOR_TEST);
+    glClearColor(r, g, b, 0.0f);
+    glScissor(x * scale, (y - wt->y1) * scale, w * scale, h * scale);
+    glClear(GL_COLOR_BUFFER_BIT);
+    glDisable(GL_SCISSOR_TEST);
+    gl_BindFramebuffer(GL_FRAMEBUFFER, 0);
+}
+
 /* The target's sides in rows y to y + h, in a color. */
 static void wide_sides(const GlWide *wt, int y, int h, float r, float g, float b)
 {
-    gl_BindFramebuffer(GL_FRAMEBUFFER, wt->ms_fbo ? wt->ms_fbo : wt->fbo);
+    target_bind(wt->ms_fbo ? wt->ms_fbo : wt->fbo);
     glEnable(GL_SCISSOR_TEST);
     glClearColor(r, g, b, 0.0f);
     glScissor(0, (y - wt->y1) * scale, wt->margin * scale, h * scale);
@@ -2249,7 +2667,9 @@ static void wide_sides(const GlWide *wt, int y, int h, float r, float g, float b
 
 /* A transfer into words x,y,w,h, now in the picture, into the centre of
  * every target it overlaps; a fill across a target's whole width fills its
- * sides too (soft_gpu.c, wide_mirror). */
+ * sides too (soft_gpu.c, wide_mirror). With anti-aliasing a fill is made in
+ * the target as it was in the picture: copied, it took a resolve of the
+ * picture and a quad over the target, twice a frame in a duel. */
 static void wide_mirror(int x, int y, int w, int h, int fill, float r, float g, float b)
 {
     int t;
@@ -2258,6 +2678,11 @@ static void wide_mirror(int x, int y, int w, int h, int fill, float r, float g, 
         int x1 = x > wt->x1 ? x : wt->x1, x2 = x + w - 1 < wt->x2 ? x + w - 1 : wt->x2;
         int y1 = y > wt->y1 ? y : wt->y1, y2 = y + h - 1 < wt->y2 ? y + h - 1 : wt->y2;
         if (!wt->fbo || x1 > x2 || y1 > y2) continue;
+        if (fill && wt->ms_fbo) {
+            const int side = x <= wt->x1 && x + w - 1 >= wt->x2 ? wt->margin : 0;
+            wide_clear(wt, x1 - wt->x1 + wt->margin - side, y1, x2 - x1 + 1 + 2 * side, y2 - y1 + 1, r, g, b);
+            continue;
+        }
         wide_copy(wt, x1, y1, x2 - x1 + 1, y2 - y1 + 1);
         if (fill && x <= wt->x1 && x + w - 1 >= wt->x2) wide_sides(wt, y1, y2 - y1 + 1, r, g, b);
     }
@@ -2298,8 +2723,8 @@ static int wide_target(void)
         wt->width = width;
         wt->height = height;
     }
-    if (samples && !wt->ms_fbo) wt->ms_fbo = make_multisampled(width, height, &wt->ms_buffer);
-    if (samples && !wt->ms_fbo) samples = 0; /* no room: the picture's is dropped too, below */
+    if (samples && !wt->ms_fbo) wt->ms_fbo = make_multisampled(wt->texture, width, height, &wt->ms_buffer);
+    if (samples && !wt->ms_fbo) samples_lost(); /* no room: the picture's is dropped too, below */
     if (!samples && picture_ms_fbo) {
         flush_runs();
         picture_unresolved = 1; /* whatever was drawn in this replay so far */
@@ -2313,7 +2738,7 @@ static int wide_target(void)
     wt->margin = margin;
     wt->drawn = 0;
     wt->stamp = ++wide_clock;
-    gl_BindFramebuffer(GL_FRAMEBUFFER, wt->ms_fbo ? wt->ms_fbo : wt->fbo);
+    target_bind(wt->ms_fbo ? wt->ms_fbo : wt->fbo);
     glDisable(GL_SCISSOR_TEST);
     glClearColor(0.0f, 0.0f, 0.0f, 0.0f);
     glClear(GL_COLOR_BUFFER_BIT);
@@ -2325,6 +2750,9 @@ static int wide_target(void)
 #include "gl_mesh.inc"
 static const char *plain_fragment_source; /* below, with plain_programs */
 static int plain_wanted(void);
+static int plain_smooth; /* they are made with PLAIN_CORNER, and the models' too: with anti-aliasing (plain_smoothed) */
+static const char *plain_defines(const char *more);
+static const char *plain_extension(const char *more);
 #include "gl_models.inc"
 #include "gl_scene.inc"
 
@@ -3159,8 +3587,12 @@ static int lean_triangle(GlVertex *t, const LeanEntry *e)
  * Opaque and semi-transparent (modes 0, 1 and 3), 4 and 8 bits are told
  * apart by flat words, so that a run is cut in few draws. The second program
  * (PLAIN_BANK) is the same for a primitive that samples a texture bank,
- * which can also fade. With anti-aliasing a polygon (flag 64) is `program`'s;
- * a rectangle, which stands on whole pixels, is plain as without it.
+ * which can also fade.
+ *
+ * With anti-aliasing a polygon (flag 64) takes its attributes half a pixel up and
+ * left, as in `program`: all of these are then made with PLAIN_CORNER, which
+ * does that and holds a color below 0 there. A rectangle, which stands on whole
+ * pixels, moves by nothing in them. Without anti-aliasing none has that code.
  *
  * With Precise geometry on, a triangle with its depths (flag 32) has the same
  * two programs again (PLAIN_DEPTH), which divide its texels by 1 / w: 3.2 and
@@ -3180,7 +3612,7 @@ static int lean_triangle(GlVertex *t, const LeanEntry *e)
  * (0.2 to 0.5 cycles). With Precise geometry on only those with depths are made,
  * and draw the triangles without too. */
 enum { DRAW_MAIN, DRAW_LEAN, DRAW_PLAIN, DRAW_BANK, DRAW_DEPTH, DRAW_BANK_DEPTH, /* what draws a triangle */
-       DRAW_PASS, DRAW_FETCH, DRAW_PASS_DEPTH, DRAW_FETCH_DEPTH, DRAW_KINDS };
+       DRAW_PASS, DRAW_FETCH, DRAW_PASS_DEPTH, DRAW_FETCH_DEPTH, DRAW_JOIN, DRAW_JOIN_DEPTH, DRAW_KINDS };
 #define PLAIN_PROGRAMS (DRAW_KINDS - DRAW_PLAIN)
 static GLuint plain_programs[PLAIN_PROGRAMS]; /* DRAW_PLAIN's and on */
 static GLint up_picture_size[PLAIN_PROGRAMS], up_texel_back[PLAIN_PROGRAMS], up_pass_semi[PLAIN_PROGRAMS];
@@ -3208,6 +3640,9 @@ static const char *plain_vertex_source =
     "in float persp;\n"
     "noperspective out float q;\n"
     "#endif\n"
+    "#ifdef PLAIN_CORNER\n"
+    "flat out float half_back;\n"
+    "#endif\n"
     "void main() {\n"
     "    int flags = int(color.a), bits = texture_mode.x == 0 ? 4 : 8;\n"
     "    gl_Position = vec4(position.x / picture_size.x * 2.0 - 1.0, position.y / picture_size.y * 2.0 - 1.0, 0.0, 1.0);\n"
@@ -3217,19 +3652,25 @@ static const char *plain_vertex_source =
     "    q = persp;\n"
     "#endif\n"
     "    rgb = color.rgb;\n"
+    "#ifdef PLAIN_CORNER\n"
+    "    half_back = (flags & 64) != 0 ? 0.5 : 0.0;\n"
+    "#endif\n"
     "    what = uvec4(texture_page.x * 16 | texture_page.y << 16, texture_page.z | texture_page.w << 16,\n"
     "                 texture_bounds.x | texture_bounds.y << 8 | texture_bounds.z << 16 | texture_bounds.w << 24,\n"
     "                 bits | (flags & 3) << 5 | ((1 << bits) - 1) << 8 | texture_mode.y << 16 | texture_mode.z << 18 |\n"
     "                 (texture_mode.w & 255) << 24);\n"
-    "#ifdef FRAMEBUFFER_FETCH\n"
+    "#if defined(FRAMEBUFFER_FETCH) || defined(PLAIN_JOIN)\n"
     "    if ((flags & 4) == 0) what.w |= 128u;\n"
+    "#endif\n"
+    "#ifdef PLAIN_JOIN\n" /* VRAM's alone, so the bank's bits are free: which texels of it */
+    "    what.w |= uint((texture_mode.w >> 14) & 3) << 18;\n"
     "#endif\n"
     "}\n";
 
 /* what: page x in bits | page y << 16; palette x | y << 16; the texels'
  * bounds, a byte each; then the bits of a texel, 32 raw, 64
- * semi-transparent, 128 untextured (FRAMEBUFFER_FETCH only), the texel's mask << 8,
- * blend mode << 16, bank << 18, fade << 24. */
+ * semi-transparent, 128 untextured (FRAMEBUFFER_FETCH and PLAIN_JOIN only), the texel's mask << 8,
+ * blend mode << 16, bank << 18 (PLAIN_JOIN: 1 only the opaque texels, 2 only the semi-transparent), fade << 24. */
 static const char *plain_fragment_source =
 #ifdef __APPLE__
     "#version 150\n"
@@ -3250,6 +3691,20 @@ static const char *plain_fragment_source =
     "#endif\n"
     "uniform vec2 texel_back;\n" /* `back`: the scale, and (scale - 1) / scale */
     "flat in uvec4 what;\n"
+    "#ifdef PLAIN_CORNER\n"
+    "#ifdef PLAIN_WINDOW\n"   /* half a pixel up and left; a rectangle 0, which no model has */
+    "const float half_back = 0.5;\n"
+    "#else\n"
+    "flat in float half_back;\n"
+    "#endif\n"
+    "#ifdef PLAIN_OFFSET\n"
+    "#define AT_CORNER(x) interpolateAtOffset(x, vec2(-half_back))\n"
+    "#else\n"
+    "#define AT_CORNER(x) (x - half_back * (dFdx(x) + dFdy(x)))\n"
+    "#endif\n"
+    "#else\n"
+    "#define AT_CORNER(x) x\n"
+    "#endif\n"
     "#ifdef PLAIN_WINDOW\n"   /* a model's polygon (gl_models.inc): mask x, y, offset x, y, a byte each */
     "flat in uint window;\n"
     "#endif\n"
@@ -3262,10 +3717,10 @@ static const char *plain_fragment_source =
     "out vec4 fragment;\n"
     "#endif\n"
     "void main() {\n"
-    "    vec3 c = floor(rgb + 1.0 / 256.0);\n"
-    "    vec2 st = uv;\n"
+    "    vec3 c = floor(AT_CORNER(rgb) + 1.0 / 256.0);\n"
+    "    vec2 st = AT_CORNER(uv);\n"
     "#ifdef PLAIN_DEPTH\n"
-    "    st /= q;\n"
+    "    st /= AT_CORNER(q);\n"
     "#endif\n"
     "    st += (min(max(-dFdx(st), 0.0) * texel_back.x, 1.0) + min(max(-dFdy(st), 0.0) * texel_back.x, 1.0)) * texel_back.y;\n"
     "    st += 1.0 / 256.0;\n"
@@ -3274,7 +3729,7 @@ static const char *plain_fragment_source =
     "#ifdef PLAIN_WINDOW\n"
     "    at = (at & ~ivec2(int(window & 255u), int((window >> 8) & 255u))) | ivec2(int((window >> 16) & 255u), int(window >> 24));\n"
     "#endif\n"
-    "#ifdef FRAMEBUFFER_FETCH\n"
+    "#if defined(FRAMEBUFFER_FETCH) || defined(PLAIN_JOIN)\n"
     "    uint word = 32768u;\n" /* an untextured one's: semi-transparent if it is */
     "    if ((what.w & 128u) == 0u) {\n"
     "#else\n"
@@ -3288,11 +3743,18 @@ static const char *plain_fragment_source =
     "#ifdef PLAIN_PASS\n"
     "    if (int(what.w & (word >> 9) & 64u) != pass_semi) discard;\n"
     "#endif\n"
+    "#ifdef PLAIN_JOIN\n"
+    "    if ((what.w & ((word & 32768u) != 0u ? 262144u : 524288u)) != 0u) discard;\n"
+    "#endif\n"
     "    uvec3 k = uvec3(word, word >> 5, word >> 10) & 31u;\n"
     "    vec3 t = vec3((k << 3u) | (k >> 2u));\n"
     "    c = (what.w & 32u) != 0u ? t : floor(t * c / 128.0);\n"
     "    }\n"
+    "#ifdef PLAIN_CORNER\n"
+    "    c = clamp(c, 0.0, 255.0);\n"
+    "#else\n"
     "    c = min(c, 255.0);\n"
+    "#endif\n"
     "    float alpha = 0.0;\n"
     "    if ((what.w & (word >> 9) & 64u) != 0u) {\n"
     "        uint blend = (what.w >> 16) & 3u;\n"
@@ -3316,15 +3778,34 @@ static const char *plain_fragment_source =
     "    fragment = vec4(c / 255.0, alpha);\n"
     "}\n";
 
+/* What stands before a plain source besides `more`, for the anti-aliasing there is: until the next call. */
+static const char *plain_defines(const char *more)
+{
+    static char all[256];
+    if (!plain_smooth) return more;
+    snprintf(all, sizeof(all), "#define PLAIN_CORNER 1\n%s%s", plain_offset ? "#define PLAIN_OFFSET 1\n" : "", more ? more : "");
+    return all;
+}
+
+static const char *plain_extension(const char *more)
+{
+    static char all[160];
+    if (!plain_smooth || !plain_offset) return more;
+    snprintf(all, sizeof(all), "#extension GL_OES_shader_multisample_interpolation : require\n%s", more ? more : "");
+    return all;
+}
+
 /* The program that draws `kind`, its uniforms found; 0 when it does not build. */
 static GLuint plain_link(int kind, const char *define, const char *extension)
 {
     static const char *const names[7] = {"position", "texcoord", "color", "texture_page", "texture_mode", "persp", "texture_bounds"};
     const int which = kind - DRAW_PLAIN, bank = kind == DRAW_BANK || kind == DRAW_BANK_DEPTH;
-    GLuint vs = compile(GL_VERTEX_SHADER, plain_vertex_source, define, NULL), fs, made;
+    GLuint vs, fs, made;
     GLint ok = 0;
     int i;
-    fs = vs ? compile(GL_FRAGMENT_SHADER, plain_fragment_source, define, extension) : 0;
+    define = plain_defines(define);
+    vs = compile(GL_VERTEX_SHADER, plain_vertex_source, define, NULL);
+    fs = vs ? compile(GL_FRAGMENT_SHADER, plain_fragment_source, define, plain_extension(extension)) : 0;
     if (!fs) {
         if (vs) gl_DeleteShader(vs);
         return 0;
@@ -3361,6 +3842,10 @@ static int plain(int depths)
     if (plain_tried[depths]) return programs[0] != 0;
     plain_tried[depths] = 1;
     programs[0] = plain_link(depths ? DRAW_DEPTH : DRAW_PLAIN, depths ? "#define PLAIN_DEPTH 1\n" : NULL, NULL);
+    if (!programs[0] && plain_smooth && plain_offset) { /* the extension is there and does not work: without it */
+        plain_offset = 0;
+        programs[0] = plain_link(depths ? DRAW_DEPTH : DRAW_PLAIN, depths ? "#define PLAIN_DEPTH 1\n" : NULL, NULL);
+    }
     if (programs[0]) {
         programs[1] = plain_link(depths ? DRAW_BANK_DEPTH : DRAW_BANK, depths ? "#define PLAIN_BANK 1\n#define PLAIN_DEPTH 1\n" : "#define PLAIN_BANK 1\n", NULL);
         if (!programs[1]) {
@@ -3368,7 +3853,8 @@ static int plain(int depths)
             programs[0] = 0;
         }
     }
-    LOG(LOG_FRAMES, "OpenGL picture: the plain programs%s are %s", depths ? " with depths" : "", programs[0] ? "made" : "refused");
+    LOG(LOG_FRAMES, "OpenGL picture: the plain programs%s%s are %s", depths ? " with depths" : "",
+        !plain_smooth ? "" : plain_offset ? " for anti-aliasing, by offset," : " for anti-aliasing, by derivatives,", programs[0] ? "made" : "refused");
     return programs[0] != 0;
 }
 
@@ -3380,10 +3866,29 @@ static void plain_subtractive(int depths)
     if (plain_subtractive_tried[depths]) return;
     plain_subtractive_tried[depths] = 1;
     programs[0] = plain_link(depths ? DRAW_PASS_DEPTH : DRAW_PASS, depths ? "#define PLAIN_PASS 1\n#define PLAIN_DEPTH 1\n" : "#define PLAIN_PASS 1\n", NULL);
-    if (fetch_ext) programs[1] = plain_link(depths ? DRAW_FETCH_DEPTH : DRAW_FETCH, depths ? "#define PLAIN_DEPTH 1\n" FETCH_EXT_DEFINE : FETCH_EXT_DEFINE, FETCH_EXT_LINE);
+    if (subtract_way() == WAY_JOIN)
+        plain_programs[(depths ? DRAW_JOIN_DEPTH : DRAW_JOIN) - DRAW_PLAIN] =
+            plain_link(depths ? DRAW_JOIN_DEPTH : DRAW_JOIN, depths ? "#define PLAIN_JOIN 1\n#define PLAIN_DEPTH 1\n" : "#define PLAIN_JOIN 1\n", NULL);
+    else if (fetch_ext) programs[1] = plain_link(depths ? DRAW_FETCH_DEPTH : DRAW_FETCH, depths ? "#define PLAIN_DEPTH 1\n" FETCH_EXT_DEFINE : FETCH_EXT_DEFINE, FETCH_EXT_LINE);
     else if (fetch_allowed) programs[1] = plain_link(depths ? DRAW_FETCH_DEPTH : DRAW_FETCH, depths ? "#define PLAIN_DEPTH 1\n" FETCH_ARM_DEFINE : FETCH_ARM_DEFINE, FETCH_ARM_LINE);
-    LOG(LOG_FRAMES, "OpenGL picture: the plain programs for subtractive ones%s: %s, framebuffer fetch's %s", depths ? " with depths" : "",
-        programs[0] ? "made" : "refused", programs[1] ? "made" : fetch_allowed ? "refused" : "not wanted");
+    LOG(LOG_FRAMES, "OpenGL picture: the plain programs for subtractive ones%s: %s, framebuffer fetch's %s, for two passes put together %s", depths ? " with depths" : "",
+        programs[0] ? "made" : "refused", programs[1] ? "made" : fetch_allowed && subtract_way() != WAY_JOIN ? "refused" : "not wanted",
+        plain_programs[(depths ? DRAW_JOIN_DEPTH : DRAW_JOIN) - DRAW_PLAIN] ? "made" : subtract_way() == WAY_JOIN ? "refused" : "not wanted");
+}
+
+/* Anti-aliasing is turned on or off: the programs are other ones, made as something needs them. The models' are as the next
+ * replay ends (models_ready): until then the picture's own draws them. */
+static void plain_smoothed(int smooth)
+{
+    int i;
+    if (smooth == plain_smooth) return;
+    plain_smooth = smooth;
+    for (i = 0; i < PLAIN_PROGRAMS; i++) {
+        if (plain_programs[i]) gl_DeleteProgram(plain_programs[i]);
+        plain_programs[i] = 0;
+    }
+    plain_tried[0] = plain_tried[1] = plain_subtractive_tried[0] = plain_subtractive_tried[1] = 0;
+    models_plain_drop();
 }
 
 /* What draws the triangle at t of a run without a window: DRAW_PLAIN,
@@ -3391,7 +3896,8 @@ static void plain_subtractive(int depths)
  * theirs without it) the same of one with depths, or DRAW_MAIN. */
 static int plain_triangle(const GlVertex *t, int depths)
 {
-    if ((t->flags & (4 | 8 | 16 | 64 | 128)) != 4 || t->depth > 1) return DRAW_MAIN;
+    if ((t->flags & (4 | 8 | 16 | 128)) != 4 || t->depth > 1) return DRAW_MAIN;
+    if ((t->flags & 64) && !plain_smooth) return DRAW_MAIN;
     if ((t->flags & 32) && !depths) return DRAW_MAIN;
     if (t->unused & (t->bank ? ~(256 | 255) : ~256)) return DRAW_MAIN; /* burning, or a pack's */
     if (t->bounds[0] > t->bounds[2] || t->bounds[1] > t->bounds[3] || t->bounds[2] > 255 || t->bounds[3] > 255)
@@ -3428,7 +3934,7 @@ static int plain_whole(const Run *run, int depths, unsigned *deep)
     for (t = run->first; t + 2 < run->first + run->count; t += 3) {
         const GlVertex *v = &vertices[t];
         if (!(v->flags & 4)) {
-            if (run->subtractive || (v->flags & (8 | 16 | 64 | 128)) || (v->unused & ~256)) return DRAW_MAIN;
+            if (run->subtractive || (v->flags & (8 | 16 | 128)) || ((v->flags & 64) && !plain_smooth) || (v->unused & ~256)) return DRAW_MAIN;
         } else {
             const int one = v->bank ? DRAW_MAIN : plain_triangle(v, depths);
             if (one == DRAW_MAIN) return DRAW_MAIN;
@@ -3486,6 +3992,12 @@ static int kinds_mark(void)
         const int plains = fine && !ground && !whole && !run->window[0] && !run->window[1];
         unsigned deep = 0;
         if (!leans) lean_runs[r].head = 0;
+        if (run->join) {
+            any = 1;
+            memset(kind_of + run->first / 3, depths ? DRAW_JOIN_DEPTH : DRAW_JOIN, run->count / 3);
+            for (t = run->first; t + 2 < run->first + run->count; t += 3) stats.deep += vertices[t].flags >> 5 & 1;
+            continue;
+        }
         if (whole && fine && !ground && !run->model && !run->window[0] && !run->window[1]) {
             const int kind = plain_whole(run, depths, &deep);
             if (kind != DRAW_MAIN) {
@@ -3612,6 +4124,17 @@ static int fetch_joinable(const Run *a, const Run *b)
            !memcmp(a->clip, b->clip, sizeof(b->clip)) && !memcmp(a->window, b->window, sizeof(b->window));
 }
 
+#include "gl_join.inc"
+
+/* The way it is now. */
+static int subtract_way(void)
+{
+    if (way_asked == WAY_TWO || way_asked == WAY_JOIN) return way_asked;
+    if (samples && es && (!way_asked || !fetch_program || (way_asked == WAY_SAMPLE && !plain_offset))) return WAY_JOIN;
+    if (!fetch_program) return WAY_TWO;
+    return samples ? way_asked : WAY_PIXEL;
+}
+
 /* Subtractive runs a flush needs for fetch_join: below that the two passes
  * cost the CPU less than fetch_program costs the GPU. Measured on the A22 at
  * 4x: the campaign map has 64 to 94 subtractive runs in every flush and fell
@@ -3624,9 +4147,13 @@ static int fetch_joinable(const Run *a, const Run *b)
 #define FETCH_MIN_RUNS 128
 
 /* A flush with at least FETCH_MIN_RUNS subtractive runs for one target,
- * drawn with fetch_program's help when there is one and nothing it draws
- * into is anti-aliased. In each stretch
- * of joinable runs, the runs from its first subtractive one to its last are
+ * drawn with fetch_program's help when there is one. With anti-aliasing only
+ * when asked to: the shader gets one color for a pixel whose samples
+ * differ, and what it writes goes to all of them. On a Galaxy A22 (Mali-G52)
+ * a monster under smoke got dark lines along its triangles' edges and a jagged
+ * outline. WAY_SAMPLE runs it once a sample, which is right and costs that many
+ * times the pixels; only the plain program can, which takes its attributes at the
+ * pixel's corner whichever sample it is run for. In each stretch of joinable runs, the runs from its first subtractive one to its last are
  * joined into one, drawn with fetch_program (`fetch`); the runs before and
  * after them stay as they are, drawn with `program`, so the picture's other
  * pixels are shaded as before. None is left subtractive but a model the GPU
@@ -3635,23 +4162,22 @@ static int fetch_joinable(const Run *a, const Run *b)
 static int fetch_join(void)
 {
     size_t i, j, k, count = 0, subtractive[WIDE_TARGETS + 1] = {0}, most = 0;
-    if (!fetch_program) return 0;
+    const int way = subtract_way(), depths = Settings_Get(SET_PGXP) != 0;
+    if (!fetch_program || (way != WAY_PIXEL && way != WAY_SAMPLE)) return 0;
+    if (way == WAY_SAMPLE && (tex_xbr_now || !plain_wanted() || !plain_programs[(depths ? DRAW_FETCH_DEPTH : DRAW_FETCH) - DRAW_PLAIN])) return 0;
     for (i = 0; i < run_count; i++) {
         if (runs[i].subtractive && !runs[i].model && ++subtractive[runs[i].wide + 1] > most) most = subtractive[runs[i].wide + 1];
     }
     if (most < FETCH_MIN_RUNS) return 0;
-    for (i = 0; i < run_count; i++) {
-        if (runs[i].wide < 0 ? picture_ms_fbo != 0 : wide[runs[i].wide].ms_fbo != 0) return 0;
-    }
     for (i = 0; i < run_count; i = j) {
         size_t first_sub = run_count, last_sub = 0;
-        if (runs[i].model) { /* model_run_draw's, subtractive or not */
+        if (runs[i].model || (way == WAY_SAMPLE && !run_plain(&runs[i], depths))) { /* model_run_draw's, subtractive or not; or the picture's program's */
             runs[count] = runs[i];
             runs[count++].fetch = 0;
             j = i + 1;
             continue;
         }
-        for (j = i + 1; j < run_count && fetch_joinable(&runs[j - 1], &runs[j]); j++) {}
+        for (j = i + 1; j < run_count && fetch_joinable(&runs[j - 1], &runs[j]) && (way != WAY_SAMPLE || run_plain(&runs[j], depths)); j++) {}
         for (k = i; k < j; k++) {
             if (!runs[k].subtractive) continue;
             if (first_sub == run_count) first_sub = k;
@@ -3694,11 +4220,95 @@ static void fetch_use(int on)
     fetch_swap();
 }
 
+/* A target bound for a list's primitives. Going on with a list half drawn is
+ * counted, and that in another pass: with the samples in the tiles, what lies
+ * under an edge there shows through where the next polygon meets it. In the
+ * same pass a driver may end it all the same, if a texture that it samples was
+ * changed since, say: `drop` has it end (tile_drop). */
+static void target_begin(int target)
+{
+    static struct {
+        unsigned list, pass;
+    } drawn[WIDE_TARGETS + 1];
+    const GLuint fbo = target_draw(target);
+    target_bind(fbo);
+    if (!scene_in_batch || !es || !samples) return;
+    if (drawn[target + 1].list == list_count) {
+        stats.halves++;
+        if (drawn[target + 1].pass != pass_count) stats.parted++;
+        else if (tile_used && tile_drop) scene_pass_begins(fbo);
+    }
+    drawn[target + 1].list = list_count;
+    drawn[target + 1].pass = pass_count;
+}
+
+/* The late fills' words of VRAM's texture. */
+static void fills_vram(void)
+{
+    int i;
+    if (JOIN_FAULT(5)) return;
+    gl_BindFramebuffer(GL_FRAMEBUFFER, vram_fbo);
+    glEnable(GL_SCISSOR_TEST);
+    for (i = 0; i < fill_count; i++) {
+        const GLuint value[4] = {fills[i].word, 0, 0, 0};
+        glScissor(fills[i].x, fills[i].y, fills[i].w, fills[i].h);
+        gl_ClearBufferuiv(GL_COLOR, 0, value);
+        mirror_fill(fills[i].x, fills[i].y, fills[i].w, fills[i].h, fills[i].word);
+    }
+    glDisable(GL_SCISSOR_TEST);
+    gl_BindFramebuffer(GL_FRAMEBUFFER, 0);
+}
+
+/* Where fill i falls in a target, in its own pixels (wide_mirror's rule); 0 nowhere. */
+static int fill_rect(int i, int target, int at[4])
+{
+    int x1 = fills[i].x, y1 = fills[i].y, x2 = x1 + fills[i].w - 1, y2 = y1 + fills[i].h - 1;
+    if (target >= 0) {
+        const GlWide *wt = &wide[target];
+        const int side = x1 <= wt->x1 && x2 >= wt->x2 ? wt->margin : 0;
+        if (!wt->fbo) return 0;
+        x1 = (x1 > wt->x1 ? x1 : wt->x1) - wt->x1 + wt->margin - side;
+        x2 = (x2 < wt->x2 ? x2 : wt->x2) - wt->x1 + wt->margin + side;
+        y1 = (y1 > wt->y1 ? y1 : wt->y1) - wt->y1;
+        y2 = (y2 < wt->y2 ? y2 : wt->y2) - wt->y1;
+        if (x1 > x2 || y1 > y2) return 0;
+    }
+    at[0] = x1 * scale;
+    at[1] = y1 * scale;
+    at[2] = (x2 - x1 + 1) * scale;
+    at[3] = (y2 - y1 + 1) * scale;
+    return 1;
+}
+
+/* The late fills of a target that is bound, or is as the first is made; the scissor test is on after it. */
+static void fills_target(int target, int bound)
+{
+    int i, j, at[4], over[4];
+    for (i = 0; i < fill_count; i++) {
+        if (!fill_rect(i, target, at)) continue;
+        for (j = i + 1; j < fill_count; j++) { /* one that a later one covers would not be seen */
+            if (fill_rect(j, target, over) && over[0] <= at[0] && over[1] <= at[1] && over[0] + over[2] >= at[0] + at[2] &&
+                over[1] + over[3] >= at[1] + at[3]) break;
+        }
+        if (j < fill_count) continue;
+        if (!bound++) target_bind(target_draw(target));
+        /* The whole of a target without the scissor test: a tile GPU then does not read what was there. */
+        if (target >= 0 && !at[0] && !at[1] && at[2] == wide[target].width && at[3] == wide[target].height) glDisable(GL_SCISSOR_TEST);
+        else glEnable(GL_SCISSOR_TEST);
+        glScissor(at[0], at[1], at[2], at[3]);
+        glClearColor(fills[i].r, fills[i].g, fills[i].b, 0.0f);
+        glClear(GL_COLOR_BUFFER_BIT);
+    }
+    glEnable(GL_SCISSOR_TEST);
+}
+
 /* The primitives gathered so far, in order, into the picture. */
 static void flush_runs(void)
 {
     size_t i;
-    int origin_x = 0, origin_y = 0, kinds, bound;
+    int origin_x = 0, origin_y = 0, kinds, bound, t;
+    unsigned filled = 0; /* the targets that have the late fills, a bit each */
+    if (fill_count) fills_vram();
     /* A host lookup made since the last flush (HdText_Hud, ...) may have
      * settled held work the last upload missed: its patch, before these
      * primitives draw, and before the transfer or the end of the replay
@@ -3711,10 +4321,13 @@ static void flush_runs(void)
         models_flushed();
         scene_flushed();
         burn_count = 0;
+        for (t = -1; fill_count && t < WIDE_TARGETS; t++) fills_target(t, 0);
+        if (fill_count) glDisable(GL_SCISSOR_TEST);
+        fill_count = 0;
         return;
     }
     group_runs();
-    flush_fetching = fetch_join(); /* before kinds_mark, which takes the runs by index */
+    flush_fetching = !join_runs() && fetch_join(); /* before kinds_mark, which takes the runs by index */
     for (i = 0; i < run_count && !pack_drawn; i++) pack_drawn = runs[i].pack > 0;
     stats.flushes++;
     sync_banks();
@@ -3747,24 +4360,36 @@ static void flush_runs(void)
     for (i = 0; i < run_count; i++) {
         const Run *run = &runs[i];
         int tested;
+        if (!run->join || (i && run->wide != runs[i - 1].wide)) join_done();
         if (i == 0 || run->wide != runs[i - 1].wide) {
             if (i) scene_unbound(runs[i - 1].wide);
             /* The picture, or a widescreen target: the whole picture's
              * coordinates, moved so the target's area lands on its texture. */
             if (run->wide < 0) {
-                gl_BindFramebuffer(GL_FRAMEBUFFER, picture_draw());
+                target_begin(-1);
                 glViewport(0, 0, SOFT_GPU_WIDTH * scale, SOFT_GPU_HEIGHT * scale);
                 origin_x = origin_y = 0;
             } else {
-                gl_BindFramebuffer(GL_FRAMEBUFFER, wide[run->wide].ms_fbo ? wide[run->wide].ms_fbo : wide[run->wide].fbo);
+                target_begin(run->wide);
                 origin_x = wide[run->wide].x1;
                 origin_y = wide[run->wide].y1;
                 glViewport(-origin_x * scale, -origin_y * scale, SOFT_GPU_WIDTH * scale, SOFT_GPU_HEIGHT * scale);
             }
+            if (fill_count) fills_target(run->wide, 1);
+            filled |= 1u << (run->wide + 1);
+            scene_go_on(i, origin_x, origin_y);
             scene_bound(i, origin_x, origin_y);
         }
         if (flush_fetching) fetch_use(run->fetch); /* before the run's uniforms: they are its program's */
+        if (run->join && join_in_use && !memcmp(run->clip, runs[i - 1].clip, sizeof(run->clip))) {
+            join_draw(run);
+            continue;
+        }
         scissor_words(run->clip[0], run->clip[1], run->clip[2], run->clip[3], origin_x, origin_y);
+        if (run->join) {
+            join_draw(run);
+            continue;
+        }
         if (run->scene) {
             scene_run_draw(run);
             continue;
@@ -3783,9 +4408,12 @@ static void flush_runs(void)
             gl_Uniform4i(u_bank_source, 0, 0, 0, 0);
         }
         if (!run->subtractive) {
+            const int each = flush_fetching && run->fetch && samples && !fetch_ext && way_asked == WAY_SAMPLE;
             gl_Uniform1i(u_pass, 0);
+            if (each) glEnable(GL_FETCH_PER_SAMPLE_ARM); /* EXT's always is */
             if (kinds) kinds_draw(i, bound);
             else glDrawArrays(GL_TRIANGLES, (GLint)run->first, (GLsizei)run->count);
+            if (each) glDisable(GL_FETCH_PER_SAMPLE_ARM);
         } else {
             /* Its opaque texels, then its semi-transparent ones subtracted. */
             const int kind = kinds ? kind_of[run->first / 3] : DRAW_MAIN; /* DRAW_PASS, or that with depths: all of it (plain_whole) */
@@ -3809,7 +4437,12 @@ static void flush_runs(void)
         }
         if (tested) scene_tested(run);
     }
+    join_done();
     scene_unbound(runs[run_count - 1].wide);
+    for (t = -1; fill_count && t < WIDE_TARGETS; t++) {
+        if (!(filled & 1u << (t + 1)) && !JOIN_FAULT(6)) fills_target(t, 0);
+    }
+    fill_count = 0;
     fetch_use(0); /* `program` and its uniforms back */
     flush_fetching = 0;
     unbind_attributes();
@@ -3835,7 +4468,7 @@ static void copy_quad_into(GLuint fbo, int origin_x, int origin_y, int op, int x
     quad[3].x = x0; quad[3].y = y0;
     quad[4].x = x1; quad[4].y = y1;
     quad[5].x = x0; quad[5].y = y1;
-    gl_BindFramebuffer(GL_FRAMEBUFFER, fbo);
+    target_bind(fbo);
     glViewport(-origin_x, -origin_y, SOFT_GPU_WIDTH * scale, SOFT_GPU_HEIGHT * scale);
     gl_UseProgram(program);
     gl_Uniform1i(u_op, op);
@@ -3889,6 +4522,7 @@ static void load_upload(int x, int y, int w, int cw, int ch, const uint16_t *pix
     glPixelStorei(GL_UNPACK_ROW_LENGTH, w);
     glPixelStorei(GL_UNPACK_ALIGNMENT, 2);
     glTexSubImage2D(GL_TEXTURE_2D, 0, x, y, cw, ch, GL_RED_INTEGER, GL_UNSIGNED_SHORT, pixels);
+    mirror_put(x, y, cw, ch, w, pixels);
     glPixelStorei(GL_UNPACK_ROW_LENGTH, 0);
     glPixelStorei(GL_UNPACK_ALIGNMENT, 4);
 }
@@ -3958,21 +4592,35 @@ static void apply_fill(int x, int y, int w, int h, uint32_t rgb24)
     /* The color VRAM gets: 15 bits, expanded as the picture expands them. */
     uint32_t r = (rgb24 >> 3) & 0x1f, g = (rgb24 >> 11) & 0x1f, b = (rgb24 >> 19) & 0x1f;
     uint16_t word = (uint16_t)(r | (g << 5) | (b << 10));
-    flush_runs();
+    const int late = fills_late && es && samples && scale >= 2;
+    if (!late || run_count || fill_count == FILLS_MOST) flush_runs();
+    else SoftGpu_CopyPatches(); /* before the fill, as a flush has them */
     if (scale < 2) return;
     x &= SOFT_GPU_WIDTH - 1;
     y &= SOFT_GPU_HEIGHT - 1;
     clip_rect(&x, &y, &w, &h);
     if (w <= 0 || h <= 0) return;
     capture_touch(x, y, w, h);
+    if (late) {
+        fills[fill_count].x = x;
+        fills[fill_count].y = y;
+        fills[fill_count].w = w;
+        fills[fill_count].h = h;
+        fills[fill_count].word = word;
+        fills[fill_count].r = (float)((r << 3) | (r >> 2)) / 255.0f;
+        fills[fill_count].g = (float)((g << 3) | (g >> 2)) / 255.0f;
+        fills[fill_count++].b = (float)((b << 3) | (b >> 2)) / 255.0f;
+        return;
+    }
     gl_BindFramebuffer(GL_FRAMEBUFFER, vram_fbo);
     glEnable(GL_SCISSOR_TEST);
     glScissor(x, y, w, h);
     {
         GLuint value[4] = {word, 0, 0, 0};
         gl_ClearBufferuiv(GL_COLOR, 0, value);
+        mirror_fill(x, y, w, h, word);
     }
-    gl_BindFramebuffer(GL_FRAMEBUFFER, picture_draw());
+    target_bind(picture_draw());
     glScissor(x * scale, y * scale, w * scale, h * scale);
     glClearColor((float)((r << 3) | (r >> 2)) / 255.0f, (float)((g << 3) | (g >> 2)) / 255.0f,
                  (float)((b << 3) | (b >> 2)) / 255.0f, 0.0f);
@@ -4011,6 +4659,7 @@ static void apply_move(int sx, int sy, int dx, int dy, int w, int h)
     gl_BindFramebuffer(GL_READ_FRAMEBUFFER, vram_scratch_fbo);
     glBindTexture(GL_TEXTURE_2D, vram_texture);
     glCopyTexSubImage2D(GL_TEXTURE_2D, 0, dx, dy, 0, 0, w, h);
+    mirror_move(sx, sy, dx, dy, w, h);
     picture_resolve(sx, sy, w, h);
     gl_BindFramebuffer(GL_READ_FRAMEBUFFER, picture_fbo);
     glBindTexture(GL_TEXTURE_2D, picture_scratch);
@@ -4102,6 +4751,7 @@ static void upload_vram(void)
     glPixelStorei(GL_UNPACK_ALIGNMENT, 2);
     glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, SOFT_GPU_WIDTH, SOFT_GPU_HEIGHT, GL_RED_INTEGER, GL_UNSIGNED_SHORT,
                     SoftGpu_VramRaw());
+    mirror_take(SoftGpu_VramRaw());
     SoftGpu_CopyTaken(&recorder);
     sigprocmask(SIG_SETMASK, &previous, NULL);
     glPixelStorei(GL_UNPACK_ALIGNMENT, 4);
@@ -4121,6 +4771,7 @@ static void apply_patch(int x, int y, int w, int h, const uint16_t *words)
     glPixelStorei(GL_UNPACK_ROW_LENGTH, w);
     glPixelStorei(GL_UNPACK_ALIGNMENT, 2);
     glTexSubImage2D(GL_TEXTURE_2D, 0, x, y, w, h, GL_RED_INTEGER, GL_UNSIGNED_SHORT, words);
+    mirror_put(x, y, w, h, w, words);
     glPixelStorei(GL_UNPACK_ROW_LENGTH, 0);
     glPixelStorei(GL_UNPACK_ALIGNMENT, 4);
     stats.patches++;
@@ -4133,6 +4784,7 @@ static void resync(int wanted, const uint32_t words[6])
     SoftGpu_Settle(0, 0, SOFT_GPU_WIDTH, SOFT_GPU_HEIGHT); /* read whole, as it is now */
     vertex_count = 0;
     run_count = 0;
+    fill_count = 0;
     models_flushed();
     capture_rect[2] = capture_rect[3] = 0; /* VRAM may be anything now */
     if (program) capture_uniform();
@@ -4179,14 +4831,16 @@ static void set_samples(int wanted)
     picture_resolve_all(); /* the picture carries on from its texture */
     free_multisampled(&picture_ms_fbo, &picture_ms_buffer);
     samples = samples_given = given;
+    plain_smoothed(given != 0); /* made anew as something needs them */
     scene_lapsed = 0; /* the player chose another: what had no room may have it now */
     scene_lapse();
     if (!samples || scale < 2) return;
-    picture_ms_fbo = make_multisampled_fitting(SOFT_GPU_WIDTH * scale, SOFT_GPU_HEIGHT * scale, &picture_ms_buffer);
+    picture_ms_fbo = make_multisampled_fitting(picture_texture, SOFT_GPU_WIDTH * scale, SOFT_GPU_HEIGHT * scale, &picture_ms_buffer);
     if (!picture_ms_fbo) {
-        samples = 0; /* no room: drawn without, until the setting or the scale changes */
+        samples_lost(); /* no room: drawn without, until the setting or the scale changes */
         return;
     }
+    if (!picture_ms_buffer) return; /* drawn into the texture, which has the picture */
     /* What the picture shows now, drawn in. */
     gl_ActiveTexture(GL_TEXTURE1);
     glBindTexture(GL_TEXTURE_2D, picture_texture);
@@ -4198,6 +4852,10 @@ static void set_samples(int wanted)
     glBindTexture(GL_TEXTURE_2D, picture_scratch);
     gl_ActiveTexture(GL_TEXTURE0);
 }
+
+#ifdef MEMORIES_TEST_HOOKS
+#include "gl_join_fuzz.inc"
+#endif
 
 int GlPicture_Replay(void)
 {
@@ -4295,6 +4953,9 @@ int GlPicture_Replay(void)
         resync(SoftGpu_Scale(), words);
         count = 0;
     }
+#ifdef MEMORIES_TEST_HOOKS
+    join_fuzz();
+#endif
     batch_precise_count = batch_edge_count = 0; /* a list left from a record cut short */
     positions = Settings_Get(SET_PGXP) >= 2;
     for (at = 0; at + 1 < count;) {
@@ -4388,6 +5049,15 @@ int GlPicture_Replay(void)
                 stats.blit_px / 120e6, stats.copies / 120.0, stats.copy_px / 120e6, stats.quads / 120.0,
                 stats.quad_px / 120e6, stats.draws / 120.0, stats.triangles / 120.0, stats.plain / 120.0, stats.deep / 120.0,
                 stats.plain_subtracted / 120.0, stats.plain_fetched / 120.0);
+            if (stats.join_draws) {
+                LOG(LOG_FRAMES, "OpenGL picture: subtractive triangles put together per replay: %.1f (%.1f with opaque texels), with what lies between in %.1f draws",
+                    stats.join_triangles / 120.0, stats.join_opaque / 120.0, stats.join_draws / 120.0);
+            }
+            if (es && samples) {
+                LOG(LOG_FRAMES, "OpenGL picture's anti-aliasing per replay, in %s: %.2f passes; a list half drawn gone on with %.2f times, %.2f of them in another pass",
+                    picture_ms_fbo && !picture_ms_buffer ? "the tiles" : "renderbuffers", stats.passes / 120.0,
+                    stats.halves / 120.0, stats.parted / 120.0);
+            }
             /* VRAM is 1024 x 512 16-bit words; the maps 16 and 32 bits a word. */
             LOG(LOG_FRAMES,
                 "OpenGL picture uploads per replay: VRAM %.2f MB, texture pack maps %.2f MB (%u in 120), "
@@ -4464,7 +5134,7 @@ int GlPicture_Scale(void) { return on ? scale : 0; }
 /* A target's multisampled picture into its texture, before it is read. */
 static void wide_resolve(GlWide *wt)
 {
-    if (wt->ms_fbo && wt->unresolved) resolve(wt->ms_fbo, wt->fbo, 0, 0, wt->width, wt->height);
+    if (wt->ms_fbo && wt->unresolved) resolve(wt->ms_fbo, wt->ms_buffer, wt->fbo, 0, 0, wt->width, wt->height);
     wt->unresolved = 0;
 }
 
@@ -4597,8 +5267,9 @@ int GlPicture_CopyInto(unsigned from, int x, int y, int w, int h, unsigned to)
 {
     GLuint read = 0;
     int from_w = 0, from_h = 0, t, ok;
-    if (!on || scale < 2 || !from || !to || w <= 0 || h <= 0) return 0;
-    if (from == picture_texture) {
+    if (!on || scale < 2 || !to || w <= 0 || h <= 0) return 0;
+    if (!from || from == picture_texture) {
+        if (msaa_whole) picture_resolve_all();
         read = picture_fbo;
         from_w = SOFT_GPU_WIDTH * scale;
         from_h = SOFT_GPU_HEIGHT * scale;

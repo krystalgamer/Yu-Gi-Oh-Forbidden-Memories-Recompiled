@@ -71,11 +71,11 @@ int GlPicture_ReadWide(int x, int y, int w, int h, int wide_w, int want_scale, u
 
 /* OpenGL ES 3 (Android, and MEMORIES_GLES=1 on a desktop): the context is
  * the SDL renderer's (opengles2, in an ES 3.0 context), which shows the
- * picture through a texture of its own. Pixels x,y,w,h of `from` (the
- * picture's texture, GlPicture_Texture, or a widescreen target's,
- * GlPicture_WideTexture) into texture `to` (RGBA, w x h texels, row 0 their
- * top), after a Replay. Returns 0 when `from` is neither or `to` cannot be
- * drawn into. */
+ * picture through a texture of its own. Pixels x,y,w,h of `from` (0 for the
+ * picture, of which anti-aliasing then resolves those pixels alone, or a
+ * widescreen target's texture, GlPicture_WideTexture) into texture `to` (RGBA,
+ * w x h texels, row 0 their top), after a Replay. Returns 0 when there is no
+ * such picture or `to` cannot be drawn into. */
 int GlPicture_CopyInto(unsigned from, int x, int y, int w, int h, unsigned to);
 /* The context was lost (Android, the app sent to the background): every
  * name the pass held is forgotten, not deleted, and the pass is off until

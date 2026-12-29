@@ -43,7 +43,9 @@ is gone: for a frame the game's field is there.
 On the picture's own framebuffer, so that everything stays one render pass: made
 with the first scene and freed with the last, invalidated as a flush binds the
 target, cleared where the scenes are drawn, and invalidated again at the end, so
-that a tile GPU neither loads nor stores it. Not cleared whole: the target is all
+that a tile GPU neither loads nor stores it. (Where anti-aliasing's samples live in the tiles a pass that
+ends in the middle of a list takes the depths with it, and they are drawn again,
+`scene_go_on`.) Not cleared whole: the target is all
 of VRAM at the scale, and a clear has the GPU go through every tile of it. A
 flush in the middle of a list keeps it. A widescreen target has its own. A scene
 with `behind` is drawn before the others, and its depths are cleared after it. One
@@ -56,7 +58,10 @@ samples of anti-aliasing, 128 MB at 4x with 4; 128 MB at 8x; and a smaller one f
 each widescreen target. A phone may end an app that takes too much rather than
 give an error, so there is a limit (`SCENE_DEPTH_MOST`): 64 MB on OpenGL ES, 512 on
 a desktop. Past it the depth has 16 bits, half the memory, and past that too the
-scene is not shown.
+scene is not shown. Where anti-aliasing's samples stay in the tiles the picture has no buffer of
+samples, which was as large, so there the limit is 128: 24 bits at 4x with 4 samples, which is also what a
+Mali gives for 2. The driver may keep one sample a pixel in memory, 32 MB, or all; it does not say. If it has no room, 16
+bits are tried.
 
 The scene writes it; the game's 3D is tested and does not write, and keeps the
 table's order among itself:
@@ -125,9 +130,9 @@ On a Galaxy A22 (Mali-G52), ten monsters on the field, Internal 4x:
 
 With anti-aliasing it was 15 while the depth was cleared whole. That it is slow
 with or without a scene is the picture's own: a multisampled renderbuffer of all
-of VRAM that a blit resolves, so every sample goes out to memory and back.
-`GL_EXT_multisampled_render_to_texture`, which that phone has, would keep them in
-the tiles; it would take the picture and the depth together.
+of VRAM that a blit resolved, so every sample went out to memory and back. Those numbers
+are from before the samples stayed in the tiles, the depth's with the picture's
+(`notes/pc-build.md`, "Anti-aliasing on a phone").
 
 ## Looking at it
 
