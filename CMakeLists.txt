@@ -1813,6 +1813,18 @@ if(BUILD_TESTING)
         target_link_options(memories_gpu_model_test PRIVATE -m32 -no-pie -Wl,--unresolved-symbols=ignore-in-object-files)
         add_test(NAME pc_gpu_model COMMAND memories_gpu_model_test)
         set_tests_properties(pc_gpu_model PROPERTIES SKIP_RETURN_CODE 77)
+        # The same for the game's fog drivers, the map's and the duel's board's, as a pose of slot 2's model.
+        add_executable(memories_gpu_fog_test tests/pc/gpu_fog_test.c src/pc/render/gpu_model.c
+            src/pc/render/soft_gpu.c src/pc/compat/gte.c src/pc/compat/pgxp.c src/pc/compat/pgxp_edges.c
+            src/pc/overrides/model_polygon_drivers.c)
+        target_include_directories(memories_gpu_fog_test PRIVATE src)
+        memories_link_game_units(memories_gpu_fog_test src/game/sorted_entry_render.c)
+        target_compile_definitions(memories_gpu_fog_test PRIVATE MEMORIES_PC _LANGUAGE_C LANGUAGE_C)
+        set_target_properties(memories_gpu_fog_test PROPERTIES C_EXTENSIONS ON)
+        target_compile_options(memories_gpu_fog_test PRIVATE -m32 -g -O1 -fno-pie)
+        target_link_options(memories_gpu_fog_test PRIVATE -m32 -no-pie)
+        add_test(NAME pc_gpu_fog COMMAND memories_gpu_fog_test)
+        set_tests_properties(pc_gpu_fog PROPERTIES SKIP_RETURN_CODE 77)
         # What the game's fog drivers leave out for the picture (Model_FogLeftOut), against the drivers themselves.
         add_executable(memories_fog_edges_test tests/pc/fog_edges_test.c src/pc/compat/gte.c
             src/pc/compat/pgxp.c src/pc/compat/pgxp_edges.c src/pc/overrides/model_polygon_drivers.c)

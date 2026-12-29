@@ -760,7 +760,8 @@ static int has_pixels(int of_a, int of_b, int of_c)
 /* The marks of its triangles that have (GpuModelPose.order). */
 static uint16_t with_pixels(int which, const GpuModelPolygon *p)
 {
-    if (pose->exact && !faces_us(p, 1)) return (uint16_t)which; /* only whole pixels turn it to us */
+    /* Only whole pixels turn it to us: the picture has none of it. The fog drivers do not look. */
+    if (pose->exact && !(p->kind & GPU_MODEL_FOG) && !faces_us(p, 1)) return (uint16_t)which;
     return (uint16_t)(which | (has_pixels(p->vertex[0], p->vertex[1], p->vertex[2]) ? 0x4000 : 0) |
                       (p->kind & GPU_MODEL_QUAD && has_pixels(p->vertex[1], p->vertex[2], p->vertex[3]) ? 0x8000 : 0));
 }
