@@ -24,6 +24,7 @@ from pathlib import Path
 import re
 import shutil
 import sys
+import time
 
 from model_oracle import OUTCOMES, PROPERTIES
 import yfm_control
@@ -83,6 +84,8 @@ PRECISE = {
 
 # On a phone, where the samples stay in the tiles. name: (what is there, [(variables, the anti-aliasing saved and its mark, in the
 # log, not in it)]).
+PICK_4X_AA = ",".join(f"{20 + 3 * at}:key:{key}" for at, key in enumerate(["f10", "right"] + ["down"] * 11 + ["right", "down", "down", "return"]))
+PICK_1X = ",".join(f"{20 + 3 * at}:key:{key}" for at, key in enumerate(["f10", "right"] + ["down"] * 7 + ["right", "return"]))
 OFF, MINE = "anti-aliasing is turned off", {"reports/x": "", "settings.txt": "internal_scale=2\npgxp=2\nmsaa=4\nnew_install_msaa=1\n"}
 PHONE = {
     "phone, new": (NOTHING, [({}, "4 mark 1", "works here", OFF), ({}, "4 mark 1", "", OFF)]),
@@ -102,7 +105,12 @@ PHONE = {
     "phone, the console look": (NOTHING, [({"MEMORIES_ORIGINAL_LOOK": "1"}, "4 mark 1", "", OFF), ({}, "4 mark 1", "the driver was tried", OFF)]),
     "phone, the look and back": (NOTHING, [({"MEMORIES_REPLAY_HOLD_AT": "10:original_look=1,60:original_look=0"}, "4 mark 1", "the driver was tried", OFF)]),
     "phone, its context lost": (NOTHING, [({"MEMORIES_TEST_GL_RESET": "100"}, "4 mark 1", "device was reset", OFF)]),
-    "phone, 2x picked": (NOTHING, [({"MEMORIES_SDL_SCRIPT": PICK_2X}, "4", "", OFF)]),
+    "phone, 2x picked": (NOTHING, [({"MEMORIES_SDL_SCRIPT": PICK_2X}, "4 mark 1", "", OFF)]),
+    "phone, 1x picked": (NOTHING, [({"MEMORIES_SDL_SCRIPT": PICK_1X, "end": "killed late"}, "4 mark 1", "", OFF), ({}, "4 mark 1", "", OFF)]),
+    "phone, 4x of the same picked": (NOTHING, [({"MEMORIES_SDL_SCRIPT": PICK_4X_AA}, "4", "works here", OFF)]),
+    "phone, killed in the background": (NOTHING, [({"MEMORIES_SDL_SCRIPT": "150:away", "end": "killed late"}, "4 mark 1", "", OFF),
+                                                 ({}, "4 mark 1", "", OFF)]),
+    "phone, killed back in front": (NOTHING, [({"MEMORIES_SDL_SCRIPT": "150:away,170:back", "end": "killed late"}, "4 mark 2", "", OFF)]),
     "phone, a variable": (NOTHING, [({"MEMORIES_MSAA": "0"}, "4 mark 1", "", OFF)]),
 }
 
@@ -132,6 +140,11 @@ WATCH = {
     "a variable": ({SLOW: "25000", "MEMORIES_MSAA": "4"}, "", "map", BRIEF, "4 mark 1", ""),
     "a player's own 4x": ({SLOW: "25000"}, None, "map", BRIEF, "4", ""),
     "the menu open": ({SLOW: "25000", "MEMORIES_SDL_SCRIPT": "600:key:f10,603:key:down"}, "", "map", BRIEF, "4 mark 1", ""),
+    "a notice up": ({SLOW: "25000", "MEMORIES_SDL_SCRIPT": "450:key:escape"}, "", "map", BRIEF, "4 mark 1", ""),   # Quit the game?
+    "away every 4 seconds": ({SLOW: "25000", "MEMORIES_SDL_SCRIPT": ",".join(f"{at}:away,{at + 5}:back" for at in range(450, 2000, 160))}, "", "map", BRIEF, "4 mark 1", ""),
+    "2x picked, on a slow map": ({SLOW: "20000", "MEMORIES_SDL_SCRIPT": PICK_2X}, "", "map", LONG, "0", "off"),
+    "2x picked, the proof anew": ({SLOW: "15000", "MEMORIES_SDL_SCRIPT": PICK_2X}, "new_install_msaa_good=898\n", "battle", LONG, "4 mark 1", ""),
+    "1x picked": ({SLOW: "25000", "MEMORIES_SDL_SCRIPT": PICK_1X}, "", "map", BRIEF, "4 mark 1", ""),
     "proved in a battle": ({SLOW: "15000"}, "new_install_msaa_good=898\n", "battle", LONG, "4", "proved"),
     "not proved on the map": ({SLOW: "15000"}, "new_install_msaa_good=869\n", "map", LONG, "4 mark 1", ""),
 }
@@ -263,7 +276,27 @@ def watch(arguments, name, env, more, screen, vblanks, kept, does):
 
 # Where the watch looks at all, whatever it then says.
 LOOKED = {name for name, (_, _, screen, _, _, does) in WATCH.items() if does} | {
-    "a map in time", "a battle at its own 30", "a slow CPU", "a hitch", "hot for a moment", "not proved on the map"}
+    "2x picked, the proof anew", "a map in time", "a battle at its own 30", "a slow CPU", "a hitch", "hot for a moment", "not proved on the map"}
+
+
+def measured(arguments):
+    """The wait for the GPU as sdl.c measures it, on this machine's own time: a picture that waits 30 ms more, and one that computes
+    30 ms more. By what the log says a late frame waited, whatever this machine makes of the rest."""
+    wrong, told = [], []
+    for slow, right in (("30000", lambda us: us > 25000), ("30000,cpu", lambda us: us < 10000)):
+        out, user = folder("measured " + slow, MINE)
+        env = {"MEMORIES_DETERMINISTIC": "0", SLOW: slow}
+        with Game(arguments.executable, out=out / "run", env=environment(arguments, user, env), headless=False, timeout=900) as game:
+            game.goto("library")
+            waits, until = [], time.monotonic() + 120
+            while len(waits) < 3 and time.monotonic() < until:
+                game.step(60)
+                waits = [int(us) for us in re.findall(r"a late one waited (\d+) us", (out / "run/game.log").read_text(errors="replace"))]
+        told.append(waits)
+        if len(waits) < 3 or not right(sorted(waits)[len(waits) // 2]):
+            wrong.append(f"{slow}: late frames waited {waits} us")
+    print(f"measured on the host's time: {'; '.join(wrong) or 'ok'} {told}", flush=True)
+    return not wrong
 
 
 def run(arguments, name, files, starts):
@@ -333,6 +366,7 @@ def main():
     if arguments.gles and tiles:
         cases += [(name, lambda name=name, case=case: phone(arguments, name, *case)) for name, case in PHONE.items()]
         cases += [("watch, " + name, lambda name=name, case=case: watch(arguments, name, *case)) for name, case in WATCH.items()]
+        cases.append(("measured", lambda: measured(arguments)))
     elif arguments.gles:
         print("test_first_start: no samples in the tiles here: a phone's anti-aliasing is only seen to go Off")
         cases.append(("phone, no tiles", lambda: phone(arguments, "phone, no tiles", NOTHING, [({}, "0", OFF + ": the samples would not stay", "notice \"Anti")])))
