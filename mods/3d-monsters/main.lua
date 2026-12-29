@@ -1,5 +1,6 @@
--- 3D Monsters (mods/3d-monsters, in C) as a script: the face-up monsters of the duel's field stand on their cards, as the models of
+-- 3D Monsters, which comes with the game: the face-up monsters of the duel's field stand on their cards, as the models of
 -- the 3D battle or as cutouts of their art. When one attacks another they can fight on the field, on the big cards, or both.
+-- Each fights with the attack of the Guardian Star its card was put down with, as in the 3D battle.
 -- The models are yfm.model's; where the monsters stand, and holding the battle while they fight, needs the game itself
 -- ("script_game" in mod.json), by the decompilation's names. For a first look at yfm.model read lua-companion: this is a whole mod.
 -- The settings test, battle_test, battle_test_step, attack_test, attack_drift, fight_reach, fight_turn and fight_zoom are for
@@ -51,6 +52,9 @@ local function ground(index) return read(GROUND, "s16", index * 4), read(GROUND,
 local function slot(n) return read(SLOTS, "pointer", n * 4) end
 local function in_battle() return read(SCENE, "u16") & 0xF == BATTLE end
 local function table_offset(n) return read(read("gGraphics_apOrderingTables", "pointer", n * 4), "s32", 8) end
+-- Which of its two Guardian Stars, 1 or 2, a card was put down with, by its flags: each has an attack of its own, and the 3D battle
+-- plays that one. Whether the card is in defense has no say in it.
+local function star_of(flags) return flags & STAR_2 ~= 0 and 2 or 1 end
 local function is_monster(id) return id > 0 and read(STATS, "u32", id * 4 - 4) >> 26 & 31 < 20 end
 local function seen_across() return model.field() and read(VIEW, "s16", PITCH) < set("pitch") end
 local function lift() return set("lift") end
@@ -119,10 +123,10 @@ local AGAIN = 60
 
 -- The monster of a card, loaded in the place of the one drawn longest ago when none is free. Cards that stand as the same model
 -- (`shape`) share one. `tag` keeps those that fight apart from the ones that stand on the field.
-local function acquire(card, defending, tag, view)
+local function acquire(card, star, tag, view)
     local state, shape, place = yfm.state, call("Cards_ModelId", card), nil
     for i, m in ipairs(state.monsters) do
-        if m and m.shape == shape and m.defending == defending and m.tag == tag then
+        if m and m.shape == shape and m.star == star and m.tag == tag then
             m.used = state.frame
             return m
         end
@@ -134,17 +138,17 @@ local function acquire(card, defending, tag, view)
         end
         if not place or m.used < state.monsters[place].used then place = i end
     end
-    local key = shape * 16 + tag * 2 + (defending and 1 or 0)
+    local key = shape * 16 + tag * 2 + star - 1
     if refused[key] and state.frame < refused[key] then return nil end
     if yfm.left() < 20000 then return nil end -- loading it counts as 12,000, and it is measured: in the next frame then
     forget(place)
-    local number = model.load(card, defending and "defense" or "attack")
+    local number = model.load(card, star)
     if not number then
         refused[key] = state.frame + AGAIN
         return nil
     end
     refused[key] = nil
-    local m = {model = number, card = card, shape = shape, defending = defending, tag = tag, used = state.frame}
+    local m = {model = number, card = card, shape = shape, star = star, tag = tag, used = state.frame}
     state.monsters[place] = m
     fit(m, view)
     return m
@@ -193,7 +197,7 @@ local function standing(side, zone, overhead)
     local flat = overhead and flags & FLAT ~= 0
     -- Seen from above, the cards slide under the panel at the foot of the screen: a monster would stick out over it.
     if flat and read(card, "s16", SCREEN_Y) + 0x26 > 0xAC then return nil end
-    local m = acquire(id, flags & DEFENDING ~= 0, 0, "field")
+    local m = acquire(id, star_of(flags), 0, "field")
     if not m or summoning() and not landed(summon, object) then return nil end
     local x, z = ground(index)
     return {m = m, summon = summon, x = x, z = z, yaw = side == 0 and HALF or 0, -- each faces the other side, whoever's turn it is
@@ -408,11 +412,18 @@ end
 -- The attacker plays its attack; as the blow lands the defender reacts, or strikes back at a weaker one, as in the 3D battle.
 -- Meanwhile the battle waits (update_battle), and shows its damage after the last blow.
 local ON_CARDS, ON_FIELD = 1, 2 -- the setting "attack", a bit each
-local LIMIT = 1200              -- the most frames the battle waits
+local LIMIT = 1200              -- the most frames the battle waits, at the speed that "attack_speed" begins with
 local FIELD_TAG = 3             -- a fighter's `tag` is its side + 1 on the cards, + 3 on the field
 local fight                     -- the fight that is on, by new_fight; by side: 0 the attacker, 1 the defender
 local called                    -- models or sounds were loaded for one
 local OUTCOMES = {"destroyed", "blocked", "counter", "tie"} -- and "direct"
+
+-- A slower fight is waited for longer, or it would be cut short, and shown again on the big cards, for being slow only. It goes by
+-- the slowest that this one has been: a row goes on at the speed that it began at.
+local function patience(frames)
+    fight.pace = math.min(fight.pace, within(set("attack_speed"), 25, 200))
+    return frames * 200 // fight.pace
+end
 
 local function new_fight(stage)
     return {
@@ -423,6 +434,7 @@ local function new_fight(stage)
         frames = 0,              -- since it began
         holding = false,         -- the battle waits for it
         held = 0,                -- the calls that it has waited for
+        pace = 200,              -- the slowest "attack_speed" that it has had, or 200 (patience)
         effect = nil,            -- the attacker's model while its effects are on
         -- By side:
         row = {}, want = {},     -- the row it plays, nil at rest; the one to start in the next frame
@@ -453,15 +465,15 @@ local function on_field() return set("attack") & ON_FIELD ~= 0 and set("style") 
 local function field_only() return set("attack") & 3 == ON_FIELD end -- then the big cards never come up
 
 -- Its card in an attack: the monster that fights, apart from the one on the field so that neither plays the other's rows.
-local function fighter(side, id, defending, tag, view)
-    local test = set("battle_test") -- any two, to measure
-    if test ~= 0 then
-        id, defending = test + side * set("battle_test_step", 1), false
+local function fighter(side, id, tag, view)
+    local test, star = set("battle_test"), star_of(read("gDuel_awSavedRecordFlags", "u16", side * 2)) -- as the 3D battle takes it
+    if test ~= 0 then -- any two, to measure
+        id, star = test + side * set("battle_test_step", 1), 1
     elseif not is_monster(id) then
         return nil
     end
     if tag > 0 then called = true end
-    return acquire(id, defending, tag, view)
+    return acquire(id, star, tag, view)
 end
 
 -- The last blow has landed. On the field the battle goes on once the attacker is home.
@@ -621,8 +633,7 @@ local function big_card(side)
 end
 
 local function big_card_monster(side)
-    return fighter(side, read("gCardPreview_Resources", "s16", side * 0x40 + 0x30),
-        read("gDuel_awSavedRecordFlags", "u16", side * 2) & DEFENDING ~= 0, on_cards() and side + 1 or 0, "screen")
+    return fighter(side, read("gCardPreview_Resources", "s16", side * 0x40 + 0x30), on_cards() and side + 1 or 0, "screen")
 end
 
 -- `size` for a monster as big as this one, between 7 and 16 tenths of it.
@@ -732,7 +743,7 @@ end
 -- attacker crosses, strikes and goes home, and the camera comes in and goes back. Without the big cards ("On the field") the
 -- numbers show over the monsters, the destroyed ones fade away, and the battle is ended here.
 local APPEAR, CHARGE, CAMERA, VANISH = 12, 20, 24, 16 -- frames
-local EFFECT_LIMIT = 900 -- the most frames it waits for the attacker's effects
+local EFFECT_LIMIT = 900 -- the most frames it waits for the attacker's effects, at the same speed
 
 local function yaw_towards(x, z) return call("ratan2", -x, -z) % ONE end -- at 0 a model faces the player's edge
 
@@ -758,7 +769,7 @@ end
 
 local function field_fighter(side)
     local card = fight.record[side] and record(fight.record[side])
-    return card and fighter(side, read(card, "s16", ID), read(card, "u16", FLAGS) & DEFENDING ~= 0, side + FIELD_TAG, "field")
+    return card and fighter(side, read(card, "s16", ID), side + FIELD_TAG, "field")
 end
 
 local function begin_on_field()
@@ -811,7 +822,7 @@ end
 -- The attacker's effects are still to be waited for.
 local function effect_busy()
     local effect = fight.effect and model.effect_state(fight.effect)
-    return effect and not effect.done and effect.frames < EFFECT_LIMIT and (effect.started or fight.phase ~= "over")
+    return effect and not effect.done and effect.frames < patience(EFFECT_LIMIT) and (effect.started or fight.phase ~= "over")
 end
 
 -- The camera of the next frame: the mat of this one is drawn already, and the monsters have to be seen as it was.
@@ -881,6 +892,19 @@ local function show_number(side)
     yfm.log("fight: side %d's number %d at %d,%d", side, value, x, y)
 end
 
+-- The battle goes on before the fight is over: a limit, a setting, the mod turned off. The game's effects (the stars' bonus, the
+-- blow) work in the one buffer that a number of ours works in too, and two at once can end the game: so ours are over here,
+-- as the game ends one, and none is asked for any more (draw_on_field). While the battle is held, no other effect is on.
+local function let_go()
+    if not fight or not fight.holding then return end
+    for side = 0, 1 do
+        local request = fight.number[side]
+        if request and read(request, "u8", 0x1C) & 0x80 ~= 0 then write(request, "u8", 0x1C, 0) end
+        fight.number[side] = nil
+    end
+    fight.holding = false
+end
+
 -- Every number has been shown and is over, and every destroyed monster is gone.
 local function settled()
     local f = fight
@@ -945,7 +969,7 @@ local function draw_on_field()
         end
         if m then draw_fighter(side, m, x, z, its_share, its_fade, lifted) end
     end
-    for side = 0, 1 do if alone and f.due[side] and not f.shown[side] then show_number(side) end end
+    for side = 0, 1 do if alone and f.holding and f.due[side] and not f.shown[side] then show_number(side) end end
     f.frames = f.frames + 1
     if f.holding then go_home() end
 end
@@ -993,7 +1017,7 @@ local function conclude(original)
 end
 
 local function holds(f)
-    if not f.holding or f.held >= LIMIT or set("style") ~= 0 then return false end
+    if not f.holding or f.held >= patience(LIMIT) or set("style") ~= 0 then return false end
     if f.stage == "field" then return read(STEP, "u8") == PRESENT and on_field() end
     return read(STEP, "u8") & 0xF == EXCHANGE and on_cards() and set("battle") ~= 0
 end
@@ -1007,12 +1031,12 @@ local function update_battle(original)
     if f and f.stage == "field" then
         if f.holding then -- let go early: the limit, or a setting
             restore_camera()
-            f.holding = false
+            let_go()
         end
         if f.concludes and field_only() and read(STEP, "u8") == PRESENT and in_battle() then
             if read("gFade_State", "u8", 6) & 0x80 == 0 then return conclude(original) end -- no fade of the screen is on
             f.held = f.held + 1
-            if f.held < LIMIT then return end
+            if f.held < patience(LIMIT) then return end
             f.concludes = false
         end
     end
@@ -1190,5 +1214,6 @@ end
 
 function stop()
     for side = 0, 1 do undim(side) end
+    let_go()
     restore_camera()
 end

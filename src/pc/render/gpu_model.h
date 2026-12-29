@@ -66,9 +66,6 @@ void GpuModel_FrameOver(void);
 void GpuModel_Forget(int model);
 /* A state was loaded: the game's slots hold other models, and its tables are another frame's. */
 void GpuModel_StateLoaded(void);
-/* There is a mod that may draw models: the picture gets ready for them now, which
- * takes a moment, and not as the first is loaded in the middle of a duel. */
-void GpuModel_Want(void);
 /* MEMORIES_GPU_MODELS_CHECK=packets: the drivers sort their polygons as ever
  * (End says -1) and the pose is made beside them; once they are stamped with
  * their bank this compares them, word for word, with what the pose gives. */
@@ -223,10 +220,8 @@ typedef struct GpuModelPoint {
     uint8_t error, error_last;
 } GpuModelPoint;
 
-/* Whether the picture can draw markers (gl_picture.c, at each replay), and
- * whether there was a model yet to do it for. */
+/* Whether the picture can draw markers (gl_picture.c, at each replay). */
 void GpuModel_SetPicture(int able);
-int GpuModel_Wanted(void);
 /* A pose of a made-up mesh, for the picture to try itself on once (gl_models.inc,
  * models_try), with what the CPU makes of it: parts, quads and triangles of
  * every kind of corner, a window, near and far. Its first polygon is one flat

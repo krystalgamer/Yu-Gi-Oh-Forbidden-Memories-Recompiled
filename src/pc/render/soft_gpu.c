@@ -221,7 +221,7 @@ typedef struct HeldArea {
     int sampled_count, sampled_all;
     uint16_t *before;              /* poison: the area's words as the queue began */
     size_t copied;                 /* entries it held when the recorder last took its copy (SoftGpu_CopyTaken) */
-    uint32_t models;               /* the first pose of a model it holds a marker of (gpu_model.h), 0 none */
+    uint32_t models;               /* the lowest pose of a model it holds a marker of (gpu_model.h), 0 none */
     uint32_t sources;              /* the frozen copies its work reads: bit 0 the shadow's, bit b bank b's */
     uint16_t *undo;                /* UNDO_WORDS, made as the switch goes on (SoftGpu_SetDeferred); NULL: none */
     UndoEntry undone[UNDO_ENTRIES];
@@ -1260,7 +1260,8 @@ static int hold_as(const uint32_t *words, size_t count, const int *uv, const Ver
             e->count = (uint32_t)count;
             e->source = (uint32_t)bank | (shadow ? HELD_SHADOW : 0);
             if (source >= 0) area->sources |= 1u << source;
-            if (model && !area->models) area->models = model->number;
+            /* The lowest: they come far to near, not as they were posed (SoftGpu_HoldsModels). */
+            if (model && (!area->models || model->number < area->models)) area->models = model->number;
             memcpy(area->words + area->word_count, words, count * sizeof(uint32_t));
             area->word_count += count;
             for (i = 0; i < n && !area->sampled_all; i++) add_sampled(area, rects[i]);

@@ -460,7 +460,6 @@ static void gpu_begin(int index)
     gpu_drawing = 0;
     if (index < 0 || index > 1 || !gModel_aSlots[index].is_active || !own_data(index) || slot_arena(index) >= 0 || mods_model(0) ||
         mods_model(1) || gModel_PartMaskAddress || (!gMain_apFrameServiceCallbacks[2] && !GpuModel_ComparesPackets())) return;
-    GpuModel_Want();
     gpu_drawing = GpuModel_Begin(GPU_MODEL_SLOT(index), 0, 0, 0, GPU_MODEL_WAS_WRITTEN, PACKETS(index), PACKET_AREA);
 }
 

@@ -42,7 +42,7 @@ polygons) and `src/pc/render/gl_models.inc` (OpenGL).
   the marker's stretch, of its bytes or of what is made polygons. Run
   `tools/pc/test_gpu_models.py --set pgxp=2` too after a change to either side.
 - **Is this driver up to it?** Nothing else would tell of one that is not. So
-  once a context, as soon as a mod is there that may draw models, a sample is drawn
+  once a context, with the first picture at 2x or more, a sample is drawn
   (`models_try`): every number the vertex shader makes of a made-up mesh is read
   back and compared with the CPU's, then a triangle is drawn by the real program
   and its pixel looked at. If that comes out wrong, models are polygons for the
@@ -153,7 +153,9 @@ every polygon drawn and compares it with the CPU's.
 
 On a Galaxy A22 (Mali-G52), ten monsters on the field at 4x: game and present
 27.4 ms a frame with the setting off (about 36 frames a second), 13.8 with it on
-(60).
+(60). The Library's one monster is no faster for it: 27.6 ms a frame off, 27.7 on.
+Forty pairs of pictures there, each pair from one state, were the same at 2x; at 4x
+one pixel of 46 million differed, by 10 levels.
 
 Tests: `tests/pc/gpu_model_test.c` (records of every kind through the real
 drivers, against the packets, the list and VRAM), `tests/pc/model_service_test.c`

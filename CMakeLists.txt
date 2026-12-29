@@ -885,9 +885,9 @@ if(BUILD_TESTING)
         WORKING_DIRECTORY ${CMAKE_SOURCE_DIR})
     add_test(NAME pc_editor_added COMMAND memories_lua_script_test tests/pc/editor_added_test.lua
         editor/added_cards.lua editor/names.lua WORKING_DIRECTORY ${CMAKE_SOURCE_DIR})
-    # 3D Monsters as a script (examples/mods/lua-3d-monsters) over a stand-in of the game: its fights, its budget, its errors.
+    # 3D Monsters (mods/3d-monsters), a script, over a stand-in of the game: its fights, its budget, its errors.
     add_test(NAME pc_lua_3d_monsters COMMAND memories_lua_script_test tests/pc/lua_3d_monsters_test.lua
-        examples/mods/lua-3d-monsters/main.lua src/pc/mods/script_functions.inc WORKING_DIRECTORY ${CMAKE_SOURCE_DIR})
+        mods/3d-monsters/main.lua src/pc/mods/script_functions.inc WORKING_DIRECTORY ${CMAKE_SOURCE_DIR})
     # The editor's Save end to end: its Lua project through the real C writer (editor_data.c, mod_project.c).
     add_executable(memories_editor_save_test tests/pc/editor_save_test.c src/pc/platform/editor_data.c
         src/pc/mods/mod_project.c src/pc/mods/json_write.c src/pc/mods/json.c src/pc/platform/paths.c
@@ -1834,15 +1834,6 @@ if(BUILD_TESTING)
         target_link_options(memories_gpu_scene_test PRIVATE -m32)
         target_link_libraries(memories_gpu_scene_test PRIVATE m)
         add_test(NAME pc_gpu_scene COMMAND memories_gpu_scene_test)
-        # ...and what 3D Monsters does with it (field_models.c) in a state, turned off and in a direct attack. Only what
-        # those reach is stood in for.
-        add_executable(memories_model_monsters_test tests/pc/model_monsters_test.c)
-        target_include_directories(memories_model_monsters_test PRIVATE src mods/3d-monsters)
-        target_compile_definitions(memories_model_monsters_test PRIVATE MEMORIES_PC _LANGUAGE_C LANGUAGE_C)
-        set_target_properties(memories_model_monsters_test PROPERTIES C_EXTENSIONS ON)
-        target_compile_options(memories_model_monsters_test PRIVATE -m32 -g -O0 -fno-pie)
-        target_link_options(memories_model_monsters_test PRIVATE -m32 -no-pie -Wl,--unresolved-symbols=ignore-in-object-files)
-        add_test(NAME pc_model_monsters COMMAND memories_model_monsters_test)
     endif()
     # What a save state gives back of Yamyi Mods: all of the mod, over stand-ins of the game, with its text box where the
     # console has RAM.
@@ -2270,16 +2261,18 @@ if(Python3_Interpreter_FOUND)
             WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}")
         set_tests_properties(pc_replay_remote PROPERTIES SKIP_RETURN_CODE 77 TIMEOUT 3600)
         # A state loaded with 3D Monsters and Hand Camera on goes on as the game that saved it, VBlank by VBlank
-        # (notes/replays.md, "Jumping in a replay", D5). Needs the game and MEMORIES_DISC.
+        # (notes/replays.md, "Jumping in a replay", D5), and so does a script that loads a model in its reset(). Needs
+        # the game and MEMORIES_DISC.
         add_test(NAME pc_mod_jumps
             COMMAND "${Python3_EXECUTABLE}" tests/pc/mod_jumps_test.py
             WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}")
-        set_tests_properties(pc_mod_jumps PROPERTIES SKIP_RETURN_CODE 77 TIMEOUT 1200)
-        # The same of 3D Monsters as a script, and a script that loads a model in its reset().
-        add_test(NAME pc_mod_jumps_script
-            COMMAND "${Python3_EXECUTABLE}" tests/pc/mod_jumps_test.py --script
+        set_tests_properties(pc_mod_jumps PROPERTIES SKIP_RETURN_CODE 77 TIMEOUT 1800)
+        # The attack that 3D Monsters plays is that of the card's star, as in
+        # the game's own 3D battle. Needs the game and MEMORIES_DISC.
+        add_test(NAME pc_lua_monster_stars
+            COMMAND "${Python3_EXECUTABLE}" tests/pc/lua_monster_stars_test.py
             WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}")
-        set_tests_properties(pc_mod_jumps_script PROPERTIES SKIP_RETURN_CODE 77 TIMEOUT 1800)
+        set_tests_properties(pc_lua_monster_stars PROPERTIES SKIP_RETURN_CODE 77 TIMEOUT 1800)
         # A control client is answered while the game is paused: info, step 0, peek
         # and quit; the rest waits (notes/agent-control.md). Needs the game and
         # MEMORIES_DISC; skipped without them, as on CI.

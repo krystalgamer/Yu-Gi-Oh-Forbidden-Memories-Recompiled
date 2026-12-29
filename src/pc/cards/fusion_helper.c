@@ -27,7 +27,7 @@ extern unsigned char gMain_bActiveModeState, gMain_bModeRunnerStep, gDuel_bScene
 /* The card types a terrain bonus can be for: retail's and a mod's (tables.c). */
 #define FUSION_HELPER_TYPES 256
 /* The glow breathes over GLOW_STEPS steps of 3 VBlanks: 90 frames a breath,
- * the 3D Monsters mod's field glow's (mods/3d-monsters/field_art.c). */
+ * the 3D Monsters mod's field glow's (mods/3d-monsters). */
 #define GLOW_STEPS 30
 /* The most rows the panel shows: the hand's line, the field's, and what the
  * picks make in each place. */

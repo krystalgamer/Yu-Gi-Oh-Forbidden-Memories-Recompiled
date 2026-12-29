@@ -376,7 +376,7 @@ static unsigned plate_says[CARD_TABLE_ID_END];   /* a hash of the name a plate w
 static unsigned char plate_pictures[CARD_TABLE_ID_END];   /* 1: the plate is a "title" PNG, not a name set here */
 /* Field-only artwork ("field_art"): a card's picture and CLUT (art.h's
  * CARD_ART_PIXELS/CARD_ART_CLUT layout) for its cutout on the duel field
- * alone (mods/3d-monsters/field_art.c). Never patched into a card's own
+ * alone (mods/3d-monsters). Never patched into a card's own
  * record, so nothing else the card's art shows (Library, hand, trade, the
  * detail panel) is touched by it. NULL: the cutout uses the card's own art. */
 static unsigned char *field_art_records[CARD_TABLE_ID_END];

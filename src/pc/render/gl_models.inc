@@ -425,6 +425,8 @@ static GlModelMesh *model_mesh(GlModelMesh *g, const GpuModelMesh *m)
         models_refuse(MODELS_NOT_NOW, "a model could not be put in its memory");
         return NULL;
     }
+    LOG(LOG_FRAMES, "OpenGL picture: a model of %d polygons is drawn by the GPU, its textures in %s", m->polygon_count,
+        m->vram ? "VRAM" : "a bank"); /* its first time */
     return g;
 }
 
@@ -776,7 +778,7 @@ static void try_pose(uint32_t (*texels)[4], int bank)
  * sample mesh read back, and a triangle of it drawn from a bank of one colour, and
  * from a VRAM of it, by each of the real programs, model_program and model_plain's
  * two. Once a
- * context and program, as the first mod that may draw models is there: a list of
+ * context and program, with the first picture at 2x or more: a list of
  * drivers would only have those someone has seen go wrong, and nothing else would
  * tell of one that does. MEMORIES_GPU_MODELS_CHECK=refuse: it does not; =memory: no room, the first time. */
 static const char *models_try(int depths, int *how)

@@ -5,3 +5,5 @@
 languages/*.txt text eol=lf
 # The packs dealer's golden deals, compared byte for byte (tests/pc/packs_test.c).
 tests/pc/packs_golden.txt text eol=lf
+# The scripts of the mods that ship: a save state and a replay know a mod by their bytes, on every system.
+mods/**/*.lua text eol=lf

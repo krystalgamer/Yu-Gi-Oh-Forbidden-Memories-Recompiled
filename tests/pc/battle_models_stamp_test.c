@@ -51,7 +51,6 @@ void (*G32 gMain_apFrameServiceCallbacks[4])(void);
 s32 gModel_PartMaskAddress;
 static int forgotten[2];
 int GpuModel_ComparesPackets(void) { return 0; }
-void GpuModel_Want(void) {}
 int GpuModel_Begin(int model, int bank, int fade, int solid, int verify, uint32_t at, uint32_t size)
 {
     (void)model; (void)bank; (void)fade; (void)solid; (void)verify; (void)at; (void)size;

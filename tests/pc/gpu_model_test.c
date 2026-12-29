@@ -1010,6 +1010,60 @@ static void check_gone(int model)
     SoftGpu_SetDeferred(0, 0);
 }
 
+/* Two models of a mod in a frame, 3 and then 4, into one table; `far_first`: 3 is the farther. The words of the list, 0: not both posed. */
+static size_t two_list(u32 *out, int far_first)
+{
+    int i, u;
+    clear_table();
+    gGraphics_pPacketWorkCursor = (u32)(uintptr_t)PACKETS;
+    for (i = 0; i < 2; i++) {
+        for (u = 0; u < UNITS; u++) units[u].matrix[7] = (i == 0) != far_first ? 900 : 2400;
+        u = begin(3 + i, BANK, 0, 0, 0) == 2;
+        draw_model();
+        if ((u ? GpuModel_End() : (GpuModel_End(), 0)) <= 0) return 0;
+        GpuModel_Link((u32)(uintptr_t)TAGS, ENTRIES, END);
+    }
+    flatten();
+    return collect(out);
+}
+
+/* The markers come far to near, not as they were posed: with the first posed nearer, the first held is of the later pose. The
+ * first model goes while its marker is held, and is still rastered. */
+static void check_two_held(void)
+{
+    int far_first, tries = 0;
+    for (far_first = 0; far_first < 2; far_first++) {
+        size_t n;
+        tint(0x808080, 0);
+        do {
+            make_model(0);
+            make_pose(0);
+            GpuModel_Forget(3);
+            GpuModel_Forget(4);
+            two_list(list_now, far_first);
+            two_list(list_now, far_first);
+            n = two_list(list_now, far_first);
+        } while (!n && ++tries < 400);
+        EXPECT(n && GpuModel_Pose(list_now + 1));
+        SoftGpu_SetDeferred(0, 0);
+        clear_screen();
+        SoftGpu_Gp0(list_now, n);
+        memcpy(vram_as_ever, SoftGpu_Vram(), sizeof(vram_as_ever));
+        SoftGpu_SetDeferred(1, 0);
+        clear_screen();
+        GpuModel_Frame();
+        GpuModel_FrameOver();
+        GpuModel_Replayed();
+        SoftGpu_Gp0(list_now, n); /* drawn as the next list comes, and held */
+        GpuModel_Forget(3);
+        GpuModel_Frame();
+        GpuModel_FrameOver();
+        GpuModel_Replayed();
+        EXPECT(!memcmp(SoftGpu_Vram(), vram_as_ever, sizeof(vram_as_ever)));
+        SoftGpu_SetDeferred(0, 0);
+    }
+}
+
 /* A normal that two blocks of a part count from different places: only where lights are kept by its number is it no model. */
 static void check_two_bases(void)
 {
@@ -1298,6 +1352,7 @@ static void check_vram_models(void)
         } while (x <= 0);
         check_overlaid(9);
     }
+    for (i = 0; i < 4; i++) check_two_held();
     no_low_pages = 0;
 }
 

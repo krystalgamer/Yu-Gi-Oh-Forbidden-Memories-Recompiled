@@ -6,7 +6,7 @@ one off Windows), which prints the table and exits, then checks that it is
 sorted as strcmp sorts, has no repeats, and that every name the executable's
 own symbol listing also has sits at the address the linker gave it. A game
 function, a pinned guest variable and a port variable must all be there:
-those are the three kinds of name a mod reaches (3D Monsters uses each)."""
+those are the three kinds of name a mod reaches."""
 import argparse, os, subprocess, sys
 
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))

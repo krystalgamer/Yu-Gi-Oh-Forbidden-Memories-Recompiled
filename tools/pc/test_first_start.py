@@ -81,9 +81,9 @@ def saved(user):
     return lines["internal_scale"] + {None: "", "1": " new", "2": " trying"}[lines.get("new_install")]
 
 
-def precise(user):
+def precise(user, key="pgxp"):
     path = user / "settings.txt"
-    return dict(line.split("=", 1) for line in path.read_text().split() if "=" in line).get("pgxp") if path.is_file() else None
+    return dict(line.split("=", 1) for line in path.read_text().split() if "=" in line).get(key) if path.is_file() else None
 
 
 def environment(arguments, user, env):
@@ -124,9 +124,14 @@ def run(arguments, name, files, starts):
         want = PRECISE.get(name, (FIRST,) * len(starts))[at]
         if precise(user) != want:
             wrong.append(f"start {at}: Precise geometry {precise(user)!r} is saved, not {want!r}")
+        if (precise(user, "gpu_models") == "0") != (name == "killed while 2x is tried" and at > 0):   # died of its programs, it may have
+            wrong.append(f"start {at}: the models on the GPU are {precise(user, 'gpu_models')!r}")
         made, works = log.find("plain programs with depths are made"), log.find("works here")
         if FIRST != "0" and works >= 0 and want == FIRST and not 0 <= made < works:
             wrong.append(f"start {at}: Precise geometry's programs were not made while 2x was tried")
+        tried = log.find("models on the GPU: the driver was tried")
+        if works >= 0 and not 0 <= tried < works:
+            wrong.append(f"start {at}: the models' programs were not made while 2x was tried")
         if said not in log or unsaid in log:
             wrong.append(f"start {at}: the log lacks {said!r} or has {unsaid!r}")
         if "MEMORIES_HEADLESS" not in env and not (user / "reports").is_dir():

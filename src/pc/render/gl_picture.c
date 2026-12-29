@@ -4364,8 +4364,9 @@ int GlPicture_Replay(void)
             if (wide[t].ms_fbo) wide[t].unresolved = 1;
         }
     }
-    /* Whether the next frames' models can be markers; those of this record are drawn. */
-    GpuModel_SetPicture(scale >= 2 && Settings_Get(SET_GPU_MODELS) && GpuModel_Wanted() && models_ready());
+    /* Whether the next frames' models can be markers; those of this record are drawn. Made with the first picture, model or
+     * none: a phone links the programs for a second, once after each install, and that is not to come in the middle of a duel. */
+    GpuModel_SetPicture(scale >= 2 && Settings_Get(SET_GPU_MODELS) && models_ready());
     GpuModel_Replayed();
     models_sweep();
     scene_replayed();

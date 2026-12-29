@@ -26,7 +26,7 @@ GPU's. With --gles framebuffer fetch is tried by GL_EXT_shader_framebuffer_fetch
 And a duel with HD text, by both again.
 
 The game's own monsters, whose textures are VRAM's, are looked at in the Library's model view (scene `library`): the
-first LIBRARY cards, each turning for a while. There the plain programs' roundings pass PIXELS in a few frames with the
+first LIBRARY cards, each turning for a while. Each card has to open, and its monster to be drawn by the GPU, or the scene fails. There the plain programs' roundings pass PIXELS in a few frames with the
 models off as well, as polygons (29 pixels in 247 frames, the same ones), so that scene has a fourth run, off and by the
 picture's own program: with each program the pictures off and on must be the same byte for byte, and the roundings are
 only told. Scene `library-kept` is the same with the light kept, as a 3D battle's monsters have it.
@@ -64,6 +64,9 @@ LEVELS, PIXELS = 2, 10
 KNOWN = {"attack-14": (0.4, 600)}  # with depths: the part of the frames, and the pixels of a million in one
 TURNED = 1350  # the ten monsters stand from frame 1110 or so
 LIBRARY = 5
+DRAWN = 60  # models drawn for each of them at the least; some 88 are
+FADING = 0x80  # FADE_FLAG_ACTIVE, in FadeTransitionState.flags, its byte 6
+ACTIVE = 0xE1F  # ModelSlot.is_active
 STATES, STATE_LOADS = 60, 10
 LIGHTS = 0xE11  # ModelSlot.draw_mode_request: 1 lights the model once and keeps that, as a battle does; 4 lights it always
 BATTLES = (37, 272)  # the attackers: subtractive in two passes with fetch too, and in fetch's runs
@@ -176,9 +179,20 @@ def save_each(game, notes):
 
 def library(game, cards, kept, saved=None):
     """Each of the first `cards` cards from the grid to its model view, and back. `kept`: its light is kept for a while there."""
+    def frame_service(which):
+        return any(game.peek("gMain_apFrameServiceCallbacks", 4, 4 * which))
+
+    marks = []
     for card in range(cards):
+        # The screen itself is waited for: how long it takes is not the same on every machine, and a press that nothing takes
+        # is a card that is not looked at.
+        game.wait_until(lambda _: frame_service(3) and not game.u8("gFade_State", 6) & FADING, 1800, what=f"card {card + 1}: the grid")
+        game.step(8)
+        marks.append(game.log_path.stat().st_size)
         game.press("cross", after=100)  # the card, and its model is loaded
+        game.wait_until(lambda _: not frame_service(3) and game.u8("gModel_aSlots", ACTIVE), what=f"card {card + 1}, opened, with its model")
         game.press("cross", after=50)
+        game.wait_until(lambda _: frame_service(2), what=f"card {card + 1}: its model view")
         if saved is not None:
             save_each(game, saved)
         if kept:
@@ -192,6 +206,7 @@ def library(game, cards, kept, saved=None):
         game.press("circle", after=60)
         if card + 1 < cards:
             game.press("right", after=20)
+    (Path(game.out) / "cards.json").write_text(json.dumps(marks))
 
 
 def play(executable, out, scale, settings, env, first, frames, turns, every, looks, cards=0, kept=False, states=False):
@@ -265,9 +280,13 @@ def compare(arguments, settings, env, name, first, frames, turns, looks=False, p
         ways["offfull"] = {"MEMORIES_GPU_MODELS": "0", "MEMORIES_GL_PLAIN": "0"}
     out = OUT / name
     shutil.rmtree(out, ignore_errors=True)
-    with ThreadPoolExecutor(2) as pool:
-        off, on, full, *polygons = pool.map(lambda way: play(arguments.executable, out / way, arguments.scale, settings, {**env, **ways[way]},
-                                                  first, frames, turns, arguments.every, looks, cards, kept, states), ways)
+    try:
+        with ThreadPoolExecutor(2) as pool:
+            off, on, full, *polygons = pool.map(lambda way: play(arguments.executable, out / way, arguments.scale, settings, {**env, **ways[way]},
+                                                      first, frames, turns, arguments.every, looks, cards, kept, states), ways)
+    except TimeoutError as error:
+        print(f"{name}: the game did not come where it was sent: {error}", flush=True)
+        return False
     problems = []
     if states:
         broken = [one for one in on[1] if not isinstance(one, int)]
@@ -320,6 +339,12 @@ def compare(arguments, settings, env, name, first, frames, turns, looks=False, p
         problems.append("the GPU drew no model: nothing was tried")
     if (totals(on[2], r"(\d+) from VRAM") > 0) != (cards > 0):
         problems.append("the game's own monsters were not drawn by the GPU" if cards else "a mod's model was drawn from VRAM")
+    if cards:
+        log = (out / "on/game.log").read_bytes()
+        marks = json.loads((out / "on/cards.json").read_text()) + [len(log)]
+        missing = [card + 1 for card in range(cards) if b"its textures in VRAM" not in log[marks[card]:marks[card + 1]]]
+        if missing or len(marks) != cards + 1 or drawn < DRAWN * cards:
+            problems.append(f"the monsters of cards {missing} were not drawn by the GPU, {drawn} models in all")
     more = totals(on[2], r"poses [^;]*?, (\d+) markers") - totals(on[2], r"(\d+) poses \(")
     if (totals(on[2], r"(\d+) sets of kept lights") > 0) != kept:
         problems.append("no light was kept: not what was to be tried" if kept else "lights were kept")
