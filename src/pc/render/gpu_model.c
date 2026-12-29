@@ -19,6 +19,7 @@
 #define LINK_MASK 0xffffffu
 #define PACKET(link) (0x80000000u | (link)) /* as the console links: 24 bits */
 #define TABLE_ENTRIES 0x4000
+#define OWN_TABLE 0x1000 /* the entries of the game's table 2 */
 
 /* What the drivers are being watched for: nothing, a new mesh, a pose, or
  * nothing any more (they draw this one themselves). */
@@ -39,6 +40,7 @@ static int part, failed, fresh, first_unit; /* fresh: the unit has no part yet *
 #define POSES 512u
 static GpuModelPose *poses;
 static uint32_t pose_numbers, replayed;
+static uint32_t listed, handed;   /* the last pose made before the last list was copied out, and before the one before it: that one was drawn */
 static GpuModelPose *pose;      /* between Begin and End */
 static unsigned frames;
 
@@ -69,6 +71,11 @@ static int heads[TABLE_ENTRIES];
 static uint8_t part_done[GPU_MODEL_PARTS];
 static int next_block;
 static uint32_t table_tags;
+static uint32_t cache_at;       /* where the slot keeps its lights, in mode 0 */
+static unsigned kept_stamps;
+static uint32_t later_tags;     /* GpuModel_LinkLater's table; 0: nothing waits */
+static const uint16_t *(*pack_map)(void);
+static unsigned (*pack_generation)(void);
 
 typedef struct Room {
     uint32_t pose; /* whose points and lights it holds */
@@ -114,8 +121,17 @@ static void put_word(uint8_t *p, uint32_t word) { memcpy(p, &word, sizeof(word))
 
 void GpuModel_SetPicture(int on) { able = on; }
 int GpuModel_Active(void) { return phase == TAKING || phase == POSING; }
-void GpuModel_Frame(void) { frames++; }
-void GpuModel_Replayed(void) { replayed = pose_numbers; }
+void GpuModel_Frame(void)
+{
+    frames++;
+    handed = listed;
+    listed = pose_numbers;
+}
+void GpuModel_FrameOver(void)
+{
+    frames++;
+    later_tags = 0;
+}
 int GpuModel_Behind(void) { return pose_numbers - replayed > POSES / 2; }
 
 /* --- meshes --------------------------------------------------------------- */
@@ -128,6 +144,8 @@ static void drop(GpuModelMesh *m)
     free(m->normals);
     free(m->vertex_from);
     free(m->normal_from);
+    free(m->normal_kept);
+    free(m->kept);
     free(m->polygons);
     free(m->blocks);
     memset(m, 0, sizeof(*m));
@@ -140,6 +158,25 @@ void GpuModel_Forget(int model)
         if (meshes[i].generation && meshes[i].model == model + 1) meshes[i].model = 0;
     }
 }
+
+void GpuModel_StateLoaded(void)
+{
+    GpuModel_FrameOver();
+    GpuModel_Forget(GPU_MODEL_SLOT(0));
+    GpuModel_Forget(GPU_MODEL_SLOT(1));
+}
+
+void GpuModel_Replayed(void)
+{
+    int i;
+    replayed = pose_numbers;
+    for (i = 0; i < GPU_MODEL_MESHES; i++) {
+        GpuModelMesh *m = &meshes[i];
+        if (m->generation && !m->model && m->last_pose <= handed && !(m->last_pose && SoftGpu_HoldsModels(m->last_pose))) drop(m);
+    }
+}
+
+unsigned GpuModel_Generation(int slot) { return meshes[slot].generation; }
 
 static GpuModelMesh *mesh_of(int model)
 {
@@ -228,14 +265,16 @@ static int in_arena(uint32_t address, uint32_t size)
     return address >= arena_at && size <= arena_size && address - arena_at <= arena_size - size;
 }
 
-static int add_vector(int normal, uint32_t address)
+/* `light_at`: of a normal, GpuModelMesh.normal_kept. */
+static int add_vector(int normal, uint32_t address, uint32_t light_at)
 {
     GpuModelVector **list = normal ? &mesh->normals : &mesh->vertices, *v;
     uint32_t **sources = normal ? &mesh->normal_from : &mesh->vertex_from;
     int *count = normal ? &mesh->normal_count : &mesh->vertex_count, *room = normal ? &normal_room : &vertex_room;
-    int source_room = *room;
+    int source_room = *room, light_room = *room;
     const uint8_t *from;
     if (!in_arena(address, 8) || *count > 0xfffe || !grow((void **)sources, &source_room, *count + 1, sizeof(**sources)) ||
+        (normal && !grow((void **)&mesh->normal_kept, &light_room, *count + 1, sizeof(*mesh->normal_kept))) ||
         !grow((void **)list, room, *count + 1, sizeof(**list))) {
         failed = 1;
         return 0;
@@ -247,6 +286,7 @@ static int add_vector(int normal, uint32_t address)
     v->z = half(from + 4);
     v->part = (uint16_t)part;
     (*sources)[*count] = address;
+    if (normal) mesh->normal_kept[*count] = light_at;
     return (*count)++;
 }
 
@@ -259,7 +299,7 @@ static void take_shared(int normal, unsigned count, uint32_t source, uint32_t re
             failed = 1;
             return;
         }
-        added = add_vector(normal, source + i * 8);
+        added = add_vector(normal, source + i * 8, result + i * 8 + 4);
         *index = added;
     }
 }
@@ -267,16 +307,54 @@ static void take_shared(int normal, unsigned count, uint32_t source, uint32_t re
 /* A vector a block names by its own address, taken once a unit. Its name is told
  * apart from a result's, and from another unit's, by the part in it (guest
  * addresses are even). */
-static int own_vector(int normal, uint32_t address)
+static int own_vector(int normal, uint32_t base, uint32_t number)
 {
+    const uint32_t address = base + number * 8;
     uint32_t name = address ^ ((uint32_t)(part + 1) * 0x9e3779b1u) ^ 1u;
     int *index = place(normal, name, 0);
-    if (index) return *index;
+    if (index) {
+        /* Another section's: its light is kept elsewhere. A mod's model keeps none. */
+        if (normal && mesh->vram && mesh->normal_kept[*index] != number) failed = 1;
+        return *index;
+    }
     if (!(index = place(normal, name, 1))) {
         failed = 1;
         return 0;
     }
-    return *index = add_vector(normal, address);
+    return *index = add_vector(normal, address, number);
+}
+
+/* What a polygon reads of VRAM, into the mesh's list. */
+static void take_reads(const GpuModelPolygon *p)
+{
+    const uint16_t page = p->page & 0x19f;
+    const int corners = p->kind & GPU_MODEL_QUAD ? 4 : 3;
+    GpuModelReads *r = mesh->reads;
+    int i;
+    if ((page >> 7 & 3) >= 2) { /* a capture's texels have their colour from the picture (SoftGpu_Capture), and are of 16 bits */
+        failed = 1;
+        return;
+    }
+    while (r < mesh->reads + mesh->read_count && (r->page != page || r->clut != p->clut || r->window != p->window)) r++;
+    if (r == mesh->reads + GPU_MODEL_READS) {
+        failed = 1;
+        return;
+    }
+    if (r == mesh->reads + mesh->read_count) {
+        mesh->read_count++;
+        r->page = page;
+        r->clut = p->clut;
+        r->window = p->window;
+        r->uv[0] = r->uv[1] = 255;
+        r->uv[2] = r->uv[3] = 0;
+    }
+    for (i = 0; i < corners; i++) {
+        const uint8_t u = (uint8_t)p->uv[i], v = (uint8_t)(p->uv[i] >> 8);
+        if (u < r->uv[0]) r->uv[0] = u;
+        if (v < r->uv[1]) r->uv[1] = v;
+        if (u > r->uv[2]) r->uv[2] = u;
+        if (v > r->uv[3]) r->uv[3] = v;
+    }
 }
 
 static void take_polygon(const GpuModelBlock *b, const uint8_t *from, uint32_t first_page)
@@ -303,9 +381,11 @@ static void take_polygon(const GpuModelBlock *b, const uint8_t *from, uint32_t f
     }
     p->clut = (uint16_t)half(record + 2);
     p->pad = quad ? (uint16_t)half(record + 14) : 0;
+    p->third = (uint16_t)half(record + 10);
     p->page = (uint16_t)half(record + 6);
     if (p->semi) p->page = (uint16_t)((p->page & ~0x60u) | (first_page & 0x60u)); /* the block's first says how it blends */
     if (p->page & 0xfc00u) failed = 1; /* a bank of its own, or a mark of the port's */
+    if (mesh->vram && !failed) take_reads(p);
     if (p->window) mesh->windows = 1;
     if (p->semi && (p->page & 0x60u) == 0x40u) mesh->subtractive = 1;
     if (!p->semi) mesh->mixes |= 1u << (p->page >> 5 & 3);
@@ -320,8 +400,8 @@ static void take_polygon(const GpuModelBlock *b, const uint8_t *from, uint32_t f
             p->vertex[i] = (uint16_t)*vertex;
             p->normal[i] = (uint16_t)*normal;
         } else {
-            p->vertex[i] = (uint16_t)own_vector(0, b->vertices + v[i] * 8);
-            p->normal[i] = i && !gouraud ? p->normal[0] : (uint16_t)own_vector(1, b->normals + n[i] * 8);
+            p->vertex[i] = (uint16_t)own_vector(0, b->vertices, v[i]);
+            p->normal[i] = i && !gouraud ? p->normal[0] : (uint16_t)own_vector(1, b->normals, n[i]);
         }
     }
 }
@@ -524,6 +604,14 @@ static void light(const GpuModelPose *from, const GpuModelMesh *m, int which, ui
     }
 }
 
+/* A part's lights as its polygons have them: lit now, or kept. */
+static void lights_of(const GpuModelPose *from, const GpuModelMesh *m, int which, uint32_t *out)
+{
+    const int first = m->part_normal[which], count = m->part_normal[which + 1] - first;
+    if (!from->kept) light(from, m, which, out);
+    else if (count > 0) memcpy(out + first, from->lights + first, (size_t)count * sizeof(*out));
+}
+
 static int nclip(const GpuModelPoint *a, const GpuModelPoint *b, const GpuModelPoint *c)
 {
     return a->x * b->y + b->x * c->y + c->x * a->y - a->x * c->y - b->x * a->y - c->x * b->y;
@@ -614,17 +702,17 @@ uint32_t GpuModel_Page(const GpuModelPose *from, const GpuModelPolygon *p)
 
 int GpuModel_Blends(const GpuModelPose *from, const GpuModelPolygon *p) { return p->semi || from->semi; }
 
-/* As the drivers write them, and unless `bare`, as the service then stamps them
- * (model_service.c, stamp_bank). Returns the word after them. */
+/* As the drivers write them, and unless `bare` or VRAM's, as the service then stamps
+ * them (model_service.c, stamp_bank). Returns the word after them. */
 static uint32_t *put_polygon(const GpuModelPose *from, const GpuModelPolygon *p, const GpuModelPoint *at,
                              const uint32_t *lights, int bare, uint32_t *to)
 {
     const int corners = p->kind & GPU_MODEL_QUAD ? 4 : 3;
     const uint32_t code = (0x24u | (corners == 4 ? 8u : 0u) | (p->kind & GPU_MODEL_GOURAUD ? 16u : 0u) |
                            (GpuModel_Blends(from, p) ? 2u : 0u)) << 24;
-    uint32_t beside[4] = {p->clut, GpuModel_Page(from, p), 0, p->pad};
+    uint32_t beside[4] = {p->clut, GpuModel_Page(from, p), p->third, p->pad};
     int k;
-    if (!bare) {
+    if (!bare && from->bank) {
         if (from->solid) beside[0] = GpuModel_SolidClut(beside[0]);
         beside[1] |= SOFT_GPU_BANK_TPAGE(from->bank);
         beside[2] = from->fade ? SOFT_GPU_FADE | (uint32_t)from->fade : 0;
@@ -632,8 +720,12 @@ static uint32_t *put_polygon(const GpuModelPose *from, const GpuModelPolygon *p,
     if (p->kind & GPU_MODEL_WINDOW) *to++ = p->window;
     for (k = 0; k < corners; k++) {
         const GpuModelPoint *s = &at[p->vertex[k]];
-        if (!k || (p->kind & GPU_MODEL_GOURAUD))
-            *to++ = lights[p->normal[k]] | (k && (p->kind & GPU_MODEL_SHARED) ? 0u : code);
+        if (!k || (p->kind & GPU_MODEL_GOURAUD)) {
+            const uint32_t light = lights[p->normal[k]];
+            /* One kept is the word the slot has, but for the first, which has the packet's command. */
+            if (from->kept) *to++ = k ? light : (p->kind & GPU_MODEL_SHARED ? light : light & 0xffffffu) | code;
+            else *to++ = light | (k && (p->kind & GPU_MODEL_SHARED) ? 0u : code);
+        }
         *to++ = (uint16_t)s->x | (uint32_t)(uint16_t)s->y << 16;
         *to++ = p->uv[k] | beside[k] << 16;
     }
@@ -645,13 +737,14 @@ static uint32_t *put_polygon(const GpuModelPose *from, const GpuModelPolygon *p,
 int GpuModel_Begin(int model, int bank, int fade, int solid, int verify, uint32_t arena, uint32_t size)
 {
     GpuModelPose *old;
+    GpuModel_LinkNow(); /* the last pose's, while it is */
     phase = OFF;
     pose = NULL;
     if (!able && checking() != CHECK_PACKETS) return 0;
     /* Another recorder than the picture that said it can, a texture dump that wants each polygon, a card burning away
      * that takes what stands on it along polygon by polygon, a bank never made (its polygons sample VRAM). */
     if ((checking() != CHECK_PACKETS && !SoftGpu_CopyKept()) || TextureDump_Enabled || SoftGpu_FadeRegions() ||
-        !SoftGpu_BankPixels(bank)) return 0;
+        (bank && !SoftGpu_BankPixels(bank))) return 0;
     started_us = now_us();
     verifying = verify;
     arena_at = arena;
@@ -682,6 +775,7 @@ int GpuModel_Begin(int model, int bank, int fade, int solid, int verify, uint32_
         if (old->number && SoftGpu_HoldsModels(old->number)) SoftGpu_Settle(0, 0, SOFT_GPU_WIDTH, SOFT_GPU_HEIGHT);
         pose->number = 0;
         pose->mesh = mesh;
+        if (!bank && GpuModel_Painted(pose)) return 0;
         pose->generation = mesh->generation;
         pose->frame = frames;
         pose->bank = bank;
@@ -692,6 +786,7 @@ int GpuModel_Begin(int model, int bank, int fade, int solid, int verify, uint32_
         pose->bounds[GPU_MODEL_RIGHT] = pose->bounds[GPU_MODEL_BOTTOM] = -0x7fff;
         pose->bounds[GPU_MODEL_NEAREST] = 0x7fff;
         pose->exact = Pgxp_Positions;
+        pose->kept = 0;
         pose->edge_count = 0;
         kept_count = edge_count = 0;
         next_block = 0;
@@ -703,6 +798,7 @@ int GpuModel_Begin(int model, int bank, int fade, int solid, int verify, uint32_
     mesh->model = model + 1;
     mesh->generation = ++generations;
     mesh->solid = 1;
+    mesh->vram = !bank;
     vertex_room = normal_room = polygon_room = block_room = 0;
     places_clear();
     phase = TAKING;
@@ -722,7 +818,7 @@ static void undo(void)
     room->pose = 0;
     memset(room->lights, 0, (size_t)mesh->normal_count * sizeof(*room->lights));
     for (i = 0; i < mesh->parts; i++)
-        if (part_done[i]) light(pose, mesh, i, room->lights);
+        if (part_done[i]) lights_of(pose, mesh, i, room->lights);
     for (i = 0; i < kept_count; i++) {
         const GpuModelPolygon *p = &mesh->polygons[kept[i].polygon & 0x3fff];
         const int words = packet_words(p);
@@ -733,10 +829,10 @@ static void undo(void)
         for (k = 0; k < words; k++) put_word(packet + 4 + k * 4, made[k]);
         put_word(entry, (pose->at + kept[i].at) & LINK_MASK);
     }
-    /* The pre-pass's results that polygons still to come may pick up. */
+    /* The pre-pass's results that polygons still to come may pick up: of the game's own model they are there. */
     for (i = 0; i < next_block; i++) {
         const GpuModelBlock *b = &mesh->blocks[i];
-        if (b->kind || !part_done[b->part]) continue;
+        if (!pose->bank || b->kind || !part_done[b->part]) continue;
         for (k = 0; k < (int)b->count; k++) {
             const GpuModelPoint *s = &points[b->first + k];
             uint8_t *result = AT(b->normals + (uint32_t)k * 8, 8);
@@ -759,8 +855,18 @@ static int one_equation(const GpuModelMesh *m, unsigned bits)
     return 1;
 }
 
+/* Room for the pose's own copy of the lights: what the last one had, for the parts that are not drawn this time. */
+static int kept_room_for(GpuModelPose *p)
+{
+    GpuModelMesh *m = mesh;
+    if (!m->kept && !(m->kept = calloc((size_t)m->normal_count, sizeof(*m->kept)))) return 0;
+    if (!grow((void **)&p->lights, &p->lights_room, m->normal_count, sizeof(*p->lights))) return 0;
+    memcpy(p->lights, m->kept, (size_t)m->normal_count * sizeof(*p->lights));
+    return 1;
+}
+
 int GpuModel_Unit(int mode, uint32_t ft3, uint32_t ft4, uint32_t gt3, uint32_t gt4, uint32_t page_bits,
-                  uint32_t second_clut, int blend_active, uint32_t tags, unsigned shift)
+                  uint32_t second_clut, int blend_active, uint32_t tags, unsigned shift, uint32_t cache)
 {
     const uint32_t rgb = gt3 & 0xffffffu, blends = gt3 & 0x02000000u;
     if (!GpuModel_Active()) return 0;
@@ -768,14 +874,20 @@ int GpuModel_Unit(int mode, uint32_t ft3, uint32_t ft4, uint32_t gt3, uint32_t g
     table_tags = tags;
     if (!first_unit) return 1;
     first_unit = 0;
-    /* Its lights kept from before (0) or only the lights (1), templates that are not one colour's (Model_DrawSlot's
-     * always are), or each polygon drawn twice: not here. */
-    if (mode < 2 || (ft3 & 0x02ffffffu) != (rgb | blends) || (ft4 & 0x02ffffffu) != (rgb | blends) ||
+    /* Only the lights (1), lights that are to be kept (a cache, in another mode than 0) or that should be there and are
+     * not, templates that are not one colour's (Model_DrawSlot's always are), or each polygon drawn twice: not here. */
+    if (mode == 1 || (mode != 0) != (cache == 0) || (ft3 & 0x02ffffffu) != (rgb | blends) || (ft4 & 0x02ffffffu) != (rgb | blends) ||
         (gt4 & 0x02ffffffu) != (rgb | blends) || second_clut) {
         phase = REGULAR;
         return 0;
     }
     if (phase == TAKING) return 1;
+    pose->kept = mode == 0;
+    cache_at = cache;
+    if (pose->kept && !kept_room_for(pose)) {
+        phase = REGULAR;
+        return 0;
+    }
     pose->rgb = rgb;
     pose->semi = blends != 0;
     pose->active = blend_active != 0;
@@ -822,6 +934,10 @@ static void begin_part(int which)
     project(pose, mesh, part, points);
     for (i = (unsigned)mesh->part_vertex[part]; pose->exact && i < (unsigned)mesh->part_vertex[part + 1]; i++)
         if (!points[i].error) exactly(pose, &mesh->vertices[i], exact[i]);
+    for (i = (unsigned)mesh->part_normal[part]; pose->kept && i < (unsigned)mesh->part_normal[part + 1]; i++) {
+        const uint32_t at = mesh->normal_kept[i];
+        pose->lights[i] = word_at(AT(at < 0x10000u ? cache_at + at * 4 : at, 4));
+    }
     part_done[part] = 1;
 }
 
@@ -872,7 +988,11 @@ static void pose_polygon(int which)
     k->polygon = with_pixels(which, p);
     i = entry_of(pose, p, points);
     k->entry = (int16_t)i;
-    if (i >= TABLE_ENTRIES) failed = 1;
+    /* In the game's own table: past its end the drivers write what is no entry; and in an entry with something in it
+     * already the marker would lie on the wrong side of that (put_marker). */
+    if (i >= (pose->bank ? TABLE_ENTRIES : OWN_TABLE) ||
+        (!pose->bank && (!i || (checking() != CHECK_PACKETS && (word_at(AT(table_tags + (uint32_t)i * 4, 4)) & LINK_MASK) !=
+                                                                    ((table_tags + (uint32_t)(i - 1) * 4) & LINK_MASK))))) failed = 1;
     if (i < b[GPU_MODEL_NEAREST]) b[GPU_MODEL_NEAREST] = i;
     k->at = (uint32_t)pose->bytes;
     pose->bytes += (packet_words(p) + 1) * 4;
@@ -960,7 +1080,7 @@ int GpuModel_Shared(unsigned vertices, uint32_t vertex_source, uint32_t vertex_r
         undo();
         return 0;
     }
-    return checking() != CHECK_PACKETS;
+    return checking() != CHECK_PACKETS && pose->bank;
 }
 
 void GpuModel_Unknown(void)
@@ -1029,6 +1149,15 @@ int GpuModel_End(void)
             phase = OFF;
             return -1;
         }
+        if (pose->kept) {
+            const size_t size = (size_t)mesh->normal_count * sizeof(*mesh->kept);
+            if (!mesh->kept_stamp || memcmp(mesh->kept, pose->lights, size)) {
+                memcpy(mesh->kept, pose->lights, size);
+                if (!++kept_stamps) kept_stamps++;
+                mesh->kept_stamp = kept_stamps;
+            }
+            pose->lights_stamp = mesh->kept_stamp;
+        }
         pose->count = kept_count;
         pose->number = pose_numbers;
         mesh->last_pose = pose_numbers;
@@ -1068,6 +1197,7 @@ void GpuModel_Link(uint32_t tags, unsigned count, uint32_t end)
 {
     int e, far_entry, near_entry, first = 0, last = 0, entry;
     if (!pose || !pose->number || !pose->count || pose->stretch_count || count > TABLE_ENTRIES) return;
+    pose->tags = tags;
     entry = far_entry = kept[kept_order[0]].entry;
     near_entry = pose->bounds[GPU_MODEL_NEAREST];
     /* An entry that has something else in it parts the polygons before it from those in it and after. */
@@ -1082,7 +1212,42 @@ void GpuModel_Link(uint32_t tags, unsigned count, uint32_t end)
     put_marker(tags, end, entry, first, pose->count - first);
 }
 
+void GpuModel_LinkLater(uint32_t tags) { later_tags = pose && pose->number ? tags : 0; }
+
+void GpuModel_LinkNow(void)
+{
+    const uint32_t tags = later_tags;
+    later_tags = 0;
+    if (tags) GpuModel_Link(tags, OWN_TABLE, LINK_MASK); /* it has none in entry 0, the only one `end` is asked for */
+}
+
 /* --- the renderers' side ----------------------------------------------------- */
+void GpuModel_SetPackMap(const uint16_t *(*map)(void), unsigned (*generation)(void))
+{
+    pack_map = map;
+    pack_generation = generation;
+}
+
+int GpuModel_Painted(const GpuModelPose *from)
+{
+    GpuModelMesh *m = (GpuModelMesh *)from->mesh; /* only its last answer is written */
+    const uint16_t *map = m->vram && pack_map ? pack_map() : NULL;
+    int i, x, y;
+    if (!map) return 0;
+    if (m->painted_at == pack_generation() + 1 && m->painted_at) return m->painted;
+    m->painted_at = pack_generation() + 1;
+    m->painted = 0;
+    for (i = 0; i < m->read_count && !m->painted; i++) {
+        const GpuModelReads *r = &m->reads[i];
+        const int shift = 2 - (r->page >> 7 & 3), page_x = (r->page & 15) * 64, page_y = (r->page >> 4 & 1) * 256;
+        const int folds_x = (r->window & 0x1f) != 0, folds_y = (r->window >> 5 & 0x1f) != 0;
+        for (y = folds_y ? 0 : r->uv[1]; y <= (folds_y ? 255 : r->uv[3]) && !m->painted; y++)
+            for (x = (folds_x ? 0 : r->uv[0]) >> shift; x <= (folds_x ? 255 : r->uv[2]) >> shift; x++)
+                if (map[(size_t)(page_y + y) * SOFT_GPU_WIDTH + ((page_x + x) & (SOFT_GPU_WIDTH - 1))]) m->painted = 1;
+    }
+    return m->painted;
+}
+
 const GpuModelPose *GpuModel_Pose(const uint32_t data[GPU_MODEL_MARK_WORDS])
 {
     const GpuModelPose *p = poses && data[0] ? &poses[data[0] % POSES] : NULL;
@@ -1113,7 +1278,7 @@ static void make(Room *room, const GpuModelPose *from)
     room->pose = 0;
     for (i = 0; i < m->parts; i++) {
         project(from, m, i, room->points);
-        light(from, m, i, room->lights);
+        lights_of(from, m, i, room->lights);
     }
     room->pose = from->number;
 }
@@ -1153,7 +1318,8 @@ int GpuModel_Leaves(const uint32_t data[GPU_MODEL_MARK_WORDS], uint32_t *clut, u
 }
 
 /* --- save states -------------------------------------------------------------- */
-/* Whether the pose's markers are where they were put. */
+/* Whether the pose's markers are where they were put, to the last word: a packet of a newer frame can begin on the
+ * count, and its tag is not to be taken for the old marker's. */
 static int in_buffers(const GpuModelPose *p)
 {
     int i;
@@ -1161,7 +1327,8 @@ static int in_buffers(const GpuModelPose *p)
     for (i = 0; i < p->stretch_count; i++) {
         const uint8_t *marker = AT(p->stretches[i].at, 4 * (2 + GPU_MODEL_MARK_WORDS));
         if (word_at(marker) >> 24 != 1 + GPU_MODEL_MARK_WORDS || word_at(marker + 4) != (GPU_MODEL_MARK | GPU_MODEL_MARK_WORDS) ||
-            word_at(marker + 8) != p->number || word_at(marker + 12) != (uint32_t)p->stretches[i].first) return 0;
+            word_at(marker + 8) != p->number || word_at(marker + 12) != (uint32_t)p->stretches[i].first ||
+            word_at(marker + 16) != (uint32_t)p->stretches[i].count) return 0;
     }
     return 1;
 }
@@ -1198,6 +1365,32 @@ static void blank_markers(const GpuModelPose *p)
     }
 }
 
+/* The polygons of a stretch in the game's own table, linked as the drivers link them: through each entry's tag, where
+ * the service's table is one chain by now. The entries but the marker's are empty (GpuModel_Link), and in that one there
+ * may be only what parted this stretch from the last. */
+static void link_entries(const GpuModelPose *p, const GpuModelStretch *s, const GpuModelPoint *at, const uint32_t *offsets)
+{
+    int k, entry = entry_of(p, &p->mesh->polygons[p->order[s->first] & 0x3fff], at);
+    if (entry != s->entry) {
+        uint32_t last = p->tags + (uint32_t)s->entry * 4;
+        while ((word_at(AT(last, 4)) & LINK_MASK) != (s->at & LINK_MASK)) last = PACKET(word_at(AT(last, 4)) & LINK_MASK);
+        if (!keep_bytes(last, 4)) return;
+        put_word(AT(last, 4), (word_at(AT(last, 4)) & ~LINK_MASK) | ((p->tags + (uint32_t)(s->entry - 1) * 4) & LINK_MASK));
+        put_word(AT(p->tags + (uint32_t)entry * 4, 4), s->at & LINK_MASK);
+    }
+    for (k = s->first; k < s->first + s->count; k++) {
+        const uint32_t from = p->at + offsets[p->order[k] & 0x3fff];
+        const int next = k + 1 < s->first + s->count ? entry_of(p, &p->mesh->polygons[p->order[k + 1] & 0x3fff], at) : -1;
+        const uint32_t to = next == entry ? p->at + offsets[p->order[k + 1] & 0x3fff] : p->tags + (uint32_t)(entry - 1) * 4;
+        uint8_t *packet = AT(from, 4);
+        put_word(packet, (word_at(packet) & ~LINK_MASK) | (to & LINK_MASK));
+        if (next >= 0 && next != entry) {
+            entry = next;
+            put_word(AT(p->tags + (uint32_t)entry * 4, 4), (p->at + offsets[p->order[k + 1] & 0x3fff]) & LINK_MASK);
+        }
+    }
+}
+
 /* A pose of the frame being made: its room is its own until that is drawn. */
 static void put_packets(const GpuModelPose *p)
 {
@@ -1230,6 +1423,8 @@ static void put_packets(const GpuModelPose *p)
             for (w = 0; w < words; w++) put_word(packet + 4 + w * 4, made[w]);
         }
     }
+    if (!p->bank && keep_bytes(p->tags, OWN_TABLE * 4))
+        for (i = 0; i < p->stretch_count; i++) link_entries(p, &p->stretches[i], room->points, offsets);
     free(offsets);
 }
 
@@ -1237,6 +1432,7 @@ void GpuModel_InPackets(int polygons)
 {
     uint32_t n;
     if (!poses) return;
+    if (polygons) GpuModel_LinkNow();
     if (polygons) {
         saved_count = 0;
         for (n = pose_numbers > POSES - 1 ? pose_numbers - (POSES - 1) : 1; n && n <= pose_numbers; n++) {
@@ -1349,6 +1545,8 @@ const GpuModelPose *GpuModel_Sample(const GpuModelPoint **at, const uint32_t **l
 }
 
 /* --- checking ----------------------------------------------------------------- */
+int GpuModel_ComparesPackets(void) { return checking() == CHECK_PACKETS; }
+
 void GpuModel_Compare(void)
 {
     uint32_t whole[GPU_MODEL_MARK_WORDS], made[16];

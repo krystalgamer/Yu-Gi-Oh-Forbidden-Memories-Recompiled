@@ -39,6 +39,10 @@
  * being written (GPU_MODEL_WRITTEN), else the mesh is taken anew. Its records and
  * vectors lie in `arena`, `size` bytes: one that points out of it is not taken. */
 enum { GPU_MODEL_AS_TAKEN, GPU_MODEL_WRITTEN, GPU_MODEL_WAS_WRITTEN };
+/* The game's own monster in its slot 0 or 1 (src/pc/cards/battle_models.c), as `model`: past the service's places. Its
+ * `bank` is 0: its textures and palettes are VRAM's, nothing stamps its packets, and it is sorted into a table of the
+ * game's own, OWN_TABLE entries (gpu_model.c), which others use too. */
+#define GPU_MODEL_SLOT(slot) (0x1000 + (slot))
 int GpuModel_Begin(int model, int bank, int fade, int solid, int verify, uint32_t arena, uint32_t size);
 /* After them. The bytes its polygons would have taken from the address the packet
  * cursor had (0: none is drawn), or -1: they were sorted as ever. */
@@ -50,13 +54,23 @@ int GpuModel_Bound(int which);
  * leads to `end`, among what else is in it by now: that was sorted after the
  * polygons, so in an entry of both it comes first. */
 void GpuModel_Link(uint32_t tags, unsigned count, uint32_t end);
+/* The same for a table of the game's own at `tags`, when the list is about to be drawn: whatever else goes into the
+ * table until then lies among the polygons as it would. Now: DrawOTag, another model, a state. */
+void GpuModel_LinkLater(uint32_t tags);
+void GpuModel_LinkNow(void);
+/* The game begins another frame: the last one's list was drawn, or it never will be, and its tables and packets are
+ * another's from here on. */
+void GpuModel_FrameOver(void);
 /* The model in that place is another, or none. What was sorted of it before is
  * still drawn. */
 void GpuModel_Forget(int model);
+/* A state was loaded: the game's slots hold other models, and its tables are another frame's. */
+void GpuModel_StateLoaded(void);
 /* MEMORIES_GPU_MODELS_CHECK=packets: the drivers sort their polygons as ever
  * (End says -1) and the pose is made beside them; once they are stamped with
  * their bank this compares them, word for word, with what the pose gives. */
 void GpuModel_Compare(void);
+int GpuModel_ComparesPackets(void); /* whether that is asked for */
 
 /* A palette word's own place in a bank, or that of its solid copy: rows 0xF0 to
  * 0xFF from x 0 and 0x200 have theirs 0x100 rows down, from x 0x200 and 0x300
@@ -74,7 +88,7 @@ static inline uint32_t GpuModel_SolidClut(uint32_t clut)
 int GpuModel_Active(void); /* between Begin and End */
 /* A unit is about to be sorted, the GTE set for it. 0: it is drawn as ever. */
 int GpuModel_Unit(int mode, uint32_t ft3, uint32_t ft4, uint32_t gt3, uint32_t gt4, uint32_t page_bits,
-                  uint32_t second_clut, int blend_active, uint32_t tags, unsigned shift);
+                  uint32_t second_clut, int blend_active, uint32_t tags, unsigned shift, uint32_t cache);
 enum {
     GPU_MODEL_QUAD = 1, GPU_MODEL_GOURAUD = 2, GPU_MODEL_CULL = 4, GPU_MODEL_WINDOW = 8,
     GPU_MODEL_TRANSLUCENT = 16, GPU_MODEL_SHARED = 32
@@ -84,7 +98,8 @@ enum {
  * the first record, and the arrays its corners' numbers count in. */
 int GpuModel_Block(unsigned kind, unsigned count, unsigned stride, uint32_t at, uint32_t polygon, uint32_t vertices,
                    uint32_t normals, uint32_t colors);
-/* The shared-vertex pre-pass's two runs. 1: their results are not wanted. */
+/* The shared-vertex pre-pass's two runs. 1: their results are not wanted. Those of
+ * the game's own model are: they lie in its memory, which is as it was. */
 int GpuModel_Shared(unsigned vertices, uint32_t vertex_source, uint32_t vertex_result, unsigned normals,
                     uint32_t normal_source, uint32_t normal_result);
 /* A driver this unit knows nothing of (the outlines). */
@@ -113,6 +128,7 @@ typedef struct GpuModelPolygon {
     uint16_t vertex[4], normal[4], uv[4];
     uint16_t clut, page; /* the page as it is drawn with no tint that blends */
     uint16_t pad;        /* what the drivers leave beside a quad's fourth texel */
+    uint16_t third;      /* and beside the third, where a bank's packet has its fade */
     uint8_t kind;        /* GPU_MODEL_* */
     uint8_t semi;        /* a translucent block's */
     uint32_t window;     /* the E2 word, 0 none */
@@ -122,6 +138,13 @@ typedef struct GpuModelBlock {
     uint32_t sum;    /* of its records */
     int first, part;
 } GpuModelBlock;
+/* Texels some of a mesh's polygons read: a page (and depth), a palette, a window, and the least and greatest u and v. */
+#define GPU_MODEL_READS 64
+typedef struct GpuModelReads {
+    uint16_t page, clut;
+    uint32_t window;
+    uint8_t uv[4];
+} GpuModelReads;
 typedef struct GpuModelMesh {
     int model;           /* the service's place + 1; 0: free, or no longer a place's */
     unsigned generation; /* 0: an empty slot */
@@ -133,9 +156,17 @@ typedef struct GpuModelMesh {
     int undone;          /* drawings that were not what it was taken from */
     int windows;         /* a polygon with a texture window */
     int solid;           /* a blending tint makes every texel of it blend */
+    int vram;            /* its textures are VRAM's: it knows what it reads there */
+    int read_count;
+    GpuModelReads reads[GPU_MODEL_READS];
+    unsigned painted_at; /* GpuModel_Painted's last answer: the pack's map generation + 1, and what it was */
+    int painted;
     int part_vertex[GPU_MODEL_PARTS + 1], part_normal[GPU_MODEL_PARTS + 1];
     GpuModelVector *vertices, *normals;
     uint32_t *vertex_from, *normal_from; /* where each was read */
+    uint32_t *normal_kept; /* where the light kept for each is: its place in the slot's cache, or of a shared one, an address */
+    uint32_t *kept;      /* each normal's light as the last pose that kept them had it, and a number of that set (0: none yet) */
+    unsigned kept_stamp;
     GpuModelPolygon *polygons;
     GpuModelBlock *blocks;
 } GpuModelMesh;
@@ -150,7 +181,7 @@ typedef struct GpuModelStretch {
 } GpuModelStretch;
 typedef struct GpuModelPose {
     uint32_t number;     /* 0: an empty place */
-    unsigned frame;      /* GpuModel_Frame's count when it was made */
+    unsigned frame;      /* the count of GpuModel_Frame and GpuModel_FrameOver when it was made */
     const GpuModelMesh *mesh;
     unsigned generation; /* the mesh's: another, and the pose is of nothing */
     uint32_t h, zsf, dqa, dqb, ofx, ofy, color[5], back[3];
@@ -161,6 +192,7 @@ typedef struct GpuModelPose {
     unsigned shift;
     int bank, fade, solid;
     uint32_t at;         /* the packet cursor's address before it */
+    uint32_t tags;       /* the table its markers are in */
     int bytes, bounds[5];
     int count;           /* its polygons in the order they are drawn: the polygon's */
     uint16_t *order;     /* number | 0x4000 its first triangle has pixels | 0x8000 its second */
@@ -174,6 +206,10 @@ typedef struct GpuModelPose {
         int entry;
     } *edges;            /* polygons the game leaves out that face us at their exact places (PgxpEdge), the picture's alone */
     int edge_count, edge_room;
+    int kept;            /* mode 0: lit once, as the battle's monsters are when they are loaded */
+    uint32_t *lights;    /* then each normal's word as it was when this was made, */
+    int lights_room;
+    unsigned lights_stamp; /* and the set's number: the same one, the same words */
 } GpuModelPose;
 
 /* One vertex as RTPS leaves it. `error`: the GTE's error flag; `error_last`: as
@@ -194,8 +230,9 @@ const GpuModelPose *GpuModel_Sample(const GpuModelPoint **points, const uint32_t
 /* The marker's data words `data`: its pose, or NULL when it is gone since, with
  * the stretch checked against it. */
 const GpuModelPose *GpuModel_Pose(const uint32_t data[GPU_MODEL_MARK_WORDS]);
-/* Its mesh's place, 0 to GPU_MODEL_MESHES - 1. */
+/* Its mesh's place, 0 to GPU_MODEL_MESHES - 1; and the number of the mesh that is in a place, 0 none. */
 int GpuModel_Slot(const GpuModelPose *pose);
+unsigned GpuModel_Generation(int slot);
 /* The polygons of a marker, in the order the table gives them: GP0 words in
  * *out, their count returned. Each caller that can be in the middle of one when
  * another begins has a room of its own; none is allocated here. */
@@ -209,6 +246,11 @@ void GpuModel_Made(int room, const GpuModelPoint **points, const uint32_t **ligh
 int GpuModel_FirstEdge(const GpuModelPose *pose, uint32_t first);
 /* Where a vertex of the pose exactly is, as its shader has it (Pgxp_Exactly). */
 void GpuModel_Exactly(const GpuModelPose *pose, int vertex, int32_t at[2]);
+/* Whether a texture pack's image lies on a texel that a pose with VRAM's textures reads: it is drawn as polygons, which
+ * take the pack's. The map (an entry's number a word of VRAM, NULL for no pack) and its generation are the pack's
+ * (texture_pack.h), set by the picture. */
+int GpuModel_Painted(const GpuModelPose *pose);
+void GpuModel_SetPackMap(const uint16_t *(*map)(void), unsigned (*generation)(void));
 /* The palette, page word and texture window the marker's polygons leave set: 1
  * when one of them had a window (which leaves none). */
 int GpuModel_Leaves(const uint32_t data[GPU_MODEL_MARK_WORDS], uint32_t *clut, uint32_t *page);
@@ -223,8 +265,8 @@ void GpuModel_Frame(void);
 /* Before a state is written (1): the packets the markers stand for, in the
  * packet buffers, word for word the drivers'; after (0), the markers again. */
 void GpuModel_InPackets(int polygons);
-/* The replay has drawn what was recorded, and whether so many poses were made
- * since that it should do so before the first is written over. */
+/* The replay has drawn what was recorded (a mesh of a model that is gone goes too, once its last pose was among that
+ * and is not held), and whether so many poses were made since that it should do so before the first is written over. */
 void GpuModel_Replayed(void);
 int GpuModel_Behind(void);
 
