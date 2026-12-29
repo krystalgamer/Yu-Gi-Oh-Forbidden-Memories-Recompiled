@@ -3530,14 +3530,16 @@ resolve gives; a phone's may round otherwise.
 `tools/pc/test_gpu_scenes.py --gles --set msaa=4 --env MEMORIES_GL_TILE_MSAA=drop` with Zink's two
 variables tries scenes this way.
 
-Three faults of the late fills and the programs that no test here would see, and what they would look like:
+Four faults of the late fills and the programs that no test here would see, and what they would look like:
 
 - a late fill left out of VRAM's texture: a primitive that samples what the frame has just filled would show the old texels,
   for a frame. Nothing in the scenes tried samples it, and VRAM goes up whole after each replay;
 - a late fill left out of a target that the flush does not draw into: what was in it stays, as the last picture's
   remains round a screen that draws to one of them only;
 - models drawn by programs made for the other setting, in the replay in which anti-aliasing is turned on or off: their
-  textures half a picture's pixel off, for that frame.
+  textures half a picture's pixel off, for that frame;
+- a palette of a subtractive texture taken to have no opaque colour when it has (`palette_has`, or its copy of VRAM left behind):
+  the opaque texels of it would be missing. No texture in the battles tried has both kinds.
 
 #### Internal 8x
 
