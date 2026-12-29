@@ -125,7 +125,7 @@ static void make_view(int near)
     gModel_dwFogBaseColor = any(2) ? 0x808080u : any(0x1000000);
     for (i = 0; i < 0x400; i++) ((u8 *)SCRATCHPAD)[i] = (u8)any(256);
     for (u = 0; u < 2; u++)
-        for (i = 0; i < OTHERS; i++) others[u][i].entry = between(1, entries == 64 ? 63 : 70), others[u][i].word = any(0x1000000);
+        for (i = 0; i < OTHERS; i++) others[u][i].entry = between(any(4) != 0, entries == 64 ? 63 : 70), others[u][i].word = any(0x1000000);
 }
 
 static void draw_others(int which, int count)
@@ -179,6 +179,16 @@ static void clear_table(void)
     TAGS[0] = LINK;
     memset(PACKETS, 0x5a, PACKETS_SIZE);
     gGraphics_pPacketWorkCursor = (u32)(uintptr_t)PACKETS;
+}
+
+/* GsSortOt: what entry 0 leads to in the end is another table, here of one polygon. */
+static void join_tables(void)
+{
+    u32 *beyond = (u32 *)(DATA - 32), at = (u32)(uintptr_t)&TAGS[entries - 1];
+    beyond[0] = 4u << 24 | LINK;
+    beyond[1] = 0x20405060u, beyond[2] = 0x00100010u, beyond[3] = 0x00100050u, beyond[4] = 0x00500010u;
+    while ((*(u32 *)(uintptr_t)at & LINK) != LINK) at = 0x80000000u | (*(u32 *)(uintptr_t)at & LINK);
+    *(u32 *)(uintptr_t)at = (*(u32 *)(uintptr_t)at & ~LINK) | ((u32)(uintptr_t)beyond & LINK);
 }
 
 /* What the picture draws, in its order: polygons by the words of their first corner and their exact places, edges among them. */
@@ -325,6 +335,7 @@ static void frame(int near, int precise, int crowd)
     cursor = gGraphics_pPacketWorkCursor;
     memcpy(packets_ever, PACKETS, PACKETS_SIZE);
     memcpy(tags_ever, TAGS, (size_t)entries * 4);
+    join_tables();
     n[0] = walk(as_ever, words_ever, &list_words);
     look_up(1);
     draw_list(words_ever, list_words, vram_ever);
@@ -353,6 +364,7 @@ static void frame(int near, int precise, int crowd)
         EXPECT(!memcmp(PACKETS, packets_before, PACKETS_SIZE) && !memcmp(TAGS, tags_before, (size_t)entries * 4));
         posed++;
     }
+    join_tables();
     GpuModel_LinkNow();
     look_up(0);
     n[1] = walk(now, words_now, &count);

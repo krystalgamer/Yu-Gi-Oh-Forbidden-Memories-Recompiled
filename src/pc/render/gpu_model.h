@@ -294,6 +294,7 @@ int GpuModel_Behind(void);
 /* For MEMORIES_TRACE=frames (libgpu.c), since the last call. */
 typedef struct GpuModelStats {
     unsigned poses, markers, taken, refused, expanded, undone;
+    unsigned grounds; /* those of the poses that are slot 2's: the map, the arena, the board */
     unsigned parted, most, lost; /* lists whose own models lay in too many pieces; the most in one; entries that had lost their place */
     unsigned compared, wrong; /* MEMORIES_GPU_MODELS_CHECK=packets */
     unsigned us;              /* what the poses cost */
