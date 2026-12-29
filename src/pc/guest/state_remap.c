@@ -48,15 +48,16 @@ static int packet_word(const uint8_t *ram, uint32_t ram_size, const uint8_t *mod
 void Memories_StateFramePackets(const uint8_t *ram, uint32_t ram_size, const uint8_t *mods, uint32_t first,
                                 uint32_t mods_size, uint32_t tables, uint8_t *marks)
 {
-    uint32_t table, at, tag, i, links;
+    uint32_t table, at, tag, i;
+    int64_t words;
     int n;
     for (n = 0; n < 4; n++) {
         if (!packet_word(ram, ram_size, NULL, 0, 0, tables + 4u * (uint32_t)n, &table) || !table ||
             !packet_word(ram, ram_size, NULL, 0, 0, (table & 0xffffffu) + 16u, &at)) /* GsOT's tag: the list's head */
             continue;
         at &= 0xffffffu;
-        /* No list has more links than there are words: one that comes back on itself ends here. */
-        for (links = (ram_size + mods_size) / 4u; links && !(at & 3u); links--) {
+        /* No list has more words than there are: one that comes back on itself ends here. */
+        for (words = (ram_size + mods_size) / 4u; words > 0 && !(at & 3u); words -= 1 + (int64_t)(tag >> 24)) {
             if (!packet_word(ram, ram_size, mods, first, mods_size, at, &tag)) break;
             for (i = 0; i <= tag >> 24; i++)
                 if (at + 4u * i < ram_size) marks[(at / 4u + i) / 8u] |= (uint8_t)(1u << ((at / 4u + i) % 8u));

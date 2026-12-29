@@ -92,6 +92,7 @@ int Monitor_Main(int argc, char **argv, int *status)
 #include "monitor.h"
 #include "crash.h"
 #include "symbols.h"
+#include "pc/guest/state.h"
 #include "pc/platform/paths.h"
 #if defined(__i386__) || defined(__x86_64__)
 #include <cpuid.h>
@@ -244,6 +245,10 @@ void Monitor_NoteSystem(void)
     time_t now = time(NULL);
     char started[64];
     read_file_line("buildid", build, sizeof(build));
+#ifndef MEMORIES_TRANSLATED
+    /* The executable's own: the file beside it can be of another build, and the functions' names below go by this one. */
+    if (Memories_StateBuildId()) snprintf(build, sizeof(build), "%08x", (unsigned)Memories_StateBuildId());
+#endif
     read_file_line("commit", commit, sizeof(commit));
     strftime(started, sizeof(started), "%Y-%m-%d %H:%M:%S %z", localtime(&now));
     Monitor_Fact("build", "%s (commit %s)", build[0] ? build : "unknown", commit[0] ? commit : "unknown");
