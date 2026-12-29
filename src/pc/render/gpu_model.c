@@ -1365,6 +1365,13 @@ void GpuModel_LinkLater(void)
         }
         w->groups[n - 1].count++;
     }
+    /* Those past the table's end go into its last entry with that entry's own. With nothing between the two they are one group, the far
+     * ones first: as two, the nearer would be put in first and the far ones behind it. */
+    if (n > 1 && w->groups[0].entry == OWN_TABLE && w->groups[1].entry == OWN_TABLE - 1 && w->groups[0].before == w->groups[1].before) {
+        w->groups[0].entry = OWN_TABLE - 1;
+        w->groups[0].count += w->groups[1].count;
+        memmove(&w->groups[1], &w->groups[2], (size_t)(--n - 1) * sizeof(*w->groups));
+    }
     w->count = n;
     note_loose(w);
     w->number = pose->number;
