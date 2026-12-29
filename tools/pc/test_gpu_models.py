@@ -448,7 +448,7 @@ def boot_window(arguments, settings, env):
                   headless=False, timeout=300) as game:
             game.step(BOOT + 4)
         windows += [Image.open(path).convert("RGB") for path in (out / "shots").glob("*.bmp")]
-        if ("the driver was tried" in (out / "game.log").read_text(errors="replace")) != (way == "1"):
+        if ("3D models on the GPU: the driver was tried" in (out / "game.log").read_text(errors="replace")) != (way == "1"):
             problems.append(f"the models' trial with them {'on' if way == '1' else 'off'} is not as it should")
     if len(windows) != 2:
         problems.append(f"{len(windows)} windows were saved, not 2")
