@@ -1265,18 +1265,18 @@ static void try_end(SamplesTrial *t)
 static int try_far(const uint8_t *seen, int r, int g, int b)
 {
     const int want[3] = {r, g, b};
-    int i, far = 0;
-    for (i = 0; i < 3; i++) far = abs(seen[i] - want[i]) > far ? abs(seen[i] - want[i]) : far;
-    return far;
+    int i, apart = 0;
+    for (i = 0; i < 3; i++) apart = abs(seen[i] - want[i]) > apart ? abs(seen[i] - want[i]) : apart;
+    return apart;
 }
 
 /* The most that any pixel is from a color. */
 static int try_all(const SamplesTrial *t, int r, int g, int b)
 {
-    int x, y, far = 0;
+    int x, y, apart = 0;
     for (y = 0; y < TRY_SIDE; y++)
-        for (x = 0; x < TRY_SIDE; x++) far = try_far(t->seen[y][x], r, g, b) > far ? try_far(t->seen[y][x], r, g, b) : far;
-    return far;
+        for (x = 0; x < TRY_SIDE; x++) apart = try_far(t->seen[y][x], r, g, b) > apart ? try_far(t->seen[y][x], r, g, b) : apart;
+    return apart;
 }
 
 /* The slanted half in one color over the rest in another: 0 when its whole pixels are as they should be and enough of the edge's lie between. */

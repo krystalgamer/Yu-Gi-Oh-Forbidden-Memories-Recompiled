@@ -236,15 +236,15 @@ static void fuzz_draw(int way, int late, uint8_t *out, size_t room)
 static int fuzz_same(const uint8_t *a, const uint8_t *b, size_t room, unsigned number, const char *what)
 {
     size_t i, first = 0;
-    int far = 0, apart = 0;
+    int most = 0, apart = 0;
     if (!memcmp(a, b, room)) return 1;
     for (i = 0; i < room; i++) {
         const int by = (i & 3) == 3 ? 0 : abs(a[i] - b[i]);
         if (by > 1 && !apart++) first = i / 4;
-        far = by > far ? by : far;
+        most = by > most ? by : most;
     }
     if (apart) {
-        fprintf(stderr, "memories-pc: fuzz: list %u: %s differs in %d values, by %d at most, first at pixel %d,%d\n", number, what, apart, far,
+        fprintf(stderr, "memories-pc: fuzz: list %u: %s differs in %d values, by %d at most, first at pixel %d,%d\n", number, what, apart, most,
                 (int)(first % (size_t)(SOFT_GPU_WIDTH * scale)), (int)(first / (size_t)(SOFT_GPU_WIDTH * scale)));
     }
     return !apart;
