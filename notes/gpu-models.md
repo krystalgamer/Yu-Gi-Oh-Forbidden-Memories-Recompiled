@@ -115,14 +115,9 @@ subtracts or draws each polygon twice, or the parts that a tint draws again. A C
 walks table 2 between the drawing and `DrawOTag` finds nothing of a monster there, and one
 that walks the list a marker.
 
-**Off and on differ in a frame here and there, with Precise geometry** (on by default
-in a new install). With the setting off, the card's art beside the monster is drawn a
-little wrong in them: 208 pixels in one frame of 382 at 2x, 31 to 158 in 3 of 200 at 4x,
-others at other moments. Master has them with the setting off all the same. On, the
-card is as in the frames round it. A corner whose place is not known by address takes the depth of what
-was projected to the same screen word (`Pgxp_Find`), and most likely a corner of the
-monster was; the GPU's models are not projected there. The test looks at every eighth
-frame and does not meet it; one that looks at every frame will (`--every 1 --set pgxp=2`).
+**Off and on are the same picture**, with Precise geometry too, in every frame. A guess by
+the screen word that is wrong with the setting off (a card's art beside the Library's
+monster, in 1 frame of some 400) is as wrong with it on.
 
 **In a state** a marker of a frame already drawn is made nothing (`blank_markers`), as its
 words may be left in a buffer. It is one only if all five of its words are there
