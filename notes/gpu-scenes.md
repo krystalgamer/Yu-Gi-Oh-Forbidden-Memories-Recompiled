@@ -58,7 +58,10 @@ samples of anti-aliasing, 128 MB at 4x with 4; 128 MB at 8x; and a smaller one f
 each widescreen target. A phone may end an app that takes too much rather than
 give an error, so there is a limit (`SCENE_DEPTH_MOST`): 64 MB on OpenGL ES, 512 on
 a desktop. Past it the depth has 16 bits, half the memory, and past that too the
-scene is not shown.
+scene is not shown. Where anti-aliasing's samples stay in the tiles the picture has no buffer of
+samples, which was as large, so there the limit is 128: 24 bits at 4x with 4 samples, which is also what a
+Mali gives for 2. The driver may keep one sample a pixel in memory, 32 MB, or all; it does not say. If it has no room, 16
+bits are tried.
 
 The scene writes it; the game's 3D is tested and does not write, and keeps the
 table's order among itself:
