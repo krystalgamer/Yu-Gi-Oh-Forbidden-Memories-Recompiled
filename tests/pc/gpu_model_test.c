@@ -1281,7 +1281,7 @@ static void check_shared_edges(int round)
         gGraphics_pPacketWorkCursor = (u32)(uintptr_t)PACKETS;
         for (m = 0; m < 3; m++) {
             for (i = 0; i < crowd; i++) { /* and edges of the drivers', of what is polygons still: a tint's second drawing */
-                const int entry = others[m][(i + 1) % crowd].entry;
+                const int entry = others[m][(i + 1) % crowd].entry + i / 3 % 3; /* where one of the others is, or not */
                 const u32 words[4] = {0x20000000u | others[m][i].color, (u32)i, (u32)m, 0};
                 float xyw[4][3] = {{(float)i, (float)m, 1}, {(float)entry, 1, 1}, {2, 3, 1}, {0, 0, 0}};
                 extra_count = 1;
