@@ -134,6 +134,10 @@ void Pgxp_EdgesLast(unsigned from, uint32_t next);
 /* DrawOTag: the edges in the order of the list, each with its place in it.
  * Begin, then Node for each of the list's links (Memories_GpuNode), then End. */
 int Pgxp_EdgesBegin(void);
+/* Between a begin and the next: whether an edge lies before the link; and those from `from` on that do lie before `now`, which
+ * has come there under them (GpuModel_LinkNow). */
+int Pgxp_EdgeBefore(uint32_t link);
+void Pgxp_EdgesOnto(unsigned from, uint32_t link, uint32_t now);
 void Pgxp_EdgesNode(uint32_t link, size_t words);
 size_t Pgxp_EdgesEnd(const PgxpEdge **list);
 #endif

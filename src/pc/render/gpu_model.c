@@ -101,6 +101,7 @@ static struct Waiting {
     Group *groups;
     Loose *loose;
     int count, room, loose_count, loose_room;
+    unsigned edges; /* the drivers' edges there were (pgxp.h): the later ones lie over the pose's polygons */
 } waiting[WAITING];
 static int waiting_count;
 static int retaken[2];          /* how often each slot's model was not what its mesh is, since it was loaded */
@@ -1333,6 +1334,7 @@ void GpuModel_LinkLater(void)
     note_loose(w);
     w->number = pose->number;
     w->tags = own_tags;
+    w->edges = Pgxp_Edges();
     waiting_count++;
 }
 
@@ -1448,6 +1450,8 @@ static int edge_from(const struct Waiting *w, const GpuModelPose *p, int first, 
     return i;
 }
 
+static int others_edges; /* whether the drivers have kept any in this frame */
+
 /* From table entry `far` to entry `near` through what lies in them: markers of one pose with nothing between, other poses' edges
  * included, made one. How many there are after it. Edges go with a marker of their pose that is right before them or after. */
 static int join_markers(uint32_t tags, int far_entry, int near_entry)
@@ -1462,6 +1466,12 @@ static int join_markers(uint32_t tags, int far_entry, int near_entry)
         Loose *l = NULL;
         int now = waits_at(next);
         const int is_marker = now >= 0;
+        if (others_edges && Pgxp_EdgeBefore(link)) { /* something else's edge, before this */
+            for (i = 0; i < opened; i++) open[i]->alone = 1;
+            opened = 0;
+            last = 0;
+            of = -1;
+        }
         if (!is_marker && !(word_at(marker) >> 24)) {
             if (link - first < OWN_TABLE * 4 || !(l = loose_at(next, &now))) { /* a tag, or an empty packet of another's */
                 at = next;
@@ -1499,32 +1509,36 @@ void GpuModel_LinkNow(void)
     int w, g, pieces, far_entry = 0, near_entry = OWN_TABLE;
     if (!waiting_count) return;
     started_us = now_us();
+    others_edges = Pgxp_EdgesBegin();
     for (w = waiting_count - 1; w >= 0; w--) {
         const struct Waiting *one = &waiting[w];
         for (g = one->count - 1; g >= 0; g--) {
             const Group *group = &one->groups[g];
-            const uint32_t from = place_of(one->tags, group->entry, group->before);
+            const uint32_t from = place_of(one->tags, group->entry, group->before), before = word_at(AT(from, 4)) & LINK_MASK;
             uint8_t *marker = AT(group->at, 4 * (2 + GPU_MODEL_MARK_WORDS));
-            put_word(marker, (word_at(AT(from, 4)) & LINK_MASK) | (uint32_t)(1 + GPU_MODEL_MARK_WORDS) << 24);
+            put_word(marker, before | (uint32_t)(1 + GPU_MODEL_MARK_WORDS) << 24);
             put_word(marker + 4, GPU_MODEL_MARK | GPU_MODEL_MARK_WORDS);
             put_word(marker + 8, one->number);
             put_word(marker + 12, (uint32_t)group->first);
             put_word(marker + 16, (uint32_t)group->count);
             put_link(from, group->at);
+            if (others_edges) Pgxp_EdgesOnto(one->edges, before, group->at);
             far_entry = group->entry > far_entry ? group->entry : far_entry;
             near_entry = group->entry < near_entry ? group->entry : near_entry;
         }
         for (g = 0; g < one->loose_count; g++) {
             const Loose *l = &one->loose[g];
-            const uint32_t from = place_of(one->tags, l->entry, l->before);
-            put_word(AT(l->at, 4), word_at(AT(from, 4)) & LINK_MASK);
+            const uint32_t from = place_of(one->tags, l->entry, l->before), before = word_at(AT(from, 4)) & LINK_MASK;
+            put_word(AT(l->at, 4), before);
             put_link(from, l->at);
+            if (others_edges) Pgxp_EdgesOnto(one->edges, before, l->at);
             far_entry = l->entry > far_entry ? l->entry : far_entry;
             near_entry = l->entry < near_entry ? l->entry : near_entry;
         }
     }
     far_entry = far_entry < OWN_TABLE ? far_entry : OWN_TABLE - 1;
     near_entry = near_entry < OWN_TABLE ? near_entry : OWN_TABLE - 1;
+    others_edges = others_edges && Pgxp_EdgesBegin(); /* where they are now */
     pieces = join_markers(waiting[0].tags, far_entry, near_entry);
     if (pieces > (int)stats.most) stats.most = (unsigned)pieces;
     if (pieces > GpuModel_Pieces || (checking() == CHECK_PARTED && pieces > 3)) {

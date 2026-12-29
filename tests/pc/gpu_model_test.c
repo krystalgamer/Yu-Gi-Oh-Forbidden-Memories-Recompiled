@@ -1280,9 +1280,15 @@ static void check_shared_edges(int round)
         OWN_TAGS[0] = END;
         gGraphics_pPacketWorkCursor = (u32)(uintptr_t)PACKETS;
         for (m = 0; m < 3; m++) {
-            extra_count = crowd;
-            memcpy(extras, others[m], sizeof(others[m]));
-            draw_extras();
+            for (i = 0; i < crowd; i++) { /* and edges of the drivers', of what is polygons still: a tint's second drawing */
+                const int entry = others[m][(i + 1) % crowd].entry;
+                const u32 words[4] = {0x20000000u | others[m][i].color, (u32)i, (u32)m, 0};
+                float xyw[4][3] = {{(float)i, (float)m, 1}, {(float)entry, 1, 1}, {2, 3, 1}, {0, 0, 0}};
+                extra_count = 1;
+                memcpy(extras, &others[m][i], sizeof(others[m][i]));
+                draw_extras();
+                if (i % 3 == 0) Pgxp_Edge(OWN_TAGS[entry] & LINK, words, 4, xyw, 3);
+            }
             if (m == 2) break;
             for (u = 0; u < UNITS; u++) memcpy(units[u].matrix, pose_of[m][u], sizeof(pose_of[m][u]));
             if (way) EXPECT(begin(GPU_MODEL_SLOT(m), 0, 0, 0, 0) == 2);
@@ -1292,7 +1298,8 @@ static void check_shared_edges(int round)
             else both = 0;
         }
         if (way) GpuModel_LinkNow();
-        else if (Pgxp_EdgesBegin()) {
+        edges = e = 0;
+        if (Pgxp_EdgesBegin()) {
             for (link = (u32)(uintptr_t)&OWN_TAGS[OWN - 1] & LINK, k = 0; link != END; link = *(u32 *)(uintptr_t)(0x80000000u | link) & LINK)
                 Pgxp_EdgesNode(link, (size_t)k++);
             Pgxp_EdgesNode(END, (size_t)k);
@@ -1300,7 +1307,7 @@ static void check_shared_edges(int round)
         }
         for (k = 0, link = (u32)(uintptr_t)&OWN_TAGS[OWN - 1] & LINK;; k++) {
             const u32 *packet = (const u32 *)(uintptr_t)(0x80000000u | link);
-            for (; !way && e < edges && list[e].before == (u32)k; e++) drawn_of(&to[n[way]++], list[e].packet + 1, 0, &list[e]);
+            for (; e < edges && list[e].before == (u32)k; e++) drawn_of(&to[n[way]++], list[e].packet + 1, 0, &list[e]);
             if (link == END) break;
             link = packet[0] & LINK;
             if (!(packet[0] >> 24)) continue;
