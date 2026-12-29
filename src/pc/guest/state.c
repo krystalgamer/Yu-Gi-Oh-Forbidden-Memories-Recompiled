@@ -384,7 +384,11 @@ static int game_result;
 static MemoriesStateRequests requests = MEMORIES_STATE_REQUESTS_INIT;
 static volatile int last_loaded_slot;
 static uint8_t *pending_image;
-static uint32_t build_id; /* from the `buildid` file beside the executable */
+static uint32_t build_id; /* build_stamp's, else from the `buildid` file beside the executable */
+/* This executable's own build id, put over the zeros once it is linked (build_game32.py, stamp_build_id): the file says
+ * which build the folder had last, and another executable kept or run beside it then had every one of its states carried
+ * over to addresses it does not have (the town map's GsU_* pointers: the first frame drawn ended the game). */
+__attribute__((used)) static const volatile char build_stamp[] = "YFMBUILD:00000000";
 static size_t pending_size;
 
 int Memories_LastStateSlot(void) { return last_loaded_slot; }
@@ -667,13 +671,18 @@ static void apply(void)
  * - a word equal to the start of an old function becomes the new start,
  *   wherever function pointers live (aligned words of guest RAM and game
  *   data, and the callback-bearing part of the native chunks);
+ * - but not in the packets of the frame being made, which are numbers: a
+ *   link of eight words to 0x0C9E10 is 0x080C9E10, a native function's
+ *   address on Linux, and was moved with it (every state of the Library's
+ *   model view had such links, and one of a 3D battle in four): the list
+ *   then led nowhere, which ends the game;
  * - on the stack any address inside an old function moves with it, which is
  *   only right if that function is unchanged, so a function on the stack
  *   whose size differs refuses the load;
  * - game variables must not have moved at all, or the load is refused.
  *
- * A value that merely looks like a function's first byte would be rewritten
- * too; with about a thousand functions that is improbable, and the count of
+ * A value elsewhere that merely looks like a function's first byte is
+ * rewritten too: a few words of a state's models and pictures. The count of
  * rewritten words is reported. */
 typedef struct Symbol {
     uint32_t address, size;
@@ -695,12 +704,17 @@ int Memories_SymbolTablePath(char *out, size_t size)
 {
     char directory[512], path[640], text[32] = "";
     FILE *file;
+    unsigned i;
+    for (i = 0; i < 8; i++) text[i] = build_stamp[9 + i];
+    build_id = (uint32_t)strtoul(text, NULL, 16);
     if (executable_directory(directory, sizeof(directory))) return -1;
-    snprintf(path, sizeof(path), "%s/buildid", directory);
-    file = fopen(path, "r");
-    if (!file) return -1;
-    if (fgets(text, sizeof(text), file)) build_id = (uint32_t)strtoul(text, NULL, 16);
-    fclose(file);
+    if (!build_id) {
+        snprintf(path, sizeof(path), "%s/buildid", directory);
+        file = fopen(path, "r");
+        if (!file) return -1;
+        if (fgets(text, sizeof(text), file)) build_id = (uint32_t)strtoul(text, NULL, 16);
+        fclose(file);
+    }
     if (!build_id || snprintf(out, size, "%s/symbols/%08x.txt", directory, (unsigned)build_id) >= (int)size) {
         return -1;
     }
@@ -780,15 +794,17 @@ static void read_build_id(void)
     Memories_SymbolTablePath(path, sizeof(path));
 }
 
-/* Returns the number of words rewritten, or -1 when the state cannot move. */
-static long relocate_words(uint8_t *bytes, size_t size, size_t step, int whole_functions, const Symbol *old,
-                           size_t old_count, const Symbol *new, size_t new_count)
+/* Returns the number of words rewritten, or -1 when the state cannot move.
+ * `packets`: NULL, or a bit for each word to leave as it is. */
+static long relocate_words(uint8_t *bytes, size_t size, size_t step, int whole_functions, const uint8_t *packets,
+                           const Symbol *old, size_t old_count, const Symbol *new, size_t new_count)
 {
     long changed = 0;
     size_t at;
     for (at = 0; at + 4 <= size; at += step) {
         const Symbol *from, *to;
         uint32_t value;
+        if (packets && packets[at / 32] >> (at / 4 % 8) & 1) continue;
         memcpy(&value, bytes + at, 4);
         if (!is_text(value) || !(from = containing(old, old_count, value)) || !is_text(from->address)) {
             continue;
@@ -813,6 +829,24 @@ static long relocate_words(uint8_t *bytes, size_t size, size_t step, int whole_f
     return changed;
 }
 
+/* The words of guest RAM that are the packets of the frame a state was saved in. */
+static uint8_t frame_packets[(MEMORIES_GUEST_RAM_SIZE + SCRATCHPAD_SIZE) / 32];
+
+static void find_frame_packets(const uint8_t *image, size_t image_size)
+{
+    MemoriesState state = {1, NULL, image, image_size};
+    size_t size, mods_size;
+    const uint8_t *memory = Memories_StateFindChunk(&state, "memory", &size);
+    const uint8_t *mods = Memories_StateFindChunk(&state, "mod-packets", &mods_size);
+    uint32_t physical = 0;
+    if (mods && mods_size > sizeof(physical)) memcpy(&physical, mods, sizeof(physical));
+    else mods = NULL;
+    memset(frame_packets, 0, sizeof(frame_packets));
+    Memories_StateFramePackets(memory, MEMORIES_GUEST_RAM_SIZE, mods ? mods + sizeof(physical) : NULL, physical,
+                               mods ? (uint32_t)(mods_size - sizeof(physical)) : 0,
+                               0xE9D90u, frame_packets); /* gGraphics_apOrderingTables */
+}
+
 static int relocate(uint8_t *image, size_t image_size, uint32_t saved_fingerprint)
 {
     size_t old_count, new_count, at = 16, i;
@@ -832,6 +866,7 @@ static int relocate(uint8_t *image, size_t image_size, uint32_t saved_fingerprin
             goto done;
         }
     }
+    find_frame_packets(image, image_size);
     while (at + 20 <= image_size) {
         const char *tag = (const char *)image + at;
         uint32_t length;
@@ -841,13 +876,14 @@ static int relocate(uint8_t *image, size_t image_size, uint32_t saved_fingerprin
             break;
         }
         if (!strcmp(tag, "stack")) {
-            changed = relocate_words(image + at + 20, length, 4, 1, old, old_count, new, new_count);
+            changed = relocate_words(image + at + 20, length, 4, 1, NULL, old, old_count, new, new_count);
         } else if (!strcmp(tag, "memory") || !strncmp(tag, "data:", 5) || !strncmp(tag, "bss:", 4)) {
-            changed = relocate_words(image + at + 20, length, 4, 0, old, old_count, new, new_count);
+            changed = relocate_words(image + at + 20, length, 4, 0, strcmp(tag, "memory") ? NULL : frame_packets, old,
+                                     old_count, new, new_count);
         } else if (!strcmp(tag, "libetc") || !strcmp(tag, "libpress") || !strcmp(tag, "libds")) {
             /* Packed fields: callbacks sit at any offset, all within the first kilobyte. */
-            changed = relocate_words(image + at + 20, length < 1024 ? length : 1024, 1, 0, old, old_count, new,
-                                     new_count);
+            changed = relocate_words(image + at + 20, length < 1024 ? length : 1024, 1, 0, NULL, old, old_count,
+                                     new, new_count);
         }
         if (changed < 0) {
             goto done;

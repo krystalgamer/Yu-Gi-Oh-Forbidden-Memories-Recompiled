@@ -1134,6 +1134,19 @@ def write_build_identity(build, output, keep, older=None):
         handle.write(source_stamp() + "\n")
     return build_id
 
+def stamp_build_id(output, build_id):
+    """The build id written into the executable, over the zeros of state.c's
+    build_stamp: it is known only once the program is linked. Without it an
+    executable goes by the buildid file beside it, which is of whichever
+    build was made there last."""
+    with open(output, "rb") as handle:
+        program = handle.read()
+    stamped, count = re.subn(rb"YFMBUILD:[0-9a-f]{8}(?=\0)", b"YFMBUILD:" + build_id.encode(), program)
+    if count != 1:
+        sys.exit(f"{output}: {count} places for the build id, not one (src/pc/guest/state.c, build_stamp)")
+    with open(output, "r+b") as handle:
+        handle.write(stamped)
+
 def package_android_build(build, game, build_id):
     """The APK: libmain.so and `game` (libgame.so), with this build's id,
     commit and symbol table (save states, crash reports) and what the
@@ -1841,6 +1854,7 @@ def main():
     build_id = write_build_identity(options.build, output, lambda kind, address: kind in "Tt" or
                                     (kind in "DdBb" and in_game(address)),
                                     older=digest.hexdigest()[:8])  # serves states saved before build ids
+    stamp_build_id(output, build_id)
     # The game's variables by name, where this build keeps them
     # (symbols/<id>.vars.txt, src/pc/debug/symbols.c): every data and bss
     # symbol between the game_data and game_bss markers, which holds the

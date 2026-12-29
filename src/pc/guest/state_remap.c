@@ -34,3 +34,33 @@ void Memories_StateRemapImage(uint8_t *image, size_t image_size, uint32_t from, 
         at += 20 + length;
     }
 }
+
+/* The word at physical `at` of a state's guest RAM or of its mods' packets; 0 when it is in neither. */
+static int packet_word(const uint8_t *ram, uint32_t ram_size, const uint8_t *mods, uint32_t first, uint32_t mods_size,
+                       uint32_t at, uint32_t *word)
+{
+    if (at <= ram_size - 4u) memcpy(word, ram + at, 4);
+    else if (mods && mods_size >= 4u && at >= first && at - first <= mods_size - 4u) memcpy(word, mods + (at - first), 4);
+    else return 0;
+    return 1;
+}
+
+void Memories_StateFramePackets(const uint8_t *ram, uint32_t ram_size, const uint8_t *mods, uint32_t first,
+                                uint32_t mods_size, uint32_t tables, uint8_t *marks)
+{
+    uint32_t table, at, tag, i, links;
+    int n;
+    for (n = 0; n < 4; n++) {
+        if (!packet_word(ram, ram_size, NULL, 0, 0, tables + 4u * (uint32_t)n, &table) || !table ||
+            !packet_word(ram, ram_size, NULL, 0, 0, (table & 0xffffffu) + 16u, &at)) /* GsOT's tag: the list's head */
+            continue;
+        at &= 0xffffffu;
+        /* No list has more links than there are words: one that comes back on itself ends here. */
+        for (links = (ram_size + mods_size) / 4u; links && !(at & 3u); links--) {
+            if (!packet_word(ram, ram_size, mods, first, mods_size, at, &tag)) break;
+            for (i = 0; i <= tag >> 24; i++)
+                if (at + 4u * i < ram_size) marks[(at / 4u + i) / 8u] |= (uint8_t)(1u << ((at / 4u + i) % 8u));
+            at = tag & 0xffffffu;
+        }
+    }
+}
