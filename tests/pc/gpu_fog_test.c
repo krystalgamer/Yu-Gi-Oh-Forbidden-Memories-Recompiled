@@ -114,7 +114,7 @@ static void make_view(int near)
     for (u = 0; u < UNITS; u++) {
         for (i = 0; i < 5; i++) units[u].matrix[i] = (u16)between(-most, most) | (u32)(i < 4 ? between(-most, most) : 0) << 16;
         for (i = 0; i < 2; i++) units[u].matrix[5 + i] = (u32)between(near == 2 ? -20 : -300, near == 2 ? 20 : 300);
-        units[u].matrix[7] = (u32)(near == 2 ? between(60, 100) : near ? between(-200, 600) : between(700, 4000));
+        units[u].matrix[7] = (u32)(near == 2 ? between(60, 100) : near ? between(-200, 600) : between(700, entries == 64 ? 6000 : 4000));
         for (i = 0; i < 5; i++) units[u].matrix[8 + i] = (u16)between(-4096, 4096) | (u32)between(-4096, 4096) << 16;
     }
     for (i = 0; i < 5; i++) color[i] = (u16)between(0, 4096) | (u32)between(0, 4096) << 16;
@@ -177,6 +177,7 @@ static void draw_model(void)
 static void clear_table(void)
 {
     int i;
+    for (i = entries; i < 1024; i++) TAGS[i] = LINK; /* no entries of it: what a driver sorts there is lost */
     for (i = 1; i < entries; i++) TAGS[i] = (u32)(uintptr_t)&TAGS[i - 1] & LINK;
     TAGS[0] = LINK;
     memset(PACKETS, 0x5a, PACKETS_SIZE);
@@ -423,8 +424,8 @@ int main(void)
     draw_model();
     EXPECT(GpuModel_End() == -1);
     for (round = 0; round < 240; round++) {
-        entries = round % 5 == 4 ? 64 : 1024; /* past a short table's end are entries that are none: near ones only */
-        frame(round % 7 == 6 ? 2 : entries == 64 || round % 4 == 3, round & 1, round % 3 * 20);
+        entries = round % 5 == 4 ? 64 : 1024; /* the farthest are past the short one's end, unless all is near */
+        frame(round % 7 == 6 ? 2 : (entries == 64 && round % 10 == 4) || round % 4 == 3, round & 1, round % 3 * 20);
         GpuModel_Stats(&s);
         sum.taken += s.taken, sum.undone += s.undone, sum.refused += s.refused, sum.lost += s.lost, markers += s.markers;
     }
