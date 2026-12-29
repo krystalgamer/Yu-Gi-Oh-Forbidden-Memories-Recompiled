@@ -58,7 +58,7 @@ static inline int32_t Pgxp_Exactly(int32_t side, int32_t ahead, uint32_t h, int3
 static inline int Pgxp_Place(int64_t side, int64_t down, int64_t ahead, uint32_t unit, uint32_t h, int32_t ofx, int32_t ofy,
                              uint32_t sz, int32_t wx, int32_t wy, double to[3])
 {
-    double depth, sx, sy, cx, cy, far, slack;
+    double depth, sx, sy, cx, cy, off, slack;
     if (h >= sz * 2 || ahead <= 0) return 0;
     depth = (double)ahead / 4096.0;
     sx = (double)ofx / 65536.0 + (double)h * ((double)side / unit) / depth;
@@ -69,8 +69,8 @@ static inline int Pgxp_Place(int64_t side, int64_t down, int64_t ahead, uint32_t
      * pixels in all, so the window widens by as much. */
     cx = sx - (double)ofx / 65536.0;
     cy = sy - (double)ofy / 65536.0;
-    far = (cx < 0 ? -cx : cx) > (cy < 0 ? -cy : cy) ? (cx < 0 ? -cx : cx) : (cy < 0 ? -cy : cy);
-    slack = ((double)h + far) / (double)sz;
+    off = (cx < 0 ? -cx : cx) > (cy < 0 ? -cy : cy) ? (cx < 0 ? -cx : cx) : (cy < 0 ? -cy : cy);
+    slack = ((double)h + off) / (double)sz;
     if (!(sx > wx - 1 - slack && sx < wx + 2 + slack && sy > wy - 1 - slack && sy < wy + 2 + slack)) return 0;
     if (Pgxp_Positions && unit == 4096 && ahead >> 28 == 0 && side >> 27 == side >> 63 && down >> 27 == down >> 63) {
         sx = Pgxp_Exactly((int32_t)(side >> 8), (int32_t)(ahead >> 8), h, ofx) / 256.0;

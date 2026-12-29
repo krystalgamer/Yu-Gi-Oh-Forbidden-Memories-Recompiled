@@ -115,7 +115,8 @@ subtracts or draws each polygon twice, or the parts that a tint draws again. A C
 walks table 2 between the drawing and `DrawOTag` finds nothing of a monster there, and one
 that walks the list a marker.
 
-**Off and on are the same picture**, with Precise geometry too, in every frame. A guess by
+**Off and on are the same picture** for the game's own monsters, with Precise geometry too, in
+every frame (a mod's model on the field is not: attack 14 in the test). A guess by
 the screen word that is wrong with the setting off (a card's art beside the Library's
 monster, in 1 frame of some 400) is as wrong with it on.
 
