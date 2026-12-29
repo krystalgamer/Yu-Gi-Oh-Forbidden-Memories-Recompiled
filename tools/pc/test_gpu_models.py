@@ -55,6 +55,7 @@ TURNED = 1350  # the ten monsters stand from frame 1110 or so
 BATTLES = (37, 272)  # the attackers: subtractive in two passes with fetch too, and in fetch's runs
 BATTLE_FRAMES = 500, 2900  # the summons, the attack and the loser's death
 BATTLE_PIXELS = 40  # of a million, for PIXELS: their effects lie over each other seven times and more, and each can round
+OFFSET_PIXELS = 40  # of a million, by any levels: with --offset a pixel at a texel's boundary can take the texel beside it
 FIGHTS = {"battle": 1, "attack": 2, "effects": 1, "summon": 1, "board": 1}
 
 
@@ -169,10 +170,10 @@ def compare(arguments, settings, env, name, first, frames, turns, looks=False, p
                 if (out / "off" / f"{i:04d}.png").read_bytes() != (out / "on" / f"{i:04d}.png").read_bytes()]
     looked = [apart(out / "full" / f"{i:04d}.png", out / "on" / f"{i:04d}.png") for i in range(min(len(full[0]), len(on[0])))]
     several, far = sum(one[0] for one in looked), max((one[1] for one in looked), default=0)
-    if len(full[0]) != len(on[0]) or far > LEVELS or any(one[0] * 1000000 > PIXELS * one[2] for one in looked):
+    if len(full[0]) != len(on[0]) or far > (255 if arguments.offset else LEVELS) or any(one[0] * 1000000 > (OFFSET_PIXELS if arguments.offset else PIXELS) * one[2] for one in looked):
         problems.append(f"the plain programs' picture is not the picture's own program's: {several} pixels, by {far} levels at most, "
                         f"frames {[i for i, one in enumerate(looked) if one[0]][:5]} first")
-    deep, smooth = int(settings.get("pgxp", 0)) > 0, int(settings.get("msaa", 0)) > 0 or int(settings.get("xbr", 0)) > 0
+    deep, smooth = int(settings.get("pgxp", 0)) > 0, int(settings.get("xbr", 0)) > 0
     plains = [re.findall(pattern, way[2]) for way, pattern in ((off, r"([\d.]+) of them plain \(([\d.]+) with depths"),
                                                                (on, r"draws, (\d+) of them plain \((\d+) with depths"))]
     if not smooth and not all(any(float(found[deep]) for found in log) for log in plains):
@@ -247,14 +248,14 @@ def battle(arguments, settings, env, card):
         problems.append("VRAM differs: the two battles are not the same one")
     looked = [apart(out / "full" / f"{i:04d}.png", out / "on" / f"{i:04d}.png") for i in range(min(len(full[0]), len(on[0])))]
     several, far = sum(one[0] for one in looked), max((one[1] for one in looked), default=0)
-    if far > LEVELS or any(one[0] * 1000000 > BATTLE_PIXELS * one[2] for one in looked):
+    if far > (255 if arguments.offset else LEVELS) or any(one[0] * 1000000 > BATTLE_PIXELS * one[2] for one in looked):
         problems.append(f"the plain programs' picture is not the picture's own program's: {several} pixels, by {far} levels at most, "
                         f"frames {[i for i, one in enumerate(looked) if one[0]][:5]} first")
     counts = r"with depths, ([\d.]+) subtractive, ([\d.]+) in framebuffer"
     drawn = [sum(map(float, found)) for found in zip(*re.findall(counts, on[1]))] or [0, 0]
     if any(float(one) for found in re.findall(counts, full[1]) for one in found):
         problems.append("MEMORIES_GL_PLAIN=0 drew with the plain programs")
-    if not int(settings.get("msaa", 0)) and not int(settings.get("xbr", 0)):
+    if not int(settings.get("xbr", 0)):
         if not drawn[0]:
             problems.append("the plain programs drew nothing subtractive")
         if card and arguments.gles and not drawn[1]:
@@ -304,6 +305,7 @@ def main():
     parser.add_argument("--first", type=int, default=1, help="the first of the ten models on the field")
     parser.add_argument("--gles", action="store_true")
     parser.add_argument("--set", nargs="*", default=[], metavar="KEY=VALUE", help="settings for both, as msaa=4")
+    parser.add_argument("--offset", action="store_true", help="with msaa and --gles: the plain programs as a phone has them, by interpolateAtOffset")
     parser.add_argument("--sweep", type=int, nargs=2, metavar=("FIRST", "LAST"))
     parser.add_argument("--jobs", type=int, default=3)
     arguments = parser.parse_args()
@@ -311,6 +313,7 @@ def main():
         return 0 if sweep(arguments, *arguments.sweep) else 1
     settings = dict(item.split("=", 1) for item in arguments.set)
     env = {"MEMORIES_GLES": "1"} if arguments.gles else {}
+    env["MEMORIES_GL_OFFSET"] = str(int(arguments.offset))  # 0: with anti-aliasing the same sums as the picture's program
     ok = compare(arguments, settings, env, "field", arguments.first, 48, 0)
     ok = compare(arguments, settings, env, "turned", arguments.first, 480, 0, turned=True) and ok
     if arguments.turns:
