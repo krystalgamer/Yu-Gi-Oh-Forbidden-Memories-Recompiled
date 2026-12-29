@@ -296,6 +296,7 @@ static int plain_offset; /* the plain programs find a pixel's corner by interpol
                           * 3.7 cycles a pixel, as without anti-aliasing, for 4.5 to 5.6 by derivatives (malioc) */
 static int fill_count; /* fills that wait for the next flush (fills_vram) */
 static int fills_late; /* whether they do; MEMORIES_GL_LATE_FILLS=0: made as they come, to compare */
+static unsigned samples_tried; /* the counts the driver was tried with in this context, a bit each (samples_try) */
 static int tile_used; /* some framebuffer has its samples there, in this context */
 static void (APIENTRY *tile_texture)(GLenum, GLenum, GLenum, GLuint, GLint, GLsizei);
 static void (APIENTRY *tile_storage)(GLenum, GLsizei, GLenum, GLsizei, GLsizei);
@@ -1114,6 +1115,15 @@ static GLuint make_framebuffer(GLuint texture)
 
 static void wide_free(void); /* widescreen's targets (below) */
 
+/* MEMORIES_GL_SAMPLES_CHECK, for tests of the trial below: `refuse`, no framebuffer in the tiles is complete; `error`, an
+ * OpenGL error comes of it; `wrong`, the samples are not there; `seam`, they are lost in the middle of a pass; `depth`, a depth
+ * buffer hides nothing; `depth-room`, a scene's has no room with 24 bits. */
+static int samples_check(const char *what)
+{
+    const char *env = getenv("MEMORIES_GL_SAMPLES_CHECK");
+    return env && !strcmp(env, what);
+}
+
 /* The texture's own framebuffer of `samples` samples in the tiles, or 0: also
  * where a scene's depth buffer (gl_scene.inc) would not go with it. */
 static GLuint make_tiled(GLuint texture)
@@ -1144,6 +1154,7 @@ static GLuint make_tiled(GLuint texture)
     gl_BindRenderbuffer(GL_RENDERBUFFER, 0);
     gl_DeleteRenderbuffers(1, &depth);
     gl_BindFramebuffer(GL_FRAMEBUFFER, 0);
+    if (samples_check("refuse")) status = GL_FRAMEBUFFER_UNSUPPORTED;
     if (glGetError() == GL_NO_ERROR && status == GL_FRAMEBUFFER_COMPLETE) {
         if (told != samples * 100 + tile_samples) fprintf(stderr, "memories-pc: OpenGL picture: %dx anti-aliasing in the tiles, %d samples\n", samples, tile_samples);
         told = samples * 100 + tile_samples;
@@ -1156,12 +1167,249 @@ static GLuint make_tiled(GLuint texture)
     return 0;
 }
 
+/* --- does the driver do what is asked of its samples? -----------------------
+ * Some have the extension, say the framebuffer is complete and draw wrong (ANGLE and Skia keep lists of them). So before anti-aliasing is
+ * used in a context, a small picture is drawn into such a framebuffer and read back through its texture, as the game's is:
+ * whole pixels as they should be, pixels between along a slanted edge, all of it kept by a second pass, no seam between two
+ * triangles of one pass, a depth buffer that hides, and a subtraction. Wrong, or an OpenGL error: renderbuffers, and the log says
+ * why. */
+#define TRY_SIDE 32
+typedef struct SamplesTrial {
+    GLuint texture, plain, fbo, depth, name; /* the last is its program */
+    GLint corners, color;
+    uint8_t seen[TRY_SIDE][TRY_SIDE][4];
+} SamplesTrial;
+
+static GLuint try_link(GLint *corners, GLint *color)
+{
+    static const char *const vertex = "#version 130\n"
+        "uniform vec4 corners[3];\n"
+        "void main() { gl_Position = corners[gl_VertexID]; }\n";
+    static const char *const fragment_text = "#version 130\n"
+        "uniform vec4 color;\n"
+        "out vec4 fragment;\n"
+        "void main() { fragment = color; }\n";
+    GLuint vs = compile(GL_VERTEX_SHADER, vertex, NULL, NULL), fs = vs ? compile(GL_FRAGMENT_SHADER, fragment_text, NULL, NULL) : 0, made = 0;
+    GLint ok = 0;
+    if (fs) {
+        made = gl_CreateProgram();
+        gl_AttachShader(made, vs);
+        gl_AttachShader(made, fs);
+        gl_LinkProgram(made);
+        gl_GetProgramiv(made, GL_LINK_STATUS, &ok);
+        gl_DeleteShader(fs);
+    }
+    if (vs) gl_DeleteShader(vs);
+    if (!ok) {
+        if (made) gl_DeleteProgram(made);
+        return 0;
+    }
+    *corners = gl_GetUniformLocation(made, "corners");
+    *color = gl_GetUniformLocation(made, "color");
+    return made;
+}
+
+/* A triangle of a color (0 to 255) at depth z, its corners in sides of the picture, past which it goes: half 0 what is under a
+ * slanted line, 1 what is over it, 2 all of it. */
+static void try_draw(const SamplesTrial *t, int half, float z, int r, int g, int b)
+{
+    static const float at[3][6] = {{-1, 1.4f, 2, -0.7f, -1, -0.7f}, {-1, 1.4f, 2, -0.7f, 2, 1.4f}, {0, 0, 3, 0, 0, 3}};
+    const float color[4] = {(float)r / 255.0f, (float)g / 255.0f, (float)b / 255.0f, 0.0f};
+    float corners[3][4];
+    int i;
+    for (i = 0; i < 3; i++) {
+        corners[i][0] = at[half][i * 2] * 2.0f - 1.0f;
+        corners[i][1] = at[half][i * 2 + 1] * 2.0f - 1.0f;
+        corners[i][2] = z;
+        corners[i][3] = 1.0f;
+    }
+    gl_UseProgram(t->name);
+    gl_Uniform4fv(t->corners, 3, &corners[0][0]);
+    gl_Uniform4fv(t->color, 1, color);
+    glDrawArrays(GL_TRIANGLES, 0, 3);
+}
+
+/* A pass begins, over a color or over what there is (r below 0); and it ends, the picture read as the game's is. */
+static void try_begin(const SamplesTrial *t, int r, int g, int b)
+{
+    gl_BindFramebuffer(GL_FRAMEBUFFER, t->fbo);
+    glViewport(0, 0, TRY_SIDE, TRY_SIDE);
+    if (r < 0) return;
+    glClearColor((float)r / 255.0f, (float)g / 255.0f, (float)b / 255.0f, 0.0f);
+    glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
+}
+
+static void try_end(SamplesTrial *t)
+{
+    gl_BindFramebuffer(GL_FRAMEBUFFER, 0);
+    gl_BindFramebuffer(GL_READ_FRAMEBUFFER, t->plain);
+    glPixelStorei(GL_PACK_ALIGNMENT, 4);
+    memset(t->seen, 0x5a, sizeof(t->seen));
+    glReadPixels(0, 0, TRY_SIDE, TRY_SIDE, GL_RGBA, GL_UNSIGNED_BYTE, t->seen);
+    gl_BindFramebuffer(GL_READ_FRAMEBUFFER, 0);
+}
+
+/* How far a pixel is from a color: the most of its three. */
+static int try_far(const uint8_t *seen, int r, int g, int b)
+{
+    const int want[3] = {r, g, b};
+    int i, far = 0;
+    for (i = 0; i < 3; i++) far = abs(seen[i] - want[i]) > far ? abs(seen[i] - want[i]) : far;
+    return far;
+}
+
+/* The most that any pixel is from a color. */
+static int try_all(const SamplesTrial *t, int r, int g, int b)
+{
+    int x, y, far = 0;
+    for (y = 0; y < TRY_SIDE; y++)
+        for (x = 0; x < TRY_SIDE; x++) far = try_far(t->seen[y][x], r, g, b) > far ? try_far(t->seen[y][x], r, g, b) : far;
+    return far;
+}
+
+/* The slanted half in one color over the rest in another: 0 when its whole pixels are as they should be and enough of the edge's lie between. */
+static int try_edge(const SamplesTrial *t, const int in[3], const int out[3])
+{
+    int x, y, i, between = 0;
+    for (y = 0; y < TRY_SIDE; y++) {
+        for (x = 0; x < TRY_SIDE; x++) {
+            const uint8_t *seen = t->seen[y][x];
+            /* Of the pixel's corners, how far the nearer and the farther are inside the line, in its own measure. */
+            const float line = 0.7f * TRY_SIDE, near_ = line - 0.7f * (float)x - (float)y, far_ = near_ - 1.7f;
+            if (far_ > 0.1f) {
+                if (try_far(seen, in[0], in[1], in[2]) > 1) return 1;
+            } else if (near_ < -0.1f) {
+                if (try_far(seen, out[0], out[1], out[2]) > 1) return 1;
+            } else {
+                for (i = 0; i < 3; i++) {
+                    if (seen[i] + 1 < (in[i] < out[i] ? in[i] : out[i]) || seen[i] > (in[i] > out[i] ? in[i] : out[i]) + 1) return 1;
+                }
+                between += try_far(seen, in[0], in[1], in[2]) > 4 && try_far(seen, out[0], out[1], out[2]) > 4;
+            }
+        }
+    }
+    return between < TRY_SIDE / 4;
+}
+
+static const char *samples_drawn(SamplesTrial *t)
+{
+    static const int in[3] = {200, 120, 40}, out[3] = {30, 60, 220};
+    uint8_t first[TRY_SIDE][TRY_SIDE][4], pixel[4];
+    int x, y;
+    try_begin(t, out[0], out[1], out[2]);
+    try_draw(t, 0, 0.0f, in[0], in[1], in[2]);
+    try_end(t);
+    if (try_edge(t, in, out)) return "an edge is not smooth, or a whole pixel is wrong";
+    memcpy(first, t->seen, sizeof(first));
+    /* Another pass, over one corner of it. */
+    try_begin(t, -1, 0, 0);
+    glEnable(GL_SCISSOR_TEST);
+    glScissor(TRY_SIDE - 6, TRY_SIDE - 6, 6, 6);
+    try_draw(t, 2, 0.0f, 10, 250, 10);
+    glDisable(GL_SCISSOR_TEST);
+    try_end(t);
+    for (y = 0; y < TRY_SIDE; y++) {
+        for (x = 0; x < TRY_SIDE; x++) {
+            const int drawn = x >= TRY_SIDE - 6 && y >= TRY_SIDE - 6;
+            const uint8_t *was = first[y][x];
+            if (drawn ? try_far(t->seen[y][x], 10, 250, 10) > 1 : try_far(t->seen[y][x], was[0], was[1], was[2]) > 1)
+                return "a second pass does not keep the first";
+        }
+    }
+    try_begin(t, 0, 0, 0);
+    try_draw(t, 0, 0.0f, in[0], in[1], in[2]);
+    if (samples_check("seam")) glReadPixels(0, 0, 1, 1, GL_RGBA, GL_UNSIGNED_BYTE, pixel);
+    try_draw(t, 1, 0.0f, in[0], in[1], in[2]);
+    try_end(t);
+    if (try_all(t, in[0], in[1], in[2]) > 2) return "a seam shows between two triangles";
+    /* The nearer half first, then all of it farther off. */
+    try_begin(t, 0, 0, 0);
+    if (!samples_check("depth")) glEnable(GL_DEPTH_TEST);
+    try_draw(t, 0, -0.5f, in[0], in[1], in[2]);
+    try_draw(t, 2, 0.5f, out[0], out[1], out[2]);
+    glDisable(GL_DEPTH_TEST);
+    try_end(t);
+    if (try_edge(t, in, out)) return "its depth buffer does not hide";
+    /* The subtraction, from each sample. */
+    try_begin(t, out[0], out[1], out[2]);
+    try_draw(t, 0, 0.0f, in[0], in[1], in[2]);
+    glEnable(GL_BLEND);
+    gl_BlendEquation(GL_FUNC_REVERSE_SUBTRACT);
+    glBlendFunc(GL_ONE, GL_ONE);
+    try_draw(t, 2, 0.0f, 20, 20, 20);
+    gl_BlendEquation(GL_FUNC_ADD);
+    glDisable(GL_BLEND);
+    try_end(t);
+    {
+        static const int less_in[3] = {180, 100, 20}, less_out[3] = {10, 40, 200};
+        return try_edge(t, less_in, less_out) ? "a subtraction comes out wrong" : NULL;
+    }
+}
+
+/* The reason the trial failed, or NULL. */
+static const char *samples_trial(void)
+{
+    static SamplesTrial t;
+    const char *why = NULL;
+    GLint bound = 0;
+    memset(&t, 0, sizeof(t));
+    while (glGetError() != GL_NO_ERROR) continue;
+    glGetIntegerv(GL_TEXTURE_BINDING_2D, &bound);
+    glDisable(GL_SCISSOR_TEST);
+    glDisable(GL_BLEND);
+    t.texture = make_texture(GL_RGBA8, TRY_SIDE, TRY_SIDE, GL_RGBA, GL_UNSIGNED_BYTE);
+    glBindTexture(GL_TEXTURE_2D, (GLuint)bound);
+    t.plain = make_framebuffer(t.texture);
+    t.name = try_link(&t.corners, &t.color);
+    t.fbo = make_tiled(t.texture);
+    if (t.fbo) {
+        gl_GenRenderbuffers(1, &t.depth);
+        gl_BindRenderbuffer(GL_RENDERBUFFER, t.depth);
+        tile_storage(GL_RENDERBUFFER, tile_samples, GL_DEPTH_COMPONENT24, TRY_SIDE, TRY_SIDE);
+        gl_BindRenderbuffer(GL_RENDERBUFFER, 0);
+        gl_BindFramebuffer(GL_FRAMEBUFFER, t.fbo);
+        gl_FramebufferRenderbuffer(GL_FRAMEBUFFER, GL_DEPTH_ATTACHMENT, GL_RENDERBUFFER, t.depth);
+        if (samples_check("wrong")) { /* as a driver that forgets them */
+            gl_FramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, t.texture, 0);
+            gl_FramebufferRenderbuffer(GL_FRAMEBUFFER, GL_DEPTH_ATTACHMENT, GL_RENDERBUFFER, 0);
+        }
+    }
+    if (!t.plain || !t.fbo || !t.name) why = "it could not be made";
+    if (!why) why = samples_drawn(&t);
+    if (samples_check("error")) glEnable(0xffff);
+    if (glGetError() != GL_NO_ERROR) why = "an OpenGL error";
+    gl_BindFramebuffer(GL_FRAMEBUFFER, 0);
+    if (t.fbo) gl_DeleteFramebuffers(1, &t.fbo);
+    if (t.plain) gl_DeleteFramebuffers(1, &t.plain);
+    if (t.depth) gl_DeleteRenderbuffers(1, &t.depth);
+    if (t.texture) glDeleteTextures(1, &t.texture);
+    if (t.name) gl_DeleteProgram(t.name);
+    gl_UseProgram(program);
+    return why;
+}
+
+/* Before the first framebuffer of so many samples in a context. */
+static void samples_try(void)
+{
+    const unsigned long long began = SoftGpu_Clock ? SoftGpu_Clock() : 0;
+    const char *why;
+    if (!tile_msaa || !samples || (samples_tried & 1u << samples)) return;
+    samples_tried |= 1u << samples;
+    why = samples_trial();
+    fprintf(stderr, "memories-pc: OpenGL picture: %dx anti-aliasing: the driver was tried in %u us: %s\n", samples,
+            SoftGpu_Clock ? (unsigned)(SoftGpu_Clock() - began) : 0u, why ? why : "the samples stay in the tiles");
+    if (!why) return;
+    fprintf(stderr, "memories-pc: OpenGL picture: anti-aliasing in renderbuffers, which is slower on a phone\n");
+    tile_msaa = tile_used = 0;
+}
+
 /* A multisampled framebuffer w x h pixels of `samples` samples, whose picture
  * the texture gets, by itself or where it is resolved; 0 if none. */
 static GLuint make_multisampled(GLuint texture, int w, int h, GLuint *buffer_out)
 {
     GLuint fbo, buffer;
     *buffer_out = 0;
+    samples_try();
     if (tile_msaa && (fbo = make_tiled(texture))) return fbo;
     tile_msaa = 0; /* until another context: not tried each time */
     framebuffers_made++;
@@ -1471,6 +1719,7 @@ int GlPicture_Init(void)
         tile_parameter = (PFNGLGETRENDERBUFFERPARAMETERIVPROC)SDL_GL_GetProcAddress("glGetRenderbufferParameteriv");
         tile_msaa = es && tile_texture && tile_storage && tile_parameter && has_extension("GL_EXT_multisampled_render_to_texture");
         tile_used = 0;
+        samples_tried = 0;
         msaa_whole = tiles && !strcmp(tiles, "old");
         tile_drop = tiles && !strcmp(tiles, "drop");
         if (tile_msaa && tiles && (msaa_whole || !strcmp(tiles, "0"))) tile_msaa = 0;

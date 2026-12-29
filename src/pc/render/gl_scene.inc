@@ -314,33 +314,39 @@ static int scene_depth(int target)
     const int w = target < 0 ? SOFT_GPU_WIDTH * scale : wide[target].width, h = target < 0 ? SOFT_GPU_HEIGHT * scale : wide[target].height;
     const GLuint fbo = target_draw(target);
     const int megabytes = (int)((size_t)w * (size_t)h / 1024 * (size_t)(smooth ? smooth : 1) * 4 / 1024);
-    const int halved = megabytes > SCENE_DEPTH_MOST; /* 16 bits: half a unit at a card's distance, which is enough for what stands on the field */
-    const GLenum kind = halved ? GL_DEPTH_COMPONENT16 : GL_DEPTH_COMPONENT24;
-    int ok;
+    /* In the tiles the picture has no buffer of samples, which was as large: the depth may have that room, too. */
+    const int most = tiled ? 2 * SCENE_DEPTH_MOST : SCENE_DEPTH_MOST;
+    int halved = megabytes > most; /* 16 bits: half a unit at a card's distance, which is enough for what stands on the field */
+    int ok = 0;
     if (scene_depths[at].depth && scene_depths[at].fbo == fbo && scene_depths[at].w == w && scene_depths[at].h == h &&
         scene_depths[at].made == framebuffers_made) return 1;
     scene_depth_drop(at);
-    if (halved && megabytes / 2 > SCENE_DEPTH_MOST) {
-        LOG(LOG_FRAMES, "mods' scenes: a depth buffer would take %d MB, and %d is the most here", megabytes / 2, SCENE_DEPTH_MOST);
+    if (halved && megabytes / 2 > most) {
+        LOG(LOG_FRAMES, "mods' scenes: a depth buffer would take %d MB, and %d is the most here", megabytes / 2, most);
         return 0;
     }
     models_quiet();
     gl_GenRenderbuffers(1, &scene_depths[at].depth);
-    gl_BindRenderbuffer(GL_RENDERBUFFER, scene_depths[at].depth);
-    if (tiled) tile_storage(GL_RENDERBUFFER, smooth, kind, w, h);
-    else if (smooth) gl_RenderbufferStorageMultisample(GL_RENDERBUFFER, smooth, kind, w, h);
-    else scene_storage(GL_RENDERBUFFER, kind, w, h);
-    gl_BindRenderbuffer(GL_RENDERBUFFER, 0);
-    ok = glGetError() == GL_NO_ERROR;
-    gl_BindFramebuffer(GL_FRAMEBUFFER, fbo);
-    if (ok) {
-        gl_FramebufferRenderbuffer(GL_FRAMEBUFFER, GL_DEPTH_ATTACHMENT, GL_RENDERBUFFER, scene_depths[at].depth);
-        ok = gl_CheckFramebufferStatus(GL_FRAMEBUFFER) == GL_FRAMEBUFFER_COMPLETE;
+    for (;; halved = 1) {
+        const GLenum kind = halved ? GL_DEPTH_COMPONENT16 : GL_DEPTH_COMPONENT24;
+        gl_BindRenderbuffer(GL_RENDERBUFFER, scene_depths[at].depth);
+        if (tiled) tile_storage(GL_RENDERBUFFER, smooth, kind, w, h);
+        else if (smooth) gl_RenderbufferStorageMultisample(GL_RENDERBUFFER, smooth, kind, w, h);
+        else scene_storage(GL_RENDERBUFFER, kind, w, h);
+        gl_BindRenderbuffer(GL_RENDERBUFFER, 0);
+        ok = glGetError() == GL_NO_ERROR;
+        if (samples_check("depth-room") && tiled && !halved) ok = 0;
+        gl_BindFramebuffer(GL_FRAMEBUFFER, fbo);
+        if (ok) {
+            gl_FramebufferRenderbuffer(GL_FRAMEBUFFER, GL_DEPTH_ATTACHMENT, GL_RENDERBUFFER, scene_depths[at].depth);
+            ok = gl_CheckFramebufferStatus(GL_FRAMEBUFFER) == GL_FRAMEBUFFER_COMPLETE;
+        }
+        if (!ok) gl_FramebufferRenderbuffer(GL_FRAMEBUFFER, GL_DEPTH_ATTACHMENT, GL_RENDERBUFFER, 0);
+        gl_BindFramebuffer(GL_FRAMEBUFFER, 0);
+        LOG(LOG_FRAMES, "mods' scenes: a depth buffer of %dx%d, %d samples, %d bits, %d MB: %s", w, h, smooth, halved ? 16 : 24,
+            halved ? megabytes / 2 : megabytes, ok ? "made" : "NO ROOM");
+        if (ok || halved || !tiled) break; /* in the tiles it may have asked for more than there is: half of it, then */
     }
-    if (!ok) gl_FramebufferRenderbuffer(GL_FRAMEBUFFER, GL_DEPTH_ATTACHMENT, GL_RENDERBUFFER, 0);
-    gl_BindFramebuffer(GL_FRAMEBUFFER, 0);
-    LOG(LOG_FRAMES, "mods' scenes: a depth buffer of %dx%d, %d samples, %d bits, %d MB: %s", w, h, smooth, halved ? 16 : 24,
-        halved ? megabytes / 2 : megabytes, ok ? "made" : "NO ROOM");
     if (!ok) {
         scene_depth_drop(at);
         return 0;
