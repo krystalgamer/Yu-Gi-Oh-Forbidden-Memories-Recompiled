@@ -64,6 +64,7 @@ The monster of the game's slot 0 or 1 is taken and posed by the same drivers, in
 `GPU_MODEL_SLOT(slot)`: in the 3D battles, the Library's model view, Exodia, wherever
 `Model_DrawSlot` draws it into table 2. A mod's too, of a record's size or bigger. The
 arena (slot 2, table 3) is polygons: other drivers, with fog in the light.
+The credits' monsters are drawn as lines, by drivers of their own: refused, and as ever.
 What is different from a mod's model on the field:
 
 - **Textures from VRAM.** Its bank is 0, and nothing stamps its packets, so the
