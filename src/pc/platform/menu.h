@@ -219,10 +219,20 @@ void Menu_SetHdPicture(int on);
  * so does one whose last run ended while it tried 2x, which a driver that crashes on it would do at every start:
  * Menu_PictureTried is said before the pass draws and Menu_PictureShown after its picture was shown, and between the
  * first and some two seconds of pictures the mark in the settings file says that 2x is being tried. Menu_PauseTrial
- * takes that back when the run ends or is left for a reason of its own (an exit, a restart, the app in the background). */
-void Menu_FirstPicture(int software);
+ * takes that back when the run ends or is left for a reason of its own (an exit, a restart, the app in the background).
+ *
+ * The 4x anti-aliasing a new install on Android has (SETTINGS_MSAA_MARK) is the game's own choice until the player picks a
+ * resolution or anti-aliasing, or until it has proved itself, over as many runs as that takes. `way`, GlPicture_SamplesWay:
+ * where the samples are not in the GPU's tiles it goes Off, silently. So it does where a run ended while it drew with it, which
+ * the mark says from the first picture to Menu_PauseTrial. And Menu_PictureFrame, after each frame's wait for its VBlank, with
+ * the time from the last one's and how many VBlanks the game wanted it to take, has picture_guard.h watch the pace: Off, with a
+ * notice, when the phone does not keep it. `waited_us`: of the picture just shown, how long this thread waited for the GPU,
+ * measured while Menu_PictureWatched says so; `busy`: a panel or the like is up, or the app in the background. */
+void Menu_FirstPicture(int software, int way);
 void Menu_PictureTried(void);
-void Menu_PictureShown(void);
+int Menu_PictureWatched(void);
+void Menu_PictureShown(unsigned waited_us, int way, int busy);
+void Menu_PictureFrame(unsigned interval_us, unsigned vblanks);
 void Menu_PauseTrial(void);
 #endif
 /* GlPicture_ModelsRefused: Video > 3D models on the GPU says why it is off. */
