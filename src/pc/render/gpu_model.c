@@ -25,7 +25,6 @@
 enum { OFF, TAKING, POSING, REGULAR };
 static int phase;
 static int able;                /* GpuModel_SetPicture */
-static int wanted;
 static int verifying;           /* GPU_MODEL_* of the drawing under way */
 static uint32_t arena_at, arena_size;
 static GpuModelMesh meshes[GPU_MODEL_MESHES];
@@ -114,8 +113,6 @@ static uint32_t word_at(const uint8_t *p) { return (uint16_t)half(p) | (uint32_t
 static void put_word(uint8_t *p, uint32_t word) { memcpy(p, &word, sizeof(word)); } /* the hosts are little-endian too */
 
 void GpuModel_SetPicture(int on) { able = on; }
-void GpuModel_Want(void) { wanted = 1; }
-int GpuModel_Wanted(void) { return wanted; }
 int GpuModel_Active(void) { return phase == TAKING || phase == POSING; }
 void GpuModel_Frame(void) { frames++; }
 void GpuModel_Replayed(void) { replayed = pose_numbers; }
@@ -139,7 +136,6 @@ static void drop(GpuModelMesh *m)
 void GpuModel_Forget(int model)
 {
     int i;
-    wanted = 1;
     for (i = 0; i < GPU_MODEL_MESHES; i++) {
         if (meshes[i].generation && meshes[i].model == model + 1) meshes[i].model = 0;
     }

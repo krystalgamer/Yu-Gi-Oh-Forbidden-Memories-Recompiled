@@ -1441,8 +1441,9 @@ void Menu_FirstPicture(int software)
     if (!mark) return;
     starting = 1;
     if (mark != INSTALL_NEW) {
-        /* Its programs may be what the driver died of: 2x picked later must not make them again, with no trial. */
+        /* Their programs may be what the driver died of: 2x picked later must not make them again, with no trial. */
         Settings_StartAt(SET_PGXP, 0);
+        Settings_StartAt(SET_GPU_MODELS, 0);
         start_at_console("the last run ended while it tried it");
     } else if (!hd_picture) start_at_console("no picture pass");
     else if (software) start_at_console("OpenGL drawn by the CPU");
