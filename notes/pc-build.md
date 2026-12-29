@@ -3240,11 +3240,11 @@ the notice other refusals give: the player chose nothing.
 A driver could also crash or hang at 2x, at every start and with no way to the menu.
 So the mark becomes `new_install=2` in the file before the pass first draws at 2x,
 and goes once 120 such pictures were shown, about two seconds. A start that finds
-2 goes to 1x, and turns Precise geometry off: its programs may be what the driver
+2 goes to 1x, and turns Precise geometry and the 3D models on the GPU off: their programs may be what the driver
 died of, and 2x picked later would make them again with no trial. A run that ends for a reason of its own meanwhile (an exit, a
 restart, the app left for another on a phone) puts it back to 1, and the next one tries
 again. What cannot be told from a crash is the process ended from outside with
-the game in front in those two seconds (a task manager, the power): that costs 2x, which the player
+the game in front in those two seconds (a task manager, the power): that costs 2x and those two, which the player
 can still pick. A driver that crashes only later is not caught.
 
 A resolution picked in the menu, the same one too, is the player's: all this ends,
