@@ -11,7 +11,7 @@ Then a state is saved with a scene on and loaded, in the same game and in anothe
 
 No window opens (SDL's offscreen driver). --gles needs a library path with OpenGL ES 3 for the executable's word size.
 
-    python3 tools/pc/test_gpu_scenes.py [--executable PATH] [--scale 2] [--gles] [--code] [--set msaa=4 ...]
+    python3 tools/pc/test_gpu_scenes.py [--executable PATH] [--scale 2] [--gles] [--code] [--set msaa=4 ...] [--env MEMORIES_GL_TILE_MSAA=drop ...]
 """
 import argparse
 import json
@@ -171,7 +171,8 @@ class Run:
         self.folder = make_mod(self.out)
         if code:
             make_code_mod(self.folder, arguments.executable)
-        env = {"SDL_VIDEODRIVER": "offscreen", "SDL_AUDIODRIVER": "dummy", "MEMORIES_TRACE": "frames,mods", "MEMORIES_DUMP_PICTURE": "1", **(extra or {})}
+        env = {"SDL_VIDEODRIVER": "offscreen", "SDL_AUDIODRIVER": "dummy", "MEMORIES_TRACE": "frames,mods", "MEMORIES_DUMP_PICTURE": "1",
+               **dict(item.split("=", 1) for item in arguments.env), **(extra or {})}
         if arguments.gles:
             env["MEMORIES_GLES"] = "1"
         if monsters:
@@ -292,6 +293,7 @@ def main():
     parser.add_argument("--scale", type=int, default=2)
     parser.add_argument("--gles", action="store_true")
     parser.add_argument("--set", nargs="*", default=[], metavar="KEY=VALUE", help="settings for all, as msaa=4")
+    parser.add_argument("--env", nargs="*", default=[], metavar="NAME=VALUE", help="variables for all, as MEMORIES_GL_TILE_MSAA=drop (yfm_control lets none of its own through)")
     parser.add_argument("--code", action="store_true", help="a mod in C, too (it takes build_mod.py's compiler)")
     parser.add_argument("--quick", action="store_true", help="the pictures and VRAM only: no memory, no states, nothing of where it is not shown")
     arguments = parser.parse_args()

@@ -194,6 +194,8 @@ static void mesh_sweep(void)
 
 /* One packet's triangles into the picture (target < 0) or a widescreen target,
  * under the state as the replay has it. `words` are the marker's data. */
+static void target_begin(int target);
+static void scene_go_on_mesh(int target, int origin_x, int origin_y);
 static int scene_test(const Run *run);
 static void scene_tested(const Run *run);
 static void mesh_draw(const uint32_t *words, size_t count, int target)
@@ -252,14 +254,15 @@ static void mesh_draw(const uint32_t *words, size_t count, int target)
     texture = mesh_texture(words[0]);
     if (!texture) return;
     if (target < 0) {
-        gl_BindFramebuffer(GL_FRAMEBUFFER, picture_draw());
+        target_begin(target);
         glViewport(0, 0, SOFT_GPU_WIDTH * scale, SOFT_GPU_HEIGHT * scale);
     } else {
-        gl_BindFramebuffer(GL_FRAMEBUFFER, wide[target].ms_fbo ? wide[target].ms_fbo : wide[target].fbo);
+        target_begin(target);
         origin_x = wide[target].x1;
         origin_y = wide[target].y1;
         glViewport(-origin_x * scale, -origin_y * scale, SOFT_GPU_WIDTH * scale, SOFT_GPU_HEIGHT * scale);
     }
+    scene_go_on_mesh(target, origin_x, origin_y);
     glEnable(GL_SCISSOR_TEST);
     scissor_words(state.clip_x1, state.clip_y1, state.clip_x2, state.clip_y2, origin_x, origin_y);
     glEnable(GL_BLEND);
