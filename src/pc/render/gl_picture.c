@@ -3826,8 +3826,11 @@ static int fetch_joinable(const Run *a, const Run *b)
 #define FETCH_MIN_RUNS 128
 
 /* A flush with at least FETCH_MIN_RUNS subtractive runs for one target,
- * drawn with fetch_program's help when there is one and nothing it draws
- * into is anti-aliased. In each stretch
+ * drawn with fetch_program's help when there is one. With anti-aliasing the
+ * shader reads one color for a pixel, of the samples that the primitive covers
+ * (GL_ARM_shader_framebuffer_fetch: a mix of them, FETCH_PER_SAMPLE_ARM being
+ * off), and what it writes goes to all of those: the two passes' picture but
+ * where samples of one pixel differ, along edges drawn before. In each stretch
  * of joinable runs, the runs from its first subtractive one to its last are
  * joined into one, drawn with fetch_program (`fetch`); the runs before and
  * after them stay as they are, drawn with `program`, so the picture's other
@@ -3842,9 +3845,6 @@ static int fetch_join(void)
         if (runs[i].subtractive && !runs[i].model && ++subtractive[runs[i].wide + 1] > most) most = subtractive[runs[i].wide + 1];
     }
     if (most < FETCH_MIN_RUNS) return 0;
-    for (i = 0; i < run_count; i++) {
-        if (runs[i].wide < 0 ? picture_ms_fbo != 0 : wide[runs[i].wide].ms_fbo != 0) return 0;
-    }
     for (i = 0; i < run_count; i = j) {
         size_t first_sub = run_count, last_sub = 0;
         if (runs[i].model) { /* model_run_draw's, subtractive or not */
