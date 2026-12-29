@@ -355,6 +355,7 @@ def main():
     # The game's working directory: with a tmp/pc in it (a checkout) it would keep its reports there (crash.c).
     yfm_control.ROOT = OUT / "elsewhere"
     yfm_control.ROOT.mkdir(parents=True, exist_ok=True)
+    shutil.rmtree(OUT / "probe", ignore_errors=True)   # a log is added to: the last run's may be of another driver
     with Game(arguments.executable, out=OUT / "probe", env=environment(arguments, OUT / "probe/player", {}), headless=False, timeout=600) as game:
         game.step(5)
     if "OpenGL picture pass on" not in (OUT / "probe/game.log").read_text(errors="replace"):
