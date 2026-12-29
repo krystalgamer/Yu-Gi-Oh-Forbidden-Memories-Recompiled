@@ -1123,6 +1123,7 @@ static void deep_end(void)
 static unsigned shared_lists, shared_markers, shared_parted;
 static void check_shared(int round)
 {
+    int shadow;
     static u32 pose_of[2][UNITS][13], tags[OWN], results[UNITS * VECTORS * 4], view_of[2][14];
     static struct { int entry; u32 color; } others[3][300];
     const int deep = round % 3 == 1, crowd = round % 5 == 4 ? 300 : any(5), save_first = any(2);
@@ -1154,6 +1155,7 @@ static void check_shared(int round)
             others[m][i].color = (u32)any(0x1000000);
         }
     }
+    shadow = !deep || any(2);
     stats_since();
     sort_into = own_table = OWN_TAGS;
     for (way = 0; way < 2; way++) {
@@ -1173,7 +1175,7 @@ static void check_shared(int round)
             if (way) EXPECT(begin(GPU_MODEL_SLOT(m), 0, 0, 0, GPU_MODEL_WAS_WRITTEN) == 2);
             if (deep) deep_begin();
             draw_model();
-            extra_count = 1;
+            extra_count = shadow; /* the slot's own, in the table's last entry: an arena without shadows has none there */
             extras[0].entry = OWN - 1;
             extras[0].color = 0x102030;
             if (deep) own_table = TAGS;
