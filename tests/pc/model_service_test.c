@@ -276,7 +276,6 @@ int GpuModel_Begin(int model, int bank, int fade, int solid, int verify, uint32_
 int GpuModel_End(void) { posing = 0; return posed.bytes; }
 int GpuModel_Bound(int which) { return posed.bounds[which]; }
 void GpuModel_Compare(void) {}
-void GpuModel_Want(void) {}
 void GpuModel_Forget(int model) { forgotten |= 1 << model; }
 void SoftGpu_BankWritten(int bank) { written |= 1 << bank; }
 void GpuModel_Link(uint32_t tags, unsigned count, uint32_t end)
