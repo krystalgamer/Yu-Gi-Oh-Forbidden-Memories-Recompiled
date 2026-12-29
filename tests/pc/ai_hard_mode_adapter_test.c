@@ -205,6 +205,17 @@ static s32 run(void)
     return result;
 }
 
+/* The planner's own depth of effects within effects: `fx_depth` goes in, and what was there comes out. */
+static int fx_depth;
+static int swap_fx_depth(lua_State *L)
+{
+    const int now = fx_depth;
+    lua_getglobal(L, "shipped");
+    fx_depth = hm_field(L, "s_fx_depth");
+    hm_number(L, "s_fx_depth", now);
+    return 0;
+}
+
 static void reset(void)
 {
     int i;
@@ -411,9 +422,12 @@ int main(void)
     if (!MemoriesLua_Call(hard, "reset", MEMORIES_LUA_CALLBACK_BUDGET)) script_failed(hard);
     i = run();
     assert(i == 2 && original_calls == 2 && gAi_Selection.bytes[9] == 1 && gAi_Selection.bytes[10] == 56);
-    /* A new decision of the game's ends the thought of the last one. */
+    /* A new decision of the game's ends the thought of the last one, and one that was cut inside an effect leaves nothing of it. */
     gAiScript_State.script_cursor = gAiScript_abFieldScript + 40;
+    fx_depth = 9; if (!MemoriesLua_Run(hard, swap_fx_depth, NULL, "the depth", SCRIPT_BUDGET)) script_failed(hard);
     assert(!CALL(AiScript_Run)() && MemoriesLua_Works(hard) == 1);
+    fx_depth = 0; if (!MemoriesLua_Run(hard, swap_fx_depth, NULL, "the depth", SCRIPT_BUDGET)) script_failed(hard);
+    assert(fx_depth == 0);
     initialize(gAiScript_abFieldScript);
     assert(!MemoriesLua_Works(hard));
     retail_plays = 0;

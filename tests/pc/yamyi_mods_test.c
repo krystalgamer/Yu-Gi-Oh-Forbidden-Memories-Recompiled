@@ -124,8 +124,8 @@ static const MemoriesLuaView *view_now = &view;
 
 typedef struct { const char *key; int normal, now; } Setting;
 static Setting settings[] = {{"confirm_exit", 1, 0}, {"rarity_name_colors", 0, 0}, {"drops", 1, 0}, {"show_score", 1, 0}, {"drop_rows", 3, 0},
-    {"drop_sort", 0, 0}, {"drop_x", 8, 0}, {"drop_y", 8, 0}, {"default_answer", 1, 0}, {"tint_title", 1, 0}, {"tint_chosen", 1, 0},
-    {"tint_dimmed", 0, 0}, {"tint_ok", 0, 0}, {"tint_cancel", 0, 0}, {NULL, 0, 0}};
+    {"drop_sort", 0, 0}, {"drop_x", 8, 0}, {"drop_y", 8, 0}, {"default_answer", 1, 0}, {"tint_title", 5, 0}, {"tint_chosen", 0, 0},
+    {"tint_dimmed", 4, 0}, {"tint_ok", 0, 0}, {"tint_cancel", 0, 0}, {NULL, 0, 0}};
 static void set(const char *key, int value)
 {
     for (Setting *one = settings; one->key; one++) if (!strcmp(one->key, key)) one->now = value;
