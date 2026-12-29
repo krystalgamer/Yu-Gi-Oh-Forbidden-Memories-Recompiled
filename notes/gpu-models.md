@@ -162,7 +162,8 @@ drivers, against the packets, the list and VRAM), `tests/pc/model_service_test.c
 (the service sees no difference), `tools/pc/test_gpu_models.py` (the game with a
 disc, on and off, and with the picture's program alone; `--set pgxp=1` with depths;
 scenes `library` and `library-kept` for the game's own, and `library-states`, which saves
-a state in every frame and walks its lists). In a 3D battle
+a state in every frame and walks its lists; `boot-window --gles` for what the trial
+leaves bound to SDL's renderer). In a 3D battle
 `MEMORIES_GPU_MODELS_CHECK=packets` compares both monsters too, with no marker made.
 
 That a marker in the ordering table is what the replay draws in its place comes
