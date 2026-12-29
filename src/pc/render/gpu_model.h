@@ -197,7 +197,7 @@ typedef struct GpuModelPose {
     unsigned frame;      /* the count of GpuModel_Frame and GpuModel_FrameOver when it was made */
     const GpuModelMesh *mesh;
     unsigned generation; /* the mesh's: another, and the pose is of nothing */
-    uint32_t h, zsf, dqa, dqb, ofx, ofy, color[5], back[3], far[3];
+    uint32_t h, zsf, dqa, dqb, ofx, ofy, color[5], back[3], far_color[3];
     uint32_t beside;     /* a fog block's: the halves beside the third and the fourth texels */
     uint32_t part[GPU_MODEL_PARTS][GPU_MODEL_PART_WORDS];
     uint32_t rgb;        /* the tint */

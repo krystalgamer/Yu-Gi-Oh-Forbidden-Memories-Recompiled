@@ -487,7 +487,7 @@ static void pose_texels(const GpuModelPose *p, int offset_x, int offset_y, uint3
     texels[POSE_VIEW + 3][2] = p->page_bits;
     texels[POSE_VIEW + 3][3] = p->dqa & 0xffffu;
     texels[POSE_VIEW + 4][0] = p->dqb;
-    memcpy(&texels[POSE_VIEW + 4][1], p->far, 3 * sizeof(uint32_t));
+    memcpy(&texels[POSE_VIEW + 4][1], p->far_color, 3 * sizeof(uint32_t));
 }
 
 /* The pose's row of this flush, made if it has none: -1 when they are all taken. */

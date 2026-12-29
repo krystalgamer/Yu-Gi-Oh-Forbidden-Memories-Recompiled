@@ -663,7 +663,7 @@ static uint32_t faded(const GpuModelPose *from, const uint32_t ir[2], int cue)
     int k;
     for (k = 0; k < 3; k++) {
         const int32_t in = ((int32_t)(from->rgb >> (8 * k) & 255u) * at[k]) << 4;
-        int64_t away = ((int64_t)(int32_t)from->far[k] * 4096 - in) >> 12;
+        int64_t away = ((int64_t)(int32_t)from->far_color[k] * 4096 - in) >> 12;
         int32_t value;
         away = away < -0x8000 ? -0x8000 : away > 0x7fff ? 0x7fff : away;
         value = (int32_t)((away * cue + in) >> 12) >> 4;
@@ -1032,7 +1032,7 @@ static void begin_part(int which)
         pose->ofy = Memories_GteReadControl(25);
         for (i = 0; i < 5; i++) pose->color[i] = Memories_GteReadControl(16 + i);
         for (i = 0; i < 3; i++) pose->back[i] = Memories_GteReadControl(13 + i);
-        for (i = 0; i < 3; i++) pose->far[i] = Memories_GteReadControl(21 + i);
+        for (i = 0; i < 3; i++) pose->far_color[i] = Memories_GteReadControl(21 + i);
     }
     for (i = 0; i < GPU_MODEL_PART_WORDS; i++) pose->part[part][i] = Memories_GteReadControl(i);
     project(pose, mesh, part, points);
@@ -2028,9 +2028,9 @@ const GpuModelPose *GpuModel_Sample(const GpuModelPoint **at, const uint32_t **l
     of.h = 512;
     of.dqa = 0xff80; /* half faded near, more farther */
     of.dqb = 0x1000000;
-    of.far[0] = 300;
-    of.far[1] = 2000;
-    of.far[2] = 4080;
+    of.far_color[0] = 300;
+    of.far_color[1] = 2000;
+    of.far_color[2] = 4080;
     of.ofx = 8u << 16;
     of.ofy = 8u << 16 | 0x8000u;
     {
