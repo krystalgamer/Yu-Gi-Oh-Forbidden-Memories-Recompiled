@@ -294,6 +294,8 @@ static int tile_msaa, tile_drop, msaa_whole;
 static int tile_samples; /* how many it gave for `samples`, 4 for 2, say: asked for by that number the picture and a depth buffer agree */
 static int plain_offset; /* the plain programs find a pixel's corner by interpolateAtOffset, which a Mali-G52 does for nothing: 2.8 to
                           * 3.7 cycles a pixel, as without anti-aliasing, for 4.5 to 5.6 by derivatives (malioc) */
+static int fill_count; /* fills that wait for the next flush (fills_vram) */
+static int fills_late; /* whether they do; MEMORIES_GL_LATE_FILLS=0: made as they come, to compare */
 static int tile_used; /* some framebuffer has its samples there, in this context */
 static void (APIENTRY *tile_texture)(GLenum, GLenum, GLenum, GLuint, GLint, GLsizei);
 static void (APIENTRY *tile_storage)(GLenum, GLsizei, GLenum, GLsizei, GLsizei);
@@ -1476,8 +1478,11 @@ int GlPicture_Init(void)
                         tiles ? ", MEMORIES_GL_TILE_MSAA=" : "", tiles ? tiles : "");
     }
     {
+        const char *late = getenv("MEMORIES_GL_LATE_FILLS");
         const char *offset = getenv("MEMORIES_GL_OFFSET"); /* 0: by derivatives all the same, to compare */
         plain_offset = es && has_extension("GL_OES_shader_multisample_interpolation") && (!offset || strcmp(offset, "0"));
+        fills_late = !late || strcmp(late, "0");
+        fill_count = 0;
     }
     if (!make_program(Settings_Get(SET_XBR) != 0)) return refuse();
     if (fetch_program) fprintf(stderr, "memories-pc: OpenGL picture: framebuffer fetch on (GL_%s_shader_framebuffer_fetch)\n", fetch_ext ? "EXT" : "ARM");
@@ -2271,6 +2276,19 @@ static void flush_runs(void);
 static void apply_load(int x, int y, int w, int h, const uint16_t *pixels);
 static void apply_move(int sx, int sy, int dx, int dy, int w, int h);
 static void apply_fill(int x, int y, int w, int h, uint32_t rgb24);
+
+/* Fills not made yet, with anti-aliasing on OpenGL ES (fills_late): a frame
+ * begins with two of its drawing area. Made as they come, each goes to VRAM's
+ * texture, the picture and the widescreen target, and each change of target is a
+ * pass, which a tile GPU begins and ends by reading and writing the area: six a
+ * frame in widescreen. They wait for whatever flushes next: then VRAM's come
+ * first, and a target's where the flush draws into it, in the same pass. */
+#define FILLS_MOST 8
+static struct {
+    int x, y, w, h;
+    uint16_t word;
+    float r, g, b;
+} fills[FILLS_MOST];
 
 /* --- replay: widescreen -------------------------------------------------- */
 
@@ -3918,11 +3936,71 @@ static void target_begin(int target)
     drawn[target + 1].pass = pass_count;
 }
 
+/* The late fills' words of VRAM's texture. */
+static void fills_vram(void)
+{
+    int i;
+    gl_BindFramebuffer(GL_FRAMEBUFFER, vram_fbo);
+    glEnable(GL_SCISSOR_TEST);
+    for (i = 0; i < fill_count; i++) {
+        const GLuint value[4] = {fills[i].word, 0, 0, 0};
+        glScissor(fills[i].x, fills[i].y, fills[i].w, fills[i].h);
+        gl_ClearBufferuiv(GL_COLOR, 0, value);
+    }
+    glDisable(GL_SCISSOR_TEST);
+    gl_BindFramebuffer(GL_FRAMEBUFFER, 0);
+}
+
+/* Where fill i falls in a target, in its own pixels (wide_mirror's rule); 0 nowhere. */
+static int fill_rect(int i, int target, int at[4])
+{
+    int x1 = fills[i].x, y1 = fills[i].y, x2 = x1 + fills[i].w - 1, y2 = y1 + fills[i].h - 1;
+    if (target >= 0) {
+        const GlWide *wt = &wide[target];
+        const int side = x1 <= wt->x1 && x2 >= wt->x2 ? wt->margin : 0;
+        if (!wt->fbo) return 0;
+        x1 = (x1 > wt->x1 ? x1 : wt->x1) - wt->x1 + wt->margin - side;
+        x2 = (x2 < wt->x2 ? x2 : wt->x2) - wt->x1 + wt->margin + side;
+        y1 = (y1 > wt->y1 ? y1 : wt->y1) - wt->y1;
+        y2 = (y2 < wt->y2 ? y2 : wt->y2) - wt->y1;
+        if (x1 > x2 || y1 > y2) return 0;
+    }
+    at[0] = x1 * scale;
+    at[1] = y1 * scale;
+    at[2] = (x2 - x1 + 1) * scale;
+    at[3] = (y2 - y1 + 1) * scale;
+    return 1;
+}
+
+/* The late fills of a target that is bound, or is as the first is made; the scissor test is on after it. */
+static void fills_target(int target, int bound)
+{
+    int i, j, at[4], over[4];
+    for (i = 0; i < fill_count; i++) {
+        if (!fill_rect(i, target, at)) continue;
+        for (j = i + 1; j < fill_count; j++) { /* one that a later one covers would not be seen */
+            if (fill_rect(j, target, over) && over[0] <= at[0] && over[1] <= at[1] && over[0] + over[2] >= at[0] + at[2] &&
+                over[1] + over[3] >= at[1] + at[3]) break;
+        }
+        if (j < fill_count) continue;
+        if (!bound++) target_bind(target_draw(target));
+        /* The whole of a target without the scissor test: a tile GPU then does not read what was there. */
+        if (target >= 0 && !at[0] && !at[1] && at[2] == wide[target].width && at[3] == wide[target].height) glDisable(GL_SCISSOR_TEST);
+        else glEnable(GL_SCISSOR_TEST);
+        glScissor(at[0], at[1], at[2], at[3]);
+        glClearColor(fills[i].r, fills[i].g, fills[i].b, 0.0f);
+        glClear(GL_COLOR_BUFFER_BIT);
+    }
+    glEnable(GL_SCISSOR_TEST);
+}
+
 /* The primitives gathered so far, in order, into the picture. */
 static void flush_runs(void)
 {
     size_t i;
-    int origin_x = 0, origin_y = 0, kinds, bound;
+    int origin_x = 0, origin_y = 0, kinds, bound, t;
+    unsigned filled = 0; /* the targets that have the late fills, a bit each */
+    if (fill_count) fills_vram();
     /* A host lookup made since the last flush (HdText_Hud, ...) may have
      * settled held work the last upload missed: its patch, before these
      * primitives draw, and before the transfer or the end of the replay
@@ -3935,6 +4013,9 @@ static void flush_runs(void)
         models_flushed();
         scene_flushed();
         burn_count = 0;
+        for (t = -1; fill_count && t < WIDE_TARGETS; t++) fills_target(t, 0);
+        if (fill_count) glDisable(GL_SCISSOR_TEST);
+        fill_count = 0;
         return;
     }
     group_runs();
@@ -3985,6 +4066,8 @@ static void flush_runs(void)
                 origin_y = wide[run->wide].y1;
                 glViewport(-origin_x * scale, -origin_y * scale, SOFT_GPU_WIDTH * scale, SOFT_GPU_HEIGHT * scale);
             }
+            if (fill_count) fills_target(run->wide, 1);
+            filled |= 1u << (run->wide + 1);
             scene_go_on(i, origin_x, origin_y);
             scene_bound(i, origin_x, origin_y);
         }
@@ -4035,6 +4118,10 @@ static void flush_runs(void)
         if (tested) scene_tested(run);
     }
     scene_unbound(runs[run_count - 1].wide);
+    for (t = -1; fill_count && t < WIDE_TARGETS; t++) {
+        if (!(filled & 1u << (t + 1))) fills_target(t, 0);
+    }
+    fill_count = 0;
     fetch_use(0); /* `program` and its uniforms back */
     flush_fetching = 0;
     unbind_attributes();
@@ -4183,13 +4270,26 @@ static void apply_fill(int x, int y, int w, int h, uint32_t rgb24)
     /* The color VRAM gets: 15 bits, expanded as the picture expands them. */
     uint32_t r = (rgb24 >> 3) & 0x1f, g = (rgb24 >> 11) & 0x1f, b = (rgb24 >> 19) & 0x1f;
     uint16_t word = (uint16_t)(r | (g << 5) | (b << 10));
-    flush_runs();
+    const int late = fills_late && es && samples && scale >= 2;
+    if (!late || run_count || fill_count == FILLS_MOST) flush_runs();
+    else SoftGpu_CopyPatches(); /* before the fill, as a flush has them */
     if (scale < 2) return;
     x &= SOFT_GPU_WIDTH - 1;
     y &= SOFT_GPU_HEIGHT - 1;
     clip_rect(&x, &y, &w, &h);
     if (w <= 0 || h <= 0) return;
     capture_touch(x, y, w, h);
+    if (late) {
+        fills[fill_count].x = x;
+        fills[fill_count].y = y;
+        fills[fill_count].w = w;
+        fills[fill_count].h = h;
+        fills[fill_count].word = word;
+        fills[fill_count].r = (float)((r << 3) | (r >> 2)) / 255.0f;
+        fills[fill_count].g = (float)((g << 3) | (g >> 2)) / 255.0f;
+        fills[fill_count++].b = (float)((b << 3) | (b >> 2)) / 255.0f;
+        return;
+    }
     gl_BindFramebuffer(GL_FRAMEBUFFER, vram_fbo);
     glEnable(GL_SCISSOR_TEST);
     glScissor(x, y, w, h);
@@ -4358,6 +4458,7 @@ static void resync(int wanted, const uint32_t words[6])
     SoftGpu_Settle(0, 0, SOFT_GPU_WIDTH, SOFT_GPU_HEIGHT); /* read whole, as it is now */
     vertex_count = 0;
     run_count = 0;
+    fill_count = 0;
     models_flushed();
     capture_rect[2] = capture_rect[3] = 0; /* VRAM may be anything now */
     if (program) capture_uniform();
