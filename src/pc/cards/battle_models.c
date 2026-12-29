@@ -1,6 +1,7 @@
 /* A mod's model bigger than a MODEL.MRG record in the battle: battle_models.h. */
 #include "battle_models.h"
 #include "pc/cards/cards.h"
+#include "pc/compat/pgxp.h"
 #include "pc/memory.h"
 #include "pc/mods/mods.h"
 #include "pc/guest/state.h"
@@ -13,7 +14,6 @@
 #include "psyq/libgs.h"
 #include "game/graphics_frame_buffer.h"
 #include "game/main.h"
-#include "game/main_services.h"
 #include "game/model.h"
 #include "game/model_slot_getters.h"
 #define MODEL_SLOT_SETUP_EXPLICIT_TRANSFER_ARGS
@@ -120,6 +120,7 @@ void BattleModels_Parsed(const void *hmd, int packet_bytes, int normals)
             fight.packets[slot] = packet_bytes;
             GpuModel_Forget(GPU_MODEL_SLOT(slot));
         }
+    if (k == 0 || k == 1) GpuModel_Forget(GPU_MODEL_SLOT(k));
     if (k >= 0) {
         parsed.packets[k] = packet_bytes;
         parsed.normals[k] = normals;
@@ -172,18 +173,23 @@ int BattleModels_Image(int clut, int slot, int x, int y, int w, int h)
     return inside;
 }
 
-static void bank_rect(uint16_t *bank, const uint16_t *from, int x, int y, int w, int h)
+/* 1: the bank had others there. */
+static int bank_rect(uint16_t *bank, const uint16_t *from, int x, int y, int w, int h)
 {
-    for (int row = 0; row < h; row++)
-        memcpy(bank + (size_t)(y + row) * SOFT_GPU_WIDTH + x, from + (size_t)(y + row) * SOFT_GPU_WIDTH + x,
-               (size_t)w * sizeof(*bank));
+    int changed = 0;
+    for (int row = 0; row < h; row++) {
+        const size_t at = (size_t)(y + row) * SOFT_GPU_WIDTH + x, size = (size_t)w * sizeof(*bank);
+        if (!memcmp(bank + at, from + at, size)) continue;
+        memcpy(bank + at, from + at, size);
+        changed = 1;
+    }
+    return changed;
 }
 
 /* Points a run of the slot's sorted packets at its texture bank: the page
  * word, the second corner's texture word (3D Monsters' stamp_bank too). */
-static void stamp(s32 from_address, s32 to_address, int bank)
+static void stamp(u32 *from, const u32 *to, int bank)
 {
-    u32 *from = (u32 *)(uintptr_t)(u32)from_address, *to = (u32 *)(uintptr_t)(u32)to_address;
     u32 bits = (u32)SOFT_GPU_BANK_TPAGE(bank) << 16;
     while (from < to) {
         unsigned words = *from >> 24, at = 1;
@@ -208,9 +214,11 @@ static void stamp(s32 from_address, s32 to_address, int bank)
 /* A slot whose model has texture pages: its bank has the pages, and its VRAM
  * block and palette rows as the frame left them (the game tints and flashes
  * the rows as it draws), and its packets sample it. */
+static unsigned edges_from; /* the picture's own polygons (PgxpEdge) there were before the model's */
 static void textures(int k, s32 from, s32 to)
 {
-    int count, i, row;
+    unsigned edge;
+    int count, i, row, changed = 0;
     unsigned size;
     const unsigned char *pages = Mods_ModelPages(k, &count);
     const int *windows = Mods_ModelWindows(&size);
@@ -225,15 +233,21 @@ static void textures(int k, s32 from, s32 to)
                        PAGE_W * 2);
         }
         placed[k] = windows[k];
+        changed = 1;
         LOG(LOG_MODS, "battle slot %d: %d texture pages of its own, in texture bank %d", k, count, TEXTURE_BANK(k));
     }
     SoftGpu_Settle(k * 256, 256, 256, 256);
     SoftGpu_Settle(k * 256, 0xF0, 256, 16);
     SoftGpu_Settle(0x200, 0xF0, 256, 4);
-    bank_rect(bank, vram, k * 256, 256, 256, 256);
-    bank_rect(bank, vram, k * 256, 0xF0, 256, 16);
-    bank_rect(bank, vram, 0x200, 0xF0, 256, 4);
-    stamp(from, to, TEXTURE_BANK(k));
+    changed |= bank_rect(bank, vram, k * 256, 256, 256, 256);
+    changed |= bank_rect(bank, vram, k * 256, 0xF0, 256, 16);
+    changed |= bank_rect(bank, vram, 0x200, 0xF0, 256, 4);
+    if (changed) SoftGpu_BankWritten(TEXTURE_BANK(k)); /* what a pose of it reads (gpu_model.h) */
+    stamp((u32 *)(uintptr_t)(u32)from, (const u32 *)(uintptr_t)(u32)to, TEXTURE_BANK(k));
+    for (edge = edges_from; edge < Pgxp_Edges(); edge++) {
+        u32 *packet = Pgxp_EdgeAt(edge)->packet;
+        stamp(packet, packet + 1, TEXTURE_BANK(k));
+    }
 }
 
 int BattleModels_Check(int slot)
@@ -451,26 +465,41 @@ void BattleModels_FightState(struct MemoriesState *state)
 
 /* --- a monster the GPU draws (notes/gpu-models.md, "The game's own") --------- */
 
-/* The disc's own, where nothing else is known to be sorted into table 2 before it: the Library's model view, which alone
- * sets the third callback (main_services.h). MEMORIES_GPU_MODELS_CHECK=packets compares a battle's too, and changes
- * nothing. Its records are read again each time: nobody says when they are written. */
+/* The model of slot 0 or 1, wherever the game draws it into table 2: the battles, the Library, Exodia. A mod's too, the bigger
+ * ones from their own arena and bank. Not the parts that a tint draws again (gModel_PartMaskAddress), nor a model lent to the
+ * slot (model_service.c). Its records are read again each time: nobody says when they are written. */
 static int gpu_drawing;
-static void gpu_begin(int index)
+static void gpu_begin(int index, int k)
 {
+    unsigned size = PACKET_AREA;
+    const void *data = (const void *)(uintptr_t)PACKETS(index);
+    int bank = 0, pages;
     gpu_drawing = 0;
-    if (index < 0 || index > 1 || !gModel_aSlots[index].is_active || !own_data(index) || slot_arena(index) >= 0 || mods_model(0) ||
-        mods_model(1) || gModel_PartMaskAddress || (!gMain_apFrameServiceCallbacks[2] && !GpuModel_ComparesPackets())) return;
-    gpu_drawing = GpuModel_Begin(GPU_MODEL_SLOT(index), 0, 0, 0, GPU_MODEL_WAS_WRITTEN, PACKETS(index), PACKET_AREA);
+    if (index < 0 || index > 1 || !gModel_aSlots[index].is_active || !own_data(index) || gModel_PartMaskAddress ||
+        !gGraphics_apOrderingTables[2] || !gGraphics_apOrderingTables[2]->org) return;
+    if (k >= 0) {
+        data = Mods_ModelArena(k, &size);
+        if (Mods_ModelPages(k, &pages)) bank = TEXTURE_BANK(k);
+        if (bank && placed[k] < 0) return; /* its bank is filled as it is first drawn */
+    }
+    gpu_drawing = GpuModel_Begin(GPU_MODEL_SLOT(index), bank, 0, 0, GPU_MODEL_WAS_WRITTEN, (u32)(uintptr_t)data, size);
+    if (gpu_drawing) GpuModel_Table((u32)(uintptr_t)gGraphics_apOrderingTables[2]->org);
 }
 
-static void gpu_end(void)
+/* The bytes that its polygons would have, from where the slot's packets begin: there are none there. */
+static s32 gpu_end(void)
 {
-    int bytes;
+    s32 bytes = gpu_drawing ? GpuModel_End() : 0;
+    return bytes > 0 ? bytes : 0;
+}
+
+/* Once what the slot drew has its bank's stamp. */
+static void gpu_later(s32 bytes)
+{
     if (!gpu_drawing) return;
     gpu_drawing = 0;
-    bytes = GpuModel_End();
     GpuModel_Compare();
-    if (bytes > 0) GpuModel_LinkLater((u32)(uintptr_t)gGraphics_apOrderingTables[2]->org);
+    if (bytes > 0) GpuModel_LinkLater();
 }
 
 static int sorting_monster;
@@ -479,11 +508,12 @@ int BattleModels_SortingMonster(void) { return sorting_monster; }
 int BattleModels_BeginSort(int index, s32 *saved)
 {
     int k = slot_arena(index);
+    edges_from = Pgxp_Edges();
     sorting_monster = index == 0 || index == 1;
     if (k < 0) {
         const int begun = shared_begin(index, saved);
         if (begun < 0) sorting_monster = 0; /* no EndSort comes */
-        if (!begun) gpu_begin(index);
+        else gpu_begin(index, -1);
         return begun;
     }
     if (room(k) - parsed.packets[k] < MODEL_DATA_MIN_FREE_BYTES) {
@@ -494,20 +524,22 @@ int BattleModels_BeginSort(int index, s32 *saved)
     }
     *saved = gGraphics_pPacketWorkCursor;
     gGraphics_pPacketWorkCursor = cursor[k];
+    gpu_begin(index, k);
     return k + 1;
 }
 
 void BattleModels_EndSort(int begun, s32 saved)
 {
     int k = begun - 1;
+    const s32 posed = gpu_end();
     sorting_monster = 0;
-    gpu_end();
+    if (begun > 0 && begun < IN_AREA) textures(k, cursor[k] + posed, gGraphics_pPacketWorkCursor);
+    gpu_later(posed);
     if (begun <= 0) return;
     if (begun >= IN_AREA) {
         shared_end(saved);
         return;
     }
-    textures(k, cursor[k], gGraphics_pPacketWorkCursor);
     if (!drawn[k] && gGraphics_pPacketWorkCursor > cursor[k]) {   /* once a load, when it is first seen */
         LOG(LOG_MODS, "battle slot %d: %d bytes of packets drawn in its own RAM", k, gGraphics_pPacketWorkCursor - cursor[k]);
         drawn[k] = 1;

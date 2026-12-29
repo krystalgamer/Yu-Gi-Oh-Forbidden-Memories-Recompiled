@@ -70,10 +70,42 @@ static int edge_count, edge_room;
 static int heads[TABLE_ENTRIES];
 static uint8_t part_done[GPU_MODEL_PARTS];
 static int next_block;
-static uint32_t table_tags;
+static uint32_t table_tags, own_tags; /* the table the drivers sort into; the game's (GpuModel_Table) */
+static uint8_t entry_met[TABLE_ENTRIES]; /* the entries the pose has polygons in, and their list */
+static uint16_t met[TABLE_ENTRIES];
+static int met_count;
+static uint32_t befores[TABLE_ENTRIES]; /* what headed each entry as the pose's first polygon came to it */
 static uint32_t cache_at;       /* where the slot keeps its lights, in mode 0 */
 static unsigned kept_stamps;
-static uint32_t later_tags;     /* GpuModel_LinkLater's table; 0: nothing waits */
+/* A pose of the game's own that waits for the list to be whole (GpuModel_LinkLater): its polygons by the entry they go into,
+ * in the order they are drawn. */
+typedef struct Group {
+    int entry, first, count;
+    uint32_t before, at; /* the link they go before, and where the first of them lies */
+} Group;
+/* Edges alone in an entry (GpuModelEdge): an empty packet has their place while the markers are joined. It lies in the room of
+ * a polygon that no marker takes, `at`; `with_next`: the marker they go with is the next, not the last; `alone`: neither, and the
+ * packet becomes one (GpuModel_EdgesAlone). */
+typedef struct Loose {
+    int entry, first, with_next, alone;
+    uint32_t before, at;
+} Loose;
+#define WAITING 6 /* the two slots', and some more drawn twice */
+/* The most markers of them in a list, each a draw of its own. One with more is drawn as it is, and after it the drivers have
+ * these models for so many frames (REST; two counts of `frames` each): both ways give the same picture. */
+int GpuModel_Pieces = 160;
+#define REST 60
+static unsigned rested;         /* `frames` up to which they have */
+static struct Waiting {
+    uint32_t number, tags;
+    Group *groups;
+    Loose *loose;
+    int count, room, loose_count, loose_room;
+    unsigned edges; /* the drivers' edges there were (pgxp.h): the later ones lie over the pose's polygons */
+} waiting[WAITING];
+static int waiting_count;
+static int retaken[2];          /* how often each slot's model was not what its mesh is, since it was loaded */
+#define RETAKES 16
 static const uint16_t *(*pack_map)(void);
 static unsigned (*pack_generation)(void);
 
@@ -83,18 +115,20 @@ typedef struct Room {
     uint32_t *lights, *words;
     int points_room, lights_room, words_room;
 } Room;
-static Room rooms[GPU_MODEL_ROOMS];
+static Room rooms[GPU_MODEL_ROOMS][2]; /* two each: two models' markers can take turns in a list */
+static int room_last[GPU_MODEL_ROOMS]; /* the one used last */
 
 static GpuModelStats stats;
 static unsigned long long started_us, spent_us; /* SoftGpu_Clock's */
 
-enum { CHECK_NONE, CHECK_PACKETS, CHECK_SHADER };
+enum { CHECK_NONE, CHECK_PACKETS, CHECK_SHADER, CHECK_DEPTHS, CHECK_PARTED };
 static int checking(void)
 {
     static int what = -1;
     if (what < 0) {
         const char *env = getenv("MEMORIES_GPU_MODELS_CHECK");
-        what = !env ? CHECK_NONE : !strcmp(env, "packets") ? CHECK_PACKETS : !strcmp(env, "shader") ? CHECK_SHADER : CHECK_NONE;
+        what = !env ? CHECK_NONE : !strcmp(env, "packets") ? CHECK_PACKETS : !strcmp(env, "shader") ? CHECK_SHADER :
+               !strcmp(env, "depths") ? CHECK_DEPTHS : !strcmp(env, "parted") ? CHECK_PARTED : CHECK_NONE;
     }
     return what;
 }
@@ -130,7 +164,7 @@ void GpuModel_Frame(void)
 void GpuModel_FrameOver(void)
 {
     frames++;
-    later_tags = 0;
+    waiting_count = 0;
 }
 int GpuModel_Behind(void) { return pose_numbers - replayed > POSES / 2; }
 
@@ -154,6 +188,7 @@ static void drop(GpuModelMesh *m)
 void GpuModel_Forget(int model)
 {
     int i;
+    if (model >= GPU_MODEL_SLOT(0)) retaken[model - GPU_MODEL_SLOT(0)] = 0;
     for (i = 0; i < GPU_MODEL_MESHES; i++) {
         if (meshes[i].generation && meshes[i].model == model + 1) meshes[i].model = 0;
     }
@@ -445,7 +480,7 @@ static void taken(void)
 {
     int i, ok = !failed && mesh->polygon_count && part >= 0;
     if (SoftGpu_HoldClock) SoftGpu_HoldClock(1); /* a tick may be rastering another's in one of them */
-    for (i = 0; i < GPU_MODEL_ROOMS && ok; i++) ok = room_reserve(&rooms[i], mesh);
+    for (i = 0; i < GPU_MODEL_ROOMS * 2 && ok; i++) ok = room_reserve(&rooms[i / 2][i & 1], mesh);
     if (SoftGpu_HoldClock) SoftGpu_HoldClock(0);
     ok = ok && grow((void **)&points, &points_room, mesh->vertex_count, sizeof(*points)) &&
          grow((void **)&exact, &exact_room, mesh->vertex_count, sizeof(*exact)) &&
@@ -549,6 +584,7 @@ static void project(const GpuModelPose *from, const GpuModelMesh *m, int which, 
         out[i].y = (int16_t)y;
         out[i].z = (uint16_t)z;
         out[i].error = (uint8_t)error;
+        out[i].entered = 0;
         out[i].error_last = (uint8_t)(error || cue != (int32_t)cue);
     }
 }
@@ -737,9 +773,11 @@ static uint32_t *put_polygon(const GpuModelPose *from, const GpuModelPolygon *p,
 int GpuModel_Begin(int model, int bank, int fade, int solid, int verify, uint32_t arena, uint32_t size)
 {
     GpuModelPose *old;
-    GpuModel_LinkNow(); /* the last pose's, while it is */
+    const int own = model >= GPU_MODEL_SLOT(0);
     phase = OFF;
     pose = NULL;
+    own_tags = 0;
+    if (own && (waiting_count == WAITING || (int)(rested - frames) > 0 || retaken[model - GPU_MODEL_SLOT(0)] >= RETAKES)) return 0;
     if (!able && checking() != CHECK_PACKETS) return 0;
     /* Another recorder than the picture that said it can, a texture dump that wants each polygon, a card burning away
      * that takes what stands on it along polygon by polygon, a bank never made (its polygons sample VRAM). */
@@ -756,6 +794,7 @@ int GpuModel_Begin(int model, int bank, int fade, int solid, int verify, uint32_
         if (mesh->refused) return 0;
         if (verify && !mesh_same(mesh)) {
             if (verify == GPU_MODEL_WRITTEN) return 0;
+            if (own) retaken[model - GPU_MODEL_SLOT(0)]++;
             mesh->model = 0; /* what it was taken from is not there any more */
             mesh = NULL;
         }
@@ -779,6 +818,7 @@ int GpuModel_Begin(int model, int bank, int fade, int solid, int verify, uint32_
         pose->generation = mesh->generation;
         pose->frame = frames;
         pose->bank = bank;
+        pose->own = own;
         pose->fade = fade & 255;
         pose->solid = solid;
         pose->bytes = pose->count = pose->stretch_count = 0;
@@ -789,6 +829,7 @@ int GpuModel_Begin(int model, int bank, int fade, int solid, int verify, uint32_
         pose->kept = 0;
         pose->edge_count = 0;
         kept_count = edge_count = 0;
+        while (met_count) entry_met[met[--met_count]] = 0;
         next_block = 0;
         memset(part_done, 0, sizeof(part_done));
         phase = POSING;
@@ -809,11 +850,14 @@ int GpuModel_Begin(int model, int bank, int fade, int solid, int verify, uint32_
  * the model is not what its mesh was taken from. */
 static void undo(void)
 {
-    Room *room = &rooms[GPU_MODEL_ROOM_NOW];
+    Room *room = &rooms[GPU_MODEL_ROOM_NOW][0];
     int i, k;
     stats.undone++;
     phase = REGULAR;
-    if (verifying != GPU_MODEL_WRITTEN && ++mesh->undone == 3) mesh->refused = 1; /* it is not so by chance */
+    if (pose->own) { /* the game gives it other drivers, for one (Model_RemapPrimitiveHandlers): taken anew the next time */
+        retaken[mesh->model - 1 - GPU_MODEL_SLOT(0)]++;
+        mesh->model = 0;
+    } else if (verifying != GPU_MODEL_WRITTEN && ++mesh->undone == 3) mesh->refused = 1; /* it is not so by chance */
     if (SoftGpu_HoldClock) SoftGpu_HoldClock(1); /* a tick may want the room */
     room->pose = 0;
     memset(room->lights, 0, (size_t)mesh->normal_count * sizeof(*room->lights));
@@ -832,7 +876,7 @@ static void undo(void)
     /* The pre-pass's results that polygons still to come may pick up: of the game's own model they are there. */
     for (i = 0; i < next_block; i++) {
         const GpuModelBlock *b = &mesh->blocks[i];
-        if (!pose->bank || b->kind || !part_done[b->part]) continue;
+        if (pose->own || b->kind || !part_done[b->part]) continue;
         for (k = 0; k < (int)b->count; k++) {
             const GpuModelPoint *s = &points[b->first + k];
             uint8_t *result = AT(b->normals + (uint32_t)k * 8, 8);
@@ -969,18 +1013,78 @@ static int parts_there(const GpuModelPolygon *p)
     return 1;
 }
 
+/* Whether the drivers go on to a quad's fourth corner: its first three face us, or do exactly (left_out there). */
+static int fourth_too(const GpuModelPolygon *p)
+{
+    const GpuModelPoint *a = &points[p->vertex[0]], *b = &points[p->vertex[1]], *c = &points[p->vertex[2]];
+    return (p->kind & GPU_MODEL_QUAD) && !a->error && !b->error && !c->error_last &&
+           (!(p->kind & GPU_MODEL_CULL) || nclip(a, b, c) > 0 || (pose->exact && faces_us(p, 0)));
+}
+
+/* MEMORIES_GPU_MODELS_CHECK=depths: the GTE projects the corners after all, as the drivers have it do, so that what is looked
+ * up by its screen word (pgxp.h) finds what it finds with the models off. */
+static void project_again(const GpuModelPolygon *p)
+{
+    int i;
+    if (p->kind & GPU_MODEL_SHARED) return; /* the pre-pass did */
+    for (i = 0; i < (fourth_too(p) ? 4 : 3); i++) {
+        const GpuModelVector *v = &mesh->vertices[p->vertex[i]];
+        Memories_GteWriteData(0, (uint16_t)v->x | (uint32_t)(uint16_t)v->y << 16);
+        Memories_GteWriteData(1, (uint16_t)v->z);
+        Memories_GteCommand(0x0180001); /* RTPS */
+    }
+}
+
+/* What heads an entry as the pose's first polygon or edge comes to it. */
+static void meet(int entry)
+{
+    if (entry_met[entry]) return;
+    entry_met[entry] = 1;
+    met[met_count++] = (uint16_t)entry;
+    befores[entry] = table_tags == own_tags && entry >= OWN_TABLE ? 0 : word_at(AT(table_tags + (uint32_t)entry * 4, 4)) & LINK_MASK;
+}
+
+/* With Precise geometry what the port does not follow, an attack's light say, is given the depth of what was projected to its
+ * screen word. That may be a corner of the monster, or two things that then are no one's: so the corners the drivers would have
+ * the GTE project are entered as it does, each once, and the picture is what it is with the models off. */
+static void enter_corners(const GpuModelPolygon *p)
+{
+    int i, k;
+    if (p->kind & GPU_MODEL_SHARED) return; /* the pre-pass did */
+    for (i = 0; i < (fourth_too(p) ? 4 : 3); i++) {
+        const GpuModelVector *v = &mesh->vertices[p->vertex[i]];
+        GpuModelPoint *at = &points[p->vertex[i]];
+        const uint32_t *words = pose->part[v->part];
+        int16_t r[9];
+        int64_t sum[3];
+        double place[3];
+        if (at->entered) continue;
+        at->entered = 1;
+        read_matrix(r, words);
+        for (k = 0; k < 3; k++) {
+            sum[k] = (int64_t)(int32_t)words[5 + k] * 4096 + (int64_t)r[k * 3] * v->x + (int64_t)r[k * 3 + 1] * v->y +
+                     (int64_t)r[k * 3 + 2] * v->z;
+        }
+        if (Pgxp_Place(sum[0], sum[1], sum[2], 4096, pose->h & 0xffffu, (int32_t)pose->ofx, (int32_t)pose->ofy, at->z, at->x, at->y, place))
+            Pgxp_Project((uint32_t)(uint16_t)at->x | (uint32_t)(uint16_t)at->y << 16, place[0], place[1], place[2]);
+    }
+}
+
 static void pose_polygon(int which)
 {
     const GpuModelPolygon *p = &mesh->polygons[which];
     const int corners = p->kind & GPU_MODEL_QUAD ? 4 : 3;
     int i, *b = pose->bounds;
     Kept *k;
+    if (Pgxp_Active && checking() == CHECK_DEPTHS) project_again(p);
+    else if (Pgxp_Active && pose->own) enter_corners(p);
     if (!sent(p, points)) {
         if (pose->exact && on_edge(p, points) && entry_of(pose, p, points) < TABLE_ENTRIES) {
             Edge *e = &edges[edge_count++];
             e->polygon = with_pixels(which, p);
             e->entry = (int16_t)entry_of(pose, p, points);
             e->after = kept_count;
+            if (pose->own) meet(e->entry);
         }
         return;
     }
@@ -988,11 +1092,10 @@ static void pose_polygon(int which)
     k->polygon = with_pixels(which, p);
     i = entry_of(pose, p, points);
     k->entry = (int16_t)i;
-    /* In the game's own table: past its end the drivers write what is no entry; and in an entry with something in it
-     * already the marker would lie on the wrong side of that (put_marker). */
-    if (i >= (pose->bank ? TABLE_ENTRIES : OWN_TABLE) ||
-        (!pose->bank && (!i || (checking() != CHECK_PACKETS && (word_at(AT(table_tags + (uint32_t)i * 4, 4)) & LINK_MASK) !=
-                                                                    ((table_tags + (uint32_t)(i - 1) * 4) & LINK_MASK))))) failed = 1;
+    /* Past the end of the game's own table the drivers write what is no entry; and what its first leads to is not known until
+     * the tables are joined (GsSortOt). */
+    if (i >= (pose->own && table_tags == own_tags ? OWN_TABLE : TABLE_ENTRIES) || (pose->own && !i)) failed = 1;
+    else if (pose->own) meet(i);
     if (i < b[GPU_MODEL_NEAREST]) b[GPU_MODEL_NEAREST] = i;
     k->at = (uint32_t)pose->bytes;
     pose->bytes += (packet_words(p) + 1) * 4;
@@ -1080,7 +1183,7 @@ int GpuModel_Shared(unsigned vertices, uint32_t vertex_source, uint32_t vertex_r
         undo();
         return 0;
     }
-    return checking() != CHECK_PACKETS && pose->bank;
+    return checking() != CHECK_PACKETS && !pose->own;
 }
 
 void GpuModel_Unknown(void)
@@ -1121,6 +1224,7 @@ static int put_in_order(void)
             } else {
                 pose->edges[pose->edge_count].polygon = edges[i - AN_EDGE].polygon;
                 pose->edges[pose->edge_count].entry = edges[i - AN_EDGE].entry;
+                pose->edges[pose->edge_count].alone = 0;
                 pose->edges[pose->edge_count++].before = n;
             }
         }
@@ -1197,7 +1301,6 @@ void GpuModel_Link(uint32_t tags, unsigned count, uint32_t end)
 {
     int e, far_entry, near_entry, first = 0, last = 0, entry;
     if (!pose || !pose->number || !pose->count || pose->stretch_count || count > TABLE_ENTRIES) return;
-    pose->tags = tags;
     entry = far_entry = kept[kept_order[0]].entry;
     near_entry = pose->bounds[GPU_MODEL_NEAREST];
     /* An entry that has something else in it parts the polygons before it from those in it and after. */
@@ -1212,13 +1315,314 @@ void GpuModel_Link(uint32_t tags, unsigned count, uint32_t end)
     put_marker(tags, end, entry, first, pose->count - first);
 }
 
-void GpuModel_LinkLater(uint32_t tags) { later_tags = pose && pose->number ? tags : 0; }
+/* --- the game's own table ----------------------------------------------------- */
+void GpuModel_Table(uint32_t own) { own_tags = own; }
+
+/* The entries that have edges and no polygon. */
+static void note_loose(struct Waiting *w)
+{
+    int i, g = 0, n = 0, polygon = -1, group = 0;
+    w->loose_count = 0;
+    if (!pose->edge_count || !grow((void **)&w->loose, &w->loose_room, met_count, sizeof(*w->loose))) return;
+    for (i = 0; i < pose->edge_count; i++) {
+        const int entry = pose->edges[i].entry;
+        Loose *l = &w->loose[n];
+        if (entry < 1 || entry >= OWN_TABLE || (n && w->loose[n - 1].entry == entry)) continue;
+        while (g < w->count && w->groups[g].entry > entry) g++;
+        if (g < w->count && w->groups[g].entry == entry) continue;
+        do { /* a polygon that is not the first of its group */
+            polygon++;
+            while (group < w->count && w->groups[group].first < polygon) group++;
+        } while (polygon < pose->count && group < w->count && w->groups[group].first == polygon);
+        if (polygon == pose->count) break; /* no more room: the rest go by their entries */
+        l->entry = entry;
+        l->first = i;
+        l->with_next = 1;
+        l->alone = 0;
+        l->before = befores[entry];
+        l->at = pose->at + kept[kept_order[polygon]].at;
+        n++;
+    }
+    w->loose_count = n;
+}
+
+void GpuModel_LinkLater(void)
+{
+    struct Waiting *w = &waiting[waiting_count];
+    int i, n = 0;
+    if (!pose || !pose->number || !pose->own || !pose->count || !own_tags || waiting_count == WAITING) return;
+    if (!grow((void **)&w->groups, &w->room, met_count, sizeof(*w->groups))) return; /* not seen in this frame */
+    for (i = 0; i < pose->count; i++) {
+        const Kept *k = &kept[kept_order[i]];
+        const int entry = k->entry < OWN_TABLE ? k->entry : OWN_TABLE; /* all past its end are one */
+        if (!n || w->groups[n - 1].entry != entry) {
+            w->groups[n].entry = entry;
+            w->groups[n].first = i;
+            w->groups[n].count = 0;
+            w->groups[n].at = pose->at + k->at;
+            w->groups[n].before = entry < OWN_TABLE ? befores[entry] : word_at(AT(own_tags + (OWN_TABLE - 1) * 4, 4)) & LINK_MASK;
+            n++;
+        }
+        w->groups[n - 1].count++;
+    }
+    /* Those past the table's end go into its last entry with that entry's own. With nothing between the two they are one group, the far
+     * ones first: as two, the nearer would be put in first and the far ones behind it. */
+    if (n > 1 && w->groups[0].entry == OWN_TABLE && w->groups[1].entry == OWN_TABLE - 1 && w->groups[0].before == w->groups[1].before) {
+        w->groups[0].entry = OWN_TABLE - 1;
+        w->groups[0].count += w->groups[1].count;
+        memmove(&w->groups[1], &w->groups[2], (size_t)(--n - 1) * sizeof(*w->groups));
+    }
+    w->count = n;
+    note_loose(w);
+    w->number = pose->number;
+    w->tags = own_tags;
+    w->edges = Pgxp_Edges();
+    waiting_count++;
+}
+
+/* The word that leads to where a group goes: the link to what headed its entry, or the entry's last if that is gone. */
+static uint32_t place_of(uint32_t tags, int group_entry, uint32_t before)
+{
+    const int entry = group_entry < OWN_TABLE ? group_entry : OWN_TABLE - 1;
+    const uint32_t stop = (tags + (uint32_t)(entry - 1) * 4) & LINK_MASK;
+    uint32_t at = tags + (uint32_t)entry * 4, link;
+    while ((link = word_at(AT(at, 4)) & LINK_MASK) != before) {
+        if (link == stop) {
+            stats.lost++;
+            break;
+        }
+        at = PACKET(link);
+    }
+    return at;
+}
+
+static void put_link(uint32_t at, uint32_t link)
+{
+    uint8_t *word = AT(at, 4);
+    put_word(word, (word_at(word) & ~LINK_MASK) | (link & LINK_MASK));
+}
+
+static int keep_bytes(uint32_t at, uint32_t size);
+static void make(Room *room, const GpuModelPose *from);
+static Room *room_of(int which, const GpuModelPose *from);
+
+/* Into a state: the polygons of the poses that wait, as the drivers would have left them, table and all (keep_bytes). The last pose first: of two that found the same thing at an entry's head the later lies in front. */
+static void put_waiting(void)
+{
+    int w, g, k, i;
+    for (w = waiting_count - 1; w >= 0; w--) {
+        const struct Waiting *one = &waiting[w];
+        const GpuModelPose *p = &poses[one->number % POSES];
+        const GpuModelMesh *m = p->mesh;
+        Room *room = room_of(GPU_MODEL_ROOM_STATE, p);
+        uint32_t *offsets, at = 0;
+        if (p->number != one->number || m->generation != p->generation || !(offsets = malloc((size_t)m->polygon_count * sizeof(*offsets)))) continue;
+        if (!keep_bytes(p->at, (uint32_t)p->bytes)) {
+            free(offsets);
+            continue;
+        }
+        make(room, p);
+        memset(offsets, 0xff, (size_t)m->polygon_count * sizeof(*offsets));
+        for (i = 0; i < p->count; i++) offsets[p->order[i] & 0x3fffu] = 0;
+        for (i = 0; i < m->polygon_count; i++) {
+            if (offsets[i]) continue;
+            offsets[i] = at;
+            at += (uint32_t)(packet_words(&m->polygons[i]) + 1) * 4;
+        }
+        for (g = one->count - 1; g >= 0; g--) {
+            const Group *group = &one->groups[g];
+            const uint32_t from = place_of(one->tags, group->entry, group->before);
+            const uint32_t before = word_at(AT(from, 4)) & LINK_MASK;
+            for (k = group->first; k < group->first + group->count; k++) {
+                const int which = p->order[k] & 0x3fff, words = packet_words(&m->polygons[which]);
+                const uint32_t next = k + 1 < group->first + group->count ? p->at + offsets[p->order[k + 1] & 0x3fff] : before;
+                uint8_t *packet = AT(p->at + offsets[which], (size_t)(words + 1) * 4);
+                uint32_t made[16];
+                put_polygon(p, &m->polygons[which], room->points, room->lights, 0, made);
+                put_word(packet, (next & LINK_MASK) | (uint32_t)words << 24);
+                for (i = 0; i < words; i++) put_word(packet + 4 + i * 4, made[i]);
+            }
+            if (!keep_bytes(from, 4)) break;
+            put_link(from, group->at);
+        }
+        free(offsets);
+    }
+}
+
+/* A marker at `at` of a pose that waits: which of them, or -1. */
+static int waits_at(uint32_t at)
+{
+    const uint8_t *packet = AT(at, 4);
+    int w;
+    if (word_at(packet) >> 24 != 1 + GPU_MODEL_MARK_WORDS) return -1;
+    packet = AT(at, 4 * (2 + GPU_MODEL_MARK_WORDS));
+    if (word_at(packet + 4) != (GPU_MODEL_MARK | GPU_MODEL_MARK_WORDS)) return -1;
+    for (w = 0; w < waiting_count; w++)
+        if (waiting[w].number == word_at(packet + 8)) return w;
+    return -1;
+}
+
+/* The edges whose place the empty packet at `at` has, and whose pose they are. */
+static Loose *loose_at(uint32_t at, int *of)
+{
+    int w, i;
+    for (w = 0; w < waiting_count; w++)
+        for (i = 0; i < waiting[w].loose_count; i++)
+            if (((waiting[w].loose[i].at ^ at) & LINK_MASK) == 0) {
+                *of = w;
+                return &waiting[w].loose[i];
+            }
+    return NULL;
+}
+
+/* The first edge of a stretch that begins at `first` of the order, in entry `entry`: of those that lie between it and the last
+ * one, the first that its own polygons' entry has or that has nothing between it and this one. */
+static int edge_from(const struct Waiting *w, const GpuModelPose *p, int first, int entry)
+{
+    int i, l = 0;
+    if (!first) return 0;
+    for (i = 0; i < p->edge_count; i++) {
+        const struct GpuModelEdge *e = &p->edges[i];
+        if (e->before > first) break;
+        if (e->before < first) continue;
+        if (e->entry <= entry) break;
+        while (l < w->loose_count && w->loose[l].entry > e->entry) l++;
+        if (l < w->loose_count && w->loose[l].entry == e->entry && w->loose[l].with_next) break;
+    }
+    return i;
+}
+
+static int others_edges; /* whether the drivers have kept any in this frame */
+
+/* From table entry `far` to entry `near` through what lies in them: markers of one pose with nothing between, other poses' edges
+ * included, made one. How many there are after it. Edges go with a marker of their pose that is right before them or after. */
+static int join_markers(uint32_t tags, int far_entry, int near_entry)
+{
+    const uint32_t stop = (tags + (uint32_t)(near_entry - 1) * 4) & LINK_MASK, first = tags & LINK_MASK;
+    uint32_t at = tags + (uint32_t)far_entry * 4, link, last = 0; /* the marker, while what follows is all its pose's */
+    Loose *open[32]; /* the edges met since something else's packet, with no marker yet */
+    int of = -1, opened = 0, n = 0, i;
+    while ((link = word_at(AT(at, 4)) & LINK_MASK) != stop) {
+        const uint32_t next = PACKET(link);
+        uint8_t *marker = AT(next, 4);
+        Loose *l = NULL;
+        int now = waits_at(next);
+        const int is_marker = now >= 0;
+        if (others_edges && Pgxp_EdgeBefore(link)) { /* something else's edge, before this */
+            for (i = 0; i < opened; i++) open[i]->alone = 1;
+            opened = 0;
+            last = 0;
+            of = -1;
+        }
+        if (!is_marker && !(word_at(marker) >> 24)) {
+            if (link - first < OWN_TABLE * 4 || !(l = loose_at(next, &now))) { /* a tag, or an empty packet of another's */
+                at = next;
+                continue;
+            }
+        }
+        if (now != of || now < 0 || opened == 32) {
+            for (i = 0; i < opened; i++) open[i]->alone = 1;
+            opened = 0;
+            last = 0;
+            of = now;
+        }
+        if (l) {
+            l->with_next = !last;
+            if (!last) open[opened++] = l;
+        } else if (is_marker && last) {
+            uint8_t *whole = AT(last, 4 * (2 + GPU_MODEL_MARK_WORDS));
+            marker = AT(next, 4 * (2 + GPU_MODEL_MARK_WORDS));
+            put_word(whole + 16, word_at(whole + 16) + word_at(marker + 16));
+            put_link(at, word_at(marker));
+            continue;
+        } else if (is_marker) {
+            last = next;
+            opened = 0;
+            n++;
+        }
+        at = next;
+    }
+    for (i = 0; i < opened; i++) open[i]->alone = 1;
+    return n;
+}
 
 void GpuModel_LinkNow(void)
 {
-    const uint32_t tags = later_tags;
-    later_tags = 0;
-    if (tags) GpuModel_Link(tags, OWN_TABLE, LINK_MASK); /* it has none in entry 0, the only one `end` is asked for */
+    int w, g, pieces, far_entry = 0, near_entry = OWN_TABLE;
+    if (!waiting_count) return;
+    started_us = now_us();
+    others_edges = Pgxp_EdgesBegin();
+    for (w = waiting_count - 1; w >= 0; w--) {
+        const struct Waiting *one = &waiting[w];
+        for (g = one->count - 1; g >= 0; g--) {
+            const Group *group = &one->groups[g];
+            const uint32_t from = place_of(one->tags, group->entry, group->before), before = word_at(AT(from, 4)) & LINK_MASK;
+            uint8_t *marker = AT(group->at, 4 * (2 + GPU_MODEL_MARK_WORDS));
+            put_word(marker, before | (uint32_t)(1 + GPU_MODEL_MARK_WORDS) << 24);
+            put_word(marker + 4, GPU_MODEL_MARK | GPU_MODEL_MARK_WORDS);
+            put_word(marker + 8, one->number);
+            put_word(marker + 12, (uint32_t)group->first);
+            put_word(marker + 16, (uint32_t)group->count);
+            put_link(from, group->at);
+            if (others_edges) Pgxp_EdgesOnto(one->edges, before, group->at);
+            far_entry = group->entry > far_entry ? group->entry : far_entry;
+            near_entry = group->entry < near_entry ? group->entry : near_entry;
+        }
+        for (g = 0; g < one->loose_count; g++) {
+            const Loose *l = &one->loose[g];
+            const uint32_t from = place_of(one->tags, l->entry, l->before), before = word_at(AT(from, 4)) & LINK_MASK;
+            put_word(AT(l->at, 4), before);
+            put_link(from, l->at);
+            if (others_edges) Pgxp_EdgesOnto(one->edges, before, l->at);
+            far_entry = l->entry > far_entry ? l->entry : far_entry;
+            near_entry = l->entry < near_entry ? l->entry : near_entry;
+        }
+    }
+    far_entry = far_entry < OWN_TABLE ? far_entry : OWN_TABLE - 1;
+    near_entry = near_entry < OWN_TABLE ? near_entry : OWN_TABLE - 1;
+    others_edges = others_edges && Pgxp_EdgesBegin(); /* where they are now */
+    pieces = join_markers(waiting[0].tags, far_entry, near_entry);
+    if (pieces > (int)stats.most) stats.most = (unsigned)pieces;
+    if (pieces > GpuModel_Pieces || (checking() == CHECK_PARTED && pieces > 3)) {
+        rested = frames + 2 * REST;
+        stats.parted++;
+    }
+    for (w = 0; w < waiting_count; w++) {
+        const struct Waiting *one = &waiting[w];
+        GpuModelPose *p = &poses[one->number % POSES];
+        for (g = 0; g < one->count;) {
+            const Group *group = &one->groups[g];
+            const uint8_t *marker = AT(group->at, 4 * (2 + GPU_MODEL_MARK_WORDS));
+            GpuModelStretch *s;
+            if (!grow((void **)&p->stretches, &p->stretch_room, p->stretch_count + 1, sizeof(*p->stretches))) break;
+            s = &p->stretches[p->stretch_count++];
+            s->first = group->first;
+            s->count = (int)word_at(marker + 16);
+            s->at = group->at;
+            s->entry = group->entry < OWN_TABLE ? group->entry : TABLE_ENTRIES;
+            s->edge = edge_from(one, p, s->first, s->entry);
+            while (g < one->count && one->groups[g].first < s->first + s->count) g++;
+            stats.markers++;
+        }
+    }
+    for (w = 0; w < waiting_count; w++) {
+        const struct Waiting *one = &waiting[w];
+        const GpuModelPose *p = &poses[one->number % POSES];
+        for (g = 0; g < one->loose_count; g++) {
+            const Loose *l = &one->loose[g];
+            uint8_t *marker = AT(l->at, 4 * (2 + GPU_MODEL_MARK_WORDS));
+            int i;
+            if (!l->alone) continue;
+            for (i = l->first; i < p->edge_count && p->edges[i].entry == l->entry; i++) p->edges[i].alone = 1;
+            put_word(marker, (word_at(marker) & LINK_MASK) | (uint32_t)(1 + GPU_MODEL_MARK_WORDS) << 24);
+            put_word(marker + 4, GPU_MODEL_MARK | GPU_MODEL_MARK_WORDS);
+            put_word(marker + 8, one->number);
+            put_word(marker + 12, (uint32_t)l->first);
+            put_word(marker + 16, 0);
+        }
+    }
+    waiting_count = 0;
+    spent_us += now_us() - started_us;
 }
 
 /* --- the renderers' side ----------------------------------------------------- */
@@ -1255,12 +1659,23 @@ const GpuModelPose *GpuModel_Pose(const uint32_t data[GPU_MODEL_MARK_WORDS])
                    data[2] <= (uint32_t)p->count - data[1] ? p : NULL;
 }
 
+const GpuModelPose *GpuModel_EdgesAlone(const uint32_t data[GPU_MODEL_MARK_WORDS], int *from, int *to)
+{
+    const GpuModelPose *p = poses && data[0] && !data[2] ? &poses[data[0] % POSES] : NULL;
+    if (!p || p->number != data[0] || p->mesh->generation != p->generation || data[1] >= (uint32_t)p->edge_count) return NULL;
+    for (*from = *to = (int)data[1]; *to < p->edge_count && p->edges[*to].entry == p->edges[*from].entry;) ++*to;
+    return p;
+}
+
 int GpuModel_FirstEdge(const GpuModelPose *from, uint32_t first)
 {
     int entry = -1, i;
     if (!first) return 0;
-    for (i = 0; i < from->stretch_count; i++)
-        if (from->stretches[i].first == (int)first) entry = from->stretches[i].entry;
+    for (i = 0; i < from->stretch_count; i++) {
+        if (from->stretches[i].first != (int)first) continue;
+        if (from->own) return from->stretches[i].edge;
+        entry = from->stretches[i].entry;
+    }
     for (i = 0; i < from->edge_count; i++) {
         const struct GpuModelEdge *e = &from->edges[i];
         if (e->before > (int)first || (e->before == (int)first && e->entry <= entry)) break;
@@ -1269,6 +1684,13 @@ int GpuModel_FirstEdge(const GpuModelPose *from, uint32_t first)
 }
 
 int GpuModel_Slot(const GpuModelPose *from) { return (int)(from->mesh - meshes); }
+
+/* One of the user's two rooms: the one that has the pose, or that was not used last. */
+static Room *room_of(int which, const GpuModelPose *from)
+{
+    if (rooms[which][room_last[which]].pose != from->number) room_last[which] ^= 1;
+    return &rooms[which][room_last[which]];
+}
 
 static void make(Room *room, const GpuModelPose *from)
 {
@@ -1286,10 +1708,12 @@ static void make(Room *room, const GpuModelPose *from)
 size_t GpuModel_Expand(const uint32_t data[GPU_MODEL_MARK_WORDS], int which, const uint32_t **out)
 {
     const GpuModelPose *from = GpuModel_Pose(data);
-    Room *room = &rooms[which];
-    uint32_t *to = room->words, i;
-    *out = room->words;
+    Room *room;
+    uint32_t *to, i;
+    *out = NULL;
     if (!from) return 0;
+    room = room_of(which, from);
+    *out = to = room->words;
     make(room, from);
     for (i = data[1]; i < data[1] + data[2]; i++)
         to = put_polygon(from, &from->mesh->polygons[from->order[i] & 0x3fffu], room->points, room->lights, 0, to);
@@ -1299,8 +1723,8 @@ size_t GpuModel_Expand(const uint32_t data[GPU_MODEL_MARK_WORDS], int which, con
 
 void GpuModel_Made(int room, const GpuModelPoint **at, const uint32_t **lights)
 {
-    *at = rooms[room].points;
-    *lights = rooms[room].lights;
+    *at = rooms[room][room_last[room]].points;
+    *lights = rooms[room][room_last[room]].lights;
 }
 
 int GpuModel_Leaves(const uint32_t data[GPU_MODEL_MARK_WORDS], uint32_t *clut, uint32_t *page)
@@ -1365,37 +1789,11 @@ static void blank_markers(const GpuModelPose *p)
     }
 }
 
-/* The polygons of a stretch in the game's own table, linked as the drivers link them: through each entry's tag, where
- * the service's table is one chain by now. The entries but the marker's are empty (GpuModel_Link), and in that one there
- * may be only what parted this stretch from the last. */
-static void link_entries(const GpuModelPose *p, const GpuModelStretch *s, const GpuModelPoint *at, const uint32_t *offsets)
-{
-    int k, entry = entry_of(p, &p->mesh->polygons[p->order[s->first] & 0x3fff], at);
-    if (entry != s->entry) {
-        uint32_t last = p->tags + (uint32_t)s->entry * 4;
-        while ((word_at(AT(last, 4)) & LINK_MASK) != (s->at & LINK_MASK)) last = PACKET(word_at(AT(last, 4)) & LINK_MASK);
-        if (!keep_bytes(last, 4)) return;
-        put_word(AT(last, 4), (word_at(AT(last, 4)) & ~LINK_MASK) | ((p->tags + (uint32_t)(s->entry - 1) * 4) & LINK_MASK));
-        put_word(AT(p->tags + (uint32_t)entry * 4, 4), s->at & LINK_MASK);
-    }
-    for (k = s->first; k < s->first + s->count; k++) {
-        const uint32_t from = p->at + offsets[p->order[k] & 0x3fff];
-        const int next = k + 1 < s->first + s->count ? entry_of(p, &p->mesh->polygons[p->order[k + 1] & 0x3fff], at) : -1;
-        const uint32_t to = next == entry ? p->at + offsets[p->order[k + 1] & 0x3fff] : p->tags + (uint32_t)(entry - 1) * 4;
-        uint8_t *packet = AT(from, 4);
-        put_word(packet, (word_at(packet) & ~LINK_MASK) | (to & LINK_MASK));
-        if (next >= 0 && next != entry) {
-            entry = next;
-            put_word(AT(p->tags + (uint32_t)entry * 4, 4), (p->at + offsets[p->order[k + 1] & 0x3fff]) & LINK_MASK);
-        }
-    }
-}
-
 /* A pose of the frame being made: its room is its own until that is drawn. */
 static void put_packets(const GpuModelPose *p)
 {
     const GpuModelMesh *m = p->mesh;
-    Room *room = &rooms[GPU_MODEL_ROOM_STATE];
+    Room *room = room_of(GPU_MODEL_ROOM_STATE, p);
     uint32_t *offsets = malloc((size_t)m->polygon_count * sizeof(*offsets)), at = 0;
     int i, k;
     if (!offsets || !keep_bytes(p->at, (uint32_t)p->bytes)) {
@@ -1423,8 +1821,6 @@ static void put_packets(const GpuModelPose *p)
             for (w = 0; w < words; w++) put_word(packet + 4 + w * 4, made[w]);
         }
     }
-    if (!p->bank && keep_bytes(p->tags, OWN_TABLE * 4))
-        for (i = 0; i < p->stretch_count; i++) link_entries(p, &p->stretches[i], room->points, offsets);
     free(offsets);
 }
 
@@ -1432,7 +1828,6 @@ void GpuModel_InPackets(int polygons)
 {
     uint32_t n;
     if (!poses) return;
-    if (polygons) GpuModel_LinkNow();
     if (polygons) {
         saved_count = 0;
         for (n = pose_numbers > POSES - 1 ? pose_numbers - (POSES - 1) : 1; n && n <= pose_numbers; n++) {
@@ -1441,6 +1836,7 @@ void GpuModel_InPackets(int polygons)
             if (p->frame == frames) put_packets(p);
             else blank_markers(p);
         }
+        put_waiting();
         return;
     }
     while (saved_count) { /* the last first: rooms of older poses may lie under newer ones */

@@ -3,7 +3,7 @@
 Video > 3D models on the GPU (`gpu_models`, `MEMORIES_GPU_MODELS`): on by
 default, off on macOS until it has been tried there. With it, the models the
 model service draws for mods (`notes/model-service.md`: 3D Monsters', a
-script's), and the monster in the Library's model view ("The game's own",
+script's), and the game's own monsters in its battles and the Library ("The game's own",
 below), are drawn by the GPU at Internal 2x and up. Off, they are what the
 console would draw: polygons, made and rastered on the CPU. The picture is the
 same; the setting is for whoever wants the original way, or has a driver that
@@ -61,11 +61,11 @@ polygons) and `src/pc/render/gl_models.inc` (OpenGL).
 
 The monster of the game's slot 0 or 1 is taken and posed by the same drivers, in
 `BattleModels_BeginSort` and `EndSort` (`src/pc/cards/battle_models.c`), as
-`GPU_MODEL_SLOT(slot)`. **For now only in the Library's model view**: it alone
-sets the third frame callback, and nothing else is sorted into the monster's
-table there. A 3D battle's are polygons as ever; there both monsters, their
-shadows and the attacks share a table, and an attack may write over the records.
-What is different from a mod's model:
+`GPU_MODEL_SLOT(slot)`: in the 3D battles, the Library's model view, Exodia, wherever
+`Model_DrawSlot` draws it into table 2. A mod's too, of a record's size or bigger. The
+arena (slot 2, table 3) is polygons: other drivers, with fog in the light.
+The credits' monsters are drawn as lines, by drivers of their own: refused, and as ever.
+What is different from a mod's model on the field:
 
 - **Textures from VRAM.** Its bank is 0, and nothing stamps its packets, so the
   words beside a polygon's third texel stay the record's. The mesh keeps what it
@@ -74,37 +74,51 @@ What is different from a mod's model:
   those as it holds a polygon by its own (`model_rects`): a load over them goes
   into the undo log or has it rastered first. The OpenGL picture draws it from its
   copy of VRAM, by a plain program of its own where one will do.
-- **The game's table.** 4096 entries, and markers go in as the list is about to
-  be drawn (`GpuModel_LinkLater`, `LinkNow` in `DrawOTag`, or before a state is
-  written), among what was sorted since. A polygon past the table's end, in
-  entry 0, or in an entry that has something already has the drivers do the
-  model (`undone`).
+- **A table that others use.** Two monsters, their shadows and the attacks go into it, a
+  pose with nothing in it at first. It *waits* (`GpuModel_LinkLater`) with what headed
+  each entry when its first polygon came there. As the list is about to be drawn
+  (`GpuModel_LinkNow`, in `DrawOTag`) each entry's polygons go right before that, the
+  last pose's first, so what was sorted before, between and after them lies as it
+  would. Then markers of one pose with nothing between them become one. A battle has
+  some 10 a monster, 60 to 170 in the worst list. Past 160 (`GpuModel_Pieces`) that list
+  is drawn as it is, and the drivers have the monsters for the next 60 frames.
+- **Edges** (`PgxpEdge`: with Precise geometry, polygons that only the picture has) keep
+  their place too. A pose's own that lies alone between other things has a marker of no polygons
+  (`GpuModel_EdgesAlone`); one of what is polygons still, that came after the pose, is moved
+  onto its marker (`Pgxp_EdgesOnto`), or it would lie under the monster.
+- **What is looked up by its screen word** with Precise geometry (an attack's light: `Pgxp_Find`)
+  may meet a corner of a monster, so a pose of the game's own enters its corners there as the
+  GTE does, each once (`enter_corners`, `Pgxp_Place`). A mod's model on the field does not.
+- **Past the table's end.** With a mod's model in the battle the drivers sort into a copy
+  of all the depths there are (`BattleModels_Deep`), what is past the 4096th entry going
+  in front of the last. The pose does the same. Without that copy, a polygon past the
+  end, or in entry 0, has the drivers do the model (`undone`).
+- **Bigger mods' models** are read from their own arena, and with pages of their own
+  sample their slot's bank, whose copy of VRAM is written only where it changed.
 - **The game's memory.** The shared-vertex pre-pass runs as ever, since its
   results lie in the model's own memory. A state saved in the frame has the
-  polygons in the table entry by entry, as the drivers link them, where a mod's
-  model is one chain. Only the packets of frames already drawn are not there.
+  polygons, in the table entry by entry as the drivers link them (`put_waiting`), and
+  the table is as it was after. Only the packets of frames already drawn are not there.
 - **Looked at each time.** Nobody says when its records are written, so they are
-  read again before each drawing (`GPU_MODEL_WAS_WRITTEN`).
+  read again before each drawing (`GPU_MODEL_WAS_WRITTEN`). A model that is not what its
+  mesh is, in its records or in the drivers it has, is taken anew, 16 times a load;
+  after that the drivers have it.
 - **Lights kept from before** (mode 0, how a battle draws its monsters): the pose
   copies the slot's kept lights, and the vertex shader takes them instead of its
   own sum. They go to the GPU again only when they change. The Library lights
-  its monster each frame (mode 4), so a player does not meet this yet.
+  its monster each frame (mode 4).
 
 Polygons, besides the cases below: a model with a texture pack's image on a
 texel it reads (looked at again as the marker is drawn, `GpuModel_Painted`), with
 16-bit textures, with more than 64 of those pages and palettes, a tint that
-subtracts, a mod's model in either slot, or parts hidden by a mask. A C mod that
-walks the Library's table 2 between the drawing and `DrawOTag` finds nothing of
-the monster there, and one that walks the list a marker.
+subtracts or draws each polygon twice, or the parts that a tint draws again. A C mod that
+walks table 2 between the drawing and `DrawOTag` finds nothing of a monster there, and one
+that walks the list a marker.
 
-**Off and on differ in a frame here and there, with Precise geometry** (on by default
-in a new install). With the setting off, the card's art beside the monster is drawn a
-little wrong in them: 208 pixels in one frame of 382 at 2x, 31 to 158 in 3 of 200 at 4x,
-others at other moments. Master has them with the setting off all the same. On, the
-card is as in the frames round it. A corner whose place is not known by address takes the depth of what
-was projected to the same screen word (`Pgxp_Find`), and most likely a corner of the
-monster was; the GPU's models are not projected there. The test looks at every eighth
-frame and does not meet it; one that looks at every frame will (`--every 1 --set pgxp=2`).
+**Off and on are the same picture** for the game's own monsters, with Precise geometry too, in
+every frame (a mod's model on the field is not: attack 14 in the test). A guess by
+the screen word that is wrong with the setting off (a card's art beside the Library's
+monster, in 1 frame of some 400) is as wrong with it on.
 
 **In a state** a marker of a frame already drawn is made nothing (`blank_markers`), as its
 words may be left in a buffer. It is one only if all five of its words are there
@@ -148,6 +162,9 @@ all. `MEMORIES_GPU_MODELS_CHECK=packets` has the drivers sort their polygons as
 ever and compares each with what the pose gives (any scale, no picture needed).
 `MEMORIES_GPU_MODELS_CHECK=shader` reads back what the vertex shader made of
 every polygon drawn and compares it with the CPU's.
+`MEMORIES_GPU_MODELS_CHECK=depths` has the GTE project a mod's models too, so that what is
+looked up by its screen word with Precise geometry finds what it does with the setting off.
+`MEMORIES_GPU_MODELS_CHECK=parted` gives a list up at more than 3 pieces.
 `MEMORIES_GPU_MODELS_CHECK=refuse` has the driver fail its trial,
 `MEMORIES_GPU_MODELS_CHECK=memory` has the first trial find no memory.
 
@@ -162,8 +179,8 @@ drivers, against the packets, the list and VRAM), `tests/pc/model_service_test.c
 (the service sees no difference), `tools/pc/test_gpu_models.py` (the game with a
 disc, on and off, and with the picture's program alone; `--set pgxp=1` with depths;
 scenes `library` and `library-kept` for the game's own, and `library-states`, which saves
-a state in every frame and walks its lists; `boot-window --gles` for what the trial
-leaves bound to SDL's renderer). In a 3D battle
+a state in every frame and walks its lists; `monsters-37`, `-272` and `-777`, Exodia, for
+battles; `boot-window --gles` for what the trial leaves bound to SDL's renderer). In a 3D battle
 `MEMORIES_GPU_MODELS_CHECK=packets` compares both monsters too, with no marker made.
 
 That a marker in the ordering table is what the replay draws in its place comes

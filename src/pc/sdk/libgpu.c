@@ -576,9 +576,9 @@ __attribute__((noinline)) static int draw_pending(void)
                 GpuModel_Stats(&models);
                 if (models.poses || models.taken || models.refused) {
                     LOG(LOG_FRAMES, "models on the GPU over 120 DrawOTags: %u poses (%.1f us each), %u markers, %u made polygons "
-                        "on the CPU; %u meshes taken, %u refused, %u undone", models.poses,
+                        "on the CPU; %u meshes taken, %u refused, %u undone; %u lists too parted, %u pieces at most, %u entries lost", models.poses,
                         models.poses ? (double)models.us / models.poses : 0.0, models.markers, models.expanded, models.taken,
-                        models.refused, models.undone);
+                        models.refused, models.undone, models.parted, models.most, models.lost);
                 }
                 if (models.compared) {
                     LOG(LOG_FRAMES, "models on the GPU, their polygons against the drivers': %u models, %u not the same",
