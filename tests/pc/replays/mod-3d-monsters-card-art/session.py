@@ -8,7 +8,7 @@
                    mod.ai-hard-mode=0 mod.yamyi-mods=0 mod.drop-missing-cards=0
 
 mod-3d-monsters' duel, with each face-up monster's card art standing over
-its card instead of its model (field_art.c: RotTransPers projects it).
+its card instead of its model (the script's "Card art" part).
 The 64-bit game must draw every frame the same (the 64-bit mod SDK's
 milestone M1). Kept to record it again; playing does not run it."""
 

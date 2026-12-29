@@ -2632,12 +2632,20 @@ at 260, out again at 330.
 ### Mods > 3D Monsters
 
 A window of extras the console could not run, one directory each under
-`mods/` (`notes/modding.md`), off by default. The first is **3D Monsters**: every face-up monster on the duel
+`mods/` (`notes/modding.md`). 3D Monsters and Hand Camera start on. The first is **3D Monsters**: every face-up monster on the duel
 field stands on its card as the model the battle presentation uses, animating
 on the spot, the near side turned to face the opponent. Ticking it in
 **Game > Mods** takes effect on the next frame and is kept in `settings.txt`
 in the user directory as `mod.3d-monsters` (`MEMORIES_MOD_3D_MONSTERS=1` sets
 it for one run).
+
+Since its version 2.0 the mod is a Lua script, `mods/3d-monsters/main.lua`
+over `yfm.model` (`notes/modding.md`, `notes/model-service.md`). It was C
+until then, and what follows was written and measured with that one. In a
+duel played with both, the script's VRAM was the same at every VBlank for
+each setting, but from where a monster put down with its second star or in
+defense strikes ("The attack", below), or one changes its position: the C
+mod had another model for a monster in defense, and loading it took a VBlank.
 
 What it costs the console, and why the port does not pay it: a monster's
 `MODEL.MRG` record is 276 sectors -- 96 of them model data, a quarter of the
@@ -2802,7 +2810,9 @@ attack cards (the 1 the setting stored when it was a bool on or off), on the
 field, or both (one bit each). On the attack cards, with `battle` on, the
 two monsters fight on the big cards instead of standing there. The
 fight uses the rows of animation the 3D arena plays, which every model
-carries: the attack row is `field_DFE + 3` (row 3 from attack position), and
+carries: the attack row is `field_DFE + 3` (row 3 for the Guardian Star the card
+was put down with being its first, 4 for its second, whatever its position; the C mod took 3 for attack
+position and 4 for defense), and
 the reactions are 5 (withstands the blow), 6 (hit) and 8 (guards). The arena's
 controller (`func_8004EB00`, mode 15) starts the defender's reaction from the
 attacker's control module. For a monster with no module, which is how the mod
@@ -2810,7 +2820,8 @@ loads every one, `func_800559D4` starts it at the attack row's midpoint, and
 so does the mod. When the battle reaches step 7, before any damage number, the
 mod starts the attack and holds the battle there. A hook on
 `DuelScene_UpdateBattle` skips its update until the last blow lands (and at
-most 1,200 frames). Then the game shows its flash, numbers and flames as
+most 1,200 frames, and as many times more as `attack_speed` is under 200%: at
+25% that is 9,600). Then the game shows its flash, numbers and flames as
 ever, over the reactions. The case comes from the exchange step 3 already
 resolved (`D_8009B1B0[side]`, -1 for a card destroyed and 1 for one hit
 that stays):
@@ -2898,8 +2909,10 @@ The hit row stops itself a step short of its end (`func_800556E8` calls
 `func_80059700(index, 0)` for row 6, which sets `field_E16` to 0x23), so a
 row that has stopped counts as over. The two are cache entries of their own
 (tag `side + 3`), dropped when the big cards' pass takes over or the battle
-ends; anything that lets go early (the 1,200-call limit, a setting changed,
-the mod turned off) puts the camera back, and a loaded state keeps its own.
+ends; anything that lets go early (the limit, a setting changed,
+the mod turned off) puts the camera back and ends the damage numbers, and
+none is shown after it: the game's own effects of the battle work in the same
+buffer as a number, and two at once ended the game. A loaded state keeps its own camera.
 Both on the field and on the cards plays the fight twice. Checked frame by
 frame on the same timeline for every case with `attack_test`: the fight takes
 270 frames there (355 for the counter). The smoke case
@@ -3018,7 +3031,7 @@ their frames are as before.
 
 **The fighters' sounds.** With `sounds` on (the default; it does nothing
 unless `attack` is), both fights play the sounds the arena plays
-(`fight_sounds.c`).
+(unpacked in the script, a part each frame).
 - **Where they are.** Each MODEL.MRG record carries its monster's own:
   - sector 224, the sequence bank: up to 32 driver sound ids, each with a
     note record (volume, timer, pitch, sample address);
@@ -6126,7 +6139,7 @@ Native pieces (all under `src/pc/`):
 | Models for mods | `src/pc/models/model_service.c` | The battle's models loaded and drawn for mods, 3D Monsters' among them (`notes/model-service.md`) |
 | Models on the GPU | `src/pc/render/gpu_model.c`, `gl_models.inc` | Those models drawn by the GPU at Internal 2x and up, the polygons kept for whoever reads VRAM (`notes/gpu-models.md`) |
 | A mod's own scenes | `src/pc/models/glb.c`, `src/pc/render/gpu_scene.c`, `gl_scene.inc` | A mod's .glb file, checked and drawn by the GPU with a depth for every pixel, in the field's place (`notes/gpu-scenes.md`) |
-| Mods | `src/pc/mods/mods.c`, `mods/3d-monsters/field_models.c` | The mod system (`notes/modding.md`) and **3D Monsters**, described above: the duel field's face-up monsters as animated models, on their own arenas and software-GPU texture banks. Off by default; nothing in it runs while it is off |
+| Mods | `src/pc/mods/mods.c`, `mods/3d-monsters/main.lua` | The mod system (`notes/modding.md`) and **3D Monsters**, described above: the duel field's face-up monsters as animated models, on their own arenas and software-GPU texture banks. On by default; nothing in it runs while it is off |
 | Guardian Stars | `cards/stars.c`, `cards/star_icons.c`, `cards/stars_duel.c` | A mod's `guardian_stars` (`notes/modding.md`): the matchup table `Duel_CalcGuardianStarMatchup` asks first (nothing decided without a mod, so the disc's arithmetic runs), the names Text_Resolve gives at `0x8318`-`0x8326`, stars 11-15, the summon choice and one-star cards, and the icons, made from the mod's PNGs in software-GPU texture bank 14 (3D Monsters uses 1-12, the added glyphs 15) and drawn by func_80035E20 for the icon entries func_80037DA4 marks, and by the battle's star effect (0xE) through `Memories_DuelEffectControl` |
 | Menu bar | `platform/menu_x11.c` | **File > Exit**, **Audio > Volume** and **Mods**, one checked item per extra (a 0-100 slider: drag it, click the track, or use the wheel over it). Drawn with plain Xlib, since the port has no toolkit; the window is `Menu_Height()` (22 px) taller than the picture and the picture sits below it. Labels use an X core font, falling back to a small built-in glyph table because a server started under Wayland often has no core fonts. The volume is kept in `settings.txt` in the user directory (see `MEMORIES_SETTINGS`) and applied through `Spu_SetOutputVolume`, which is the port's own control and deliberately outside save states. While a menu is open it owns every mouse event, including the wheel: otherwise the wheel stepped the game's cursor behind the menu and played its sound |
 | Window/input | `platform/x11.c` | Plain Xlib. The 59.94 Hz VBlank is a `SIGALRM` tick on the main thread, standing in for the interrupt, so the game's busy-waits on VBlank counters work unchanged. Game units are built `-O0` so those non-volatile polls are not hoisted. The frame and the menu bar are composed in an offscreen pixmap and reach the window in one `XCopyArea`: an open menu hangs over the picture, so drawing both straight to the window made the menu flash once a frame |
@@ -7982,8 +7995,8 @@ or 0xC0000000 starts the game all the same.
   artifact). A `.aarch64.o` of the fixed game stays off with "was built
   for the fixed-memory Android game: rebuild this mod", whether it has its
   own name or the new one (the `.memories.abi` tag). The APK carries the
-  four code mods built so: 3D Monsters, Hand Camera, AI Hard Mode and
-  yamyi's.
+  code mods built so: Hand Camera, AI Hard Mode, Reward Pool Selector and
+  yamyi's (3D Monsters was one until it became a script).
 - **Toolchain.** The pass is built against LLVM 21.1.8, the version of
   `macos_toolchain.json`. On Linux (CI) `llvm_guest.py` fetches the official
   `LLVM-21.1.8-Linux-X64.tar.xz` (`linux_toolchain.json`, SHA-256 checked)

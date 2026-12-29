@@ -1,5 +1,5 @@
--- 3D Monsters as a script (examples/mods/lua-3d-monsters/main.lua) over a stand-in of yfm: a few numbers of the game's memory, and models
--- that only remember what was asked. What it looks like is compared with the C mod in the game; here are the paths that a duel seldom takes.
+-- 3D Monsters (mods/3d-monsters/main.lua) over a stand-in of yfm: a few numbers of the game's memory, and models
+-- that only remember what was asked. What it looks like is compared in the game (tests/pc/smoke, tests/pc/replays); here are the paths that a duel seldom takes.
 -- lua_script_test THIS main.lua script_functions.inc
 local MAIN, FUNCTIONS = ...
 local BUDGET = 200000
@@ -26,14 +26,14 @@ local function new(settings)
     local function known(m) if not g.models[m] then error("there is no model " .. tostring(m), 3) end return g.models[m] end
     local M = {}
     function M.field() return true end
-    function M.load(card, stance)
-        assert(stance == "attack" or stance == "defense")
+    function M.load(card, star)
+        assert(star == 1 or star == 2)
         costs(12000)
         g.asked = (g.asked or 0) + 1
         if g.refuse and g.refuse(card) then return nil, "none" end
         for i = 1, 12 do
             if not g.models[i] then
-                g.models[i], g.loads = {card = card, row = 1, at = 0}, g.loads + 1
+                g.models[i], g.loads = {card = card, star = star, row = 1, at = 0}, g.loads + 1
                 return i
             end
         end
@@ -53,14 +53,19 @@ local function new(settings)
         known(m)
         assert(where.table == nil or where.table == "face")
         if g.fails then error("drawing failed") end
-        g.drawn[#g.drawn + 1] = {card = g.models[m].card, where = where}
-        g.models[m].at = g.models[m].at + 1
+        g.drawn[#g.drawn + 1] = {card = g.models[m].card, star = g.models[m].star, where = where}
+        g.models[m].at = g.models[m].at + (g.step or 1)
         if g.models[m].at >= 40 then g.models[m].row, g.models[m].at = 1, 0 end
         return 100, 50, 140, 90, 250.25
     end
-    function M.at(m) known(m) return g.models[m].row, g.models[m].at, 40.0, false, 3 end
+    function M.at(m) known(m) return g.models[m].row, g.models[m].at, 40.0, false, 2 + g.models[m].star end
     function M.frames(m) known(m) return 40 end
-    function M.play(m, row) known(m).row = row == "rest" and 1 or row g.models[m].at = 0 return true end
+    function M.play(m, row)
+        known(m).row = row == "rest" and 1 or row
+        g.models[m].at = 0
+        if row == 3 or row == 4 then g.struck = g.struck or {} g.struck[g.models[m].card] = row end
+        return true
+    end
     function M.seek(m, row, frame) known(m).row, g.models[m].at = row == "rest" and 1 or row, frame return true end
     function M.speed(m) known(m) end
     function M.keep_view(on) assert(type(on) == "boolean") end
@@ -130,6 +135,7 @@ local function attack(g, direct)
     g.put("gDuel_wSceneStateFlags", 0, 9) g.put("gDuel_bSceneSubStep", 0, 2)
     for side = 0, 1 do
         local card = OBJECTS + (side == 0 and 5 or 20) * 256
+        g.put("gDuel_awSavedRecordFlags", side * 2, g.get(RECORDS + (side == 0 and 5 or 20) * 0x1C, 0x16)) -- what the 3D battle goes by
         g.put(card, 0x6A, side == 0 and 5 or 20) g.put(card, 8, 0xC0)
         g.put("gDisplayObject_apWorkSlots", side * 4, side == 1 and direct and 0 or card)
     end
@@ -146,7 +152,9 @@ for name in source:gmatch('%f[%w]%l+%("([%w_]+)"') do
 end
 assert(names > 12)
 local json = text((MAIN:gsub("main%.lua$", "mod.json")))
-assert(json:find('"conflicts"%s*:%s*%[%s*"3d%-monsters"') and json:find('"script_game"%s*:%s*true'))
+-- The id, the old key and no library: a player's settings go on, and a compiled one left beside it is not loaded.
+assert(json:find('"id"%s*:%s*"3d%-monsters"') and json:find('"legacy_setting"%s*:%s*"3d_monsters"') and json:find('"script_game"%s*:%s*true'))
+assert(json:find('"enabled"%s*:%s*true') and not json:find('"librar') and not json:find('"conflicts"'))
 
 -- Ten monsters stand, five on each side facing the other; the same models go on, and two cards of one model share it.
 local g = new(with())
@@ -217,6 +225,97 @@ fight({attack = 2, sounds = 0, effects = 0}, 500)
 assert(not g.sounds)
 fight({attack = 3, battle = 1}, 500)
 assert(g.get("gDuel_wSceneStateFlags") == 9) -- the big cards go on
+-- A fight that the battle does not wait for any more: the camera is back, and no number of ours is on or asked for beside the game's own
+-- effects, which work in the same buffer: two at once ended the game.
+local NUMBER = 0x3000000
+local function battle() local ran = 0 g.hooks.DuelScene_UpdateBattle(function() ran = ran + 1 end) return ran end
+local function begin(settings, step)
+    g = new(with(settings))
+    stand(g, 5, 10) stand(g, 20, 30) frames(g, 1) attack(g)
+    g.step = step
+end
+local function goes_on(count) frames(g, count, function() assert(battle() == 1 and g.get("gViewState_Current", 0) == 600) end) end
+-- It lasted longer than the limit, which a blow that lands late does at no speed of the setting: it is let go before the blow.
+begin({attack = 2, effects = 0}, 1 / 80)
+frames(g, 1200, function() assert(battle() == 0) end)
+goes_on(1000)
+assert(table.concat(g.log, "\n"):find("blow lands") and not g.called.DuelEffect_AllocateRequest and g.get("gDuel_wSceneStateFlags") == 9)
+-- As slow by the setting: it is waited for, shows its number, and the battle ends there. So it does when the setting goes up meanwhile.
+for _, later in ipairs{25, 400} do
+    begin({attack = 2, effects = 0, attack_speed = 25}, 1 / 80)
+    local waited = 0
+    while waited < 9000 do
+        frames(g, 1)
+        waited = waited + 1
+        if waited == 100 then g.set.attack_speed = later end
+        if battle() > 0 then break end
+    end
+    assert(waited > 1600 and waited < 9000 and g.called.DuelEffect_AllocateRequest == 1 and g.get("gDuel_wSceneStateFlags") == 5, waited)
+end
+-- The style, or where they attack, changed and changed back before the blow and right after its number, while the battle goes on beside it.
+for _, change in ipairs{{"style", 1, 0}, {"attack", 0, 2}} do
+    for _, after in ipairs{false, true} do
+        begin{attack = 2, effects = 0}
+        frames(g, 40, function() assert(battle() == 0) end)
+        local shown = 0
+        while after and not g.called.DuelEffect_AllocateRequest do frames(g, 1) assert(battle() == 0) end
+        if after then g.put(NUMBER, 0x1C, 0xC0) shown = 1 end
+        g.set[change[1]] = change[2]
+        frames(g, 3, function() assert(battle() == 1) end)
+        assert(g.get(NUMBER, 0x1C) == 0, "a number is still on")
+        g.put(NUMBER, 0x1C, 0xC0) -- the game's own by now
+        g.set[change[1]] = change[3]
+        goes_on(200)
+        assert((g.called.DuelEffect_AllocateRequest or 0) == shown and g.get(NUMBER, 0x1C) == 0xC0, "a number beside the game's effect")
+    end
+end
+-- Turned off with its number on, and turned off later.
+for _, held in ipairs{true, false} do
+    begin{attack = 2, effects = 0}
+    repeat frames(g, 1) assert(battle() == 0) until g.called.DuelEffect_AllocateRequest
+    if not held then g.set.style = 1 battle() end
+    g.put(NUMBER, 0x1C, 0xC0)
+    stop()
+    assert(g.get(NUMBER, 0x1C) == (held and 0 or 0xC0))
+end
+-- Each fights with the attack of the star it was put down with, in attack and in defense, on the field and on the big cards; so
+-- the 3D battle does (guardian_star_selection + 3). The two never have the same, so that one side's flags for the other's show.
+for _, ways in ipairs{{attack = 2}, {attack = 1, battle = 1}} do
+    for case = 0, 7 do
+        local star, first, second = case & 1, case & 2 ~= 0 and 0x800 or 0, case & 4 ~= 0 and 0x800 or 0
+        g = new(with(ways))
+        g.strength = -700 -- the attacked strikes back, unless it is in defense
+        stand(g, 5, 10, 0x8000 | first | star * 0x200) stand(g, 20, 30, 0x8000 | second | (1 - star) * 0x200)
+        frames(g, 1)
+        assert(#g.drawn == 2 and g.drawn[1].star == star + 1 and g.drawn[2].star == 2 - star, "the star of one that stands")
+        attack(g)
+        for _, index in ipairs{5, 20} do g.put(RECORDS + index * 0x1C, 0x16, 0) end -- the 3D battle does not ask them
+        if ways.attack == 1 then
+            for side = 0, 1 do
+                local big = OBJECTS + (30 + side) * 256
+                g.put(big, 8, 0xC0) g.put("gDisplayObject_apWorkSlots", (side + 2) * 4, big)
+                g.put("gCardPreview_Resources", side * 0x40 + 0x30, side == 0 and 10 or 30)
+            end
+            g.put("gDuel_abBattleOutcome", 0, second == 0 and -1 or 0)
+            g.put("gDuel_bSceneSubStep", 0, 7)
+        end
+        frames(g, 200, function() for _, one in ipairs(g.drawn) do assert(one.star == (one.card == 10 and star + 1 or 2 - star), "the star of one that fights") end end)
+        local struck = g.struck or {}
+        assert(struck[10] == star + 3, "the attacker's row")
+        assert(struck[30] == (second == 0 and 4 - star or nil), "the row of the one that strikes back")
+    end
+end
+-- A direct attack: one big card, a monster on it, measured and drawn through the camera of the screen; and none is asked for the other.
+for _, on in ipairs{0, 1} do
+    g = new(with{battle = 1, attack = on})
+    local views, bounds = {}, yfm.model.bounds
+    yfm.model.bounds = function(m, where) views[where.view] = true return bounds(m, where) end
+    attack(g, true)
+    g.put("gDuel_bSceneSubStep", 0, 7) g.put(OBJECTS + 30 * 256, 8, 0xC0)
+    g.put("gDisplayObject_apWorkSlots", 8, OBJECTS + 30 * 256) g.put("gCardPreview_Resources", 0x30, 10)
+    frames(g, 1)
+    assert(#g.drawn == 1 and g.loads == 1 and g.drawn[1].where.view == "screen" and g.drawn[1].where.table == "face" and not views.field)
+end
 -- A record that cannot be read: its voices are heard, and it is not read again.
 g = new(with{attack = 2})
 g.no_record = true
@@ -296,7 +395,8 @@ stand(g, 5, 10) stand(g, 20, 30) frames(g, 1) attack(g) frames(g, 40)
 stop()
 assert(g.get("gViewState_Current", 0) == 600)
 -- A load into the fight: the fighters go, the monsters stay as they are, and the camera is the duel's own again.
-frames(g, 60)
+g = new(with{attack = 2})
+stand(g, 5, 10) stand(g, 20, 30) frames(g, 1) attack(g) frames(g, 100)
 assert(g.get("gViewState_Current", 0) < 600)
 local size, rest = yfm.state.monsters[1].scale, g.models[1].at
 reset()
