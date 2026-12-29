@@ -63,7 +63,7 @@ int GpuModel_Begin(int model, int bank, int fade, int solid, int verify, uint32_
 int GpuModel_End(void) { return -1; }
 void GpuModel_Compare(void) {}
 void GpuModel_LinkLater(void) {}
-void GpuModel_Table(uint32_t own) { (void)own; }
+void GpuModel_Table(uint32_t own, int entries) { (void)own; (void)entries; }
 void GpuModel_FrameOver(void) {}
 void GpuModel_Forget(int model) { forgotten[model - GPU_MODEL_SLOT(0)]++; }
 int Log_Wanted(LogChannel channel) { (void)channel; return 0; }

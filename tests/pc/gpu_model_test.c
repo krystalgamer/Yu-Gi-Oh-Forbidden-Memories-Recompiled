@@ -418,7 +418,7 @@ static size_t collect(u32 *out)
 static int begin(int model, int bank, int fade, int solid, int verify)
 {
     const int how = GpuModel_Begin(model, bank, fade, solid, verify, (u32)(uintptr_t)ARENA, RAM + RAM_SIZE - ARENA);
-    if (how && model >= GPU_MODEL_SLOT(0)) GpuModel_Table((u32)(uintptr_t)own_table);
+    if (how && model >= GPU_MODEL_SLOT(0)) GpuModel_Table((u32)(uintptr_t)own_table, OWN);
     return how;
 }
 static u32 state_words[6] = {0xe1000000u, 0xe2000000u, 0xe3000000u, 0xe4000000u | 319u | 239u << 10, 0xe5000000u, 0xe6000000u};

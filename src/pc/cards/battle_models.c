@@ -1,6 +1,7 @@
 /* A mod's model bigger than a MODEL.MRG record in the battle: battle_models.h. */
 #include "battle_models.h"
 #include "pc/cards/cards.h"
+#include "pc/cards/fields.h"
 #include "pc/compat/pgxp.h"
 #include "pc/memory.h"
 #include "pc/mods/mods.h"
@@ -19,6 +20,7 @@
 #define MODEL_SLOT_SETUP_EXPLICIT_TRANSFER_ARGS
 #include "game/model_slot_setup.h"
 #include "game/model_slot_control.h"
+#include "game/sorted_entry_render.h"
 #include <stdint.h>
 #include <string.h>
 
@@ -111,16 +113,18 @@ int BattleModels_LastCount(void) { return last_count; }
 
 void BattleModels_Parsed(const void *hmd, int packet_bytes, int normals)
 {
-    int k = hmd ? arena_of(hmd) : -1, slot;
+    int k = hmd ? arena_of(hmd) : -1, slot, monster = k >= 0;
     packet_bytes += window_polygons * 8;
     window_polygons = 0;
     last_count = packet_bytes;
     for (slot = 0; slot < 2; slot++)
         if ((uintptr_t)hmd == PACKETS(slot)) {
             fight.packets[slot] = packet_bytes;
+            monster = 1;
             GpuModel_Forget(GPU_MODEL_SLOT(slot));
         }
     if (k == 0 || k == 1) GpuModel_Forget(GPU_MODEL_SLOT(k));
+    if (!monster) GpuModel_Forget(GPU_MODEL_SLOT(2)); /* the ground of the screen that is beginning, or a model of the service's */
     if (k >= 0) {
         parsed.packets[k] = packet_bytes;
         parsed.normals[k] = normals;
@@ -463,11 +467,13 @@ void BattleModels_FightState(struct MemoriesState *state)
     if (!Memories_StateChunk(state, "mod-fight", &field, 1) && Memories_StateLoading(state)) memset(&fight, 0, sizeof(fight));
 }
 
-/* --- a monster the GPU draws (notes/gpu-models.md, "The game's own") --------- */
+/* --- a model of the game's that the GPU draws (notes/gpu-models.md, "The game's own") --------- */
 
 /* The model of slot 0 or 1, wherever the game draws it into table 2: the battles, the Library, Exodia. A mod's too, the bigger
  * ones from their own arena and bank. Not the parts that a tint draws again (gModel_PartMaskAddress), nor a model lent to the
- * slot (model_service.c). Its records are read again each time: nobody says when they are written. */
+ * slot (model_service.c). Its records are read again each time: nobody says when they are written.
+ * And slot 2's in table 3: the campaign map, the arena, the duel's board. Not while the board opens, in sorted order and partly
+ * as lines (gModel_dwFogDrawFlags), nor a mod's field whose drivers turn a strip's texels round (Fields_UnmirrorQuadUV). */
 static int gpu_drawing;
 static void gpu_begin(int index, int k)
 {
@@ -475,6 +481,13 @@ static void gpu_begin(int index, int k)
     const void *data = (const void *)(uintptr_t)PACKETS(index);
     int bank = 0, pages;
     gpu_drawing = 0;
+    if (index == 2) {
+        const GsOT *table = gGraphics_apOrderingTables[3];
+        if (!gModel_aSlots[2].is_active || gModel_PartMaskAddress || gModel_dwFogDrawFlags || Fields_UnmirrorCentre() || !table || !table->org) return;
+        gpu_drawing = GpuModel_Begin(GPU_MODEL_SLOT(2), 0, 0, 0, GPU_MODEL_WAS_WRITTEN, 0x80000000u, 0x200000u);
+        if (gpu_drawing) GpuModel_Table((u32)(uintptr_t)table->org, 1 << table->length);
+        return;
+    }
     if (index < 0 || index > 1 || !gModel_aSlots[index].is_active || !own_data(index) || gModel_PartMaskAddress ||
         !gGraphics_apOrderingTables[2] || !gGraphics_apOrderingTables[2]->org) return;
     if (k >= 0) {
@@ -483,7 +496,7 @@ static void gpu_begin(int index, int k)
         if (bank && placed[k] < 0) return; /* its bank is filled as it is first drawn */
     }
     gpu_drawing = GpuModel_Begin(GPU_MODEL_SLOT(index), bank, 0, 0, GPU_MODEL_WAS_WRITTEN, (u32)(uintptr_t)data, size);
-    if (gpu_drawing) GpuModel_Table((u32)(uintptr_t)gGraphics_apOrderingTables[2]->org);
+    if (gpu_drawing) GpuModel_Table((u32)(uintptr_t)gGraphics_apOrderingTables[2]->org, TABLE);
 }
 
 /* The bytes that its polygons would have, from where the slot's packets begin: there are none there. */

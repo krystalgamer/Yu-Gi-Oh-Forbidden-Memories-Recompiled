@@ -265,6 +265,19 @@ void Model_FogLeftOut(const void *table, const u16 *record, const void *vertex_t
     Memories_GteHold(0);
 }
 
+int Model_FogBlock(int quad, int count, const void *at, const u16 *records, const void *vertices, const void *normals, u32 color,
+                   const void *prim, u32 flags)
+{
+    const u32 *left = prim; /* a POLY_GT3 or POLY_GT4: beside the third and the fourth texels lies what nobody writes */
+    if (count <= 0 || !GpuModel_Active()) return -1;
+    if (flags) {
+        GpuModel_Unknown();
+        return -1;
+    }
+    return GpuModel_FogBlock(quad, (unsigned)count, (u32)(uintptr_t)at, (u32)(uintptr_t)records, (u32)(uintptr_t)vertices,
+                             (u32)(uintptr_t)normals, color, left[9] >> 16 | (left[12] & 0xffff0000u));
+}
+
 static u32 *draw(u32 *scratch, const Driver *kind)
 {
     static u32 *const templates[2][2] = {{&gModel_dwPolyFt3Template, &gModel_dwPolyGt3Template}, {&gModel_dwPolyFt4Template, &gModel_dwPolyGt4Template}};
