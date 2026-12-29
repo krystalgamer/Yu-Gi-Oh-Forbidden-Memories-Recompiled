@@ -3384,9 +3384,11 @@ draws the OpenGL picture and widescreen's targets into multisampled
 renderbuffers, which smooths the edges of polygons: the 3D monsters, the
 duel table, the cards laid on it. Sprites and textures are drawn as before.
 Each buffer is resolved into its texture wherever the texture is read: a
-move's source, a target's centre, and the end of each replay, for
-presenting and frame dumps. A GPU cannot copy into a multisampled buffer,
-so the pass draws what it copies in as a quad.
+move's source, a target's centre, and after a replay the area that is shown
+or dumped, and no more of it. A GPU cannot copy into a multisampled buffer,
+so the pass draws what it copies in as a quad; a fill is made in a
+widescreen target as it is in the picture. On a phone there are no such
+buffers ("Anti-aliasing on a phone", below).
 
 Without anti-aliasing a polygon's vertices move half a picture pixel
 right and down, so GL, which tests pixel centres, draws the pixels whose
@@ -3415,6 +3417,121 @@ the picture is identical to before. In widescreen the centre of a target
 is identical to the 4:3 picture, with it on or off.
 
 It changes nothing at 1x, and nothing in the software picture.
+
+#### Anti-aliasing on a phone
+
+A phone's GPU draws the picture tile by tile, in fast memory of its own. A
+multisampled renderbuffer lives outside it: every sample of the area drawn is
+read in and written out in each pass, and read once more to be resolved. On a
+Galaxy A22 (Mali-G52) a duel with ten monsters at 4x fell from 60 to about 21
+frames a second with 2 samples. What is done about it, and what that phone gave (29 December 2026, no pack,
+Precise geometry at "Textures and positions", game and present a frame):
+
+| | no anti-aliasing | as it was | now |
+|---|---|---|---|
+| ten monsters, 4:3, 4x, 2 samples | 13.8 ms | 46.5 | 14.0 to 14.2 |
+| the same with 4 samples | 13.8 | - | 14.0 |
+| ten monsters, widescreen, 4x, 2 samples | 14.0 | 42.0 | 13.8 |
+
+A 3D battle runs at 30. VBlanks missed over the whole of one, by the way its subtractive primitives were drawn (below):
+
+| | no anti-aliasing | without the plain programs | two passes as they come | framebuffer fetch | two passes put together |
+|---|---|---|---|---|---|
+| card 37, 2x, 4 samples | 0 | 360 | 249 | 0 | 0, 0 |
+| card 272, 2x, 4 samples | 0 | - | 119 | 5 | 0, 0 |
+| card 37, 4x, 2 samples | 77 | 370 to 601 | 304, 318 | 96, 224 | 96 |
+| card 272, 4x, 2 samples | 188 | 291, cut off early | 224, 369 | 355 | 186 |
+
+Fetch draws edges wrong with anti-aliasing, so it is not used; the last column (`gl_join.inc`) is what is. The attack's pictures there were
+the two passes' to the pixel, 16.1 million of them. At 4x the battles are at the GPU's limit without anti-aliasing too, 21 to 25 frames a second in their
+slowest seconds, and one run differs from the next, so nothing here promises 60.
+
+- **Only what is shown is resolved.** OpenGL ES's presenter named the picture by
+  `GlPicture_Texture`, which resolves all of VRAM: 16.8 Msamples a frame at 4x
+  with 2 samples, and 2.5 of them are the shown area. `GlPicture_CopyInto`
+  takes 0 for the picture and resolves the pixels it copies. The desktop
+  has done so since `GlPicture_ShownTexture`.
+- **A frame's fills are part of its pass** (`fills_late`). A frame begins with two fills of its
+  drawing area. Made as they came, each went to VRAM's texture, the picture and the
+  widescreen target, and each change of target ended a pass: two a frame in 4:3, six in
+  widescreen. They wait for the next flush: VRAM's come first, and a target's as the first
+  thing of its own pass, without those a later one covers. That is one pass a frame, and two in
+  widescreen; a 3D battle has one more, for the few words it moves each frame. A widescreen target is
+  cleared whole, so it need not be read back. `MEMORIES_GL_LATE_FILLS=0` makes them as they come;
+  the pictures are the same bytes. On OpenGL ES with anti-aliasing only. On the A22 the time was the same with six passes as with two.
+- **The plain programs draw polygons and models too** ("Plain primitives", below). Without them card 37's attack fell to 11.5
+  frames a second at 4x with 2 samples, for 23.7 without anti-aliasing, and widescreen's ten monsters took 26 ms.
+- **Widescreen's fills** no longer resolve the picture to copy it: with 2 samples
+  at 4x two resolves and two quads a frame, 4.9 Msamples each way.
+- **The samples stay in the tiles** with `GL_EXT_multisampled_render_to_texture`,
+  where the driver has it (Mali, Adreno and PowerVR do). The framebuffer has the
+  picture's texture itself, attached with a number of samples
+  (`make_tiled`): the GPU keeps them for one pass and writes out one resolved
+  pixel. No renderbuffer is made (64 MB less at 4x with 2 samples), nothing is
+  resolved by a blit, and turning it on or off in play has nothing to copy. A
+  scene's depth buffer takes its samples the same way, as the extension
+  asks for both or neither, and as many: the driver may round the player's 2 up to
+  4 for the one and not for the other (Mesa's Zink does), so both are asked for the
+  number it gave a depth buffer. Without the extension, or when a framebuffer
+  made so is not complete, with a depth buffer or without, renderbuffers are
+  used as before and the log says so. The desktop never asks for it.
+
+**The driver is tried** (`samples_try`). Some have the extension, call the framebuffer complete and draw wrong: ANGLE and Skia
+have lists of them (Adreno 4xx and 5xx with an early Android, Vivante). So before the first
+framebuffer of so many samples in a context, a picture of 32 x 32 is drawn into one of its kind and read back
+through its texture, as the game's is: an edge, which must have pixels between its two colours; a second pass, which
+must keep the first; two triangles with an edge in common, which must show no seam; a depth buffer, which must hide; a
+subtraction. A wrong pixel or an OpenGL error, and renderbuffers are used until the next context. The log has "2x anti-aliasing: the
+driver was tried in N us: the samples stay in the tiles", or what was wrong. `MEMORIES_GL_SAMPLES_CHECK` makes it fail, for tests:
+`refuse`, `error`, `wrong`, `seam`, `depth`. It cannot see a driver that goes wrong only at the picture's size or in
+a longer pass; nor one that ends the game. Nothing guards against that last: the mark of a new
+install's first 2x ("Menu_PictureTried") does not cover a setting the player turns on, so the game would end again at each
+start. Then `msaa=0` in the settings file, or `MEMORIES_GL_TILE_MSAA=0` in `environment.txt` for renderbuffers; a player who can reach neither has the
+app's data to clear in Android's settings, saves and all, so they should be copied out first. No such driver is known to us.
+
+What it changes in the picture: when a pass ends, the samples of each pixel
+become alike, its resolved colour. The extension's text lets a driver do that at
+a bind, a read, a copy or a flush, or not. Whatever covers whole pixels
+(sprites, text, fills, copies) is the same. Along a slanted edge:
+
+- a polygon drawn again over itself in a later pass, with nothing drawn under
+  it in between, covers its edge pixels a little more each time (half, then three
+  quarters);
+- where two polygons share an edge and a pass ends between them, a quarter of what
+  lies under them shows along it: a seam. The game draws a frame's 3D in one list,
+  so this takes a flush in the list's middle, with another framebuffer in between or
+  whatever else makes a driver end its pass there. `MEMORIES_TRACE=frames` counts both ("a
+  list half drawn gone on with N times, M of them in another pass"). In a duel, a battle, the map and the Library there
+  was none, but for a few in widescreen as one screen follows another. A C mod's `GsSortMesh` would do it at every mesh in
+  widescreen, where each goes to the picture and then to the target; nothing of ours calls it.
+  Made to end its pass before each run (a plant), the arena and the map showed
+  such seams, thin dark lines up to 60 levels off, so they would be seen here.
+
+A scene's depths are not to be relied on after their pass at all, so if a
+pass ends in the middle of a list and something is still to be tested, they are drawn
+again (`scene_go_on`; "depths drawn again" in the log).
+
+`MEMORIES_GL_TILE_MSAA`, for OpenGL ES: `0` renderbuffers, resolved only where
+shown; `old` those with all of VRAM resolved for each frame, as it was; `drop` the
+samples and the depths thrown away whenever a pass ends, the most a driver
+may do, for tests. At the start the log says "anti-aliasing, if on, is in the tiles" or "in
+renderbuffers", and with the trace, every 120 replays, which it was, and the
+passes.
+
+To try it without a phone: Mesa's llvmpipe does not have the extension. Its
+Zink over lavapipe does (`LIBGL_ALWAYS_SOFTWARE=1 GALLIUM_DRIVER=zink MEMORIES_GLES=1`,
+seen with 26.2.4), and it keeps the samples over a bind but loses them at a read, so
+`drop` reads one pixel as each pass begins. Zink only plays at having tiles: it is three times slower with the extension than with
+renderbuffers, and says nothing about a phone's speed.
+With `drop` the pictures were byte for byte those of renderbuffers on a duel's field with
+ten monsters, seen across and from above, the map, the Library, three battles and .glb scenes: with
+2 and 4 samples, at 2x and 4x, with `pgxp` 2, widescreen, HD text and xBR. That is what Zink's
+resolve gives; a phone's may round otherwise.
+`tools/pc/test_gpu_scenes.py --gles --set msaa=4 --env MEMORIES_GL_TILE_MSAA=drop` with Zink's two
+variables tries scenes this way.
+
+One fault that no test here would see: models drawn by programs made for the other setting, in the replay in which anti-aliasing is
+turned on or off. Their textures would be half a picture's pixel off, for that frame.
 
 #### Internal 8x
 
@@ -4627,8 +4744,42 @@ the duel, 3D battles, the credits), and at 4x the map fell from 46.7 to
 when only the span between its subtractive runs did; the steady 3D battle
 (a median of 8 a flush over two whole battles) kept 30 frames a second
 with the GPU busier. The attack effect has about 460 in its flush.
-Not used with anti-aliasing (the color
-read is then not the pixel's), where the extension is missing (desktop
+Not used with anti-aliasing. The shader is given one color for a pixel whose samples differ, and what it writes
+goes to all of them, so an edge drawn before is lost under it. On the A22, from the same saved states with and without it, card
+37's attack was the same picture; in five of 14 of card 272's, a fighter under thick smoke, some 2,000 pixels a picture differed by up to 65
+levels: dark lines along the inner edges of the model's triangles, and a jagged outline. The two passes subtract from
+each sample, as they do in renderbuffers. Mesa's EXT extension runs once a sample and gives the two passes' picture,
+so no test on a PC shows this; `test_gpu_models.py` asks that no flush was drawn with it.
+
+**Two passes put together** (`gl_join.inc`) is what anti-aliasing on OpenGL ES has instead. What makes the two passes slow is not the
+pixels but the draws: a frame of card 272's attack has over a thousand, each with its program, uniforms and
+blending. Yet the opaque texels of a subtractive primitive blend as a normal one's do, and primitives that do
+not lie over each other have no order. So a flush's plain triangles are put in layers, normal and subtracting in turn, and each layer
+is one draw by one program (`PLAIN_JOIN`); from one to the next only the blending equation changes. A triangle goes into the
+first layer of its kind that is not under one drawn before it in the same place, by a grid of cells of 4 x 4 words. In the
+last windows of 120 frames of these battles 454 draws a frame became 118 (card 272) and 248 became 79 (card 37), 908 became 240 in
+widescreen. And a palette without an opaque colour, which all but a few of these have, needs no first pass: 3.6 cycles a pixel for 7.0
+(`malioc`). For that the renderer keeps a copy of VRAM's words (`mirror`) while there are such primitives, a megabyte copied a
+frame. The pictures are the two passes' over both whole battles, in 4:3 and widescreen, and without anti-aliasing: the same bytes, but that
+an untextured primitive between subtractive ones is the plain program's in a layer and the picture's own by itself, so that a value is 1 level
+off now and then (3 pixels in 40 pictures). Only the part of a triangle inside the drawing area counts for the grid. Whatever the
+plain programs cannot draw ends a stretch and is drawn as before.
+
+A flush needs 128 subtractive runs for one target, as for framebuffer fetch: the layers cost the CPU, too. The campaign map has 64 to 94, and with
+layers took the A22 17.0 ms a frame at 2x with 4 samples, for 15.6 as they come (15.8 without anti-aliasing): it lost its 60 frames a second.
+
+Without anti-aliasing framebuffer fetch stays: on the A22 card 272's battle at 4x missed 63 VBlanks and then 180 with layers, for 188 and 190
+with fetch, no steady gain; and with texture xBR or a pack's image a flush is not put in layers, which fetch joins all the same.
+
+`tools/pc/test_gl_join.py` tries it, and the late fills: the built game (no release's) draws random lists of every kind of primitive, blending, palette,
+area, load, move and fill, by two passes and by layers, and compares the pictures; and it has to find six faults put in on purpose, a grid that does not
+keep the order and a palette misread among them (`gl_join_fuzz.inc`, `MEMORIES_TEST_HOOKS`). It has Mesa draw on one thread: with several,
+llvmpipe now and then reads old words of VRAM after a move, and the same list drawn twice is not the same.
+
+`MEMORIES_GL_FETCH` has a word for each way, to compare: `0` two passes as they come; `join`, also without anti-aliasing;
+`sample`, fetch with the shader run once a sample (`FETCH_PER_SAMPLE_ARM`): right by construction, as the plain program takes its attributes at the
+pixel's corner whichever sample it is run for, and 18.5 cycles a pixel with 4 samples; `pixel`, fetch as without anti-aliasing, with its wrong edges.
+Fetch is not used, either, where the extension is missing (desktop
 GL, GPUs without it), where its program does not build (once: "no
 framebuffer fetch" in the log), or with `MEMORIES_GL_FETCH=0` (the
 subtractive primitives then draw in two passes as before). "framebuffer
@@ -4831,8 +4982,15 @@ one for VRAM, one for a texture bank, with its fade): 3.0 cycles, 26
 registers, all the threads. The 3D models the GPU draws have one more of the
 kind (`model_plain`, `gl_models.inc`), tried on a sample triangle as the first
 model is drawn: a driver that gets it wrong draws them with the picture's own,
-and the log says so. With anti-aliasing rectangles are still plain and
-polygons are not. Opaque and semi-transparent (modes 0, 1 and 3)
+and the log says so. With anti-aliasing a polygon takes its attributes half a pixel up and left
+(above), so all of these are then made with `PLAIN_CORNER`, which does that; turning it on or off in play
+makes them again. By derivatives, as the picture's program has it, that costs a Mali-G52 1.5 to 1.8 cycles more; by
+`interpolateAtOffset` (`GL_OES_shader_multisample_interpolation`), used where OpenGL ES has it, a plain pixel
+costs 0 to 0.3 more: 3.3 cycles for VRAM's, 3.7 for a model's with depths, 3.5 for a subtractive pass
+(`malioc`). On Mesa the first gives the picture's program's bytes over the whole battle of card 37. The
+second rounds a little otherwise, so 11 pixels of a million, at a texel's boundary, have the texel beside
+it: by up to 231 levels, one by one, and not to be seen. Once in the 300 pictures of card 272's battle it was 60 in a
+row, by 8 to 17 levels: smoke square to the screen, with a texel's boundary right on a row of pixels. `MEMORIES_GL_OFFSET=0` has the first everywhere. Opaque and semi-transparent (modes 0, 1 and 3)
 are drawn together; subtractive ones have programs of their own (below);
 untextured and 16-bit primitives, and all
 that is named above, are drawn by the picture's program as before, in the
@@ -4900,6 +5058,8 @@ texture window and untextured primitives stay with the picture's program: 4 to 6
 On Mesa 15 of 475 million pixels differ over the battle of card 37 in two
 passes, and 14 of 466 million over 272's with framebuffer fetch, by 1 or 2 levels.
 
+With `--set msaa=4` the test has the programs by derivatives and allows no more than without; with `--offset`, too, those of a phone,
+and 40 pixels of a million over a scene, or a row of them in one picture.
 `tools/pc/test_gpu_models.py` plays its scenes with `MEMORIES_GL_PLAIN=0` too
 and allows the plain programs that much; `--set pgxp=1` tries those with depths.
 The 2 levels are what Mesa gives, which rounds the two programs' divisions alike.

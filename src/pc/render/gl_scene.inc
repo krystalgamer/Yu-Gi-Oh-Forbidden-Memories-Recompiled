@@ -49,9 +49,13 @@ static struct {
     int live;       /* it has the depths of a scene of this list... */
     int clip[4];    /* ...and was cleared for them here, in words */
     int backdrop;   /* what is in it is a backdrop's, which hides nothing */
+    int lost;       /* the pass they were drawn in is over, with the samples in the tiles: to be drawn again before anything is tested */
 } scene_depths[WIDE_TARGETS + 1]; /* the picture's, then each widescreen target's */
 static SceneMark scene_marks[SCENE_MARKS];
 static int scene_mark_count;
+static SceneMark scene_laid[SCENE_MARKS]; /* the list's from flushes before this one, whose depths are in the buffers (scene_go_on) */
+static int scene_laid_count, scene_kept;  /* scene_kept: the first mark is one of those */
+static unsigned list_count;
 static int scene_on;                /* a scene was drawn in the list being read, and what follows may be hidden by it */
 static int scene_now, scene_ground; /* what the runs being read are tested by (Run.depth), and the mark whose ground it is */
 static int scene_in_batch;          /* a list is being read: a flush now is in the middle of it */
@@ -64,7 +68,7 @@ static struct {
 static int scene_refused, scene_lapsed;
 static unsigned scene_looks;
 static struct {
-    unsigned drawn, triangles, calls, tested, apart;
+    unsigned drawn, triangles, calls, tested, apart, again;
 } scene_stats;
 static PFNGLINVALIDATEFRAMEBUFFERPROC scene_invalidate;
 static PFNGLRENDERBUFFERSTORAGEPROC scene_storage;
@@ -305,36 +309,44 @@ static void scene_depth_drop(int at)
 /* A depth buffer on a target's framebuffer. */
 static int scene_depth(int target)
 {
-    const int at = target + 1, smooth = (target < 0 ? picture_ms_fbo : wide[target].ms_fbo) ? samples : 0;
+    const int at = target + 1, tiled = target < 0 ? picture_ms_fbo && !picture_ms_buffer : wide[target].ms_fbo && !wide[target].ms_buffer;
+    const int smooth = tiled ? tile_samples : (target < 0 ? picture_ms_fbo : wide[target].ms_fbo) ? samples : 0; /* in the tiles as the picture's: the two go together */
     const int w = target < 0 ? SOFT_GPU_WIDTH * scale : wide[target].width, h = target < 0 ? SOFT_GPU_HEIGHT * scale : wide[target].height;
     const GLuint fbo = target_draw(target);
     const int megabytes = (int)((size_t)w * (size_t)h / 1024 * (size_t)(smooth ? smooth : 1) * 4 / 1024);
-    const int halved = megabytes > SCENE_DEPTH_MOST; /* 16 bits: half a unit at a card's distance, which is enough for what stands on the field */
-    const GLenum kind = halved ? GL_DEPTH_COMPONENT16 : GL_DEPTH_COMPONENT24;
-    int ok;
+    /* In the tiles the picture has no buffer of samples, which was as large: the depth may have that room, too. */
+    const int most = tiled ? 2 * SCENE_DEPTH_MOST : SCENE_DEPTH_MOST;
+    int halved = megabytes > most; /* 16 bits: half a unit at a card's distance, which is enough for what stands on the field */
+    int ok = 0;
     if (scene_depths[at].depth && scene_depths[at].fbo == fbo && scene_depths[at].w == w && scene_depths[at].h == h &&
         scene_depths[at].made == framebuffers_made) return 1;
     scene_depth_drop(at);
-    if (halved && megabytes / 2 > SCENE_DEPTH_MOST) {
-        LOG(LOG_FRAMES, "mods' scenes: a depth buffer would take %d MB, and %d is the most here", megabytes / 2, SCENE_DEPTH_MOST);
+    if (halved && megabytes / 2 > most) {
+        LOG(LOG_FRAMES, "mods' scenes: a depth buffer would take %d MB, and %d is the most here", megabytes / 2, most);
         return 0;
     }
     models_quiet();
     gl_GenRenderbuffers(1, &scene_depths[at].depth);
-    gl_BindRenderbuffer(GL_RENDERBUFFER, scene_depths[at].depth);
-    if (smooth) gl_RenderbufferStorageMultisample(GL_RENDERBUFFER, smooth, kind, w, h);
-    else scene_storage(GL_RENDERBUFFER, kind, w, h);
-    gl_BindRenderbuffer(GL_RENDERBUFFER, 0);
-    ok = glGetError() == GL_NO_ERROR;
-    gl_BindFramebuffer(GL_FRAMEBUFFER, fbo);
-    if (ok) {
-        gl_FramebufferRenderbuffer(GL_FRAMEBUFFER, GL_DEPTH_ATTACHMENT, GL_RENDERBUFFER, scene_depths[at].depth);
-        ok = gl_CheckFramebufferStatus(GL_FRAMEBUFFER) == GL_FRAMEBUFFER_COMPLETE;
+    for (;; halved = 1) {
+        const GLenum kind = halved ? GL_DEPTH_COMPONENT16 : GL_DEPTH_COMPONENT24;
+        gl_BindRenderbuffer(GL_RENDERBUFFER, scene_depths[at].depth);
+        if (tiled) tile_storage(GL_RENDERBUFFER, smooth, kind, w, h);
+        else if (smooth) gl_RenderbufferStorageMultisample(GL_RENDERBUFFER, smooth, kind, w, h);
+        else scene_storage(GL_RENDERBUFFER, kind, w, h);
+        gl_BindRenderbuffer(GL_RENDERBUFFER, 0);
+        ok = glGetError() == GL_NO_ERROR;
+        if (samples_check("depth-room") && tiled && !halved) ok = 0;
+        gl_BindFramebuffer(GL_FRAMEBUFFER, fbo);
+        if (ok) {
+            gl_FramebufferRenderbuffer(GL_FRAMEBUFFER, GL_DEPTH_ATTACHMENT, GL_RENDERBUFFER, scene_depths[at].depth);
+            ok = gl_CheckFramebufferStatus(GL_FRAMEBUFFER) == GL_FRAMEBUFFER_COMPLETE;
+        }
+        if (!ok) gl_FramebufferRenderbuffer(GL_FRAMEBUFFER, GL_DEPTH_ATTACHMENT, GL_RENDERBUFFER, 0);
+        gl_BindFramebuffer(GL_FRAMEBUFFER, 0);
+        LOG(LOG_FRAMES, "mods' scenes: a depth buffer of %dx%d, %d samples, %d bits, %d MB: %s", w, h, smooth, halved ? 16 : 24,
+            halved ? megabytes / 2 : megabytes, ok ? "made" : "NO ROOM");
+        if (ok || halved || !tiled) break; /* in the tiles it may have asked for more than there is: half of it, then */
     }
-    if (!ok) gl_FramebufferRenderbuffer(GL_FRAMEBUFFER, GL_DEPTH_ATTACHMENT, GL_RENDERBUFFER, 0);
-    gl_BindFramebuffer(GL_FRAMEBUFFER, 0);
-    LOG(LOG_FRAMES, "mods' scenes: a depth buffer of %dx%d, %d samples, %d bits, %d MB: %s", w, h, smooth, halved ? 16 : 24,
-        halved ? megabytes / 2 : megabytes, ok ? "made" : "NO ROOM");
     if (!ok) {
         scene_depth_drop(at);
         return 0;
@@ -457,6 +469,7 @@ static void scene_batch(int reading)
     if (reading && scene_mark_count) flush_runs(); /* another frame's, whose depths are not this one's */
     scene_in_batch = reading;
     scene_now = scene_on = scene_left.on = 0;
+    if (reading) list_count++, scene_laid_count = 0;
     if (reading) for (i = 0; i <= WIDE_TARGETS; i++) scene_depths[i].live = 0;
 }
 
@@ -489,6 +502,7 @@ static void scene_bound(size_t from, int origin_x, int origin_y)
     scissor_words(clip[0], clip[1], clip[2], clip[3], origin_x, origin_y);
     glClear(GL_DEPTH_BUFFER_BIT);
     scene_depths[target + 1].live = 1;
+    scene_depths[target + 1].lost = 0;
 }
 
 /* That target's part of the flush is over. In the middle of a list the depths are still wanted. */
@@ -653,27 +667,99 @@ static int scene_opaque(const GlbScene *s)
     return count;
 }
 
+/* The depths alone of some marks' scenes, but those that hide nothing. */
+static void scene_lay(const SceneMark *marks, int count, int target)
+{
+    unsigned generation;
+    int i;
+    glColorMask(GL_FALSE, GL_FALSE, GL_FALSE, GL_FALSE);
+    for (i = 0; i < count; i++) {
+        const SceneMark *m = &marks[i];
+        const GlbScene *s = m->pose.behind || m->pose.apart ? NULL : GpuScene_Get(m->pose.slot, &generation, NULL, NULL);
+        float rows[3][4], view[4];
+        if (!s || generation != m->pose.generation) continue;
+        scene_camera(m, target, rows, view);
+        glBindVertexArray_(gl_scenes[m->pose.slot].array);
+        scene_parts(s, &gl_scenes[m->pose.slot], m, (const float (*)[4])rows, view, 0, scene_opaque(s), 0);
+    }
+    glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
+}
+
 /* A scene of another camera has had the depth buffer: the depths of those before it in the list, once more, if something is still
  * to be tested by them. */
 static void scene_depths_again(const Run *run)
 {
     const Run *next = run + 1;
-    unsigned generation;
-    int i;
     while (next < runs + run_count && next->wide == run->wide && !next->depth) next++;
     glClear(GL_DEPTH_BUFFER_BIT);
     if (next == runs + run_count || next->wide != run->wide) return;
-    glColorMask(GL_FALSE, GL_FALSE, GL_FALSE, GL_FALSE);
-    for (i = 0; i < run->scene - 1; i++) {
-        const SceneMark *m = &scene_marks[i];
-        const GlbScene *s = m->pose.behind || m->pose.apart ? NULL : GpuScene_Get(m->pose.slot, &generation, NULL, NULL);
-        float rows[3][4], view[4];
-        if (!s || generation != m->pose.generation) continue;
-        scene_camera(m, run->wide, rows, view);
-        glBindVertexArray_(gl_scenes[m->pose.slot].array);
-        scene_parts(s, &gl_scenes[m->pose.slot], m, (const float (*)[4])rows, view, 0, scene_opaque(s), 0);
+    scene_lay(scene_marks, run->scene - 1, run->wide);
+}
+
+/* After a scene's own drawing: the picture's state again. */
+static void scene_put_back(void)
+{
+    glDisable(GL_DEPTH_TEST);
+    glDepthFunc(GL_LESS);
+    glFrontFace(GL_CCW);
+    glDisable(GL_CULL_FACE);
+    glEnable(GL_BLEND);
+    glBindVertexArray_(vertex_array);
+    glBindTexture(GL_TEXTURE_2D, vram_texture);
+    gl_UseProgram(program);
+}
+
+/* A pass begins on a framebuffer whose samples live in the tiles: what depths it had are no longer to be relied on. */
+static void scene_pass_begins(GLuint fbo)
+{
+    const int cut = tile_drop && glIsEnabled(GL_SCISSOR_TEST);
+    int i;
+    if (tile_drop) { /* a read has the samples resolved, all of them */
+        uint8_t pixel[4];
+        glDisable(GL_SCISSOR_TEST);
+        glReadPixels(0, 0, 1, 1, GL_RGBA, GL_UNSIGNED_BYTE, pixel);
     }
-    glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
+    for (i = 0; i <= WIDE_TARGETS; i++) {
+        if (!scene_depths[i].live || scene_depths[i].fbo != fbo) continue;
+        scene_depths[i].lost = 1;
+        if (tile_drop) glClear(GL_DEPTH_BUFFER_BIT);
+    }
+    if (cut) glEnable(GL_SCISSOR_TEST);
+}
+
+/* The depths of the scenes that this list has drawn, once more in a target that is bound. */
+static void scene_again(int target, int origin_x, int origin_y)
+{
+    const int *clip = scene_depths[target + 1].clip;
+    scene_depths[target + 1].lost = 0;
+    glEnable(GL_SCISSOR_TEST);
+    scissor_words(clip[0], clip[1], clip[2], clip[3], origin_x, origin_y);
+    glClear(GL_DEPTH_BUFFER_BIT);
+    glEnable(GL_DEPTH_TEST);
+    glDepthFunc(GL_LEQUAL);
+    glFrontFace(GL_CW);
+    scene_lay(scene_laid, scene_laid_count, target);
+    scene_put_back();
+    scene_stats.again++;
+}
+
+/* In the middle of a list whose scenes an earlier flush drew: if the pass is another by now and something of this one is tested by
+ * them, their depths are drawn again. For one of the port's meshes, and for a flush whose runs from `from` on are the target's. */
+static void scene_go_on_mesh(int target, int origin_x, int origin_y)
+{
+    if (scene_now > 0 && scene_depths[target + 1].lost && scene_depths[target + 1].live) scene_again(target, origin_x, origin_y);
+}
+
+static void scene_go_on(size_t from, int origin_x, int origin_y)
+{
+    const int target = runs[from].wide;
+    size_t i;
+    if (!scene_depths[target + 1].lost || !scene_depths[target + 1].live) return;
+    for (i = from; i < run_count && runs[i].wide == target; i++) {
+        if (!runs[i].scene && !runs[i].depth) continue;
+        scene_again(target, origin_x, origin_y);
+        return;
+    }
 }
 
 /* A scene's run, its target and scissor set, `program` in use before and after. */
@@ -717,21 +803,19 @@ static void scene_run_draw(const Run *run)
     scene_parts(s, g, m, (const float (*)[4])rows, view, opaque, s->part_count, 1);
     glDepthMask(GL_TRUE);
     if (p->apart) scene_depths_again(run);
-    glDisable(GL_DEPTH_TEST);
-    glDepthFunc(GL_LESS);
-    glFrontFace(GL_CCW);
-    glDisable(GL_CULL_FACE);
-    glEnable(GL_BLEND);
-    glBindVertexArray_(vertex_array);
-    glBindTexture(GL_TEXTURE_2D, vram_texture);
-    gl_UseProgram(program);
+    scene_put_back();
     if (look && glGetError() != GL_NO_ERROR) scene_refuse("an OpenGL error in play");
     if (run->wide < 0) scene_stats.drawn++;
 }
 
 static void scene_flushed(void)
 {
-    scene_mark_count = scene_now == SCENE_GROUND ? 1 : 0;
+    int i;
+    for (i = scene_kept; i < scene_mark_count; i++) {
+        if (scene_marks[i].pose.behind) scene_laid_count = 0; /* the scene after a backdrop clears the depths */
+        else if (!scene_marks[i].pose.apart && scene_laid_count < SCENE_MARKS) scene_laid[scene_laid_count++] = scene_marks[i];
+    }
+    scene_kept = scene_mark_count = scene_now == SCENE_GROUND ? 1 : 0;
     if (scene_mark_count) { /* the shadows after a flush in the middle: their ground is still that mark's */
         if (scene_ground) scene_marks[0] = scene_marks[scene_ground];
         scene_ground = 0;
@@ -756,8 +840,8 @@ static void scene_replayed(void)
 static void scene_log(void)
 {
     if (!scene_stats.drawn) return;
-    LOG(LOG_FRAMES, "mods' scenes over 120 replays: %u drawn, %u triangles and %.1f calls each; of what is drawn after them %u runs tested, %u apart",
-        scene_stats.drawn, scene_stats.triangles / scene_stats.drawn, (double)scene_stats.calls / scene_stats.drawn, scene_stats.tested, scene_stats.apart);
+    LOG(LOG_FRAMES, "mods' scenes over 120 replays: %u drawn, %u triangles and %.1f calls each; of what is drawn after them %u runs tested, %u apart; depths drawn again %u times",
+        scene_stats.drawn, scene_stats.triangles / scene_stats.drawn, (double)scene_stats.calls / scene_stats.drawn, scene_stats.tested, scene_stats.apart, scene_stats.again);
     memset(&scene_stats, 0, sizeof(scene_stats));
 }
 
@@ -767,7 +851,7 @@ static void scene_forget(void)
     memset(scene_programs, 0, sizeof(scene_programs));
     memset(scene_depths, 0, sizeof(scene_depths));
     scene_sky = scene_white = 0;
-    scene_mark_count = scene_now = scene_on = 0;
+    scene_mark_count = scene_now = scene_on = scene_kept = scene_laid_count = 0;
     scene_lapse();
     GpuScene_SetPicture(GPU_SCENE_SOFTWARE);
 }
