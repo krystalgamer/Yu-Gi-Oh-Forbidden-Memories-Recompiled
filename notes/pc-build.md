@@ -4757,7 +4757,7 @@ blending. Yet the opaque texels of a subtractive primitive blend as a normal one
 not lie over each other have no order. So a flush's plain triangles are put in layers, normal and subtracting in turn, and each layer
 is one draw by one program (`PLAIN_JOIN`); from one to the next only the blending equation changes. A triangle goes into the
 first layer of its kind that is not under one drawn before it in the same place, by a grid of cells of 4 x 4 words. In the
-last windows of 120 frames of these battles 454 draws a frame became 114 (card 272) and 248 became 71 (card 37), 908 became 225 in
+last windows of 120 frames of these battles 454 draws a frame became 118 (card 272) and 248 became 79 (card 37), 908 became 240 in
 widescreen. And a palette without an opaque colour, which all but a few of these have, needs no first pass: 3.6 cycles a pixel for 7.0
 (`malioc`). For that the renderer keeps a copy of VRAM's words (`mirror`) while there are such primitives, a megabyte copied a
 frame. The pictures are the two passes' over both whole battles, in 4:3 and widescreen, and without anti-aliasing: the same bytes, but that
