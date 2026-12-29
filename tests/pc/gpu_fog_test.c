@@ -327,7 +327,14 @@ static u8 packets_ever[PACKETS_SIZE], packets_before[PACKETS_SIZE];
 static u32 tags_ever[1024], tags_before[1024], words_now[DRAWN * 12];
 static u16 vram_now[1024 * 512];
 static int as_first;
-static unsigned first_ones, posed, polygons, edges_seen, given_up, markers;
+static unsigned past_end, first_ones, posed, polygons, edges_seen, given_up, markers;
+
+static int begin_ground(void)
+{
+    const int how = GpuModel_Begin(GPU_MODEL_SLOT(2), 0, 0, 0, GPU_MODEL_WAS_WRITTEN, (u32)(uintptr_t)RAM, RAM_SIZE);
+    if (how) GpuModel_Table((u32)(uintptr_t)TAGS, entries);
+    return how;
+}
 
 static void frame(int near, int precise, int crowd)
 {
@@ -354,9 +361,8 @@ static void frame(int near, int precise, int crowd)
     Pgxp_NextFrame(), Pgxp_NextFrame(), Pgxp_DropEdges(0);
     clear_table();
     draw_others(0, crowd);
-    begun = GpuModel_Begin(GPU_MODEL_SLOT(2), 0, 0, 0, GPU_MODEL_WAS_WRITTEN, (u32)(uintptr_t)RAM, RAM_SIZE);
+    begun = begin_ground();
     EXPECT(begun == 2);
-    if (begun) GpuModel_Table((u32)(uintptr_t)TAGS, entries);
     draw_model();
     bytes = GpuModel_End();
     as_first = (TAGS[0] & LINK) == LINK;
@@ -367,6 +373,8 @@ static void frame(int near, int precise, int crowd)
     if (bytes <= 0) { /* it was the drivers' in the end: all of it as ever */
         given_up += bytes < 0; /* 0: nothing of it is seen */
         EXPECT(!memcmp(PACKETS, packets_ever, PACKETS_SIZE) && !memcmp(TAGS, tags_ever, (size_t)entries * 4));
+        for (i = entries; i < 1024 && TAGS[i] == LINK; i++) continue;
+        past_end += i < 1024; /* the farthest lay past the table's end: the ground has no longer copy of it, as a mod's battle has */
     } else {
         memcpy(packets_before, PACKETS, PACKETS_SIZE);
         memcpy(tags_before, TAGS, (size_t)entries * 4);
@@ -432,26 +440,49 @@ int main(void)
     /* What could not be a pose of one frame is one in the next: the mesh was taken the once. */
     EXPECT(sum.taken == 1 && !sum.refused && !sum.lost && sum.undone == given_up);
     printf("gpu_fog_test: %u frames as poses, %u polygons, %u markers, %u edges; %u the drivers' for a polygon that has no place; "
-           "%u in the first entry, %u only whole pixels turn to us; %u taken, %u refused, %u lost\n", posed, polygons, markers, edges_seen, given_up, first_ones, turned, sum.taken, sum.refused, sum.lost);
-    EXPECT(posed > 120 && polygons > 5000 && edges_seen > 60 && given_up > 10 && first_ones > 4 && turned > 10);
-    /* The opening's lines, and a model that is another. */
+           "%u past the end, %u in the first entry, %u only whole pixels turn to us; %u taken, %u refused, %u lost\n", posed, polygons, markers, edges_seen, given_up, past_end, first_ones, turned, sum.taken, sum.refused, sum.lost);
+    EXPECT(posed > 120 && polygons > 5000 && edges_seen > 60 && given_up > 10 && past_end > 4 && first_ones > 4 && turned > 10);
+    /* A model that is given other drivers is taken anew the next time, though its records are what they were. */
     entries = 1024;
     make_view(0);
     clear_table();
-    EXPECT(GpuModel_Begin(GPU_MODEL_SLOT(2), 0, 0, 0, GPU_MODEL_WAS_WRITTEN, (u32)(uintptr_t)RAM, RAM_SIZE) == 2);
-    GpuModel_Table((u32)(uintptr_t)TAGS, entries);
+    EXPECT(begin_ground() == 2);
     changed_driver = 1;
     draw_model();
     changed_driver = 0;
     EXPECT(GpuModel_End() == -1);
-    units[1].records[0][7]++; /* a record the game writes over */
-    EXPECT(GpuModel_Begin(GPU_MODEL_SLOT(2), 0, 0, 0, GPU_MODEL_WAS_WRITTEN, (u32)(uintptr_t)RAM, RAM_SIZE) == 1);
+    EXPECT(begin_ground() == 1);
     draw_model();
     EXPECT(GpuModel_End() == -1);
     frame(0, 1, 5);
-    units[2].normals[3].vx ^= 64;
-    EXPECT(GpuModel_Begin(GPU_MODEL_SLOT(2), 0, 0, 0, GPU_MODEL_WAS_WRITTEN, (u32)(uintptr_t)RAM, RAM_SIZE) == 1);
+    /* And one whose records or vectors the game writes over: 16 times in all, and then the drivers have it until another is loaded. */
+    for (i = 0; i < 40; i++) {
+        if (i & 1) units[1].records[0][7] ^= 1;
+        else units[2].normals[3].vx ^= 64;
+        clear_table();
+        if (begin_ground() != 1) break;
+        draw_model();
+        EXPECT(GpuModel_End() == -1);
+    }
+    EXPECT(i == 15); /* and the one above */
+    EXPECT(begin_ground() == 0);
+    GpuModel_Forget(GPU_MODEL_SLOT(2));
+    clear_table();
+    EXPECT(begin_ground() == 1);
+    draw_model();
     GpuModel_End();
+    /* No more than six wait for a list. */
+    GpuModel_FrameOver();
+    clear_table();
+    for (i = 0; i < 9 && begin_ground() == 2; i++) {
+        draw_model();
+        EXPECT(GpuModel_End() > 0);
+        GpuModel_LinkLater();
+    }
+    EXPECT(i == 6);
+    GpuModel_LinkNow();
+    GpuModel_FrameOver();
+    frame(0, 1, 5);
     if (failures) fprintf(stderr, "gpu_fog_test: %d failures\n", failures);
     else puts("gpu_fog_test: ok");
     return failures != 0;
