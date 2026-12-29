@@ -83,6 +83,13 @@ typedef struct Group {
     int entry, first, count;
     uint32_t before, at; /* the link they go before, and where the first of them lies */
 } Group;
+/* Edges alone in an entry (GpuModelEdge): an empty packet has their place while the markers are joined. It lies in the room of
+ * a polygon that no marker takes, `at`; `with_next`: the marker they go with is the next, not the last; `alone`: neither, and the
+ * packet becomes one (GpuModel_EdgesAlone). */
+typedef struct Loose {
+    int entry, first, with_next, alone;
+    uint32_t before, at;
+} Loose;
 #define WAITING 6 /* the two slots', and some more drawn twice */
 /* The most markers of them in a list, each a draw of its own. One with more is drawn as it is, and after it the drivers have
  * these models for so many frames (REST; two counts of `frames` each): both ways give the same picture. */
@@ -92,7 +99,8 @@ static unsigned rested;         /* `frames` up to which they have */
 static struct Waiting {
     uint32_t number, tags;
     Group *groups;
-    int count, room;
+    Loose *loose;
+    int count, room, loose_count, loose_room;
 } waiting[WAITING];
 static int waiting_count;
 static int retaken[2];          /* how often each slot's model was not what its mesh is, since it was loaded */
@@ -1018,6 +1026,15 @@ static void project_again(const GpuModelPolygon *p)
     }
 }
 
+/* What heads an entry as the pose's first polygon or edge comes to it. */
+static void meet(int entry)
+{
+    if (entry_met[entry]) return;
+    entry_met[entry] = 1;
+    met[met_count++] = (uint16_t)entry;
+    befores[entry] = table_tags == own_tags && entry >= OWN_TABLE ? 0 : word_at(AT(table_tags + (uint32_t)entry * 4, 4)) & LINK_MASK;
+}
+
 static void pose_polygon(int which)
 {
     const GpuModelPolygon *p = &mesh->polygons[which];
@@ -1031,6 +1048,7 @@ static void pose_polygon(int which)
             e->polygon = with_pixels(which, p);
             e->entry = (int16_t)entry_of(pose, p, points);
             e->after = kept_count;
+            if (pose->own) meet(e->entry);
         }
         return;
     }
@@ -1041,11 +1059,7 @@ static void pose_polygon(int which)
     /* Past the end of the game's own table the drivers write what is no entry; and what its first leads to is not known until
      * the tables are joined (GsSortOt). */
     if (i >= (pose->own && table_tags == own_tags ? OWN_TABLE : TABLE_ENTRIES) || (pose->own && !i)) failed = 1;
-    else if (pose->own && !entry_met[i]) {
-        entry_met[i] = 1;
-        met[met_count++] = (uint16_t)i;
-        befores[i] = word_at(AT(table_tags + (uint32_t)i * 4, 4)) & LINK_MASK;
-    }
+    else if (pose->own) meet(i);
     if (i < b[GPU_MODEL_NEAREST]) b[GPU_MODEL_NEAREST] = i;
     k->at = (uint32_t)pose->bytes;
     pose->bytes += (packet_words(p) + 1) * 4;
@@ -1174,6 +1188,7 @@ static int put_in_order(void)
             } else {
                 pose->edges[pose->edge_count].polygon = edges[i - AN_EDGE].polygon;
                 pose->edges[pose->edge_count].entry = edges[i - AN_EDGE].entry;
+                pose->edges[pose->edge_count].alone = 0;
                 pose->edges[pose->edge_count++].before = n;
             }
         }
@@ -1267,6 +1282,34 @@ void GpuModel_Link(uint32_t tags, unsigned count, uint32_t end)
 /* --- the game's own table ----------------------------------------------------- */
 void GpuModel_Table(uint32_t own) { own_tags = own; }
 
+/* The entries that have edges and no polygon. */
+static void note_loose(struct Waiting *w)
+{
+    int i, g = 0, n = 0, polygon = -1, group = 0;
+    w->loose_count = 0;
+    if (!pose->edge_count || !grow((void **)&w->loose, &w->loose_room, met_count, sizeof(*w->loose))) return;
+    for (i = 0; i < pose->edge_count; i++) {
+        const int entry = pose->edges[i].entry;
+        Loose *l = &w->loose[n];
+        if (entry < 1 || entry >= OWN_TABLE || (n && w->loose[n - 1].entry == entry)) continue;
+        while (g < w->count && w->groups[g].entry > entry) g++;
+        if (g < w->count && w->groups[g].entry == entry) continue;
+        do { /* a polygon that is not the first of its group */
+            polygon++;
+            while (group < w->count && w->groups[group].first < polygon) group++;
+        } while (polygon < pose->count && group < w->count && w->groups[group].first == polygon);
+        if (polygon == pose->count) break; /* no more room: the rest go by their entries */
+        l->entry = entry;
+        l->first = i;
+        l->with_next = 1;
+        l->alone = 0;
+        l->before = befores[entry];
+        l->at = pose->at + kept[kept_order[polygon]].at;
+        n++;
+    }
+    w->loose_count = n;
+}
+
 void GpuModel_LinkLater(void)
 {
     struct Waiting *w = &waiting[waiting_count];
@@ -1287,18 +1330,19 @@ void GpuModel_LinkLater(void)
         w->groups[n - 1].count++;
     }
     w->count = n;
+    note_loose(w);
     w->number = pose->number;
     w->tags = own_tags;
     waiting_count++;
 }
 
-/* The word that leads to where the group goes: the link to what headed its entry, or the entry's last if that is gone. */
-static uint32_t place_of(uint32_t tags, const Group *g)
+/* The word that leads to where a group goes: the link to what headed its entry, or the entry's last if that is gone. */
+static uint32_t place_of(uint32_t tags, int group_entry, uint32_t before)
 {
-    const int entry = g->entry < OWN_TABLE ? g->entry : OWN_TABLE - 1;
+    const int entry = group_entry < OWN_TABLE ? group_entry : OWN_TABLE - 1;
     const uint32_t stop = (tags + (uint32_t)(entry - 1) * 4) & LINK_MASK;
     uint32_t at = tags + (uint32_t)entry * 4, link;
-    while ((link = word_at(AT(at, 4)) & LINK_MASK) != g->before) {
+    while ((link = word_at(AT(at, 4)) & LINK_MASK) != before) {
         if (link == stop) {
             stats.lost++;
             break;
@@ -1343,7 +1387,7 @@ static void put_waiting(void)
         }
         for (g = one->count - 1; g >= 0; g--) {
             const Group *group = &one->groups[g];
-            const uint32_t from = place_of(one->tags, group);
+            const uint32_t from = place_of(one->tags, group->entry, group->before);
             const uint32_t before = word_at(AT(from, 4)) & LINK_MASK;
             for (k = group->first; k < group->first + group->count; k++) {
                 const int which = p->order[k] & 0x3fff, words = packet_words(&m->polygons[which]);
@@ -1374,31 +1418,79 @@ static int waits_at(uint32_t at)
     return -1;
 }
 
-/* From table entry `far` to entry `near` through what lies in them: markers of one pose with nothing between made one. How
- * many there are after it. */
+/* The edges whose place the empty packet at `at` has, and whose pose they are. */
+static Loose *loose_at(uint32_t at, int *of)
+{
+    int w, i;
+    for (w = 0; w < waiting_count; w++)
+        for (i = 0; i < waiting[w].loose_count; i++)
+            if (((waiting[w].loose[i].at ^ at) & LINK_MASK) == 0) {
+                *of = w;
+                return &waiting[w].loose[i];
+            }
+    return NULL;
+}
+
+/* The first edge of a stretch that begins at `first` of the order, in entry `entry`: of those that lie between it and the last
+ * one, the first that its own polygons' entry has or that has nothing between it and this one. */
+static int edge_from(const struct Waiting *w, const GpuModelPose *p, int first, int entry)
+{
+    int i, l = 0;
+    if (!first) return 0;
+    for (i = 0; i < p->edge_count; i++) {
+        const struct GpuModelEdge *e = &p->edges[i];
+        if (e->before > first) break;
+        if (e->before < first) continue;
+        if (e->entry <= entry) break;
+        while (l < w->loose_count && w->loose[l].entry > e->entry) l++;
+        if (l < w->loose_count && w->loose[l].entry == e->entry && w->loose[l].with_next) break;
+    }
+    return i;
+}
+
+/* From table entry `far` to entry `near` through what lies in them: markers of one pose with nothing between, other poses' edges
+ * included, made one. How many there are after it. Edges go with a marker of their pose that is right before them or after. */
 static int join_markers(uint32_t tags, int far_entry, int near_entry)
 {
-    const uint32_t stop = (tags + (uint32_t)(near_entry - 1) * 4) & LINK_MASK;
-    uint32_t at = tags + (uint32_t)far_entry * 4, link, last = 0;
-    int last_of = -1, n = 0;
+    const uint32_t stop = (tags + (uint32_t)(near_entry - 1) * 4) & LINK_MASK, first = tags & LINK_MASK;
+    uint32_t at = tags + (uint32_t)far_entry * 4, link, last = 0; /* the marker, while what follows is all its pose's */
+    Loose *open[32]; /* the edges met since something else's packet, with no marker yet */
+    int of = -1, opened = 0, n = 0, i;
     while ((link = word_at(AT(at, 4)) & LINK_MASK) != stop) {
         const uint32_t next = PACKET(link);
-        const int w = waits_at(next);
         uint8_t *marker = AT(next, 4);
-        if (w < 0) {
-            if (word_at(marker) >> 24) last_of = -1;
-            at = next;
-        } else if (w == last_of) {
+        Loose *l = NULL;
+        int now = waits_at(next);
+        const int is_marker = now >= 0;
+        if (!is_marker && !(word_at(marker) >> 24)) {
+            if (link - first < OWN_TABLE * 4 || !(l = loose_at(next, &now))) { /* a tag, or an empty packet of another's */
+                at = next;
+                continue;
+            }
+        }
+        if (now != of || now < 0 || opened == 32) {
+            for (i = 0; i < opened; i++) open[i]->alone = 1;
+            opened = 0;
+            last = 0;
+            of = now;
+        }
+        if (l) {
+            l->with_next = !last;
+            if (!last) open[opened++] = l;
+        } else if (is_marker && last) {
             uint8_t *whole = AT(last, 4 * (2 + GPU_MODEL_MARK_WORDS));
             marker = AT(next, 4 * (2 + GPU_MODEL_MARK_WORDS));
             put_word(whole + 16, word_at(whole + 16) + word_at(marker + 16));
             put_link(at, word_at(marker));
-        } else {
-            last = at = next;
-            last_of = w;
+            continue;
+        } else if (is_marker) {
+            last = next;
+            opened = 0;
             n++;
         }
+        at = next;
     }
+    for (i = 0; i < opened; i++) open[i]->alone = 1;
     return n;
 }
 
@@ -1411,7 +1503,7 @@ void GpuModel_LinkNow(void)
         const struct Waiting *one = &waiting[w];
         for (g = one->count - 1; g >= 0; g--) {
             const Group *group = &one->groups[g];
-            const uint32_t from = place_of(one->tags, group);
+            const uint32_t from = place_of(one->tags, group->entry, group->before);
             uint8_t *marker = AT(group->at, 4 * (2 + GPU_MODEL_MARK_WORDS));
             put_word(marker, (word_at(AT(from, 4)) & LINK_MASK) | (uint32_t)(1 + GPU_MODEL_MARK_WORDS) << 24);
             put_word(marker + 4, GPU_MODEL_MARK | GPU_MODEL_MARK_WORDS);
@@ -1421,6 +1513,14 @@ void GpuModel_LinkNow(void)
             put_link(from, group->at);
             far_entry = group->entry > far_entry ? group->entry : far_entry;
             near_entry = group->entry < near_entry ? group->entry : near_entry;
+        }
+        for (g = 0; g < one->loose_count; g++) {
+            const Loose *l = &one->loose[g];
+            const uint32_t from = place_of(one->tags, l->entry, l->before);
+            put_word(AT(l->at, 4), word_at(AT(from, 4)) & LINK_MASK);
+            put_link(from, l->at);
+            far_entry = l->entry > far_entry ? l->entry : far_entry;
+            near_entry = l->entry < near_entry ? l->entry : near_entry;
         }
     }
     far_entry = far_entry < OWN_TABLE ? far_entry : OWN_TABLE - 1;
@@ -1444,8 +1544,25 @@ void GpuModel_LinkNow(void)
             s->count = (int)word_at(marker + 16);
             s->at = group->at;
             s->entry = group->entry < OWN_TABLE ? group->entry : TABLE_ENTRIES;
+            s->edge = edge_from(one, p, s->first, s->entry);
             while (g < one->count && one->groups[g].first < s->first + s->count) g++;
             stats.markers++;
+        }
+    }
+    for (w = 0; w < waiting_count; w++) {
+        const struct Waiting *one = &waiting[w];
+        const GpuModelPose *p = &poses[one->number % POSES];
+        for (g = 0; g < one->loose_count; g++) {
+            const Loose *l = &one->loose[g];
+            uint8_t *marker = AT(l->at, 4 * (2 + GPU_MODEL_MARK_WORDS));
+            int i;
+            if (!l->alone) continue;
+            for (i = l->first; i < p->edge_count && p->edges[i].entry == l->entry; i++) p->edges[i].alone = 1;
+            put_word(marker, (word_at(marker) & LINK_MASK) | (uint32_t)(1 + GPU_MODEL_MARK_WORDS) << 24);
+            put_word(marker + 4, GPU_MODEL_MARK | GPU_MODEL_MARK_WORDS);
+            put_word(marker + 8, one->number);
+            put_word(marker + 12, (uint32_t)l->first);
+            put_word(marker + 16, 0);
         }
     }
     waiting_count = 0;
@@ -1486,12 +1603,23 @@ const GpuModelPose *GpuModel_Pose(const uint32_t data[GPU_MODEL_MARK_WORDS])
                    data[2] <= (uint32_t)p->count - data[1] ? p : NULL;
 }
 
+const GpuModelPose *GpuModel_EdgesAlone(const uint32_t data[GPU_MODEL_MARK_WORDS], int *from, int *to)
+{
+    const GpuModelPose *p = poses && data[0] && !data[2] ? &poses[data[0] % POSES] : NULL;
+    if (!p || p->number != data[0] || p->mesh->generation != p->generation || data[1] >= (uint32_t)p->edge_count) return NULL;
+    for (*from = *to = (int)data[1]; *to < p->edge_count && p->edges[*to].entry == p->edges[*from].entry;) ++*to;
+    return p;
+}
+
 int GpuModel_FirstEdge(const GpuModelPose *from, uint32_t first)
 {
     int entry = -1, i;
     if (!first) return 0;
-    for (i = 0; i < from->stretch_count; i++)
-        if (from->stretches[i].first == (int)first) entry = from->stretches[i].entry;
+    for (i = 0; i < from->stretch_count; i++) {
+        if (from->stretches[i].first != (int)first) continue;
+        if (from->own) return from->stretches[i].edge;
+        entry = from->stretches[i].entry;
+    }
     for (i = 0; i < from->edge_count; i++) {
         const struct GpuModelEdge *e = &from->edges[i];
         if (e->before > (int)first || (e->before == (int)first && e->entry <= entry)) break;

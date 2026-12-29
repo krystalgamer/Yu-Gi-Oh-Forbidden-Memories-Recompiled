@@ -164,7 +164,7 @@ def lists_of(state, tables):
                 return f"table {table}: a link to {at:#x}"
             if words and words[0] >> 16 == 0xD2:
                 return f"table {table}: a marker at {at:#x}"
-            if any(one >> 24 & 0xFC == 0x30 for one in words[:2]):  # the shadow's: the top byte of its later colours is no one's
+            if any(one >> 24 & 0xF4 == 0x30 for one in words[:2]):  # as the shadow's: nobody sets the top byte of the later colours
                 words = [one & 0xFFFFFF for one in words]
             said = zlib.crc32(struct.pack(f"<{len(words)}I", *words), said)
             at = tag & 0xFFFFFF

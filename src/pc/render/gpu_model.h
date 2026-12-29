@@ -183,6 +183,7 @@ typedef struct GpuModelStretch {
     int first, count;
     uint32_t at; /* its marker's address, and its first polygon's */
     int entry;   /* the table entry the marker is in */
+    int edge;    /* the first of the pose's edges that goes with it; the game's own only */
 } GpuModelStretch;
 typedef struct GpuModelPose {
     uint32_t number;     /* 0: an empty place */
@@ -209,6 +210,7 @@ typedef struct GpuModelPose {
         uint16_t polygon; /* as in `order` */
         int before;       /* drawn before that one of the order */
         int entry;
+        int alone;        /* it has a marker of its own (GpuModel_EdgesAlone), between other things */
     } *edges;            /* polygons the game leaves out that face us at their exact places (PgxpEdge), the picture's alone */
     int edge_count, edge_room;
     int kept;            /* mode 0: lit once, as the battle's monsters are when they are loaded */
@@ -249,6 +251,9 @@ void GpuModel_Made(int room, const GpuModelPoint **points, const uint32_t **ligh
  * `first` of the order, or with a later one: those before it are farther than what
  * parts the two stretches. */
 int GpuModel_FirstEdge(const GpuModelPose *pose, uint32_t first);
+/* A marker of no polygons: the pose whose edges from number *from to *to - 1 lie there, with something else's polygons on both
+ * sides of them. NULL for any other. They are the picture's alone, and to GpuModel_Pose it is of nothing. */
+const GpuModelPose *GpuModel_EdgesAlone(const uint32_t data[GPU_MODEL_MARK_WORDS], int *from, int *to);
 /* Where a vertex of the pose exactly is, as its shader has it (Pgxp_Exactly). */
 void GpuModel_Exactly(const GpuModelPose *pose, int vertex, int32_t at[2]);
 /* Whether a texture pack's image lies on a texel that a pose with VRAM's textures reads: it is drawn as polygons, which

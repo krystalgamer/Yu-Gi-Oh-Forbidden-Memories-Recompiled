@@ -543,12 +543,13 @@ static void model_polygon(const GlModelMesh *g, uint16_t which)
  * widescreen target. */
 static void model_draw(const uint32_t *data)
 {
-    const GpuModelPose *p = GpuModel_Pose(data);
+    int edge = 0, last_edge = 0;
+    const GpuModelPose *alone = GpuModel_EdgesAlone(data, &edge, &last_edge), *p = alone ? alone : GpuModel_Pose(data);
     const uint32_t *list;
     GlModelMesh *g = NULL;
     uint32_t clut = 0, page = 0, i;
     size_t first, room;
-    int slot, row, t, edge, last_edge;
+    int slot, row, t;
     if (!p) return;
     slot = GpuModel_Slot(p);
     /* A window the game left set is every polygon's until one of the model's own takes it away; and cards that began to
@@ -557,6 +558,7 @@ static void model_draw(const uint32_t *data)
         !(g = model_mesh(&gl_meshes[slot], p->mesh))) {
         size_t total = GpuModel_Expand(data, GPU_MODEL_ROOM_PICTURE, &list);
         const uint32_t *kept = batch_words;
+        if (alone) return;
         batch_words = NULL; /* no precise vertices for these */
         gp0(list, total);
         batch_words = kept;
@@ -575,10 +577,12 @@ static void model_draw(const uint32_t *data)
         model_order = more;
         model_order_room = room;
     }
+    for (; alone && edge < last_edge; edge++) model_polygon(g, p->edges[edge].polygon);
     edge = GpuModel_FirstEdge(p, data[1]);
     last_edge = data[1] + data[2] == (uint32_t)p->count ? p->edge_count : GpuModel_FirstEdge(p, data[1] + data[2]);
-    for (i = data[1]; i <= data[1] + data[2]; i++) {
-        for (; edge < last_edge && (uint32_t)p->edges[edge].before <= i; edge++) model_polygon(g, p->edges[edge].polygon);
+    for (i = data[1]; !alone && i <= data[1] + data[2]; i++) {
+        for (; edge < last_edge && (uint32_t)p->edges[edge].before <= i; edge++)
+            if (!p->edges[edge].alone) model_polygon(g, p->edges[edge].polygon);
         if (i < data[1] + data[2]) model_polygon(g, p->order[i]);
     }
     if (model_order_count > first) {
@@ -591,6 +595,7 @@ static void model_draw(const uint32_t *data)
         }
     }
     if (t >= 0) wide[t].drawn++;
+    if (alone) return; /* the game knows of none: what is set stays */
     model_stats.drawn++;
     model_stats.polygons += data[2];
     model_stats.triangles += (unsigned)(model_order_count - first) / 3;

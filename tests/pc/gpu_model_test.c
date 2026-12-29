@@ -622,7 +622,7 @@ typedef struct Drawn {
     u16 uv;
     float at[4][2];
 } Drawn;
-static Drawn by_drivers[UNITS * BLOCKS * RECORDS], by_pose[UNITS * BLOCKS * RECORDS];
+static Drawn by_drivers[UNITS * BLOCKS * RECORDS * 3], by_pose[UNITS * BLOCKS * RECORDS * 3];
 static unsigned edges_seen, turned_away, bent;
 
 static void drawn_of(Drawn *d, const u32 *words, u32 packet, const PgxpEdge *edge)
@@ -1236,6 +1236,123 @@ static void check_shared(int round)
     extra_count = 0;
 }
 
+/* The same two in one table with positions: the polygons that face us only exactly (PgxpEdge, GpuModelEdge) lie among all the
+ * others where the drivers' do. */
+static unsigned shared_edges, edges_misplaced, edges_alone;
+static void check_shared_edges(int round)
+{
+    static u32 pose_of[2][UNITS][13];
+    static struct { int entry; u32 color; } others[3][300];
+    static const PgxpEdge none;
+    const PgxpEdge *list = &none;
+    const int crowd = 1 + round % 4 * 12;
+    int way, m, i, u, n[2] = {0, 0}, both = 1;
+    size_t edges = 0, e = 0;
+    u32 link;
+    int alone_end, first, end, edge, last;
+    sort_into = own_table = TAGS;
+    take_model(GPU_MODEL_SLOT(0));
+    GpuModel_Forget(GPU_MODEL_SLOT(1));
+    clear_table();
+    gGraphics_pPacketWorkCursor = (u32)(uintptr_t)PACKETS;
+    begin(GPU_MODEL_SLOT(1), 0, 0, 0, 0);
+    draw_model();
+    GpuModel_End();
+    for (m = 0; m < 2; m++) {
+        far_away = 1;
+        make_pose(0);
+        far_away = 0;
+        for (u = 0; u < UNITS; u++) {
+            units[u].matrix[7] = (u32)between(1200, 1700);
+            memcpy(pose_of[m][u], units[u].matrix, sizeof(pose_of[m][u]));
+        }
+    }
+    for (m = 0; m < 3; m++)
+        for (i = 0; i < crowd; i++) others[m][i].entry = between(1100, 1800), others[m][i].color = (u32)any(0x10000) | 1;
+    sort_into = own_table = OWN_TAGS;
+    Pgxp_Active = Pgxp_Positions = 1;
+    for (way = 0; way < 2; way++) {
+        Drawn *to = way ? by_pose : by_drivers;
+        int k = 0;
+        Pgxp_DropEdges(0);
+        Pgxp_NextFrame();
+        for (i = 1; i < OWN; i++) OWN_TAGS[i] = (u32)(uintptr_t)&OWN_TAGS[i - 1] & LINK;
+        OWN_TAGS[0] = END;
+        gGraphics_pPacketWorkCursor = (u32)(uintptr_t)PACKETS;
+        for (m = 0; m < 3; m++) {
+            extra_count = crowd;
+            memcpy(extras, others[m], sizeof(others[m]));
+            draw_extras();
+            if (m == 2) break;
+            for (u = 0; u < UNITS; u++) memcpy(units[u].matrix, pose_of[m][u], sizeof(pose_of[m][u]));
+            if (way) EXPECT(begin(GPU_MODEL_SLOT(m), 0, 0, 0, 0) == 2);
+            draw_model();
+            if (!way) continue;
+            if (GpuModel_End() > 0) GpuModel_LinkLater();
+            else both = 0;
+        }
+        if (way) GpuModel_LinkNow();
+        else if (Pgxp_EdgesBegin()) {
+            for (link = (u32)(uintptr_t)&OWN_TAGS[OWN - 1] & LINK, k = 0; link != END; link = *(u32 *)(uintptr_t)(0x80000000u | link) & LINK)
+                Pgxp_EdgesNode(link, (size_t)k++);
+            Pgxp_EdgesNode(END, (size_t)k);
+            edges = Pgxp_EdgesEnd(&list);
+        }
+        for (k = 0, link = (u32)(uintptr_t)&OWN_TAGS[OWN - 1] & LINK;; k++) {
+            const u32 *packet = (const u32 *)(uintptr_t)(0x80000000u | link);
+            for (; !way && e < edges && list[e].before == (u32)k; e++) drawn_of(&to[n[way]++], list[e].packet + 1, 0, &list[e]);
+            if (link == END) break;
+            link = packet[0] & LINK;
+            if (!(packet[0] >> 24)) continue;
+            if (packet[1] >> 24 == 0x20) {
+                memset(&to[n[way]], 0, sizeof(*to));
+                to[n[way]].edge = 2;
+                to[n[way]++].at[0][0] = (float)(packet[1] & 0xffffff);
+            } else if (way) { /* as gl_models.inc, model_draw */
+                const GpuModelPose *p = GpuModel_EdgesAlone(packet + 2, &i, &alone_end);
+                if (p) {
+                    EXPECT(!GpuModel_Pose(packet + 2));
+                    edges_alone++;
+                    for (; i < alone_end; i++) pose_drawn(&to[n[way]++], p, p->edges[i].polygon, 1);
+                    continue;
+                }
+                p = GpuModel_Pose(packet + 2);
+                first = (int)packet[3], end = first + (int)packet[4];
+                edge = p ? GpuModel_FirstEdge(p, (u32)first) : 0;
+                last = p ? end == p->count ? p->edge_count : GpuModel_FirstEdge(p, (u32)end) : 0;
+                EXPECT(p != NULL);
+                for (i = first; p && i <= end; i++) {
+                    for (; edge < last && p->edges[edge].before <= i; edge++)
+                        if (!p->edges[edge].alone) pose_drawn(&to[n[way]++], p, p->edges[edge].polygon, 1);
+                    if (i < end) pose_drawn(&to[n[way]++], p, p->order[i], 0);
+                }
+            } else {
+                drawn_of(&to[n[way]++], packet + 1, (u32)(uintptr_t)packet, NULL);
+            }
+        }
+    }
+    if (both) {
+        int k = 0;
+        EXPECT(n[0] == n[1]);
+        for (i = 0; i < n[0]; i++) { /* the polygons in their order; an edge on the wrong side of something is counted */
+            shared_edges += by_drivers[i].edge == 1;
+            edges_misplaced += by_drivers[i].edge == 1 && memcmp(&by_drivers[i], &by_pose[i], sizeof(Drawn)) != 0;
+        }
+        for (i = 0; i < n[0]; i++) {
+            if (by_drivers[i].edge == 1) continue;
+            while (k < n[1] && by_pose[k].edge == 1) k++;
+            EXPECT(k < n[1] && !memcmp(&by_drivers[i], &by_pose[k++], sizeof(Drawn)));
+        }
+    }
+    Pgxp_DropEdges(0);
+    Pgxp_Active = Pgxp_Positions = 0;
+    GpuModel_Frame();
+    GpuModel_FrameOver();
+    GpuModel_Replayed();
+    sort_into = own_table = TAGS;
+    extra_count = 0;
+}
+
 static void check_vram_models(void)
 {
     static u32 lists[2][2][LIST_WORDS]; /* the drivers' and the markers', of two poses */
@@ -1385,6 +1502,10 @@ static void check_vram_models(void)
     printf("gpu_model_test: two models of the game's own in its table: %u lists, %u markers, %u lists too parted\n",
            shared_lists, shared_markers, shared_parted);
     EXPECT(shared_lists == 60 && shared_markers > 3 * shared_lists && shared_parted > 1);
+    for (round = 0; round < 400; round++) check_shared_edges(round);
+    printf("gpu_model_test: %u edges of two models among others' polygons, %u markers of edges alone, %u not in their place\n", shared_edges,
+           edges_alone, edges_misplaced);
+    EXPECT(shared_edges > 500 && edges_alone > 20 && !edges_misplaced);
     GpuModel_Forget(GPU_MODEL_SLOT(1));
 
     /* A texture of 16 bits, which may be a capture's: polygons. */
