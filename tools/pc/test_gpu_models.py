@@ -163,6 +163,12 @@ def lists_of(state, tables):
                 return f"table {table}: a marker at {at:#x}"
             if any(one >> 24 & 0xF4 == 0x30 for one in words[:2]):  # as the shadow's: nobody sets the top byte of the later colours
                 words = [one & 0xFFFFFF for one in words]
+            # Nor the halves beside a flat textured quad's third and fourth texels, an attack's from its stack: they differ from run
+            # to run in the 64-bit game. (gpu_model_test compares the monsters' own word for word.)
+            quad = next((i for i, one in enumerate(words[:2]) if one >> 24 & 0xFC == 0x2C), None)
+            if quad is not None and len(words) >= quad + 9:
+                words[quad + 6] &= 0xFFFF
+                words[quad + 8] &= 0xFFFF
             said = zlib.crc32(struct.pack(f"<{len(words)}I", *words), said)
             at = tag & 0xFFFFFF
     return said
