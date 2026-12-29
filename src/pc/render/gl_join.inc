@@ -13,6 +13,15 @@
  *
  * With anti-aliasing this is the way (subtract_way): framebuffer fetch has one color for all of a pixel's samples. */
 
+#ifdef MEMORIES_TEST_HOOKS
+static int join_fault; /* gl_join_fuzz.inc: a fault that the test has to find */
+static int join_always; /* and its lists are put in layers however short they are */
+#define JOIN_FAULT(n) (join_fault == (n))
+#else
+#define JOIN_FAULT(n) 0
+#define join_always 0
+#endif
+
 /* --- the words of VRAM's texture ----------------------------------------------------------------------------------------------- */
 #define MIRROR_REPLAYS 120 /* kept for so long after the last flush that wanted them: a copy of a megabyte in each replay */
 static uint16_t *mirror;
@@ -23,7 +32,7 @@ static unsigned mirror_change; /* another with each change */
 static void mirror_put(int x, int y, int w, int h, int row, const uint16_t *words)
 {
     int i;
-    if (!mirror_good) return;
+    if (!mirror_good || JOIN_FAULT(4)) return;
     for (i = 0; i < h; i++) memcpy(mirror + (size_t)(y + i) * SOFT_GPU_WIDTH + x, words + (size_t)i * (size_t)row, (size_t)w * 2);
     mirror_change++;
 }
@@ -72,6 +81,7 @@ static int palette_has(const GlVertex *v)
     const int count = v->depth == 0 ? 16 : 256, at = (v->clut_x / 16 ^ v->clut_y ^ count) & 31;
     int i, has = 0;
     if (!mirror_good) return 3;
+    if (JOIN_FAULT(3)) return 2;
     if (known[at].change == mirror_change && known[at].x == v->clut_x && known[at].y == v->clut_y && known[at].count == count) return known[at].has;
     for (i = 0; i < count && has != 3; i++) {
         const uint16_t word = mirror[(v->clut_y & (SOFT_GPU_HEIGHT - 1)) * SOFT_GPU_WIDTH + ((v->clut_x + i) & (SOFT_GPU_WIDTH - 1))];
@@ -174,9 +184,10 @@ static void join_add(size_t vertex, int part)
         join_span(v, y, &left[y], &right[y]);
         for (x = left[y]; x <= right[y]; x++) layer = join_top[y][x] - 1 > layer ? join_top[y][x] - 1 : layer;
     }
+    if (JOIN_FAULT(1)) layer = kind;
     layer += (layer ^ kind) & 1;
     for (y = top; y <= bottom; y++)
-        for (x = left[y]; x <= right[y]; x++) join_top[y][x] = layer + 1;
+        for (x = left[y]; x <= (JOIN_FAULT(2) ? left[y] : right[y]); x++) join_top[y][x] = layer + 1;
     while (join_layers <= layer) {
         join_heads[join_layers * 2] = join_heads[join_layers * 2 + 1] = 0;
         join_layers++;
@@ -219,7 +230,7 @@ static int join_runs(void)
     for (i = 0; i < run_count; i++) {
         if (runs[i].subtractive && !runs[i].model && ++subtractive[runs[i].wide + 1] > most) most = subtractive[runs[i].wide + 1];
     }
-    if (most < JOIN_MIN_RUNS) return 0;
+    if (most < JOIN_MIN_RUNS && !(join_always && most)) return 0;
     mirror_wanted = MIRROR_REPLAYS;
     if (join_room < vertex_count * 2) {
         GlVertex *more = realloc(join_out, vertex_count * 2 * sizeof(*more));

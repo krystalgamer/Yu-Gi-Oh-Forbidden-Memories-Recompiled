@@ -4246,6 +4246,7 @@ static void target_begin(int target)
 static void fills_vram(void)
 {
     int i;
+    if (JOIN_FAULT(5)) return;
     gl_BindFramebuffer(GL_FRAMEBUFFER, vram_fbo);
     glEnable(GL_SCISSOR_TEST);
     for (i = 0; i < fill_count; i++) {
@@ -4439,7 +4440,7 @@ static void flush_runs(void)
     join_done();
     scene_unbound(runs[run_count - 1].wide);
     for (t = -1; fill_count && t < WIDE_TARGETS; t++) {
-        if (!(filled & 1u << (t + 1))) fills_target(t, 0);
+        if (!(filled & 1u << (t + 1)) && !JOIN_FAULT(6)) fills_target(t, 0);
     }
     fill_count = 0;
     fetch_use(0); /* `program` and its uniforms back */
@@ -4852,6 +4853,10 @@ static void set_samples(int wanted)
     gl_ActiveTexture(GL_TEXTURE0);
 }
 
+#ifdef MEMORIES_TEST_HOOKS
+#include "gl_join_fuzz.inc"
+#endif
+
 int GlPicture_Replay(void)
 {
     static uint32_t *taken;
@@ -4948,6 +4953,9 @@ int GlPicture_Replay(void)
         resync(SoftGpu_Scale(), words);
         count = 0;
     }
+#ifdef MEMORIES_TEST_HOOKS
+    join_fuzz();
+#endif
     batch_precise_count = batch_edge_count = 0; /* a list left from a record cut short */
     positions = Settings_Get(SET_PGXP) >= 2;
     for (at = 0; at + 1 < count;) {
