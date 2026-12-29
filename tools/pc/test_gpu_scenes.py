@@ -223,10 +223,12 @@ def the_rest(arguments, expect, frame):
                f"{name}: the picture is not the game's own")
         expect("mods' scenes" not in log, f"{name}: something of a scene was made")
 
-    # The game's memory, up to the sound driver's, which goes by the clock: the same whether the picture shows it or not.
+    # The game's memory, up to the sound driver's, which goes by the clock: the same whether the picture shows it or not. But for
+    # the last two frames' tables and packets: the duel's board is a marker there when the GPU draws it (notes/gpu-models.md).
+    frames = range(0x8009B4A8, 0x800A5768 + 2 * 140000)  # gGraphics_aFrameBuffers, and gGraphics_abPacketBuffers after them
     _, one, _ = cases(arguments, "memory-shown", {}, monsters=False)
     _, other, _ = cases(arguments, "memory-off", {"gpu_models": 0}, monsters=False)
-    apart = [0x80010000 + i for i, (a, b) in enumerate(zip(one, other)) if a != b]
+    apart = [0x80010000 + i for i, (a, b) in enumerate(zip(one, other)) if a != b and 0x80010000 + i not in frames]
     expect(not apart, f"the game's memory knows: {len(apart)} bytes differ, {[hex(a) for a in apart[:40]]}")
 
     if arguments.gles:  # as a phone's app that comes back from the background
