@@ -2502,7 +2502,9 @@ armatures, up to four bones for each vertex, and objects that hang on a bone or 
 scale, stepped, linear or curved. Shape keys are left out. The log names what is, with the bones and which clip is for what.
 
 **How much it may have** is for you to judge: 50,000 triangles, 200,000, more. The game counts them for the player in Game > Mods and refuses none for being
-many; the reader's limits are the scene's, against broken files. What it costs is the graphics processor's: the rest of the game has the same work
+many; the reader's limits are the scene's, against broken files. On one phone, a Samsung Galaxy A22 (a slow one, of 2021), a 3D battle kept the game's 30 frames
+a second at Internal 2x with 14,000, 50,000 and 200,000 triangles: over 33 seconds 0, 1 and 2 frames came late, and none with the disc's monster. At Internal
+4x some 40 came late, with the .glb and without it. What it costs is the graphics processor's: the rest of the game has the same work
 for 200 triangles and for 200,000. Memory is some 40 bytes a vertex and 4 a pixel of its images, in the game and again in the graphics memory; the monsters that were
 shown last are kept, up to 2 GB of them (448 MB in a 32-bit game) and a sixth of the machine's memory, and one that does not fit shows its body until it is loaded again.
 

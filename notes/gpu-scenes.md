@@ -130,6 +130,16 @@ file hangs on without a skeleton, a horn on a head, is held by one bone, its nod
 **The clip** goes by the slot's row and how far it is in it (`Shown`, `move`), the rest's by the game's count of frames: nothing of it is in the game's memory. After a state is
 loaded only the crossing from one row's clip to the next and the easing after the body may differ for a few frames from the run it was saved in.
 
+**Before the first is seen** its programs are made with the first picture, if a mod has such a model, and tried: a triangle held by a bone has to come out
+where the bone has it, or none is shown in that session. A monster's corners and images go up as the battle loads it, one a frame, and not as it is first drawn
+(`skins_ahead`). Until then a Galaxy A22 took 246 ms for the frame in which the first came after an install, and 50 to 63 ms later on.
+
+**On that phone**, against the disc's card 9, 33 seconds at the game's own 30 frames a second: at Internal 2x 0 VBlanks missed with the disc's monster, 0 with 14,000 triangles,
+1 with 50,000 and 2 with 200,000; at 4x 39 with 14,000 and 37 with 50,000, where a battle of the disc's misses about as many. All threads together took 83% of a core with the
+disc's and 87 to 88% with the .glb; working out a pose takes 0.04 ms.
+
+**The log** says at the start which model has a file, and when it is wanted "... is shown", or that its body stands in and why; each once until it changes.
+
 **In the depth buffer** with the scenes, if there is one, and by itself in a battle; nothing after it is tested by it: effects lie over it or under it by the
 table's order. A fade is drawn twice as a scene's is, its depths first.
 
