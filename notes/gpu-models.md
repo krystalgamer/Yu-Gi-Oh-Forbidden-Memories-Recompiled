@@ -140,10 +140,13 @@ walks table 2 or 3 between the drawing and `DrawOTag` finds nothing of the model
 that walks the list a marker.
 
 **Off and on are the same picture** for the game's own models, with Precise geometry too, in
-every frame (a mod's model on the field is not: attack 14 in the test). Single pixels aside, which
-nobody can see, in two cases: with 4x anti-aliasing in the tiles 1 to 3 of 307,200 in most pictures of a
-battle with an arena, and with Precise geometry on *Textures* up to 13 in the smallest
-polygons of the map as the camera goes down into a place. A guess by
+every frame (a mod's model on the field is not: attack 14 in the test). But for two cases:
+with 4x anti-aliasing in the tiles 1 to 3 pixels of 307,200 are others in most pictures of a battle with an
+arena. And with Precise geometry on *Textures*, a polygon of the map or the board that has two corners on
+one pixel: its drivers' corners get their depths by the screen word (`Pgxp_AddPrim`), which is
+then no one's, and it is drawn without. The vertex shader knows them, so the picture with the setting on is the right
+one: up to 13 pixels as the camera goes down into a place of the map, 270 in 1 picture of 160 of the board
+turned by the Hand camera. A guess by
 the screen word that is wrong with the setting off (a card's art beside the Library's
 monster, in 1 frame of some 400) is as wrong with it on.
 
