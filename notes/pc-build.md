@@ -4909,6 +4909,47 @@ attribute changes would turn off SDL's. Without it the pass does not
 start. `es_source` converts GLSL 1.30 alone and refuses a shader whose
 first line is not `#version 130`.
 
+**The mods' overlays by the GPU** (`src/pc/render/overlay_gl.c`). `mods.c`
+hands the calls of a pass (fills, pictures, text drawn once into a picture)
+to a sink, which keeps the pictures as textures and the calls as quads; the
+window draws the quads with each frame. Desktop OpenGL uses the fixed
+pipeline; macOS's core profile and OpenGL ES 3 one small program, whose
+vertices are sent once for each pass that changed. On ES the sink is set
+when the renderer's context is there (`es_open`) and again after a reset; its
+`begin` and `end`, between which it makes textures, go through `es_enter` and
+`es_leave`, and so does the drawing. It leaves no program, vertex array,
+buffer or texture bound (SDL's renderer draws from memory in vertex array 0).
+The program is made with the window, and 16 pixels are drawn with it and read
+back: with a wrong sample, or no program, the CPU's canvas draws the overlays
+as before, and stderr says so. A picture that cannot be a texture
+(`GL_MAX_TEXTURE_SIZE`, or no memory) sends them to the canvas for the rest of
+the session.
+
+- The place among the port's own: on the canvas the overlays go over the
+  closed menu bar, the statistics, the fusion helper and the rank, and under
+  the touch pad, the open menus and the questions. On ES and in the core
+  profile the quads go over the whole canvas while none of the latter is on
+  it (`quads_over`), else under it. The one difference left: with a menu open,
+  the statistics and the helpers show over an overlay that lies on them. The
+  fixed pipeline's quads always go under the canvas, as they did.
+- What is half clear is lighter than the CPU's: the canvas holds colors
+  already multiplied by their alpha, and the window multiplies them again when
+  it draws the canvas. A black fade is the same; a colored fill at half is a
+  quarter of its color there, not half. Desktop OpenGL has been right since the
+  sink is there; Android and macOS are now as it is.
+- `MEMORIES_OVERLAY_CPU=1` keeps the canvas, to compare.
+  `MEMORIES_TEST_OVERLAY_GL=program`, `=sample` or `=picture` fails that step.
+  `MEMORIES_TRACE=window` says which of the two draws; `frames` has, every
+  120 frames, the time of the quads beside `compose`, and how many quads and
+  draws the last frame had. One draw takes the quads that follow each other
+  with one picture and one clip.
+- Tests: `tools/pc/test_overlay_gl.py --gles` (the three ways in contexts of
+  their own, without the game: the same picture, nothing left bound) and
+  `tools/pc/test_mod_overlays.py --gles` (the game's window with a script mod,
+  against desktop OpenGL and the canvas; menu open, an effect on, the context
+  lost, each refusal). macOS itself was not run: its profile is the core one of
+  the first test, on Mesa.
+
 **On a desktop: `MEMORIES_GLES=1`** takes the same path in a desktop
 window, to test it where frame dumps and the desktop renderer can be
 compared on one machine. On Windows the ES context must be the driver's

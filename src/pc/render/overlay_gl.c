@@ -635,13 +635,15 @@ static int start(void)
     return 0;
 }
 
-const struct ModsOverlaySink *OverlayGl_Sink(int wanted)
+const struct ModsOverlaySink *OverlayGl_SinkIn(int wanted)
 {
     OverlayGl_Lost();
     profile = wanted;
     if (profile == OVERLAY_GL_COMPATIBILITY) return FIXED_PIPELINE ? &sink : NULL;
     return start() ? &sink : NULL;
 }
+
+const struct ModsOverlaySink *OverlayGl_Sink(void) { return OverlayGl_SinkIn(OVERLAY_GL_COMPATIBILITY); }
 
 int OverlayGl_Refused(void) { return refused; }
 

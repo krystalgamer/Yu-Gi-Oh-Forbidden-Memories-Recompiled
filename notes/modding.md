@@ -3072,7 +3072,10 @@ same with no mod hooking anything (the smoke screenshots are unchanged).
   Touch controls), it is drawn under them too, so a full-screen panel
   never hides where to tap; then the port's HUD (frame rate, fusion
   helper, rank meter) and the menu bar are over it as well. With no touch
-  controls nothing else changes. The pad's buttons stay see-through, and
+  controls nothing else changes, but where the GPU draws the overlays
+  with desktop OpenGL (Linux, Windows): there they are under the port's HUD
+  and menu bar always, and `host->hide_hud` takes the HUD's parts away.
+  The pad's buttons stay see-through, and
   a mod has no way yet to ask where they are (see "Touch pad's free span"
   in [PC build](pc-build.md)).
   When the signature changes, the window draws the overlay again only

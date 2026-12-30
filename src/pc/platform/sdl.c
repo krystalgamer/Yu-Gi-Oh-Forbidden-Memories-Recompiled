@@ -93,6 +93,8 @@ static SDL_Texture *picture, *overlay;
 static SDL_GLContext gl_context;
 static GLuint gl_picture, gl_overlay;
 static int overlay_on_gpu; /* the mods' overlays are OverlayGl's, not the canvas's */
+/* Their quads go over the whole canvas and not under it (draw_overlay). */
+static int quads_over, quads_order_kept;
 static int gl_pass_shown, gl_pass_rect[4];
 /* A widened picture shown instead of the pass's own (0 for that one), and
  * its size in texels. */
@@ -336,7 +338,7 @@ static void overlays_to(int profile)
 {
     static ModsOverlaySink through;
     const char *cpu = getenv("MEMORIES_OVERLAY_CPU");
-    const ModsOverlaySink *sink = cpu && *cpu && strcmp(cpu, "0") ? NULL : OverlayGl_Sink(profile);
+    const ModsOverlaySink *sink = cpu && *cpu && strcmp(cpu, "0") ? NULL : OverlayGl_SinkIn(profile);
     if (sink && profile == OVERLAY_GL_ES) {
         es_sink = sink;
         through = *sink;
@@ -345,6 +347,8 @@ static void overlays_to(int profile)
         sink = &through;
     }
     overlay_on_gpu = sink != NULL;
+    quads_order_kept = profile != OVERLAY_GL_COMPATIBILITY;
+    quads_over = 0;
     Mods_SetOverlaySink(sink);
     LOG(LOG_WINDOW, "the mods' overlays are drawn by the %s",
         !sink ? "CPU" : profile == OVERLAY_GL_ES ? "GPU, OpenGL ES" : profile == OVERLAY_GL_CORE ? "GPU, core profile" : "GPU");
@@ -2272,6 +2276,14 @@ static void draw_overlay(int *x, int *y, int *w, int *h)
     Menu_SetOverlayArea(left, right, row ? row : bar_overlays() && !menu_visible ? 0 : -1);
     /* A question (Menu_ShowNotice: Quit the game?, ...) is over everything
      * too, a mod's full-screen overlay included (a battle's pause menu). */
+    /* On the canvas the mods' overlays go between those: over the closed bar,
+     * the statistics, the fusion helper and the rank, and under the pad and
+     * what opens over the game. The GPU has one place for all their quads:
+     * over the canvas while none of the latter is on it, else under it, as on
+     * the canvas but for a mod over the statistics with a menu open. The fixed
+     * pipeline's always go under it. */
+    quads_over = quads_order_kept && !TouchPad_Shown() && Settings_Get(SET_SHOW_HUD) != 2 && !Menu_IsOpen() &&
+                 !Menu_NoticeShown() && !SaveMenu_Active() && !DeckMenu_Active();
     if (Settings_Get(SET_SHOW_HUD) == 2 || Menu_IsOpen() || Menu_NoticeShown()) {
         Hud_Draw(&canvas);
         Menu_Draw(&canvas); /* dropdowns stay above the full statistics panel */
@@ -2459,9 +2471,10 @@ static void show(void)
         }
         if (effects) PresentPass_End(); /* the menu and the HUD are not filtered */
         glEnable(GL_BLEND);
-        if (overlays_shown()) draw_mods_quads(output_w, output_h);
+        if (overlays_shown() && !quads_over) draw_mods_quads(output_w, output_h);
         glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
         gl_quad(gl_overlay, 0, 0, (float)layout.win_w, (float)layout.win_h);
+        if (overlays_shown() && quads_over) draw_mods_quads(output_w, output_h);
         if (window_shot_pending) {
             window_shot_pending = 0;
             save_window_image(); /* the back buffer holds this frame until the swap */
@@ -2496,8 +2509,9 @@ static void show(void)
             SDL_RenderTexture(renderer, picture, NULL, &physical);
         }
     }
-    es_draw_overlays();
+    if (!quads_over) es_draw_overlays();
     SDL_RenderTexture(renderer, overlay, NULL, NULL);
+    if (quads_over) es_draw_overlays();
     if (window_shot_pending) {
         char path[1024];
         window_shot_pending = 0;

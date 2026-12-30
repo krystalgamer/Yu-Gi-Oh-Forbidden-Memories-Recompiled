@@ -173,6 +173,7 @@ MODULES += MODEL_MODULES
 # recorder's to say, never a mod's.
 # Pgxp_Positions and after: how the game's own polygons get their exact places
 # (pgxp.h); a mod has Pgxp_Stored and Pgxp_AddPrim, as ever.
+# OverlayGl_SinkIn and after: the window's side of the mods' overlays (render/overlay_gl.h).
 NOT_LENT_TO_MODS = {"Pgxp_Positions", "Pgxp_StoredTo", "Pgxp_StoredAt", "Pgxp_Copied", "Pgxp_StateLoaded", "Pgxp_Edge", "Pgxp_Edges",
                     "Pgxp_EdgeAt", "Pgxp_DropEdges", "Pgxp_MoveEdges", "Pgxp_EdgesFlat", "Pgxp_EdgesLast", "Pgxp_EdgesBegin",
                     "Pgxp_EdgesNode", "Pgxp_EdgeBefore", "Pgxp_EdgesOnto", "Pgxp_EdgesEnd", "Model_FogLeftOut", "Model_FogBlock", "Memories_GteHold", "Memories_GpuNode", "SoftGpu_SetEdges",
@@ -181,6 +182,7 @@ NOT_LENT_TO_MODS = {"Pgxp_Positions", "Pgxp_StoredTo", "Pgxp_StoredAt", "Pgxp_Co
                     "SoftGpu_DeferredStats", "SoftGpu_UndoSaves", "SoftGpu_CopyTaken", "SoftGpu_CopyPatches", "SoftGpu_SetCopyReach",
                     "SoftGpu_BankWritten", "SoftGpu_BankStamp", "SoftGpu_CopyKept", "SoftGpu_HoldsModels",
                     "SoftGpu_FadeRegions",
+                    "OverlayGl_SinkIn", "OverlayGl_Refused", "OverlayGl_Any", "OverlayGl_ReadStats",
                     "Mods_VramUsersChanged", "Mods_ModelsForget", "Mods_ModelsReturned", "Mods_ModelsFrame",
                     "Mods_CallBegins", "Mods_CallEnds", "Mods_CallsForgotten", "Mods_CallsUnderWay", "ModelService_State",
                     "Settings_Override", "Settings_DropOverrides",

@@ -1,18 +1,21 @@
 #!/usr/bin/env python3
 """Live test of the mods' overlays as the window shows them (built game and user-supplied disc; src/pc/render/overlay_gl.h).
 
-A script mod draws over the game's picture what overlays are made of: opaque and clear fills, one over another, pictures with clear
-edges stretched and shrunk and faded, a picture whose pixels change every frame, text, clips. The window is saved with the CPU
-drawing them on its canvas (MEMORIES_OVERLAY_CPU=1), which is what the GPU has to give: pixel by pixel within NEAR, and the very same
-where the mod draws nothing. In OpenGL ES the overlays are drawn in the context of SDL's renderer, which draws the picture before
-them and the menu and the HUD after: those must be whole, with the menu open, with an effect on the picture, and once the context
-was lost. Where the GPU refuses, the window must be the canvas's to the last bit. VRAM is the same in all of them.
+A script mod draws over the game's picture what overlays are made of, and the window is saved. MIXED is opaque and clear fills, one
+over another, pictures with soft edges stretched, shrunk and faded, one whose pixels change every frame, text and clips: OpenGL ES's
+program has to give what desktop OpenGL's fixed pipeline gives. SOLID has nothing one sees through, and lies over the menu bar and the
+statistics: the GPU has to give what the CPU's canvas does to the last bit, the mod over both. (What
+is half clear is darker on the canvas, whose colors take their alpha twice, and an open menu's shadow cuts through the overlay there;
+so only SOLID is compared with it, with the menu closed.) Without --gles only a refused picture is tried.
 
-The log has to say which of the two drew: a machine without OpenGL ES 3 would compare the CPU with itself.
+In OpenGL ES the overlays are drawn in the context of SDL's renderer, which draws the picture before them and the menu and the HUD
+after: those must be whole, with the menu open, with an effect on the picture, and once the context was lost. Where the GPU
+refuses, the window must be the canvas's to the last bit. VRAM is the same in all of them. The log has to say which of the two drew:
+a machine without OpenGL ES 3 would compare the CPU with itself.
 
 No window opens (SDL's offscreen driver). --gles needs a library path with OpenGL ES 3 for the executable's word size.
 
-    python3 tools/pc/test_mod_overlays.py [--executable PATH] [--gles] [--scale 2] [--frame 700] [--only NAME ...]
+    python3 tools/pc/test_mod_overlays.py [--executable PATH] [--gles] [--scale 2] [--frame 460] [--only NAME ...]
 """
 import argparse
 import json
@@ -25,13 +28,13 @@ from yfm_control import EXECUTABLE, Game
 
 ROOT = Path(__file__).resolve().parents[2]
 OUT = ROOT / "tmp/pc/mod-overlays-test"
-# The most a pixel's red, green or blue may be off the canvas's: each blends in 8 bits, one after another over the picture there, over
-# nothing first here; and a stretched picture's texels are weighed by the GPU in its own steps. And the mean over the window.
-NEAR, MEAN = 6, 0.25
+# The most a pixel's red, green or blue may be off the fixed pipeline's: 0 with Mesa, a rounding on another driver. An effect on the
+# picture has sums of its own in each.
+NEAR = 1
 GPU = "the mods' overlays are drawn by the GPU"
 CPU = "the mods' overlays are drawn by the CPU"
 
-SCRIPT = """
+MIXED = """
 local frames = 0
 local function made(w, h, pixel)
     local rows = {}
@@ -74,36 +77,53 @@ function overlay()
 end
 """
 
-# name: (settings, environment, "gpu" or "cpu" by the log)
+SOLID = """
+local tile = yfm.draw.image(8, 8, string.rep(string.char(200, 30, 60, 255, 20, 90, 220, 255), 32))
+function frame() end
+function overlay()
+    local w, h = yfm.draw.size()
+    yfm.draw.fill(w // 40, 0, w, h // 3, 0x3060C0, 255) -- the statistics too, which are not the same in two runs
+    yfm.draw.picture(tile, w // 3, 0)
+    yfm.draw.clip(0, 0, w // 2, h // 4)
+    yfm.draw.fill(w // 5, h // 50, w * 3 // 4, h // 2, 0x20C040, 255)
+end
+"""
+BARE = "function frame() end\n"
+
+MENU = {"MEMORIES_SDL_SCRIPT": "{before}:key:f10"}
+# name: (what the mod draws, settings, environment)
 WINDOWS = {
-    "plain": ({}, {}),
-    "menu": ({"show_hud": 1}, {"MEMORIES_SDL_SCRIPT": "{before}:key:f10", "MEMORIES_SHOW_HUD": "1"}),
-    "effects": ({"crt": 1, "brightness": 90}, {}),
+    "plain": (MIXED, {}, {}),
+    "menu": (MIXED, {}, MENU),
+    "touch pad": (MIXED, {"touch_controls": 1}, {}),
+    "effects": (MIXED, {"crt": 1, "brightness": 90}, {}),
+    "over the bar": (SOLID, {}, {"MEMORIES_SHOW_HUD": "1"}),
 }
 REFUSED = {"program": "no program", "sample": "a sample came out wrong", "picture": "drawn by the CPU from here on"}
 
 
-def make_mod(out, draws):
+def make_mod(out, script):
     folder = out / "mods/overlay-test"
     shutil.rmtree(out, ignore_errors=True)
     folder.mkdir(parents=True)
-    (folder / "main.lua").write_text(SCRIPT if draws else "function frame() end\n")
+    (folder / "main.lua").write_text(script)
     (folder / "mod.json").write_text(json.dumps({"id": "overlay-test", "name": "Overlay test", "script": "main.lua", "enabled": True}))
     return out / "mods"
 
 
-def window(arguments, name, settings, env, draws=True):
+def window(arguments, name, script, settings, env):
     """The window at the frame, what VRAM was, and the log."""
     from PIL import Image
 
     out = OUT / name.replace(" ", "-")
-    mods = make_mod(out, draws)
+    mods = make_mod(out, script)
     env = {key: value.format(before=arguments.frame - 30) for key, value in env.items()}
     env = {"SDL_VIDEODRIVER": "offscreen", "SDL_AUDIODRIVER": "dummy", "MEMORIES_TRACE": "window,frames,mods", "MEMORIES_WINDOW_SHOT": str(arguments.frame),
            "MEMORIES_SCREENSHOT_DIR": str(out / "shots"), **env}
     with Game(arguments.executable, out=out, settings={"touch_controls": 0, "internal_scale": arguments.scale, **settings}, env=env,
               mods_dir=mods, headless=False, timeout=300) as game:
-        game.step(arguments.frame + 3)
+        while game.frame < arguments.frame + 2:  # a step is a VBlank, and a frame may take more
+            game.step(10)
         vram = game.hash()
     shots = list((out / "shots").glob("*.bmp"))
     if len(shots) != 1:
@@ -112,26 +132,14 @@ def window(arguments, name, settings, env, draws=True):
 
 
 def apart(a, b):
-    """The most two pictures differ in a pixel, the mean, and how many pixels are past NEAR."""
-    from PIL import ImageChops, ImageStat
-
-    if a.size != b.size:
-        return 255, 255.0, a.size[0] * a.size[1]
-    lumps = ImageChops.difference(a, b)
-    red, green, blue = lumps.split()
-    most = ImageChops.lighter(ImageChops.lighter(red, green), blue)
-    return most.getextrema()[1], sum(ImageStat.Stat(lumps).mean) / 3, sum(most.histogram()[NEAR + 1:])
-
-
-def outside(gpu, cpu, bare):
-    """How many pixels differ where the mod draws nothing, by the canvas."""
+    """The most two pictures differ in a pixel, and how many pixels are past NEAR."""
     from PIL import ImageChops
 
-    def differs(a, b):
-        red, green, blue = ImageChops.difference(a, b).split()
-        return ImageChops.lighter(ImageChops.lighter(red, green), blue).point(lambda v: 255 if v else 0)
-
-    return sum(ImageChops.multiply(differs(gpu, cpu), ImageChops.invert(differs(cpu, bare))).histogram()[1:])
+    if a.size != b.size:
+        return 255, a.size[0] * a.size[1]
+    red, green, blue = ImageChops.difference(a, b).split()
+    most = ImageChops.lighter(ImageChops.lighter(red, green), blue)
+    return most.getextrema()[1], sum(most.histogram()[NEAR + 1:])
 
 
 def main():
@@ -139,10 +147,13 @@ def main():
     parser.add_argument("--executable", type=Path, default=EXECUTABLE)
     parser.add_argument("--gles", action="store_true")
     parser.add_argument("--scale", type=int, default=2)
-    parser.add_argument("--frame", type=int, default=700)
+    parser.add_argument("--frame", type=int, default=460)
     parser.add_argument("--only", nargs="*")
     arguments = parser.parse_args()
     failed = []
+    gles = {"MEMORIES_GLES": "1"} if arguments.gles else {}
+    on_cpu = {"MEMORIES_OVERLAY_CPU": "1"}
+    renderer = "OpenGL ES renderer" if arguments.gles else "OpenGL renderer"
 
     def say(name, problems, told=""):
         print(f"{name}: {'; '.join(problems) or 'ok'}{' (' + told + ')' if told else ''}", flush=True)
@@ -151,56 +162,59 @@ def main():
     def wanted(name):
         return not arguments.only or name in arguments.only
 
-    gles = {"MEMORIES_GLES": "1"} if arguments.gles else {}
-    on_cpu = {"MEMORIES_OVERLAY_CPU": "1"}
-    renderer = "OpenGL ES renderer" if arguments.gles else "OpenGL renderer"
-    canvas = {}
-    for name, (settings, env) in WINDOWS.items():
-        if not wanted(name) and not (name == "plain" and any(map(wanted, (*REFUSED, "lost", "lost for good")))):
+    for name, (script, settings, env) in WINDOWS.items():
+        if not wanted(name):
             continue
-        bare = window(arguments, f"{name} bare", settings, {**env, **gles, **on_cpu}, draws=False)
-        cpu = canvas[name] = window(arguments, f"{name} cpu", settings, {**env, **gles, **on_cpu})
-        gpu = window(arguments, f"{name} gpu", settings, {**env, **gles})
+        if not arguments.gles:
+            continue  # MIXED is the measure itself, and the fixed pipeline's quads go under the bar
+        gpu = window(arguments, f"{name} gpu", script, settings, {**env, **gles})
+        bare = window(arguments, f"{name} bare", BARE, settings, {**env, **gles})
+        if script is MIXED:
+            other, by = window(arguments, f"{name} desktop", script, settings, env), "the fixed pipeline's"
+            right = GPU in other[2] and "OpenGL renderer" in other[2]
+        else:
+            other, by = window(arguments, f"{name} cpu", script, settings, {**env, **gles, **on_cpu}), "the canvas's"
+            right = CPU in other[2] and GPU not in other[2]
         problems = []
         if renderer not in gpu[2]:
             problems.append(f"no {renderer.replace(' renderer', '')} here: nothing was tried")
-        if GPU not in gpu[2] or f"{CPU}" in gpu[2]:
+        if GPU not in gpu[2] or CPU in gpu[2]:
             problems.append("the GPU did not draw the overlays")
-        if CPU not in cpu[2]:
-            problems.append("the CPU did not draw the canvas's")
-        if "in " in (quads := "".join(re.findall(r"mods' overlays by the GPU.*", cpu[2])[:1])):
-            problems.append("the canvas's run had quads too")
-        if apart(cpu[0], bare[0])[2] < 1000:
+        if not right:
+            problems.append(f"the other window is not {by}")
+        if apart(gpu[0], bare[0])[1] < 1000:
             problems.append("no overlay shows")
-        most, mean, many = apart(gpu[0], cpu[0])
-        if most > NEAR or mean > MEAN:
-            problems.append(f"{many} pixels are more than {NEAR} off the canvas's")
-        if left := outside(gpu[0], cpu[0], bare[0]):
-            problems.append(f"{left} pixels differ where the mod draws nothing")
-        if len({bare[1], cpu[1], gpu[1]}) != 1:
+        most, many = apart(gpu[0], other[0])
+        if many or (script is SOLID and most):
+            problems.append(f"{many} pixels are more than {NEAR} off {by}")
+        if len({bare[1], other[1], gpu[1]}) != 1:
             problems.append("VRAM is not the same")
         quads = re.findall(r"the last: (\d+ quads in \d+ draws)", gpu[2])
-        say(name, problems, f"at most {most} off, {mean:.3f} in the mean; {quads[-1] if quads else 'no quads told'}")
+        say(name, problems, f"at most {most} off {by}; {quads[-1] if quads else 'no quads told'}")
+
+    canvas = None
     for name, told in REFUSED.items():
         if not wanted(name) or (not arguments.gles and name != "picture"):  # the fixed pipeline has no program
             continue
-        refused = window(arguments, name, {}, {**gles, "MEMORIES_TEST_OVERLAY_GL": name})
+        canvas = canvas or window(arguments, "canvas", MIXED, {}, {**gles, **on_cpu})
+        refused = window(arguments, name, MIXED, {}, {**gles, "MEMORIES_TEST_OVERLAY_GL": name})
         problems = [] if told in refused[2] else ["it was not refused"]
-        if refused[0].tobytes() != canvas["plain"][0].tobytes():
+        if refused[0].tobytes() != canvas[0].tobytes():
             problems.append("the window is not the canvas's")
         say(name, problems)
-    for name, env, drew in (("lost", "{before}", "GPU"), ("lost for good", "{before}fail", "GPU")):
+
+    # The context lost and made again some frames before; "for good": the picture's programs do not start again, the overlays' do.
+    kept = None
+    for name, lost_at in (("lost", "{before}"), ("lost for good", "{before}fail")):
         if not arguments.gles or not wanted(name):
             continue
-        lost = window(arguments, name, {}, {**gles, "MEMORIES_TEST_GL_RESET": env})
-        problems = []
-        if lost[2].count(f"the mods' overlays are drawn by the {drew}") != 2:
-            problems.append("they did not start again")
-        most, mean, many = apart(lost[0], canvas["plain"][0]) if name == "lost" else (0, 0, 0)
-        if most > NEAR or mean > MEAN:
-            problems.append(f"{many} pixels are more than {NEAR} off the canvas's")
-        if name != "lost" and apart(lost[0], canvas["plain"][0])[1] > 8:  # the picture is the software GPU's, at 1x
-            problems.append("the window is another")
+        # At 1x the picture is the same by the GPU and by the software GPU, which draws it once it is lost for good.
+        kept = kept or window(arguments, "kept", MIXED, {"internal_scale": 1}, gles)
+        lost = window(arguments, name, MIXED, {"internal_scale": 1}, {**gles, "MEMORIES_TEST_GL_RESET": lost_at})
+        problems = [] if lost[2].count(GPU) == 2 else ["they did not start again"]
+        most, many = apart(lost[0], kept[0])
+        if many:
+            problems.append(f"{many} pixels are more than {NEAR} off what they are without")
         say(name, problems)
     return 1 if failed else 0
 

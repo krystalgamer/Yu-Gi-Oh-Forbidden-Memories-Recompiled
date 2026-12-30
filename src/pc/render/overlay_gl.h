@@ -6,7 +6,7 @@
  * quad. Desktop OpenGL's fixed pipeline on Linux and Windows; a small
  * program where there is none, in macOS's core profile and in OpenGL ES 3
  * (Android, and MEMORIES_GLES=1 on a desktop). Where neither can be had
- * OverlayGl_Sink is NULL and the canvas draws them. */
+ * the sink is NULL and the canvas draws them. */
 #ifndef PC_RENDER_OVERLAY_GL_H
 #define PC_RENDER_OVERLAY_GL_H
 
@@ -20,7 +20,9 @@ enum { OVERLAY_GL_COMPATIBILITY, OVERLAY_GL_CORE, OVERLAY_GL_ES };
  * nor after `end` or OverlayGl_Draw: in ES, SDL's renderer draws the window
  * in the same context. The sink calls OpenGL only in its `begin`, `image`
  * and `end`. */
-const struct ModsOverlaySink *OverlayGl_Sink(int profile);
+const struct ModsOverlaySink *OverlayGl_SinkIn(int profile);
+/* The fixed pipeline's: a name and a type that released SDKs lent to mods. */
+const struct ModsOverlaySink *OverlayGl_Sink(void);
 /* Whether a picture since then could not be a texture (too large, or no
  * memory for it): its quad is missing, so the canvas has to draw instead. */
 int OverlayGl_Refused(void);
