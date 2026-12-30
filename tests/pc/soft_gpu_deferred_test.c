@@ -670,9 +670,17 @@ static void model_gp0(const uint32_t *words, size_t count)
     }
 }
 
-/* The take: VRAM raw into the copy, then SoftGpu_CopyTaken. */
+/* The take: VRAM raw into the copy, then SoftGpu_CopyTaken. Where the software
+ * GPU says that the copy has VRAM's words from the record (SoftGpu_CopyApart),
+ * upload_vram copies nothing: they have to be the same then. After a resync in
+ * the replay it copies all the same. */
+static int takes_alike, takes_wrong, model_resynced;
 static void model_take(void)
 {
+    if (!SoftGpu_CopyApart() && !model_resynced) {
+        takes_alike++;
+        takes_wrong += memcmp(copy_vram, SoftGpu_VramRaw(), sizeof(copy_vram)) != 0;
+    }
     memcpy(copy_vram, SoftGpu_VramRaw(), sizeof(copy_vram));
     SoftGpu_CopyTaken(&model);
 }
@@ -682,6 +690,7 @@ static void model_play(void)
 {
     size_t at = 0;
     uint64_t replay_reads = copy_reads; /* what was read before this replay */
+    model_resynced = 0;
     SoftGpu_SetCopyReach(model_reach); /* before the patches, as gl_picture.c */
     model_flush();
     while (at < ops_used) {
@@ -700,6 +709,7 @@ static void model_play(void)
              * forget_copy, and the resync makes them needless). */
             copy_reads = replay_reads;
             SoftGpu_Settle(0, 0, SOFT_GPU_WIDTH, SOFT_GPU_HEIGHT);
+            model_resynced = 1;
             model_take();
             at += 2;
             break;
@@ -747,6 +757,110 @@ static uint64_t copy_end(void)
     SoftGpu_SetRecorder(NULL);
     ops_used = 0;
     return copy_reads;
+}
+
+/* When the copy needs no take (SoftGpu_CopyApart): one thing done between two
+ * replays, by itself, and whether it has to say so. The copy is the record's
+ * then, and model_take compares it. */
+enum { ALIKE_NOTHING, ALIKE_FILL, ALIKE_LOAD, ALIKE_MOVE, ALIKE_SELF, ALIKE_HELD, ALIKE_STATE, ALIKE_KINDS_ALIKE,
+       APART_FILL_WRAPS = ALIKE_KINDS_ALIKE, APART_LOAD_WRAPS, APART_MOVE_WRAPS, APART_MOVE_OVERLAPS, APART_LOAD_MASKED, APART_MOVE_MASKED, APART_LOAD_CHECKED,
+       APART_SMALL, APART_SETTLED, APART_MOD, APART_TICK, APART_TICK_BATCH, ALIKE_KINDS };
+
+static int alike_poison;
+static void alike_do(int kind)
+{
+    static uint16_t words[64 * 32];
+    static const uint32_t filled[] = {0x02123456u, 8u << 16 | 16u, 8u << 16 | 16u};
+    static const uint32_t masked[] = {0xe6000001u}, checked[] = {0xe6000002u}, unmasked[] = {0xe6000000u};
+    static const uint32_t area[] = {0xe3000000u, 0xe4000000u | 319 | (239 << 10), 0xe5000000u, 0xe6000000u};
+    static const uint32_t small[] = {0xe3000000u, 0xe4000000u | 63 | (63 << 10), 0xe5000000u, 0xe6000000u};
+    const uint32_t sprite[] = {0x60000000u | (rnd() & 0xffffff), 0x00100004u, 0x00080008u};
+    const int w = 1 + below(32), h = 1 + below(32), x = below(1024 - w), y = below(512 - h);
+    noise(words, w * h);
+    switch (kind) {
+    case ALIKE_FILL: SoftGpu_Fill(x, y, w, h, rnd() & 0xffffff); break;
+    case ALIKE_LOAD: SoftGpu_Load(x, y, w, h, words); break;
+    case ALIKE_MOVE: SoftGpu_Move(x < 512 ? 600 : 0, y, x < 512 ? below(400) : 600 + below(300), y, w, h); break;
+    case ALIKE_SELF: SoftGpu_Move(x, y, x, y, w, h); break;
+    case ALIKE_STATE: SoftGpu_Gp0(area, 4); break;
+    case ALIKE_HELD:
+    case APART_SETTLED:
+        SoftGpu_Gp0(area, 4);
+        SoftGpu_Fill(0, 0, 320, 240, rnd() & 0xffffff);
+        SoftGpu_Gp0(sprite, 3);
+        if (kind == APART_SETTLED) SoftGpu_Settle(4, 16, 1, 1);
+        break;
+    case APART_FILL_WRAPS: SoftGpu_Fill(1024 - w, y, w + 1, h, 0xffffff & rnd()); break;
+    case APART_LOAD_WRAPS: SoftGpu_Load(x, 512 - h, w, h + 1, words); break;
+    case APART_MOVE_WRAPS: SoftGpu_Move(1024 - w, y, 300, y, w + 1, h); break;
+    case APART_MOVE_OVERLAPS: SoftGpu_Move(100, 100, 101, 100, 8, 8); break;
+    case APART_LOAD_MASKED:
+    case APART_MOVE_MASKED:
+        SoftGpu_Gp0(masked, 1);
+        if (kind == APART_LOAD_MASKED) SoftGpu_Load(x, y, w, h, words);
+        else if (below(2)) SoftGpu_Move(x, y, x, y, w, h);
+        else SoftGpu_Move(x < 512 ? 600 : 0, y, x < 512 ? 100 : 700, y, w, h);
+        SoftGpu_Gp0(unmasked, 1);
+        break;
+    case APART_LOAD_CHECKED:
+        SoftGpu_Gp0(checked, 1);
+        SoftGpu_Load(x, y, w, h, words);
+        SoftGpu_Gp0(unmasked, 1);
+        break;
+    case APART_SMALL:
+        SoftGpu_Gp0(small, 4);
+        SoftGpu_Gp0(sprite, 3);
+        SoftGpu_Gp0(area, 4);
+        break;
+    case APART_MOD:
+        SoftGpu_SetModVramUsers(1);
+        SoftGpu_SetModVramUsers(0);
+        break;
+    case APART_TICK:
+    case APART_TICK_BATCH: /* between a load's or a batch's record and what it does, nothing held: the record has them the other way round */
+        SoftGpu_SetDeferred(0, 0);
+        armed_tick = tick_clear;
+        if (kind == APART_TICK) SoftGpu_Load(x & 255, y & 127, w, h, words);
+        else SoftGpu_Gp0(filled, 3);
+        SoftGpu_SetDeferred(SOFT_GPU_DEFERRED_AUTO, alike_poison);
+        break;
+    default: break;
+    }
+}
+
+static int alike_cases(int rounds, int poison)
+{
+    int alike_before, apart, settles = window_settles;
+    window_settles = 0;
+    alike_poison = poison;
+    CHECK(copy_begin(SOFT_GPU_DEFERRED_AUTO, poison) == 0);
+    for (int i = 0; i < rounds; i++) {
+        for (int kind = 0; kind < ALIKE_KINDS; kind++) {
+            model_replay();
+            SoftGpu_Fill(0, 0, 320, 240, rnd() & 0xffffff); /* what was held goes */
+            model_replay();
+            alike_do(kind);
+            apart = kind >= ALIKE_KINDS_ALIKE || (poison && kind == ALIKE_HELD); /* the poison is in VRAM */
+            if ((SoftGpu_CopyApart() != 0) != apart) {
+                fprintf(stderr, "kind %d says %d\n", kind, SoftGpu_CopyApart());
+                return 1;
+            }
+            alike_before = takes_alike;
+            model_replay();
+            CHECK(takes_wrong == 0 && takes_alike == alike_before + !apart);
+            CHECK(!SoftGpu_CopyApart());
+        }
+        for (int n = below(12); n > 0; n--) alike_do(below(below(3) ? ALIKE_KINDS_ALIKE : ALIKE_KINDS)); /* and any after any */
+        model_replay();
+        CHECK(takes_wrong == 0);
+    }
+    SoftGpu_SetModVramUsers(1); /* it may write at any time */
+    model_replay();
+    CHECK(SoftGpu_CopyApart());
+    SoftGpu_SetModVramUsers(0);
+    (void)copy_end();
+    window_settles = settles;
+    return 0;
 }
 
 /* The run, from `start`, in the mode given. */
@@ -1649,6 +1763,11 @@ int main(int argc, char **argv)
     CHECK(undo_cases() == 0);
     if (argc > 1 && !strcmp(argv[1], "fixed")) { /* only the cases above: what a mutant of the undo code must fail */
         printf("Software GPU deferred raster fixed undo cases passed\n");
+        return 0;
+    }
+    CHECK(alike_cases(100, 0) == 0 && alike_cases(20, 1) == 0);
+    if (argc > 1 && !strcmp(argv[1], "alike")) { /* only those: what a mutant of SoftGpu_CopyApart must fail */
+        printf("Software GPU: the copy is VRAM where it says so, in %d takes\n", takes_alike);
         return 0;
     }
     TextureDump_Prepare = prepare;
@@ -2841,6 +2960,9 @@ int main(int argc, char **argv)
         SoftGpu_SetDeferred(0, 0);
     }
 #endif
+    /* In every replay above, the random runs' too. */
+    printf("%d takes with the copy as VRAM already, %d of them wrong\n", takes_alike, takes_wrong);
+    CHECK(takes_wrong == 0 && takes_alike > 100 * ALIKE_KINDS_ALIKE);
     puts("Software GPU deferred raster checks passed");
     return 0;
 }

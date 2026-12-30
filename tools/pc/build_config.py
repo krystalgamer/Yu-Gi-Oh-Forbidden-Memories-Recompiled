@@ -159,7 +159,7 @@ MODULES += MODEL_MODULES
 # (tools/pc/check_mod_abi.py). Mods_VramUsersChanged: the 32-bit table
 # leaves every Mods_ name out, the arm64 one only these; a mod that set it
 # would keep the software GPU from hearing of its VRAM binding.
-# SoftGpu_CopyTaken, SoftGpu_CopyPatches and SoftGpu_SetCopyReach: the OpenGL
+# SoftGpu_CopyTaken, SoftGpu_CopyApart, SoftGpu_CopyPatches and SoftGpu_SetCopyReach: the OpenGL
 # picture's copy of VRAM; a mod that called them would lose the deferred
 # raster's patches.
 # Settings_Override and Settings_DropOverrides: a replay's hold on the settings
@@ -178,7 +178,7 @@ NOT_LENT_TO_MODS = {"Pgxp_Positions", "Pgxp_StoredTo", "Pgxp_StoredAt", "Pgxp_Co
                     "Pgxp_EdgesNode", "Pgxp_EdgeBefore", "Pgxp_EdgesOnto", "Pgxp_EdgesEnd", "Model_FogLeftOut", "Model_FogBlock", "Memories_GteHold", "Memories_GpuNode", "SoftGpu_SetEdges",
                     "SoftGpu_VramRaw", "SoftGpu_SettleObserver", "SoftGpu_SetDeferred", "SoftGpu_Deferred",
                     "SoftGpu_SetModVramUsers", "SoftGpu_HoldClock", "SoftGpu_InTick", "SoftGpu_Clock",
-                    "SoftGpu_DeferredStats", "SoftGpu_UndoSaves", "SoftGpu_CopyTaken", "SoftGpu_CopyPatches", "SoftGpu_SetCopyReach",
+                    "SoftGpu_DeferredStats", "SoftGpu_UndoSaves", "SoftGpu_CopyTaken", "SoftGpu_CopyApart", "SoftGpu_CopyPatches", "SoftGpu_SetCopyReach",
                     "SoftGpu_BankWritten", "SoftGpu_BankStamp", "SoftGpu_CopyKept", "SoftGpu_HoldsModels",
                     "SoftGpu_FadeRegions",
                     "Mods_VramUsersChanged", "Mods_ModelsForget", "Mods_ModelsReturned", "Mods_ModelsFrame",
