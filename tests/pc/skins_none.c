@@ -14,6 +14,11 @@ int Skins_Declare(int model, int mod, const char *path, const SkinWish *wish, co
     skins_asked.wish = *wish;
     snprintf(skins_asked.path, sizeof(skins_asked.path), "%s", path);
     snprintf(skins_asked.clips, sizeof(skins_asked.clips), "%s", clips);
+    if (skins_asked.count == 1) {
+        skins_asked.first.wish = *wish;
+        memcpy(skins_asked.first.path, skins_asked.path, sizeof(skins_asked.path));
+        memcpy(skins_asked.first.clips, skins_asked.clips, sizeof(skins_asked.clips));
+    }
     snprintf(why, (size_t)why_size, "%s", strstr(path, "broken") ? "it is no .glb file (glTF Binary)" : "");
     return !why[0];
 }

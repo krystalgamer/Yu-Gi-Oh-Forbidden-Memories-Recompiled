@@ -4,5 +4,9 @@ typedef struct SkinsAsked {
     int model, mod, count;
     SkinWish wish;
     char path[1024], clips[1024];
+    struct {
+        SkinWish wish;
+        char path[1024], clips[1024];
+    } first;
 } SkinsAsked;
 extern SkinsAsked skins_asked;

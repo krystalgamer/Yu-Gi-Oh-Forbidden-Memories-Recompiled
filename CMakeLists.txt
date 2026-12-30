@@ -1070,6 +1070,7 @@ if(BUILD_TESTING)
     add_test(NAME pc_disc_failed_code COMMAND memories_disc_test failed-code)
     add_test(NAME pc_disc_models COMMAND memories_disc_test models)
     add_test(NAME pc_disc_bigger_models COMMAND memories_disc_test bigger-models)
+    add_test(NAME pc_disc_skin_models COMMAND memories_disc_test skin-models)
     # The disc's fusion table (src/pc/cards/disc_fusions.c), read from fixture bytes.
     add_executable(memories_disc_fusions_test tests/pc/disc_fusions_test.c src/pc/cards/disc_fusions.c)
     target_include_directories(memories_disc_fusions_test PRIVATE src)
