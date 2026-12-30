@@ -129,11 +129,11 @@ const GlbScene *GpuScene_Get(int slot, unsigned *generation, float middle[2], fl
 
 void GpuScene_SetPicture(int what) { picture = what; }
 
+static const char *const reasons[] = {
+    "the picture is not drawn with OpenGL", "Internal resolution is 1x", "Video > 3D models on the GPU is off",
+    "it could not be drawn at this resolution, or by this graphics driver (the log says why)", ""};
 int ModelService_SceneShown(char *why, int why_size)
 {
-    static const char *const reasons[] = {
-        "the picture is not drawn with OpenGL", "Internal resolution is 1x", "Video > 3D models on the GPU is off",
-        "it could not be drawn at this resolution, or by this graphics driver (the log says why)", ""};
     say_why(why, why_size, reasons[picture]);
     return picture == GPU_SCENE_SHOWN;
 }
@@ -286,8 +286,12 @@ int GpuScene_KeepSkin(const GlbScene *scene)
     return i;
 }
 
-int GpuScene_SkinsAreShown(void) { return picture == GPU_SCENE_SHOWN; }
-void GpuScene_SkinFailed(int slot, int failed) { slots[slot].failed = failed; }
+const char *GpuScene_SkinsNotShown(void) { return picture == GPU_SCENE_SHOWN ? NULL : reasons[picture]; }
+void GpuScene_SkinFailed(int slot, int failed)
+{
+    if (failed && !slots[slot].failed) fprintf(stderr, "memories-pc: a model's .glb is not shown, its body stands in: the graphics memory has no room for it\n");
+    slots[slot].failed = failed;
+}
 int GpuScene_SkinHasFailed(int slot) { return slot >= 0 && slot < GPU_SCENE_ALL && slots[slot].failed; }
 
 void GpuScene_DropSkin(int slot)
@@ -326,7 +330,12 @@ int GpuScene_Wrap(uint32_t cursor, uint32_t first, uint32_t last, uint32_t frame
         wrapped.frame = frame;
         wrapped.count = 0;
     }
-    if (wrapped.count == SKINS_MOST || !to || !end) return -1;
+    if (wrapped.count == SKINS_MOST || !to || !end) {
+        static int said;
+        if (!said) fprintf(stderr, "memories-pc: a model's .glb is not shown, its body stands in: more than %d in one frame\n", SKINS_MOST);
+        said = 1;
+        return -1;
+    }
     for (i = 0; i < 2; i++) {
         put_word(to + i * PACKET_BYTES, (i ? word_at(end) & LINK_MASK : first & LINK_MASK) | (PACKET_BYTES / 4 - 1) << 24);
         put_word(to + i * PACKET_BYTES + 4, GPU_SCENE_MARK);

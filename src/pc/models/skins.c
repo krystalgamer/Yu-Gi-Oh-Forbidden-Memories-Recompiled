@@ -51,6 +51,7 @@ typedef struct Skin {
     int clips[ROWS];        /* -1 none */
     float low[3], high[3];  /* of its rest */
     unsigned drawn;         /* `frames` then */
+    const char *said;       /* what the log was last told of why it is not shown, or SHOWN: once for each change */
     int measured;           /* its body: 0 not, 1 in some other row, 2 at rest. Once a session, so that it is as large wherever it stands */
     float middle[3], top, feet, broad;
 } Skin;
@@ -69,6 +70,16 @@ typedef struct Shown {
     float at[2];            /* where on the floor, in the body's space */
 } Shown;
 static Shown shown[PLACES];
+
+/* Every way in which a body stands in for its skin comes here, and that it is shown, so that the log says which it is. */
+static const char SHOWN[] = "";
+static void told(Skin *skin, const char *why)
+{
+    if (skin->said == why) return;
+    skin->said = why;
+    if (why == SHOWN) fprintf(stderr, "memories-pc: %s is shown\n", skin->path);
+    else fprintf(stderr, "memories-pc: a model's .glb is not shown, its body stands in: %s: %s\n", skin->path, why);
+}
 
 static void say(char *why, int why_size, const char *text)
 {
@@ -156,6 +167,7 @@ int Skins_Declare(int model, int mod, const char *path, const SkinWish *wish, co
     strcpy(skin->path, from);
     skin->mod = mod;
     skin->triangles = triangles;
+    fprintf(stderr, "memories-pc: %s: %u triangles, for model %d of the mods'\n", from, (unsigned)triangles, model);
     memcpy(&skin->wish, AT(wish, sizeof(*wish)), sizeof(skin->wish));
     for (row = 1; names && row < ROWS && *names; row++) {
         const char *end = strchr(names, '\n');
@@ -239,7 +251,8 @@ static void fail(Skin *skin, const char *why)
     const char *slash = strrchr(skin->path, '/');
     skin->failed = strstr(why, "no memory") ? 2 : 1;
     snprintf(skin->why, sizeof(skin->why), "%.60s: %.120s", slash ? slash + 1 : skin->path, why);
-    fprintf(stderr, "memories-pc: a model's .glb is not shown, its body stands in: %s: %s\n", skin->path, why);
+    skin->said = NULL; /* its text may be another than the last */
+    told(skin, skin->why);
 }
 
 /* Room for `more` bytes: those that were drawn longest ago go. */
@@ -305,7 +318,11 @@ static int there(Skin *skin)
 void Skins_Want(int model)
 {
     Skin *skin = skin_of(model);
-    if (!skin || !GpuScene_SkinsAreShown()) return;
+    if (!skin) return;
+    if (GpuScene_SkinsNotShown()) {
+        told(skin, GpuScene_SkinsNotShown());
+        return;
+    }
     if (skin->failed == 2) skin->failed = 0;
     there(skin);
 }
@@ -339,7 +356,7 @@ static int move(const Skin *skin, Shown *s, const SkinBody *b, unsigned generati
     const int row = b->row > 0 && b->row < ROWS ? b->row : 1, rests = row == 1 || skin->clips[row] < 0, clip = skin->clips[rests ? 1 : row];
     const float length = clip >= 0 ? m->clips[clip].length : 0;
     float at = 0;
-    if (s->model != b->model || s->generation != generation || s->nodes != m->node_count) {
+    if (s->model != b->model || s->generation != generation || s->nodes != m->node_count || !s->now || !s->from) {
         GlbTurn *now = realloc(s->now, (size_t)(m->node_count + 1) * sizeof(*now)), *from = realloc(s->from, (size_t)(m->node_count + 1) * sizeof(*from));
         if (now) s->now = now;
         if (from) s->from = from;
@@ -421,16 +438,37 @@ static void place(const SkinBody *body, int index)
         last_frame = b.frame;
         frames++;
     }
-    if (!GpuScene_SkinsAreShown() || !(skin = skin_of(b.model)) || b.who < 0 || b.who >= PLACES || index < 0 || index >= SKINS_EACH_FRAME || !there(skin)) return;
+    if (!(skin = skin_of(b.model))) return;
+    if (GpuScene_SkinsNotShown()) {
+        told(skin, GpuScene_SkinsNotShown());
+        return;
+    }
+    if (!there(skin)) return; /* which has said why */
+    if (b.who < 0 || b.who >= PLACES || index < 0 || index >= SKINS_EACH_FRAME) {
+        told(skin, "there is no place for it in the frame");
+        return;
+    }
     skin->drawn = frames;
     s = &shown[b.who];
     GpuScene_Get(skin->slot, &generation, NULL, NULL);
-    if (!move(skin, s, &b, generation) || !measure(skin, s, &b, middle)) return;
-    if (!(p = GpuScene_SkinPose(b.frame, index, skin->slot, skin->scene->motion->bone_count, &bones))) return;
-    if (!Glb_Bones(skin->scene, s->now, bones)) {
-        p->index = 0; /* none after all */
+    if (!move(skin, s, &b, generation)) {
+        told(skin, "no memory left for its bones");
         return;
     }
+    if (!measure(skin, s, &b, middle)) {
+        told(skin, "its body has no size");
+        return;
+    }
+    if (!(p = GpuScene_SkinPose(b.frame, index, skin->slot, skin->scene->motion->bone_count, &bones))) {
+        told(skin, "no memory left for its bones");
+        return;
+    }
+    if (!Glb_Bones(skin->scene, s->now, bones)) {
+        p->index = 0; /* none after all */
+        told(skin, "no memory left for its bones");
+        return;
+    }
+    told(skin, SHOWN);
     /* As high as the body, but no broader: its parts are measured by their joints, which lie inside it by a tenth or so. */
     tall = (skin->feet - skin->top) * 1.2f;
     if (!(tall > 1)) tall = 1;

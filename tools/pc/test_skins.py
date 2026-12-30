@@ -4,7 +4,7 @@
 examples/mods/own-monster's dragon, made with as many triangles as asked for, fights in the 3D battle three times over: where it
 is shown (Internal 2x), where it is not (the same with Video > 3D models on the GPU off) and at 1x, where its body, the disc's
 Blue-eyes, is seen. The game must not know: its memory is the same in every look. Then every state saved in one of them is
-loaded in each, with the same memory from there on. With the setting switched off and on again in the middle of the fight the body
+loaded in each, with the same memory from there on. The log says each time that it is shown, or why not. With the setting switched off and on again in the middle of the fight the body
 is what is seen in between, and the dragon after it. And in a duel the dragon has to be what the Library and 3D Monsters' field
 show, again with the game's memory as it is without.
 
@@ -25,6 +25,7 @@ sys.path[:0] = [str(ROOT / "tools/pc"), str(ROOT / "examples/mods/own-monster")]
 import make_monster
 from test_gpu_models import apart
 from model_oracle import OUTCOMES, PROPERTIES
+from test_mod_models import SESSION
 from yfm_control import Game
 
 WAYS = {"shown": (2, 1), "body": (2, 0), "1x": (1, 1)}   # Internal, and 3D models on the GPU
@@ -60,7 +61,10 @@ def game_of(args, mods: Path, name: str, way: str, field: bool = False, asks: st
 
 def drawn(args, name: str) -> int:
     log = (args.output / name / "game.log").read_text(errors="replace")
-    assert "is not shown, its body stands in" not in log, f"{name}: {[line for line in log.splitlines() if 'stands in' in line]}"
+    reasons = [line for line in log.splitlines() if "is not shown, its body stands in" in line]
+    want = {"shown": "", "switched": "Video > 3D models on the GPU is off", "body": "Video > 3D models on the GPU is off", "1x": "Internal resolution is 1x"}[name.split("-")[1]]
+    assert bool(reasons) == bool(want) and all(want in line for line in reasons), f"{name}: {reasons}"
+    assert ("dragon.glb is shown" in log) == (name.split("-")[1] in ("shown", "switched")), f"{name}: the log does not say whether it is shown"
     return sum(int(count) for count in re.findall(r"drawn \((\d+) monsters", log))
 
 
@@ -138,6 +142,22 @@ def elsewhere(args, mods: Path, way: str) -> tuple[list, int]:
         game.play_card(0, face_up=True)
         game.wait_turn(("field",))
         look(8)
+        # And the 3D battle that a duel begins: the card's model, not a model that the test names.
+        for _ in range(4):
+            theirs = [column for column, card in enumerate(game.field()[1]) if card]
+            if theirs:
+                break
+            game.end_turn()
+            game.play_card(0, face_up=True)
+        settle = SESSION.settle
+
+        def watch(game, timeout=8000):
+            look(40)
+            settle(game, timeout)
+
+        SESSION.settle = watch
+        SESSION.attack_3d(game, next(column for column, card in enumerate(game.field()[2]) if card == 1), theirs[0], animated=True)
+        SESSION.settle = settle
     return seen
 
 
@@ -161,6 +181,7 @@ def main() -> None:
         others = dict(zip(WAYS, pool.map(lambda way: elsewhere(args, mods, way), WAYS)))
     differs = switched(args, mods, fights)
     assert differs > 50, f"the monster and its body look alike ({differs} looks)"
+    assert drawn(args, "fight-switched") > 0
     sizes = {state.stat().st_size for state in states}
     for way in WAYS:
         assert fights[way][0] == fights["body"][0], f"{way}: the fight is another in the game's memory"
@@ -169,7 +190,7 @@ def main() -> None:
         for name in (f"fight-{way}", f"load-{way}", f"else-{way}"):
             count = drawn(args, name)
             assert (count > 0) == (way == "shown"), f"{name}: the dragon was drawn {count} times"
-    print(f"skins: {LOOKS} looks at a fight, {len(states)} states loaded in each of {len(WAYS)} ways, a switch in play, the Library and a duel: the game's memory is "
+    print(f"skins: {LOOKS} looks at a fight, {len(states)} states loaded in each of {len(WAYS)} ways, a switch in play, the Library, a duel and its 3D battle: the game's memory is "
           f"the same whether the monster or its body is shown; states of {', '.join(map(str, sorted(sizes)))} bytes; {args.output}")
 
 
