@@ -97,6 +97,16 @@ u32 *Model_DrawFogTexturedTriangles(GsARGUNIT_NORMAL *arg)
     rec = (u16 *)(arg->primtop + (primp[1] & mask));
     vertop = arg->vertop;
     nortop = arg->nortop;
+#ifdef MEMORIES_PC
+    {
+        int drawn = Model_FogBlock(0, n, out.bytes, rec, vertop, nortop, gModel_dwFogBaseColor, (void *)SCRATCH_ADDR(0x380), flags);
+        if (drawn >= 0) {
+            out.bytes += drawn;
+            gGraphics_pPacketWorkCursor = out.words;
+            return primp + 2;
+        }
+    }
+#endif
 
     if (flags & 4) {
         s32 x;
@@ -346,6 +356,16 @@ u32 *Model_DrawFogTexturedQuads(GsARGUNIT_NORMAL *arg)
     nortop = arg->nortop;
     rec++;
     rec--;
+#ifdef MEMORIES_PC
+    {
+        int drawn = Model_FogBlock(1, n, out.bytes, rec, vertop, nortop, gModel_dwFogBaseColor, (void *)SCRATCH_ADDR(0x380), flags);
+        if (drawn >= 0) {
+            out.bytes += drawn;
+            gGraphics_pPacketWorkCursor = out.words;
+            return primp + 2;
+        }
+    }
+#endif
 
     if (flags & 4) {
         s32 x;

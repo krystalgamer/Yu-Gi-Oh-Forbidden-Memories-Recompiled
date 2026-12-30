@@ -3,8 +3,9 @@
 Video > 3D models on the GPU (`gpu_models`, `MEMORIES_GPU_MODELS`): on by
 default, off on macOS until it has been tried there. With it, the models the
 model service draws for mods (`notes/model-service.md`: 3D Monsters', a
-script's), and the game's own monsters in its battles and the Library ("The game's own",
-below), are drawn by the GPU at Internal 2x and up. Off, they are what the
+script's), and the game's own ("The game's own", below: the monsters of its battles and
+the Library, and the ground, which is the campaign map, the arena and the duel's board),
+are drawn by the GPU at Internal 2x and up. Off, they are what the
 console would draw: polygons, made and rastered on the CPU. The picture is the
 same; the setting is for whoever wants the original way, or has a driver that
 gets it wrong. Nothing of a mod changes.
@@ -62,8 +63,10 @@ polygons) and `src/pc/render/gl_models.inc` (OpenGL).
 The monster of the game's slot 0 or 1 is taken and posed by the same drivers, in
 `BattleModels_BeginSort` and `EndSort` (`src/pc/cards/battle_models.c`), as
 `GPU_MODEL_SLOT(slot)`: in the 3D battles, the Library's model view, Exodia, wherever
-`Model_DrawSlot` draws it into table 2. A mod's too, of a record's size or bigger. The
-arena (slot 2, table 3) is polygons: other drivers, with fog in the light.
+`Model_DrawSlot` draws it into table 2. A mod's too, of a record's size or bigger. And so is
+the ground, slot 2's model, in table 3: the campaign map (1,351 polygons, some 1,020 of them
+seen, 50 pages with palettes), the duel's board (142 and 15) and each terrain's arena
+(some 350 to 450).
 The credits' monsters are drawn as lines, by drivers of their own: refused, and as ever.
 What is different from a mod's model on the field:
 
@@ -89,10 +92,29 @@ What is different from a mod's model on the field:
 - **What is looked up by its screen word** with Precise geometry (an attack's light: `Pgxp_Find`)
   may meet a corner of a monster, so a pose of the game's own enters its corners there as the
   GTE does, each once (`enter_corners`, `Pgxp_Place`). A mod's model on the field does not.
+- **Fog.** The map and the board have drivers of their own (`sorted_entry_render.c`), which light
+  a corner and then fade it to the far colour by its own depth cue (NCDS). They give their
+  blocks (`Model_FogBlock`, `GpuModel_FogBlock`) like the others, and the vertex shader does
+  that sum too, behind a bit of the vertex: no program more. They look at no error of a quad's
+  fourth corner and find the entry by a mean of their own; the slot's tint is nothing to them.
+  The arena's drivers are the ordinary ones, its light is kept (mode 0).
+- **Tables.** Table 3 has 1,024 entries on the map and the board and 64 in a battle; table 2 has
+  4,096 (`GpuModel_Table`). Poses wait and are put in table by table. The map and the board are
+  one marker, the arena a few.
+- **The first entry.** What entry 0 leads to is known only once the tables are joined (`GsSortOt`).
+  Polygons that are the first there have an empty packet in their place from the start, which
+  the join links like any, and which becomes the marker. The arena's floor is there as the
+  camera comes near.
 - **Past the table's end.** With a mod's model in the battle the drivers sort into a copy
   of all the depths there are (`BattleModels_Deep`), what is past the 4096th entry going
   in front of the last. The pose does the same. Without that copy, a polygon past the
-  end, or in entry 0, has the drivers do the model (`undone`).
+  end has the drivers do the model in that frame (`undone`), and so has a fog quad whose fourth
+  corner has no place, with Precise geometry. The mesh stays. Such frames are common: whenever the camera is
+  so close that a corner leaves the console's range of 1,024 pixels, as it goes down into a place of the map
+  (the Vast Shrine) or with the Hand camera mod near the board. By then some blocks are posed already, so
+  `undo` makes their polygons with all that the drivers would have left: the packets, their corners' exact
+  places (`store_places`) and the edges. With whole pixels beside the drivers' exact ones the board
+  had gaps.
 - **Bigger mods' models** are read from their own arena, and with pages of their own
   sample their slot's bank, whose copy of VRAM is written only where it changed.
 - **The game's memory.** The shared-vertex pre-pass runs as ever, since its
@@ -111,12 +133,20 @@ What is different from a mod's model on the field:
 Polygons, besides the cases below: a model with a texture pack's image on a
 texel it reads (looked at again as the marker is drawn, `GpuModel_Painted`), with
 16-bit textures, with more than 64 of those pages and palettes, a tint that
-subtracts or draws each polygon twice, or the parts that a tint draws again. A C mod that
-walks table 2 between the drawing and `DrawOTag` finds nothing of a monster there, and one
+subtracts or draws each polygon twice, or the parts that a tint draws again. Of the ground:
+while the board opens in sorted order, partly as lines (`gModel_dwFogDrawFlags`), and a mod's
+field that has its centre the right way round (`Fields_UnmirrorCentre`). A C mod that
+walks table 2 or 3 between the drawing and `DrawOTag` finds nothing of the model there, and one
 that walks the list a marker.
 
-**Off and on are the same picture** for the game's own monsters, with Precise geometry too, in
-every frame (a mod's model on the field is not: attack 14 in the test). A guess by
+**Off and on are the same picture** for the game's own models, with Precise geometry too, in
+every frame (a mod's model on the field is not: attack 14 in the test). But for two cases:
+with 4x anti-aliasing in the tiles 1 to 3 pixels of 307,200 are others in most pictures of a battle with an
+arena. And with Precise geometry on *Textures*, a polygon of the map or the board that has two corners on
+one pixel: its drivers' corners get their depths by the screen word (`Pgxp_AddPrim`), which is
+then no one's, and it is drawn without. The vertex shader knows them, so the picture with the setting on is the right
+one: up to 13 pixels as the camera goes down into a place of the map, 270 in 1 picture of 160 of the board
+turned by the Hand camera. A guess by
 the screen word that is wrong with the setting off (a card's art beside the Library's
 monster, in 1 frame of some 400) is as wrong with it on.
 
@@ -152,7 +182,7 @@ Decided before the drivers run, so a frame has one way or the other whole:
 - a model sorted in the scratch area because there is no packet area.
 
 A model that turns out not to be what its mesh was taken from in the middle of a
-drawing has what was left out written after all, and the drivers go on
+drawing has what was left out written after all, exact places and edges too, and the drivers go on
 (`undone` in the log); at the third time it stays with them.
 
 ## Looking at it
@@ -175,12 +205,13 @@ Forty pairs of pictures there, each pair from one state, were the same at 2x; at
 one pixel of 46 million differed, by 10 levels.
 
 Tests: `tests/pc/gpu_model_test.c` (records of every kind through the real
-drivers, against the packets, the list and VRAM), `tests/pc/model_service_test.c`
+drivers, against the packets, the list and VRAM), `tests/pc/gpu_fog_test.c` (the same for
+the fog drivers), `tests/pc/model_service_test.c`
 (the service sees no difference), `tools/pc/test_gpu_models.py` (the game with a
 disc, on and off, and with the picture's program alone; `--set pgxp=1` with depths;
 scenes `library` and `library-kept` for the game's own, and `library-states`, which saves
 a state in every frame and walks its lists; `monsters-37`, `-272` and `-777`, Exodia, for
-battles; `boot-window --gles` for what the trial leaves bound to SDL's renderer). In a 3D battle
+battles; `ground-map`, `-coup` and `-arena-0` to `-6` for the ground, `-shrine` and `-hand` for frames that the drivers have after all; `boot-window --gles` for what the trial leaves bound to SDL's renderer). In a 3D battle
 `MEMORIES_GPU_MODELS_CHECK=packets` compares both monsters too, with no marker made.
 
 That a marker in the ordering table is what the replay draws in its place comes

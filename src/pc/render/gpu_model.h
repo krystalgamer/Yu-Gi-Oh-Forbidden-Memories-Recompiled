@@ -39,10 +39,11 @@
  * being written (GPU_MODEL_WRITTEN), else the mesh is taken anew. Its records and
  * vectors lie in `arena`, `size` bytes: one that points out of it is not taken. */
 enum { GPU_MODEL_AS_TAKEN, GPU_MODEL_WRITTEN, GPU_MODEL_WAS_WRITTEN };
-/* The game's own monster in its slot 0 or 1 (src/pc/cards/battle_models.c), as `model`: past the service's places. Its
- * `bank` is 0: its textures and palettes are VRAM's, nothing stamps its packets, and it is sorted into a table of the
- * game's own, OWN_TABLE entries (gpu_model.c), which others use too; `own` below is its address. */
+/* The game's own model in its slot 0, 1 (monsters) or 2 (the map's ground, the arena, the duel's board;
+ * src/pc/cards/battle_models.c), as `model`: past the service's places. Its `bank` is 0: its textures and palettes are VRAM's,
+ * nothing stamps its packets, and it is sorted into a table of the game's own, which others use too (GpuModel_Table). */
 #define GPU_MODEL_SLOT(slot) (0x1000 + (slot))
+#define GPU_MODEL_SLOTS 3
 int GpuModel_Begin(int model, int bank, int fade, int solid, int verify, uint32_t arena, uint32_t size);
 /* After them. The bytes its polygons would have taken from the address the packet
  * cursor had (0: none is drawn), or -1: they were sorted as ever. */
@@ -54,9 +55,9 @@ int GpuModel_Bound(int which);
  * leads to `end`, among what else is in it by now: that was sorted after the
  * polygons, so in an entry of both it comes first. */
 void GpuModel_Link(uint32_t tags, unsigned count, uint32_t end);
-/* A model of the game's own: after Begin said 2 or 1, the table that it goes into in the end. The drivers may be sorting into
- * a longer copy of it (BattleModels_Deep); what is past its end goes in front of its last entry then. */
-void GpuModel_Table(uint32_t own);
+/* A model of the game's own: after Begin said 2 or 1, the table that it goes into in the end, and how many entries that has. The
+ * drivers may be sorting into a longer copy of it (BattleModels_Deep); what is past its end goes in front of its last entry then. */
+void GpuModel_Table(uint32_t own, int entries);
 /* After End, and after that copy went back: the pose waits, with nothing of it in the table, until the list is about to be
  * drawn (LinkNow, in DrawOTag). Each entry's polygons then go right before what headed the entry when they came, so whatever
  * was sorted before and after lies where it would, other poses that wait too. */
@@ -96,13 +97,18 @@ int GpuModel_Unit(int mode, uint32_t ft3, uint32_t ft4, uint32_t gt3, uint32_t g
                   uint32_t second_clut, int blend_active, uint32_t tags, unsigned shift, uint32_t cache);
 enum {
     GPU_MODEL_QUAD = 1, GPU_MODEL_GOURAUD = 2, GPU_MODEL_CULL = 4, GPU_MODEL_WINDOW = 8,
-    GPU_MODEL_TRANSLUCENT = 16, GPU_MODEL_SHARED = 32
+    GPU_MODEL_TRANSLUCENT = 16, GPU_MODEL_SHARED = 32, GPU_MODEL_FOG = 64
 };
 /* A block of polygons, the packet cursor at `at`: the bytes its polygons would
  * take there, or -1, the driver makes them. Addresses are what the driver reads:
  * the first record, and the arrays its corners' numbers count in. */
 int GpuModel_Block(unsigned kind, unsigned count, unsigned stride, uint32_t at, uint32_t polygon, uint32_t vertices,
                    uint32_t normals, uint32_t colors);
+/* The same for the game's two fog drivers (sorted_entry_render.c), triangles or quads, Gouraud and culled: lit in the colour
+ * `rgb`, then faded to the GTE's far colour by each corner's depth cue (NCDS). `beside`: what lies beside the third and the
+ * fourth corner's texels in the scratchpad, which the driver copies. */
+int GpuModel_FogBlock(int quad, unsigned count, uint32_t at, uint32_t polygon, uint32_t vertices, uint32_t normals, uint32_t rgb,
+                      uint32_t beside);
 /* The shared-vertex pre-pass's two runs. 1: their results are not wanted. Those of
  * the game's own model are: they lie in its memory, which is as it was. */
 int GpuModel_Shared(unsigned vertices, uint32_t vertex_source, uint32_t vertex_result, unsigned normals,
@@ -162,6 +168,7 @@ typedef struct GpuModelMesh {
     int windows;         /* a polygon with a texture window */
     int solid;           /* a blending tint makes every texel of it blend */
     int vram;            /* its textures are VRAM's: it knows what it reads there */
+    int fog;             /* its polygons are the fog drivers', all of them */
     int read_count;
     GpuModelReads reads[GPU_MODEL_READS];
     unsigned painted_at; /* GpuModel_Painted's last answer: the pack's map generation + 1, and what it was */
@@ -190,7 +197,8 @@ typedef struct GpuModelPose {
     unsigned frame;      /* the count of GpuModel_Frame and GpuModel_FrameOver when it was made */
     const GpuModelMesh *mesh;
     unsigned generation; /* the mesh's: another, and the pose is of nothing */
-    uint32_t h, zsf, dqa, dqb, ofx, ofy, color[5], back[3];
+    uint32_t h, zsf, dqa, dqb, ofx, ofy, color[5], back[3], far_color[3];
+    uint32_t beside;     /* a fog block's: the halves beside the third and the fourth texels */
     uint32_t part[GPU_MODEL_PARTS][GPU_MODEL_PART_WORDS];
     uint32_t rgb;        /* the tint */
     int semi, active;    /* the tint blends; and it says how (page_bits) */
@@ -224,6 +232,7 @@ typedef struct GpuModelPose {
 typedef struct GpuModelPoint {
     int16_t x, y;
     uint16_t z;
+    int16_t cue;     /* how much of the far colour, of 0x1000 (IR0) */
     uint8_t error, error_last, entered; /* `entered`: what is looked up by its screen word may find it (pgxp.h) */
 } GpuModelPoint;
 
@@ -245,7 +254,9 @@ unsigned GpuModel_Generation(int slot);
  * another begins has a room of its own; none is allocated here. */
 enum { GPU_MODEL_ROOM_NOW, GPU_MODEL_ROOM_SETTLE, GPU_MODEL_ROOM_PICTURE, GPU_MODEL_ROOM_STATE, GPU_MODEL_ROOMS };
 size_t GpuModel_Expand(const uint32_t data[GPU_MODEL_MARK_WORDS], int room, const uint32_t **out);
-/* After an Expand in the room: each vertex's point and each normal's colour. */
+/* The colour of a polygon's corner `k`, from its pose's points and lights as Made gives them. */
+uint32_t GpuModel_Light(const GpuModelPose *pose, const GpuModelPolygon *p, int k, const GpuModelPoint *points, const uint32_t *lights);
+/* After an Expand in the room: each vertex's point and each normal's colour (and what a fog block's is made of: GpuModel_Light). */
 void GpuModel_Made(int room, const GpuModelPoint **points, const uint32_t **lights);
 /* The first of the pose's edges that goes with the marker whose stretch begins at
  * `first` of the order, or with a later one: those before it are farther than what
@@ -283,6 +294,7 @@ int GpuModel_Behind(void);
 /* For MEMORIES_TRACE=frames (libgpu.c), since the last call. */
 typedef struct GpuModelStats {
     unsigned poses, markers, taken, refused, expanded, undone;
+    unsigned grounds; /* those of the poses that are slot 2's: the map, the arena, the board */
     unsigned parted, most, lost; /* lists whose own models lay in too many pieces; the most in one; entries that had lost their place */
     unsigned compared, wrong; /* MEMORIES_GPU_MODELS_CHECK=packets */
     unsigned us;              /* what the poses cost */

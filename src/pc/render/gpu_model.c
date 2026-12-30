@@ -5,6 +5,7 @@
 #include "soft_gpu.h"
 #include "texture_dump.h"
 #include "pc/compat/gte.h"
+#include "pc/compat/libgs_ot.h"
 #include "pc/compat/pgxp.h"
 #include <stdio.h>
 #include <stdlib.h>
@@ -19,7 +20,6 @@
 #define LINK_MASK 0xffffffu
 #define PACKET(link) (0x80000000u | (link)) /* as the console links: 24 bits */
 #define TABLE_ENTRIES 0x4000
-#define OWN_TABLE 0x1000 /* the entries of the game's table 2 */
 
 /* What the drivers are being watched for: nothing, a new mesh, a pose, or
  * nothing any more (they draw this one themselves). */
@@ -70,7 +70,9 @@ static int edge_count, edge_room;
 static int heads[TABLE_ENTRIES];
 static uint8_t part_done[GPU_MODEL_PARTS];
 static int next_block;
-static uint32_t table_tags, own_tags; /* the table the drivers sort into; the game's (GpuModel_Table) */
+static uint32_t table_tags, own_tags; /* the table the drivers sort into; the game's (GpuModel_Table), */
+static int own_entries;               /* and how many entries it has */
+static int odd_unit;                  /* the unit, as a mesh is being taken: its drivers' blocks are not to be (GpuModel_Unit) */
 static uint8_t entry_met[TABLE_ENTRIES]; /* the entries the pose has polygons in, and their list */
 static uint16_t met[TABLE_ENTRIES];
 static int met_count;
@@ -78,9 +80,10 @@ static uint32_t befores[TABLE_ENTRIES]; /* what headed each entry as the pose's 
 static uint32_t cache_at;       /* where the slot keeps its lights, in mode 0 */
 static unsigned kept_stamps;
 /* A pose of the game's own that waits for the list to be whole (GpuModel_LinkLater): its polygons by the entry they go into,
- * in the order they are drawn. */
+ * in the order they are drawn. `held`: they were the first in entry 0, and what that leads to is known only once the tables are
+ * joined (GsSortOt): an empty packet at `at` has their place in the table from the start. */
 typedef struct Group {
-    int entry, first, count;
+    int entry, first, count, held;
     uint32_t before, at; /* the link they go before, and where the first of them lies */
 } Group;
 /* Edges alone in an entry (GpuModelEdge): an empty packet has their place while the markers are joined. It lies in the room of
@@ -95,16 +98,20 @@ typedef struct Loose {
  * these models for so many frames (REST; two counts of `frames` each): both ways give the same picture. */
 int GpuModel_Pieces = 160;
 #define REST 60
-static unsigned rested;         /* `frames` up to which they have */
+static unsigned rested[2];      /* `frames` up to which they have: slot 0's and 1's in table 2, slot 2 in table 3 */
+#define RESTED(model) rested[(model) == GPU_MODEL_SLOT(2)]
 static struct Waiting {
     uint32_t number, tags;
+    int entries;    /* the table's */
+    unsigned *rest; /* RESTED, for its model */
     Group *groups;
     Loose *loose;
     int count, room, loose_count, loose_room;
     unsigned edges; /* the drivers' edges there were (pgxp.h): the later ones lie over the pose's polygons */
 } waiting[WAITING];
 static int waiting_count;
-static int retaken[2];          /* how often each slot's model was not what its mesh is, since it was loaded */
+static int elsewhere;           /* `failed` for a polygon where this frame's pose cannot have one: the mesh is what it was */
+static int retaken[GPU_MODEL_SLOTS];          /* how often each slot's model was not what its mesh is, since it was loaded */
 #define RETAKES 16
 static const uint16_t *(*pack_map)(void);
 static unsigned (*pack_generation)(void);
@@ -196,9 +203,9 @@ void GpuModel_Forget(int model)
 
 void GpuModel_StateLoaded(void)
 {
+    int slot;
     GpuModel_FrameOver();
-    GpuModel_Forget(GPU_MODEL_SLOT(0));
-    GpuModel_Forget(GPU_MODEL_SLOT(1));
+    for (slot = 0; slot < GPU_MODEL_SLOTS; slot++) GpuModel_Forget(GPU_MODEL_SLOT(slot));
 }
 
 void GpuModel_Replayed(void)
@@ -467,10 +474,13 @@ static void take_block(const GpuModelBlock *b)
     for (i = 0; i < b->count && !failed; i++) take_polygon(mine, records + i * b->stride, first_page);
 }
 
+/* A mesh's lights: a word each, and after them two of what each is before its fade (light), if it has fog. */
+static int light_words(const GpuModelMesh *m) { return m->normal_count * (m->fog ? 3 : 1); }
+
 static int room_reserve(Room *room, const GpuModelMesh *m)
 {
     return grow((void **)&room->points, &room->points_room, m->vertex_count, sizeof(*room->points)) &&
-           grow((void **)&room->lights, &room->lights_room, m->normal_count, sizeof(*room->lights)) &&
+           grow((void **)&room->lights, &room->lights_room, light_words(m), sizeof(*room->lights)) &&
            grow((void **)&room->words, &room->words_room, m->polygon_count * 14, sizeof(*room->words));
 }
 
@@ -580,6 +590,7 @@ static void project(const GpuModelPose *from, const GpuModelMesh *m, int which, 
         if (y < -0x400) y = -0x400, error = 1;
         if (y > 0x3ff) y = 0x3ff, error = 1;
         cue = (int64_t)q * dqa + dqb;
+        out[i].cue = (int16_t)(cue < 0 ? 0 : cue >> 12 > 0x1000 ? 0x1000 : cue >> 12);
         out[i].x = (int16_t)x;
         out[i].y = (int16_t)y;
         out[i].z = (uint16_t)z;
@@ -611,7 +622,7 @@ void GpuModel_Exactly(const GpuModelPose *from, int vertex, int32_t at[2])
     exactly(from, &from->mesh->vertices[vertex], at);
 }
 
-/* NCCS: the lit colours of a part's normals, as RGB2's three bytes. */
+/* NCCS: the lit colours of a part's normals, as RGB2's three bytes. With fog also IR1 to IR3 before the colour, for faded(). */
 static void light(const GpuModelPose *from, const GpuModelMesh *m, int which, uint32_t *out)
 {
     int16_t l[9], c[9];
@@ -632,12 +643,39 @@ static void light(const GpuModelPose *from, const GpuModelMesh *m, int which, ui
         ir.z = (int16_t)v[2];
         for (k = 0; k < 3; k++) {
             int32_t value = row(c + k * 3, &ir, (int32_t)from->back[k]);
-            value = value < 0 ? 0 : value > 0x7fff ? 0x7fff : value;
+            v[k] = value = value < 0 ? 0 : value > 0x7fff ? 0x7fff : value;
             value = (int32_t)(from->rgb >> (8 * k) & 255u) * value >> 12;
             lit |= (uint32_t)(value > 255 ? 255 : value) << (8 * k);
         }
         out[i] = lit;
+        if (m->fog) {
+            out[m->normal_count + i * 2] = (uint32_t)v[0] | (uint32_t)v[1] << 16;
+            out[m->normal_count + i * 2 + 1] = (uint32_t)v[2];
+        }
     }
+}
+
+/* NCDS after its two matrices: the colour, moved to the far one by the corner's cue. */
+static uint32_t faded(const GpuModelPose *from, const uint32_t ir[2], int cue)
+{
+    const int32_t at[3] = {(int32_t)(ir[0] & 0x7fffu), (int32_t)(ir[0] >> 16), (int32_t)ir[1]};
+    uint32_t lit = 0;
+    int k;
+    for (k = 0; k < 3; k++) {
+        const int32_t in = ((int32_t)(from->rgb >> (8 * k) & 255u) * at[k]) << 4;
+        int64_t away = ((int64_t)(int32_t)from->far_color[k] * 4096 - in) >> 12;
+        int32_t value;
+        away = away < -0x8000 ? -0x8000 : away > 0x7fff ? 0x7fff : away;
+        value = (int32_t)((away * cue + in) >> 12) >> 4;
+        lit |= (uint32_t)(value < 0 ? 0 : value > 255 ? 255 : value) << (8 * k);
+    }
+    return lit;
+}
+
+uint32_t GpuModel_Light(const GpuModelPose *from, const GpuModelPolygon *p, int k, const GpuModelPoint *at, const uint32_t *lights)
+{
+    if (!(p->kind & GPU_MODEL_FOG) || from->kept) return lights[p->normal[k]]; /* only the sample has both */
+    return faded(from, lights + from->mesh->normal_count + p->normal[k] * 2, at[p->vertex[k]].cue);
 }
 
 /* A part's lights as its polygons have them: lit now, or kept. */
@@ -657,6 +695,10 @@ static int nclip(const GpuModelPoint *a, const GpuModelPoint *b, const GpuModelP
 static int entry_of(const GpuModelPose *from, const GpuModelPolygon *p, const GpuModelPoint *at)
 {
     int64_t sum = (int64_t)at[p->vertex[0]].z + at[p->vertex[1]].z + at[p->vertex[2]].z;
+    if (p->kind & GPU_MODEL_FOG) { /* no AVSZ: of each a quarter (gte_stszotz), and then their mean's sixteenth */
+        const int three = (at[p->vertex[0]].z >> 2) + (at[p->vertex[1]].z >> 2) + (at[p->vertex[2]].z >> 2);
+        return (p->kind & GPU_MODEL_QUAD ? (three + (at[p->vertex[3]].z >> 2)) / 4 : three / 3) >> 4;
+    }
     sum = p->kind & GPU_MODEL_QUAD ? (sum + at[p->vertex[3]].z) * (int16_t)(from->zsf >> 16) : sum * (int16_t)from->zsf;
     sum >>= 12;
     return (int)((sum < 0 ? 0 : sum > 0xffff ? 0xffff : sum) >> from->shift);
@@ -667,6 +709,7 @@ static int sent(const GpuModelPolygon *p, const GpuModelPoint *at)
 {
     const GpuModelPoint *a = &at[p->vertex[0]], *b = &at[p->vertex[1]], *c = &at[p->vertex[2]], *d = &at[p->vertex[3]];
     const int quad = p->kind & GPU_MODEL_QUAD;
+    if (p->kind & GPU_MODEL_FOG) return !(a->error_last || b->error_last || c->error_last) && nclip(a, b, c) > 0; /* whatever the fourth */
     if (p->kind & GPU_MODEL_SHARED) {
         if (a->error_last || b->error_last || c->error_last || (quad && d->error_last)) return 0;
         if (!(p->kind & GPU_MODEL_CULL)) return 1;
@@ -697,6 +740,7 @@ static int on_edge(const GpuModelPolygon *p, const GpuModelPoint *at)
 {
     const uint16_t *v = p->vertex;
     const int quad = p->kind & GPU_MODEL_QUAD, shared = p->kind & GPU_MODEL_SHARED;
+    if (p->kind & GPU_MODEL_FOG) return !at[v[0]].error_last && !at[v[1]].error_last && !at[v[2]].error_last && (!quad || !at[v[3]].error) && faces_us(p, 0);
     if (!(p->kind & GPU_MODEL_CULL) || (shared ? at[v[0]].error_last || at[v[1]].error_last : at[v[0]].error || at[v[1]].error) ||
         at[v[2]].error_last || (quad && at[v[3]].error_last)) return 0;
     return faces_us(p, shared);
@@ -718,7 +762,8 @@ static int has_pixels(int of_a, int of_b, int of_c)
 /* The marks of its triangles that have (GpuModelPose.order). */
 static uint16_t with_pixels(int which, const GpuModelPolygon *p)
 {
-    if (pose->exact && !faces_us(p, 1)) return (uint16_t)which; /* only whole pixels turn it to us */
+    /* Only whole pixels turn it to us: the picture has none of it. The fog drivers do not look. */
+    if (pose->exact && !(p->kind & GPU_MODEL_FOG) && !faces_us(p, 1)) return (uint16_t)which;
     return (uint16_t)(which | (has_pixels(p->vertex[0], p->vertex[1], p->vertex[2]) ? 0x4000 : 0) |
                       (p->kind & GPU_MODEL_QUAD && has_pixels(p->vertex[1], p->vertex[2], p->vertex[3]) ? 0x8000 : 0));
 }
@@ -754,13 +799,14 @@ static uint32_t *put_polygon(const GpuModelPose *from, const GpuModelPolygon *p,
         beside[2] = from->fade ? SOFT_GPU_FADE | (uint32_t)from->fade : 0;
     }
     if (p->kind & GPU_MODEL_WINDOW) *to++ = p->window;
+    if (p->kind & GPU_MODEL_FOG) beside[2] = from->beside & 0xffffu, beside[3] = from->beside >> 16;
     for (k = 0; k < corners; k++) {
         const GpuModelPoint *s = &at[p->vertex[k]];
         if (!k || (p->kind & GPU_MODEL_GOURAUD)) {
-            const uint32_t light = lights[p->normal[k]];
+            const uint32_t light = GpuModel_Light(from, p, k, at, lights);
             /* One kept is the word the slot has, but for the first, which has the packet's command. */
             if (from->kept) *to++ = k ? light : (p->kind & GPU_MODEL_SHARED ? light : light & 0xffffffu) | code;
-            else *to++ = light | (k && (p->kind & GPU_MODEL_SHARED) ? 0u : code);
+            else *to++ = light | (k && (p->kind & (GPU_MODEL_SHARED | GPU_MODEL_FOG)) ? 0u : code);
         }
         *to++ = (uint16_t)s->x | (uint32_t)(uint16_t)s->y << 16;
         *to++ = p->uv[k] | beside[k] << 16;
@@ -777,7 +823,7 @@ int GpuModel_Begin(int model, int bank, int fade, int solid, int verify, uint32_
     phase = OFF;
     pose = NULL;
     own_tags = 0;
-    if (own && (waiting_count == WAITING || (int)(rested - frames) > 0 || retaken[model - GPU_MODEL_SLOT(0)] >= RETAKES)) return 0;
+    if (own && (waiting_count == WAITING || (int)(RESTED(model) - frames) > 0 || retaken[model - GPU_MODEL_SLOT(0)] >= RETAKES)) return 0;
     if (!able && checking() != CHECK_PACKETS) return 0;
     /* Another recorder than the picture that said it can, a texture dump that wants each polygon, a card burning away
      * that takes what stands on it along polygon by polygon, a bank never made (its polygons sample VRAM). */
@@ -788,7 +834,7 @@ int GpuModel_Begin(int model, int bank, int fade, int solid, int verify, uint32_
     arena_at = arena;
     arena_size = size;
     part = -1;
-    failed = 0;
+    failed = elsewhere = 0;
     first_unit = 1;
     if ((mesh = mesh_of(model)) != NULL) {
         if (mesh->refused) return 0;
@@ -846,32 +892,96 @@ int GpuModel_Begin(int model, int bank, int fade, int solid, int verify, uint32_
     return 1;
 }
 
+/* With Precise geometry: where the GTE would have a vertex of the pose fall, and its depth. 0 when it has no such place. */
+static int place_of_corner(int vertex, double to[3])
+{
+    const GpuModelVector *v = &mesh->vertices[vertex];
+    const GpuModelPoint *at = &points[vertex];
+    const uint32_t *words = pose->part[v->part];
+    int16_t r[9];
+    int64_t sum[3];
+    int k;
+    read_matrix(r, words);
+    for (k = 0; k < 3; k++) {
+        sum[k] = (int64_t)(int32_t)words[5 + k] * 4096 + (int64_t)r[k * 3] * v->x + (int64_t)r[k * 3 + 1] * v->y +
+                 (int64_t)r[k * 3 + 2] * v->z;
+    }
+    return Pgxp_Place(sum[0], sum[1], sum[2], 4096, pose->h & 0xffffu, (int32_t)pose->ofx, (int32_t)pose->ofy, at->z, at->x, at->y, to);
+}
+
+/* Those of a polygon's corners, a bit for each that has one. */
+static int places_of(const GpuModelPolygon *p, float to[4][3])
+{
+    int i, k, known = 0;
+    for (i = 0; i < (p->kind & GPU_MODEL_QUAD ? 4 : 3); i++) {
+        double at[3];
+        if (!place_of_corner(p->vertex[i], at)) continue;
+        for (k = 0; k < 3; k++) to[i][k] = (float)at[k];
+        known |= 1 << i;
+    }
+    return known;
+}
+
+/* A polygon that undo() has made at `packet`: its corners' places for the picture, as the drivers store them. Without them it
+ * would stand on whole pixels beside the drivers' own, with a gap between. */
+static void store_places(const GpuModelPolygon *p, uint32_t packet)
+{
+    const int corners = p->kind & GPU_MODEL_QUAD ? 4 : 3, step = p->kind & GPU_MODEL_GOURAUD ? 3 : 2;
+    float to[4][3];
+    const int known = places_of(p, to);
+    /* One that only whole pixels turn to us is not for the picture; the fog drivers do not look (with_pixels). */
+    const int hidden = pose->exact && !(p->kind & GPU_MODEL_FOG) && known == (1 << corners) - 1 && !faces_us(p, 1);
+    int i;
+    packet += 8 + (p->kind & GPU_MODEL_WINDOW ? 4 : 0);
+    for (i = 0; i < corners; i++) {
+        const uint32_t at = packet + (uint32_t)(i * step) * 4;
+        if (hidden) to[i][2] = -to[i][2];
+        Pgxp_StoreAt(at & LINK_MASK, word_at(AT(at, 4)), known >> i & 1 ? to[i] : NULL);
+    }
+}
+
 /* What was left out so far, as the drivers would have left it, and the rest theirs:
- * the model is not what its mesh was taken from. */
+ * the model is not what its mesh was taken from, or a polygon of it has no place. */
 static void undo(void)
 {
     Room *room = &rooms[GPU_MODEL_ROOM_NOW][0];
-    int i, k;
+    int i, k, e = 0;
     stats.undone++;
     phase = REGULAR;
-    if (pose->own) { /* the game gives it other drivers, for one (Model_RemapPrimitiveHandlers): taken anew the next time */
+    if (pose->own && elsewhere) {
+        elsewhere = 0;
+    } else if (pose->own) { /* the game gives it other drivers, for one (Model_RemapPrimitiveHandlers): taken anew the next time */
         retaken[mesh->model - 1 - GPU_MODEL_SLOT(0)]++;
         mesh->model = 0;
     } else if (verifying != GPU_MODEL_WRITTEN && ++mesh->undone == 3) mesh->refused = 1; /* it is not so by chance */
     if (SoftGpu_HoldClock) SoftGpu_HoldClock(1); /* a tick may want the room */
     room->pose = 0;
-    memset(room->lights, 0, (size_t)mesh->normal_count * sizeof(*room->lights));
+    memset(room->lights, 0, (size_t)light_words(mesh) * sizeof(*room->lights));
     for (i = 0; i < mesh->parts; i++)
         if (part_done[i]) lights_of(pose, mesh, i, room->lights);
-    for (i = 0; i < kept_count; i++) {
-        const GpuModelPolygon *p = &mesh->polygons[kept[i].polygon & 0x3fff];
-        const int words = packet_words(p);
-        uint8_t *packet = AT(pose->at + kept[i].at, (size_t)(words + 1) * 4), *entry = AT(table_tags + (uint32_t)kept[i].entry * 4, 4);
+    for (i = 0; i <= kept_count; i++) {
+        const GpuModelPolygon *p;
+        int words;
+        uint8_t *packet, *entry;
         uint32_t made[16];
+        for (; e < edge_count && edges[e].after == i; e++) { /* the polygons that only the picture has (left_out, model_polygon_drivers.c) */
+            float to[4][3];
+            p = &mesh->polygons[edges[e].polygon & 0x3fff];
+            k = p->kind & GPU_MODEL_QUAD ? 4 : 3;
+            words = (int)(put_polygon(pose, p, points, room->lights, 1, made) - made);
+            entry = AT(table_tags + (uint32_t)edges[e].entry * 4, 4);
+            if (places_of(p, to) == (1 << k) - 1) Pgxp_Edge(word_at(entry), made, (unsigned)words, to, (unsigned)k);
+        }
+        if (i == kept_count) break;
+        p = &mesh->polygons[kept[i].polygon & 0x3fff];
+        words = packet_words(p);
+        packet = AT(pose->at + kept[i].at, (size_t)(words + 1) * 4);
+        entry = AT(table_tags + (uint32_t)kept[i].entry * 4, 4);
         put_polygon(pose, p, points, room->lights, 1, made);
         put_word(packet, (word_at(entry) & LINK_MASK) | (uint32_t)words << 24);
         for (k = 0; k < words; k++) put_word(packet + 4 + k * 4, made[k]);
         put_word(entry, (pose->at + kept[i].at) & LINK_MASK);
+        if (Pgxp_Active) store_places(p, pose->at + kept[i].at);
     }
     /* The pre-pass's results that polygons still to come may pick up: of the game's own model they are there. */
     for (i = 0; i < next_block; i++) {
@@ -882,6 +992,12 @@ static void undo(void)
             uint8_t *result = AT(b->normals + (uint32_t)k * 8, 8);
             put_word(result, (uint16_t)s->x | (uint32_t)(uint16_t)s->y << 16);
             put_word(result + 4, s->error_last ? 0xffffffffu : s->z);
+            if (Pgxp_Active) {
+                double at[3];
+                const int known = !s->error_last && place_of_corner((int)b->first + k, at);
+                const float to[3] = {known ? (float)at[0] : 0, known ? (float)at[1] : 0, known ? (float)at[2] : 0};
+                Pgxp_StoreAt(b->normals + (uint32_t)k * 8, word_at(result), known ? to : NULL);
+            }
         }
         for (k = 0; k < (int)b->stride; k++) put_word(AT(b->colors + (uint32_t)k * 8, 4), room->lights[b->polygon + (uint32_t)k]);
     }
@@ -918,10 +1034,21 @@ int GpuModel_Unit(int mode, uint32_t ft3, uint32_t ft4, uint32_t gt3, uint32_t g
     table_tags = tags;
     if (!first_unit) return 1;
     first_unit = 0;
+    odd_unit = 0;
+    if (phase == POSING && mesh->fog) { /* the slot's tint and mode are nothing to its drivers */
+        pose->kept = pose->semi = pose->active = 0;
+        pose->page_bits = 0;
+        pose->shift = shift;
+        return 1;
+    }
     /* Only the lights (1), lights that are to be kept (a cache, in another mode than 0) or that should be there and are
      * not, templates that are not one colour's (Model_DrawSlot's always are), or each polygon drawn twice: not here. */
     if (mode == 1 || (mode != 0) != (cache == 0) || (ft3 & 0x02ffffffu) != (rgb | blends) || (ft4 & 0x02ffffffu) != (rgb | blends) ||
         (gt4 & 0x02ffffffu) != (rgb | blends) || second_clut) {
+        if (phase == TAKING) { /* unless they are the fog drivers' */
+            odd_unit = 1;
+            return 1;
+        }
         phase = REGULAR;
         return 0;
     }
@@ -973,6 +1100,7 @@ static void begin_part(int which)
         pose->ofy = Memories_GteReadControl(25);
         for (i = 0; i < 5; i++) pose->color[i] = Memories_GteReadControl(16 + i);
         for (i = 0; i < 3; i++) pose->back[i] = Memories_GteReadControl(13 + i);
+        for (i = 0; i < 3; i++) pose->far_color[i] = Memories_GteReadControl(21 + i);
     }
     for (i = 0; i < GPU_MODEL_PART_WORDS; i++) pose->part[part][i] = Memories_GteReadControl(i);
     project(pose, mesh, part, points);
@@ -1017,6 +1145,7 @@ static int parts_there(const GpuModelPolygon *p)
 static int fourth_too(const GpuModelPolygon *p)
 {
     const GpuModelPoint *a = &points[p->vertex[0]], *b = &points[p->vertex[1]], *c = &points[p->vertex[2]];
+    if (p->kind & GPU_MODEL_FOG && (a->error_last || b->error_last)) return 0;
     return (p->kind & GPU_MODEL_QUAD) && !a->error && !b->error && !c->error_last &&
            (!(p->kind & GPU_MODEL_CULL) || nclip(a, b, c) > 0 || (pose->exact && faces_us(p, 0)));
 }
@@ -1041,7 +1170,7 @@ static void meet(int entry)
     if (entry_met[entry]) return;
     entry_met[entry] = 1;
     met[met_count++] = (uint16_t)entry;
-    befores[entry] = table_tags == own_tags && entry >= OWN_TABLE ? 0 : word_at(AT(table_tags + (uint32_t)entry * 4, 4)) & LINK_MASK;
+    befores[entry] = table_tags == own_tags && entry >= own_entries ? 0 : word_at(AT(table_tags + (uint32_t)entry * 4, 4)) & LINK_MASK;
 }
 
 /* With Precise geometry what the port does not follow, an attack's light say, is given the depth of what was projected to its
@@ -1049,24 +1178,14 @@ static void meet(int entry)
  * the GTE project are entered as it does, each once, and the picture is what it is with the models off. */
 static void enter_corners(const GpuModelPolygon *p)
 {
-    int i, k;
+    int i;
     if (p->kind & GPU_MODEL_SHARED) return; /* the pre-pass did */
     for (i = 0; i < (fourth_too(p) ? 4 : 3); i++) {
-        const GpuModelVector *v = &mesh->vertices[p->vertex[i]];
         GpuModelPoint *at = &points[p->vertex[i]];
-        const uint32_t *words = pose->part[v->part];
-        int16_t r[9];
-        int64_t sum[3];
-        double place[3];
+        double to[3];
         if (at->entered) continue;
         at->entered = 1;
-        read_matrix(r, words);
-        for (k = 0; k < 3; k++) {
-            sum[k] = (int64_t)(int32_t)words[5 + k] * 4096 + (int64_t)r[k * 3] * v->x + (int64_t)r[k * 3 + 1] * v->y +
-                     (int64_t)r[k * 3 + 2] * v->z;
-        }
-        if (Pgxp_Place(sum[0], sum[1], sum[2], 4096, pose->h & 0xffffu, (int32_t)pose->ofx, (int32_t)pose->ofy, at->z, at->x, at->y, place))
-            Pgxp_Project((uint32_t)(uint16_t)at->x | (uint32_t)(uint16_t)at->y << 16, place[0], place[1], place[2]);
+        if (place_of_corner(p->vertex[i], to)) Pgxp_Project((uint32_t)(uint16_t)at->x | (uint32_t)(uint16_t)at->y << 16, to[0], to[1], to[2]);
     }
 }
 
@@ -1078,6 +1197,11 @@ static void pose_polygon(int which)
     Kept *k;
     if (Pgxp_Active && checking() == CHECK_DEPTHS) project_again(p);
     else if (Pgxp_Active && pose->own) enter_corners(p);
+    /* A quad's fourth corner that has no place, which its driver does not ask about: the picture has not got its depth then. */
+    if (Pgxp_Active && (p->kind & (GPU_MODEL_FOG | GPU_MODEL_QUAD)) == (GPU_MODEL_FOG | GPU_MODEL_QUAD) && points[p->vertex[3]].error && fourth_too(p)) {
+        failed = elsewhere = 1;
+        return;
+    }
     if (!sent(p, points)) {
         if (pose->exact && on_edge(p, points) && entry_of(pose, p, points) < TABLE_ENTRIES) {
             Edge *e = &edges[edge_count++];
@@ -1092,9 +1216,8 @@ static void pose_polygon(int which)
     k->polygon = with_pixels(which, p);
     i = entry_of(pose, p, points);
     k->entry = (int16_t)i;
-    /* Past the end of the game's own table the drivers write what is no entry; and what its first leads to is not known until
-     * the tables are joined (GsSortOt). */
-    if (i >= (pose->own && table_tags == own_tags ? OWN_TABLE : TABLE_ENTRIES) || (pose->own && !i)) failed = 1;
+    /* Past the end of the game's own table the drivers write what is no entry. */
+    if (i >= (pose->own && table_tags == own_tags ? own_entries : TABLE_ENTRIES)) failed = elsewhere = 1;
     else if (pose->own) meet(i);
     if (i < b[GPU_MODEL_NEAREST]) b[GPU_MODEL_NEAREST] = i;
     k->at = (uint32_t)pose->bytes;
@@ -1108,13 +1231,28 @@ static void pose_polygon(int which)
     }
 }
 
+static uint32_t fog_rgb, fog_beside; /* of the block at hand */
+int GpuModel_FogBlock(int quad, unsigned count, uint32_t at, uint32_t polygon, uint32_t vertices, uint32_t normals, uint32_t rgb,
+                      uint32_t beside)
+{
+    fog_rgb = rgb;
+    fog_beside = beside;
+    return GpuModel_Block((quad ? GPU_MODEL_QUAD : 0u) | GPU_MODEL_GOURAUD | GPU_MODEL_CULL | GPU_MODEL_FOG, count, quad ? 28 : 24, at,
+                          polygon, vertices, normals, 0);
+}
+
 int GpuModel_Block(unsigned kind, unsigned count, unsigned stride, uint32_t at, uint32_t polygon, uint32_t vertices,
                    uint32_t normals, uint32_t colors)
 {
     GpuModelBlock now = {0};
     const GpuModelBlock *b;
-    int before, bytes, i;
+    const int fog = (kind & GPU_MODEL_FOG) != 0;
+    int before, bytes, i, left;
     if (!GpuModel_Active() || !count || failed) return -1;
+    if (phase == TAKING && odd_unit && !fog) {
+        phase = REGULAR;
+        return -1;
+    }
     now.kind = kind | 0x100u; /* no run of the pre-pass's, whose kind is 0 */
     now.count = count;
     now.stride = stride;
@@ -1127,6 +1265,8 @@ int GpuModel_Block(unsigned kind, unsigned count, unsigned stride, uint32_t at, 
             fresh = 0;
             begin_part(part + 1);
         }
+        if (!mesh->block_count) mesh->fog = fog;
+        if (mesh->fog != fog || (fog && fog_rgb >> 24)) failed = 1; /* the two lights are not of one model; nor has a tint a command's byte */
         if (!failed) take_block(&now);
         return -1;
     }
@@ -1135,8 +1275,13 @@ int GpuModel_Block(unsigned kind, unsigned count, unsigned stride, uint32_t at, 
         return -1;
     }
     if (!kept_count) pose->at = at;
+    if (fog) {
+        pose->rgb = fog_rgb & 0xffffffu;
+        pose->beside = fog_beside;
+    }
     before = pose->bytes;
     bytes = kept_count;
+    left = edge_count;
     for (i = 0; i < (int)count; i++) {
         if (!parts_there(&mesh->polygons[b->first + i])) failed = 1;
         else pose_polygon(b->first + i);
@@ -1144,6 +1289,7 @@ int GpuModel_Block(unsigned kind, unsigned count, unsigned stride, uint32_t at, 
     if (failed) { /* this block is the driver's, too */
         failed = 0;
         kept_count = bytes;
+        edge_count = left;
         pose->bytes = before;
         undo();
         return -1;
@@ -1162,6 +1308,10 @@ int GpuModel_Shared(unsigned vertices, uint32_t vertex_source, uint32_t vertex_r
     now.normals = vertex_result;
     now.stride = normals;
     now.colors = normal_result;
+    if (phase == TAKING && odd_unit) {
+        phase = REGULAR;
+        return 0;
+    }
     if (phase == TAKING) {
         if (fresh) {
             fresh = 0;
@@ -1266,6 +1416,7 @@ int GpuModel_End(void)
         pose->number = pose_numbers;
         mesh->last_pose = pose_numbers;
         stats.poses++;
+        stats.grounds += mesh->model - 1 == GPU_MODEL_SLOT(2);
     }
     spent_us += now_us() - started_us;
     return checking() == CHECK_PACKETS ? -1 : pose->bytes;
@@ -1316,7 +1467,11 @@ void GpuModel_Link(uint32_t tags, unsigned count, uint32_t end)
 }
 
 /* --- the game's own table ----------------------------------------------------- */
-void GpuModel_Table(uint32_t own) { own_tags = own; }
+void GpuModel_Table(uint32_t own, int entries)
+{
+    own_tags = own;
+    own_entries = entries;
+}
 
 /* The entries that have edges and no polygon. */
 static void note_loose(struct Waiting *w)
@@ -1327,7 +1482,7 @@ static void note_loose(struct Waiting *w)
     for (i = 0; i < pose->edge_count; i++) {
         const int entry = pose->edges[i].entry;
         Loose *l = &w->loose[n];
-        if (entry < 1 || entry >= OWN_TABLE || (n && w->loose[n - 1].entry == entry)) continue;
+        if (entry < 1 || entry >= own_entries || (n && w->loose[n - 1].entry == entry)) continue;
         while (g < w->count && w->groups[g].entry > entry) g++;
         if (g < w->count && w->groups[g].entry == entry) continue;
         do { /* a polygon that is not the first of its group */
@@ -1354,37 +1509,47 @@ void GpuModel_LinkLater(void)
     if (!grow((void **)&w->groups, &w->room, met_count, sizeof(*w->groups))) return; /* not seen in this frame */
     for (i = 0; i < pose->count; i++) {
         const Kept *k = &kept[kept_order[i]];
-        const int entry = k->entry < OWN_TABLE ? k->entry : OWN_TABLE; /* all past its end are one */
+        const int entry = k->entry < own_entries ? k->entry : own_entries; /* all past its end are one */
         if (!n || w->groups[n - 1].entry != entry) {
             w->groups[n].entry = entry;
             w->groups[n].first = i;
             w->groups[n].count = 0;
             w->groups[n].at = pose->at + k->at;
-            w->groups[n].before = entry < OWN_TABLE ? befores[entry] : word_at(AT(own_tags + (OWN_TABLE - 1) * 4, 4)) & LINK_MASK;
+            w->groups[n].held = 0;
+            w->groups[n].before = entry < own_entries ? befores[entry] : word_at(AT(own_tags + (uint32_t)(own_entries - 1) * 4, 4)) & LINK_MASK;
             n++;
         }
         w->groups[n - 1].count++;
     }
     /* Those past the table's end go into its last entry with that entry's own. With nothing between the two they are one group, the far
      * ones first: as two, the nearer would be put in first and the far ones behind it. */
-    if (n > 1 && w->groups[0].entry == OWN_TABLE && w->groups[1].entry == OWN_TABLE - 1 && w->groups[0].before == w->groups[1].before) {
-        w->groups[0].entry = OWN_TABLE - 1;
+    if (n > 1 && w->groups[0].entry == own_entries && w->groups[1].entry == own_entries - 1 && w->groups[0].before == w->groups[1].before) {
+        w->groups[0].entry = own_entries - 1;
         w->groups[0].count += w->groups[1].count;
         memmove(&w->groups[1], &w->groups[2], (size_t)(--n - 1) * sizeof(*w->groups));
     }
     w->count = n;
     note_loose(w);
+    if (w->groups[n - 1].entry == 0 && (w->groups[n - 1].before == LINK_MASK || w->groups[n - 1].before == (MEMORIES_OT_TAIL_FIRST & LINK_MASK))) {
+        const uint32_t at = w->groups[n - 1].at;
+        put_word(AT(at, 4), w->groups[n - 1].before);
+        put_word(AT(own_tags, 4), (word_at(AT(own_tags, 4)) & ~LINK_MASK) | (at & LINK_MASK));
+        w->groups[n - 1].held = 1;
+    }
     w->number = pose->number;
     w->tags = own_tags;
+    w->entries = own_entries;
+    w->rest = &RESTED(mesh->model - 1);
     w->edges = Pgxp_Edges();
     waiting_count++;
 }
 
 /* The word that leads to where a group goes: the link to what headed its entry, or the entry's last if that is gone. */
-static uint32_t place_of(uint32_t tags, int group_entry, uint32_t before)
+static uint32_t place_of(const struct Waiting *w, int group_entry, uint32_t before)
 {
-    const int entry = group_entry < OWN_TABLE ? group_entry : OWN_TABLE - 1;
-    const uint32_t stop = (tags + (uint32_t)(entry - 1) * 4) & LINK_MASK;
+    const uint32_t tags = w->tags;
+    const int entry = group_entry < w->entries ? group_entry : w->entries - 1;
+    const uint32_t stop = entry ? (tags + (uint32_t)(entry - 1) * 4) & LINK_MASK : LINK_MASK;
     uint32_t at = tags + (uint32_t)entry * 4, link;
     while ((link = word_at(AT(at, 4)) & LINK_MASK) != before) {
         if (link == stop) {
@@ -1431,7 +1596,7 @@ static void put_waiting(void)
         }
         for (g = one->count - 1; g >= 0; g--) {
             const Group *group = &one->groups[g];
-            const uint32_t from = place_of(one->tags, group->entry, group->before);
+            const uint32_t from = group->held ? group->at : place_of(one, group->entry, group->before);
             const uint32_t before = word_at(AT(from, 4)) & LINK_MASK;
             for (k = group->first; k < group->first + group->count; k++) {
                 const int which = p->order[k] & 0x3fff, words = packet_words(&m->polygons[which]);
@@ -1442,6 +1607,7 @@ static void put_waiting(void)
                 put_word(packet, (next & LINK_MASK) | (uint32_t)words << 24);
                 for (i = 0; i < words; i++) put_word(packet + 4 + i * 4, made[i]);
             }
+            if (group->held) continue; /* what leads there does already */
             if (!keep_bytes(from, 4)) break;
             put_link(from, group->at);
         }
@@ -1494,15 +1660,16 @@ static int edge_from(const struct Waiting *w, const GpuModelPose *p, int first, 
 
 static int others_edges; /* whether the drivers have kept any in this frame */
 
-/* From table entry `far` to entry `near` through what lies in them: markers of one pose with nothing between, other poses' edges
+/* From table entry `far` on through what lies there: markers of one pose with nothing between, other poses' edges
  * included, made one. How many there are after it. Edges go with a marker of their pose that is right before them or after. */
-static int join_markers(uint32_t tags, int far_entry, int near_entry)
+static int join_markers(uint32_t tags, int entries, int far_entry, int left)
 {
-    const uint32_t stop = (tags + (uint32_t)(near_entry - 1) * 4) & LINK_MASK, first = tags & LINK_MASK;
+    const uint32_t first = tags & LINK_MASK;
     uint32_t at = tags + (uint32_t)far_entry * 4, link, last = 0; /* the marker, while what follows is all its pose's */
     Loose *open[32]; /* the edges met since something else's packet, with no marker yet */
     int of = -1, opened = 0, n = 0, i;
-    while ((link = word_at(AT(at, 4)) & LINK_MASK) != stop) {
+    /* `left` of them have been put in: after the last there is nothing to look at, and past entry 0 are other tables. */
+    while (left && (link = word_at(AT(at, 4)) & LINK_MASK) != LINK_MASK) {
         const uint32_t next = PACKET(link);
         uint8_t *marker = AT(next, 4);
         Loose *l = NULL;
@@ -1515,11 +1682,12 @@ static int join_markers(uint32_t tags, int far_entry, int near_entry)
             of = -1;
         }
         if (!is_marker && !(word_at(marker) >> 24)) {
-            if (link - first < OWN_TABLE * 4 || !(l = loose_at(next, &now))) { /* a tag, or an empty packet of another's */
+            if (link - first < (uint32_t)entries * 4 || !(l = loose_at(next, &now))) { /* a tag, or an empty packet of another's */
                 at = next;
                 continue;
             }
         }
+        left -= l || is_marker;
         if (now != of || now < 0 || opened == 32) {
             for (i = 0; i < opened; i++) open[i]->alone = 1;
             opened = 0;
@@ -1546,46 +1714,59 @@ static int join_markers(uint32_t tags, int far_entry, int near_entry)
     return n;
 }
 
-void GpuModel_LinkNow(void)
+/* The poses that wait for the table of `tags`: their markers put into it, and joined. */
+static void link_table(uint32_t tags, int entries, unsigned *rest)
 {
-    int w, g, pieces, far_entry = 0, near_entry = OWN_TABLE;
-    if (!waiting_count) return;
-    started_us = now_us();
+    int w, g, pieces, far_entry = 0, put = 0;
     others_edges = Pgxp_EdgesBegin();
     for (w = waiting_count - 1; w >= 0; w--) {
         const struct Waiting *one = &waiting[w];
+        if (one->tags != tags) continue;
         for (g = one->count - 1; g >= 0; g--) {
             const Group *group = &one->groups[g];
-            const uint32_t from = place_of(one->tags, group->entry, group->before), before = word_at(AT(from, 4)) & LINK_MASK;
+            const uint32_t from = group->held ? group->at : place_of(one, group->entry, group->before);
+            const uint32_t before = word_at(AT(from, 4)) & LINK_MASK;
             uint8_t *marker = AT(group->at, 4 * (2 + GPU_MODEL_MARK_WORDS));
             put_word(marker, before | (uint32_t)(1 + GPU_MODEL_MARK_WORDS) << 24);
             put_word(marker + 4, GPU_MODEL_MARK | GPU_MODEL_MARK_WORDS);
             put_word(marker + 8, one->number);
             put_word(marker + 12, (uint32_t)group->first);
             put_word(marker + 16, (uint32_t)group->count);
-            put_link(from, group->at);
-            if (others_edges) Pgxp_EdgesOnto(one->edges, before, group->at);
+            if (!group->held) {
+                put_link(from, group->at);
+                if (others_edges) Pgxp_EdgesOnto(one->edges, before, group->at);
+            }
+            put++;
             far_entry = group->entry > far_entry ? group->entry : far_entry;
-            near_entry = group->entry < near_entry ? group->entry : near_entry;
         }
         for (g = 0; g < one->loose_count; g++) {
             const Loose *l = &one->loose[g];
-            const uint32_t from = place_of(one->tags, l->entry, l->before), before = word_at(AT(from, 4)) & LINK_MASK;
+            const uint32_t from = place_of(one, l->entry, l->before), before = word_at(AT(from, 4)) & LINK_MASK;
             put_word(AT(l->at, 4), before);
             put_link(from, l->at);
             if (others_edges) Pgxp_EdgesOnto(one->edges, before, l->at);
+            put++;
             far_entry = l->entry > far_entry ? l->entry : far_entry;
-            near_entry = l->entry < near_entry ? l->entry : near_entry;
         }
     }
-    far_entry = far_entry < OWN_TABLE ? far_entry : OWN_TABLE - 1;
-    near_entry = near_entry < OWN_TABLE ? near_entry : OWN_TABLE - 1;
+    far_entry = far_entry < entries ? far_entry : entries - 1;
     others_edges = others_edges && Pgxp_EdgesBegin(); /* where they are now */
-    pieces = join_markers(waiting[0].tags, far_entry, near_entry);
+    pieces = join_markers(tags, entries, far_entry, put);
     if (pieces > (int)stats.most) stats.most = (unsigned)pieces;
     if (pieces > GpuModel_Pieces || (checking() == CHECK_PARTED && pieces > 3)) {
-        rested = frames + 2 * REST;
+        *rest = frames + 2 * REST;
         stats.parted++;
+    }
+}
+
+void GpuModel_LinkNow(void)
+{
+    int w, g, k;
+    if (!waiting_count) return;
+    started_us = now_us();
+    for (w = 0; w < waiting_count; w++) {
+        for (k = 0; k < w && waiting[k].tags != waiting[w].tags;) k++;
+        if (k == w) link_table(waiting[w].tags, waiting[w].entries, waiting[w].rest);
     }
     for (w = 0; w < waiting_count; w++) {
         const struct Waiting *one = &waiting[w];
@@ -1599,7 +1780,7 @@ void GpuModel_LinkNow(void)
             s->first = group->first;
             s->count = (int)word_at(marker + 16);
             s->at = group->at;
-            s->entry = group->entry < OWN_TABLE ? group->entry : TABLE_ENTRIES;
+            s->entry = group->entry < one->entries ? group->entry : TABLE_ENTRIES;
             s->edge = edge_from(one, p, s->first, s->entry);
             while (g < one->count && one->groups[g].first < s->first + s->count) g++;
             stats.markers++;
@@ -1853,7 +2034,7 @@ const GpuModelPose *GpuModel_Sample(const GpuModelPoint **at, const uint32_t **l
     static GpuModelPolygon polygons[7];
     static uint16_t order[7];
     static GpuModelPoint made[16];
-    static uint32_t lit[8];
+    static uint32_t lit[24];
     static GpuModelMesh sample;
     static GpuModelPose of;
     static const int16_t corners[16][3] = {
@@ -1877,6 +2058,7 @@ const GpuModelPose *GpuModel_Sample(const GpuModelPoint **at, const uint32_t **l
         GpuModelPolygon *p = &polygons[i];
         memset(p, 0, sizeof(*p));
         p->kind = (uint8_t)((i & 1 ? GPU_MODEL_QUAD : 0) | (i ? GPU_MODEL_GOURAUD : 0) | (i == 3 ? GPU_MODEL_WINDOW : 0) |
+                            (i == 1 || i == 4 ? GPU_MODEL_FOG : 0) |
                             (i == 5 ? GPU_MODEL_TRANSLUCENT : 0));
         p->semi = i == 5;
         for (k = 0; k < 4; k++) {
@@ -1893,6 +2075,7 @@ const GpuModelPose *GpuModel_Sample(const GpuModelPoint **at, const uint32_t **l
     sample.normals = all_normals;
     sample.polygons = polygons;
     sample.parts = 2;
+    sample.fog = 1;
     sample.vertex_count = 16;
     sample.normal_count = 8;
     sample.polygon_count = 7;
@@ -1903,8 +2086,11 @@ const GpuModelPose *GpuModel_Sample(const GpuModelPoint **at, const uint32_t **l
     of.number = ~0u;
     of.mesh = &sample;
     of.h = 512;
-    of.dqa = 0x100;
+    of.dqa = 0xff80; /* half faded near, more farther */
     of.dqb = 0x1000000;
+    of.far_color[0] = 300;
+    of.far_color[1] = 2000;
+    of.far_color[2] = 4080;
     of.ofx = 8u << 16;
     of.ofy = 8u << 16 | 0x8000u;
     {

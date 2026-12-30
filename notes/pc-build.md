@@ -4708,22 +4708,29 @@ and AUTO with poison, at 2x and 4x, and at 2x with the OpenGL ES context
 lost and made again before them (`MEMORIES_TEST_GL_RESET`), off, AUTO
 and poison.
 
+Left then, and done since (above, "The deferred raster"): what samples the
+pack's shadow or a bank is held too, from a frozen copy, and a write over
+texels that held work samples goes into the undo log. So the battles' palette
+move rasters nothing any more, and the A22's battle figures here are of before
+that. And 3D models are a marker each, one held primitive or a few, not one a
+polygon (`notes/gpu-models.md`): mods', the monsters, and the campaign map, the
+arena and the duel's board.
+
 What is left:
 
-- The pack's shadow and the banks: primitives sampling either are still
-  rastered at once, which in a duel with an HD pack is every frame (step A:
-  0.3% of duel frames skip), at 2x as at 1x. Both need a generation that
-  moves only when their bytes do.
-- Move hazards: the 3D battle's palette move (`func_8004E9A0.c`) writes
-  texels held work samples every frame, which rasters it; copying the old
-  texels instead is step A's "+4".
+- The walk itself. Each primitive of the list is parsed, its state and texels
+  noted and its words copied, to be dropped by the next clear. On the A22 it was
+  0.5 ms a frame on the duel's field, 0.6 to 0.7 on the map, 0.9 on the password
+  screen and 0.9 to 1.1 in an attack, before the models of the game's own were
+  markers. On the map they were 1,070 primitives held a frame and are 49.
+  Beyond that it could go only by keeping whole lists.
 - The queues are safe from the clock's tick (held off), not from another
   thread: nothing but the game thread may call the software GPU.
 - The cost of holding where little is dropped (the copies, the palette
   scan of an 8-bit palette at x 768 on) has been measured on this PC only;
-  on a phone `given_up` and `again` matter more, and the scan may want a
-  cache. `again` costs a cycle's drops where a bank or the shadow comes
-  in one frame and not the next (the first cycle without one is not held).
+  on a phone `given_up` matters more, and the scan may want a cache. `again`
+  is only for a panel, or a bank or the shadow that got no frozen copy (no
+  memory for it).
 - `given_up` is forgotten whenever the switch changes, at a reset
   (`SoftGpu_Reset`), a state load or a new scale (`SoftGpu_PictureFromVram`),
   a new recorder and a mod's first VRAM binding: what was given up belongs

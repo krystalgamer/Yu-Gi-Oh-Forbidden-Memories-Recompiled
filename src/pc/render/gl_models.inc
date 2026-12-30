@@ -6,7 +6,7 @@
  * and no picture of its own: the picture's pass is never left for a model, which
  * is what a tile GPU wants.
  *
- * The vertex shader is the GTE: RTPS and NCCS in the same whole numbers (32
+ * The vertex shader is the GTE: RTPS and NCCS, or the fog drivers' NCDS, in the same whole numbers (32
  * bits, products split where the console's adder has 44), so a corner stands on
  * the pixel the drivers would have put it on and has the colour they would have
  * given it. Which polygons are drawn the pose says already. A vertex holds the
@@ -19,8 +19,8 @@
  * depths and with, from a bank and from VRAM): the same but for rare roundings
  * of 1 or 2 levels, for half the cycles. */
 #define MODEL_ROWS 64           /* models drawn in one flush: past them it is flushed */
-#define POSE_VIEW (GPU_MODEL_PARTS * 4) /* the texel of a row where the view begins: four */
-#define POSE_WIDTH (POSE_VIEW + 4)
+#define POSE_VIEW (GPU_MODEL_PARTS * 4) /* the texel of a row where the view begins: five */
+#define POSE_WIDTH (POSE_VIEW + 5)
 #define MODEL_LOOK 120          /* flushes with models from one look for an OpenGL error to the next */
 #define POSE_UNIT 8             /* past the units the picture's program has */
 
@@ -166,6 +166,9 @@ static const char *model_vertex_source = MODEL_VERSION
     "    return ivec2(exactly(sixteenths(ivec3(half_low(a.x), half_high(a.x), half_low(a.y)), v.xyz, int(b.y)), ahead, view.x, int(view.y)),\n"
     "                 exactly(sixteenths(ivec3(half_high(a.y), half_low(a.z), half_high(a.z)), v.xyz, int(b.z)), ahead, view.x, int(view.z)));\n"
     "}\n"
+    "int quotient;\n" /* project's last, for the depth cue */
+    /* IR0: (q * a + b) / 4096, rounded down, from 0 to 4096. */
+    "int cue(int q, int a, int b) { return clamp(((q >> 8) * a + (b >> 8) + (((q & 255) * a + (b & 255)) >> 8)) >> 4, 0, 4096); }\n"
     /* RTPS: where the corner stands, in whole pixels of the console; and its depth, as PGXP has it. */
     "ivec2 project(ivec4 v, uvec4 view, out float depth) {\n"
     "    uvec4 a = pose_at(v.w, 0), b = pose_at(v.w, 1);\n"
@@ -174,12 +177,15 @@ static const char *model_vertex_source = MODEL_VERSION
     "    int y = line(ivec3(half_high(a.y), half_low(a.z), half_high(a.z)), v.xyz, int(b.z));\n"
     "    int z = line(r2, v.xyz, int(b.w));\n"
     "    int n = divide(int(view.x), clamp(z, 0, 65535));\n"
+    "    quotient = n;\n"
     "    ivec2 at = ivec2(scaled(n, clamp(x, -32768, 32767), int(view.y)), scaled(n, clamp(y, -32768, 32767), int(view.z)));\n"
-    "    depth = max(float(int(b.w)) + dot(vec3(r2), vec3(v.xyz)) / 4096.0, 1.0);\n"
+    /* As the CPU has it (Pgxp_Place), rounded the once: in whole numbers, which are under 2^28 for what is drawn. Floats lose
+     * bits of the products, and a floor's texel here and there is another. */
+    "    depth = max(float((int(b.w) << 12) + r2.x * v.x + r2.y * v.y + r2.z * v.z) / 4096.0, 1.0);\n"
     "    return clamp(at, -1024, 1023);\n"
     "}\n"
-    /* NCCS. */
-    "ivec3 light(ivec4 n, uvec4 view1, uvec4 view2, uint tint) {\n"
+    /* NCCS; and with fog, NCDS: from there to the far colour, `fade` of 4096. */
+    "ivec3 light(ivec4 n, uvec4 view1, uvec4 view2, uint tint, bool fog, int fade, ivec3 far_color) {\n"
     "    uvec4 a = pose_at(n.w, 2);\n"
     "    int l22 = half_low(pose_at(n.w, 3).x);\n"
     "    ivec3 ir = clamp(ivec3(line(ivec3(half_low(a.x), half_high(a.x), half_low(a.y)), n.xyz, 0),\n"
@@ -188,7 +194,10 @@ static const char *model_vertex_source = MODEL_VERSION
     "    ivec3 c = clamp(ivec3(line(ivec3(half_low(view1.x), half_high(view1.x), half_low(view1.y)), ir, int(view2.y)),\n"
     "                          line(ivec3(half_high(view1.y), half_low(view1.z), half_high(view1.z)), ir, int(view2.z)),\n"
     "                          line(ivec3(half_low(view1.w), half_high(view1.w), half_low(view2.x)), ir, int(view2.w))), 0, 32767);\n"
-    "    return min((ivec3(int(tint & 255u), int((tint >> 8) & 255u), int((tint >> 16) & 255u)) * c) >> 12, 255);\n"
+    "    c *= ivec3(int(tint & 255u), int((tint >> 8) & 255u), int((tint >> 16) & 255u));\n"
+    "    if (!fog) return min(c >> 12, 255);\n"
+    "    c <<= 4;\n"
+    "    return clamp(((clamp((far_color * 4096 - c) >> 12, -32768, 32767) * fade + c) >> 12) >> 4, 0, 255);\n"
     "}\n"
     /* Which end of the texels the console leaves out (gl_picture.c, texel_left_out). */
     "int left_out(ivec2 d1, ivec2 d2, int t1, int t2) {\n"
@@ -200,12 +209,17 @@ static const char *model_vertex_source = MODEL_VERSION
     "void main() {\n"
     "    uvec4 view = texelFetch(pose, ivec2(POSE_VIEW, row), 0), view1 = texelFetch(pose, ivec2(POSE_VIEW + 1, row), 0);\n"
     "    uvec4 view2 = texelFetch(pose, ivec2(POSE_VIEW + 2, row), 0), look = texelFetch(pose, ivec2(POSE_VIEW + 3, row), 0);\n"
+    "    uvec4 fog = texelFetch(pose, ivec2(POSE_VIEW + 4, row), 0);\n"
     "    int kind = words.w >> 8, own = words.w & 255;\n"
     "    bool quad = (kind & 1) != 0;\n"
     "    float d0, d1, d2, depth;\n"
-    "    ivec2 s0 = project(corner0, view, d0), s1 = project(corner1, view, d1), s2 = project(corner2, view, d2), at;\n"
-    "    if (own == 0) { at = s0; depth = d0; }\n"
-    "    else if (own == 1) { at = s1; depth = d1; }\n"
+    "    ivec2 s0 = project(corner0, view, d0);\n"
+    "    int q0 = quotient;\n"
+    "    ivec2 s1 = project(corner1, view, d1);\n"
+    "    int q1 = quotient;\n"
+    "    ivec2 s2 = project(corner2, view, d2), at;\n"
+    "    if (own == 0) { at = s0; depth = d0; quotient = q0; }\n"
+    "    else if (own == 1) { at = s1; depth = d1; quotient = q1; }\n"
     "    else if (own == 2) { at = s2; depth = d2; }\n"
     "    else at = project(corner3, view, depth);\n"
     "    ivec2 t0 = uv01.xy, t1 = uv01.zw, t2 = uv23.xy, t3 = quad ? uv23.zw : uv23.xy;\n"
@@ -236,7 +250,8 @@ static const char *model_vertex_source = MODEL_VERSION
     "    q = precise ? 1.0 / depth : 1.0;\n"
     "    uv = precise ? vec2(t) * q : vec2(t);\n"
     "    ppos = position;\n"
-    "    rgb = (look.y & 32u) != 0u ? vec3(kept.xyz) : vec3(light(normal0, view1, view2, look.x));\n"
+    "    rgb = (look.y & 32u) != 0u ? vec3(kept.xyz) : vec3(light(normal0, view1, view2, look.x, (kind & 64) != 0,\n"
+    "        cue(quotient, half_low(look.w), int(fog.x)), ivec3(fog.yzw)));\n"
     "    flags = 4 | (semi ? 2 : 0) | (precise ? 32 : 0) | (corner != 0 ? 64 : 0);\n"
     "    page = ivec4((tpage & 15) * 64, ((tpage >> 4) & 1) * 256, (clut & 63) * 16, (clut >> 6) & 511);\n"
     "    mode = ivec4(deep == 3 ? 2 : deep, (tpage >> 5) & 3, int(look.y >> 8) & 255, int(look.y >> 16) & 255);\n"
@@ -470,7 +485,9 @@ static void pose_texels(const GpuModelPose *p, int offset_x, int offset_y, uint3
     texels[POSE_VIEW + 3][1] = (p->semi ? 1u : 0u) | (p->active ? 2u : 0u) | (p->solid ? 4u : 0u) |
                                (Settings_Get(SET_PGXP) ? 8u : 0u) | (p->exact ? 16u : 0u) | (p->kept ? 32u : 0u) | (uint32_t)p->bank << 8 | (uint32_t)p->fade << 16;
     texels[POSE_VIEW + 3][2] = p->page_bits;
-    texels[POSE_VIEW + 3][3] = 0;
+    texels[POSE_VIEW + 3][3] = p->dqa & 0xffffu;
+    texels[POSE_VIEW + 4][0] = p->dqb;
+    memcpy(&texels[POSE_VIEW + 4][1], p->far_color, 3 * sizeof(uint32_t));
 }
 
 /* The pose's row of this flush, made if it has none: -1 when they are all taken. */
@@ -685,7 +702,7 @@ static int model_compare(const GlModelMesh *g, const GpuModelPose *p, int row, i
         for (k = 0; k < corners; k++) {
             const uint32_t *at = got + (size_t)(first + k) * 4;
             place |= at[0] != ((uint16_t)(v[k].x + offset_x) | (uint32_t)(uint16_t)(v[k].y + offset_y) << 16);
-            light |= at[1] != (lights[polygon->normal[k]] & 0xffffffu);
+            light |= at[1] != (GpuModel_Light(p, polygon, k, points, lights) & 0xffffffu);
             texels |= at[2] != ((uint32_t)lo_u | (uint32_t)lo_v << 8 | (uint32_t)hi_u << 16 | (uint32_t)hi_v << 24);
             texels |= at[3] != (GpuModel_Page(p, polygon) | clut << 16);
         }
