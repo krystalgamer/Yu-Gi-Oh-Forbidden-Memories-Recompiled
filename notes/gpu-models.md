@@ -109,7 +109,12 @@ What is different from a mod's model on the field:
   of all the depths there are (`BattleModels_Deep`), what is past the 4096th entry going
   in front of the last. The pose does the same. Without that copy, a polygon past the
   end has the drivers do the model in that frame (`undone`), and so has a fog quad whose fourth
-  corner has no place, with Precise geometry. The mesh stays.
+  corner has no place, with Precise geometry. The mesh stays. Such frames are common: whenever the camera is
+  so close that a corner leaves the console's range of 1,024 pixels, as it goes down into a place of the map
+  (the Vast Shrine) or with the Hand camera mod near the board. By then some blocks are posed already, so
+  `undo` makes their polygons with all that the drivers would have left: the packets, their corners' exact
+  places (`store_places`) and the edges. With whole pixels beside the drivers' exact ones the board
+  had gaps.
 - **Bigger mods' models** are read from their own arena, and with pages of their own
   sample their slot's bank, whose copy of VRAM is written only where it changed.
 - **The game's memory.** The shared-vertex pre-pass runs as ever, since its
@@ -135,7 +140,13 @@ walks table 2 or 3 between the drawing and `DrawOTag` finds nothing of the model
 that walks the list a marker.
 
 **Off and on are the same picture** for the game's own models, with Precise geometry too, in
-every frame (a mod's model on the field is not: attack 14 in the test). A guess by
+every frame (a mod's model on the field is not: attack 14 in the test). But for two cases:
+with 4x anti-aliasing in the tiles 1 to 3 pixels of 307,200 are others in most pictures of a battle with an
+arena. And with Precise geometry on *Textures*, a polygon of the map or the board that has two corners on
+one pixel: its drivers' corners get their depths by the screen word (`Pgxp_AddPrim`), which is
+then no one's, and it is drawn without. The vertex shader knows them, so the picture with the setting on is the right
+one: up to 13 pixels as the camera goes down into a place of the map, 270 in 1 picture of 160 of the board
+turned by the Hand camera. A guess by
 the screen word that is wrong with the setting off (a card's art beside the Library's
 monster, in 1 frame of some 400) is as wrong with it on.
 
@@ -171,7 +182,7 @@ Decided before the drivers run, so a frame has one way or the other whole:
 - a model sorted in the scratch area because there is no packet area.
 
 A model that turns out not to be what its mesh was taken from in the middle of a
-drawing has what was left out written after all, and the drivers go on
+drawing has what was left out written after all, exact places and edges too, and the drivers go on
 (`undone` in the log); at the third time it stays with them.
 
 ## Looking at it
@@ -200,7 +211,7 @@ the fog drivers), `tests/pc/model_service_test.c`
 disc, on and off, and with the picture's program alone; `--set pgxp=1` with depths;
 scenes `library` and `library-kept` for the game's own, and `library-states`, which saves
 a state in every frame and walks its lists; `monsters-37`, `-272` and `-777`, Exodia, for
-battles; `ground-map`, `-coup` and `-arena-0` to `-6` for the ground; `boot-window --gles` for what the trial leaves bound to SDL's renderer). In a 3D battle
+battles; `ground-map`, `-coup` and `-arena-0` to `-6` for the ground, `-shrine` and `-hand` for frames that the drivers have after all; `boot-window --gles` for what the trial leaves bound to SDL's renderer). In a 3D battle
 `MEMORIES_GPU_MODELS_CHECK=packets` compares both monsters too, with no marker made.
 
 That a marker in the ordering table is what the replay draws in its place comes

@@ -55,9 +55,10 @@ void Model_GpuUnit(const u32 *ot, u32 shift);
 #define SCRATCHPAD ((void *)SCRATCHPAD_ADDR(0x1F800000u))
 #define UNITS 3
 #define RECORDS 40 /* triangles, and as many quads, of a unit */
-#define VECTORS 60
+#define VECTORS 200 /* so many normals that a mesh's lights are over the first room a list gets (grow, gpu_model.c) */
 #define OTHERS 60
 static int entries = 1024;
+static u32 *tags = TAGS; /* the table at hand */
 
 static uint32_t seed = 1;
 static u32 any(u32 below)
@@ -134,7 +135,7 @@ static void draw_others(int which, int count)
 {
     int i;
     for (i = 0; i < count; i++) {
-        u32 *p = (u32 *)(uintptr_t)gGraphics_pPacketWorkCursor, *tag = &TAGS[others[which][i].entry];
+        u32 *p = (u32 *)(uintptr_t)gGraphics_pPacketWorkCursor, *tag = &tags[others[which][i].entry];
         const u32 words[4] = {0x20000000u | others[which][i].word, (u32)i, (u32)which, 0};
         float at[4][3] = {{(float)i, (float)which, 1}, {3, 4, 1}, {5, 6, 1}, {0, 0, 0}};
         if (i % 3 == 0) Pgxp_Edge(*tag & LINK, words, 4, at, 3); /* as another model's driver leaves one */
@@ -149,7 +150,7 @@ static void draw_others(int which, int count)
 static int changed_driver; /* the last block is given as another's, as the game does when it takes a model's drivers away */
 static void draw_model(void)
 {
-    u32 table[5] = {0, (u32)(uintptr_t)TAGS, 0, 0, 0};
+    u32 table[5] = {0, (u32)(uintptr_t)tags, 0, 0, 0};
     int u, i, quad;
     while (1 << table[0] < entries) table[0]++;
     for (i = 0; i < 3; i++) Memories_GteWriteControl(21u + (unsigned)i, view[i]), Memories_GteWriteControl(13u + (unsigned)i, back[i]);
@@ -177,17 +178,18 @@ static void draw_model(void)
 static void clear_table(void)
 {
     int i;
-    for (i = entries; i < 1024; i++) TAGS[i] = LINK; /* no entries of it: what a driver sorts there is lost */
-    for (i = 1; i < entries; i++) TAGS[i] = (u32)(uintptr_t)&TAGS[i - 1] & LINK;
-    TAGS[0] = LINK;
+    for (i = entries; i < 1024; i++) tags[i] = LINK; /* no entries of it: what a driver sorts there is lost */
+    for (i = 1; i < entries; i++) tags[i] = (u32)(uintptr_t)&tags[i - 1] & LINK;
+    tags[0] = LINK;
     memset(PACKETS, 0x5a, PACKETS_SIZE);
     gGraphics_pPacketWorkCursor = (u32)(uintptr_t)PACKETS;
 }
 
+#define BEYOND ((u32 *)(DATA - 32))
 /* GsSortOt: what entry 0 leads to in the end is another table, here of one polygon. */
 static void join_tables(void)
 {
-    u32 *beyond = (u32 *)(DATA - 32), at = (u32)(uintptr_t)&TAGS[entries - 1];
+    u32 *beyond = BEYOND, at = (u32)(uintptr_t)&tags[entries - 1];
     beyond[0] = 4u << 24 | LINK;
     beyond[1] = 0x20405060u, beyond[2] = 0x00100010u, beyond[3] = 0x00100050u, beyond[4] = 0x00500010u;
     while ((*(u32 *)(uintptr_t)at & LINK) != LINK) at = 0x80000000u | (*(u32 *)(uintptr_t)at & LINK);
@@ -250,15 +252,19 @@ static int walk(Drawn *to, u32 *words, size_t *count)
 {
     const PgxpEdge *list = NULL;
     size_t edges = 0, e = 0;
-    u32 link = (u32)(uintptr_t)&TAGS[entries - 1] & LINK;
+    u32 link = (u32)(uintptr_t)&tags[entries - 1] & LINK;
     int n = 0, k = 0, i;
     *count = 0;
     if (Pgxp_EdgesBegin()) {
-        for (; link != LINK; link = *(u32 *)(uintptr_t)(0x80000000u | link) & LINK) Pgxp_EdgesNode(link, (size_t)k++);
-        Pgxp_EdgesNode(LINK, (size_t)k);
+        /* An edge alone in entry 0 lies before the list's end when the drivers leave it, and in its place when the pose has it:
+         * here in its place too, before the table that comes after. */
+        for (; link != LINK; link = *(u32 *)(uintptr_t)(0x80000000u | link) & LINK) {
+            if (link == ((u32)(uintptr_t)BEYOND & LINK)) Pgxp_EdgesNode(LINK, (size_t)k);
+            Pgxp_EdgesNode(link, (size_t)k++);
+        }
         edges = Pgxp_EdgesEnd(&list);
     }
-    for (k = 0, link = (u32)(uintptr_t)&TAGS[entries - 1] & LINK;; k++) {
+    for (k = 0, link = (u32)(uintptr_t)&tags[entries - 1] & LINK;; k++) {
         const u32 *packet = (const u32 *)(uintptr_t)(0x80000000u | link);
         for (; e < edges && list[e].before == (u32)k; e++) from_words(&to[n++], list[e].packet + 1, 0, &list[e]);
         if (link == LINK || n > DRAWN - 500) break;
@@ -327,14 +333,15 @@ static u8 packets_ever[PACKETS_SIZE], packets_before[PACKETS_SIZE];
 static u32 tags_ever[1024], tags_before[1024], words_now[DRAWN * 12];
 static u16 vram_now[1024 * 512];
 static int as_first;
-static unsigned past_end, first_ones, posed, polygons, edges_seen, given_up, markers;
+static unsigned exactly_given_up, past_end, first_ones, posed, polygons, edges_seen, given_up, markers;
 
-static int begin_ground(void)
+static int begin_slot(int slot)
 {
-    const int how = GpuModel_Begin(GPU_MODEL_SLOT(2), 0, 0, 0, GPU_MODEL_WAS_WRITTEN, (u32)(uintptr_t)RAM, RAM_SIZE);
-    if (how) GpuModel_Table((u32)(uintptr_t)TAGS, entries);
+    const int how = GpuModel_Begin(GPU_MODEL_SLOT(slot), 0, 0, 0, GPU_MODEL_WAS_WRITTEN, (u32)(uintptr_t)RAM, RAM_SIZE);
+    if (how) GpuModel_Table((u32)(uintptr_t)tags, entries);
     return how;
 }
+static int begin_ground(void) { return begin_slot(2); }
 
 static void frame(int near, int precise, int crowd)
 {
@@ -390,8 +397,8 @@ static void frame(int near, int precise, int crowd)
     GpuModel_LinkNow();
     look_up(0);
     n[1] = walk(now, words_now, &count);
-    /* What was given up is made here and not by the GTE: with positions its corners have whole pixels, and it has no edges. */
-    if (precise && bytes <= 0) n[0] = n[1] = 0;
+    if (precise && !bytes) n[0] = n[1] = 0; /* no polygon of it was sent: it is not drawn, nor are its edges */
+    exactly_given_up += precise && bytes < 0;
     EXPECT(n[0] == n[1]);
     for (i = 0; i < n[0] && i < n[1]; i++) {
         EXPECT(as_ever[i].what == now[i].what && as_ever[i].first_uv == now[i].first_uv);
@@ -404,6 +411,122 @@ static void frame(int near, int precise, int crowd)
     GpuModel_Frame();
     GpuModel_FrameOver();
     GpuModel_Replayed();
+}
+
+/* Two tables with a pose each that wait at once, as in a battle: the ground's, which leads to the other's, and in that a model of slot
+ * 0's. Which waits first is `turn`'s. Where the tables have their polygons is the drivers' too, in a state and in the list. */
+#define OTHER_TAGS ((u32 *)(RAM + 0x4000))
+static int both_drawn(int turn, int posing)
+{
+    static const int slots[2] = {2, 0};
+    int k, poses = 0;
+    tags = OTHER_TAGS, clear_table();
+    tags = TAGS, clear_table();
+    for (k = 0; k < 2; k++) {
+        const int second = k ^ turn;
+        int how = 0;
+        tags = second ? OTHER_TAGS : TAGS;
+        draw_others(second, 30);
+        if (posing) EXPECT((how = begin_slot(slots[second])) == 2);
+        draw_model();
+        if (how == 2 && GpuModel_End() > 0) {
+            GpuModel_LinkLater();
+            poses++;
+        }
+        draw_others(!second, 30);
+    }
+    return poses;
+}
+
+static void both_joined(void)
+{
+    u32 at = (u32)(uintptr_t)&TAGS[entries - 1];
+    while ((*(u32 *)(uintptr_t)at & LINK) != LINK) at = 0x80000000u | (*(u32 *)(uintptr_t)at & LINK);
+    *(u32 *)(uintptr_t)at = (*(u32 *)(uintptr_t)at & ~LINK) | ((u32)(uintptr_t)&OTHER_TAGS[entries - 1] & LINK);
+    tags = OTHER_TAGS;
+    join_tables();
+    tags = TAGS;
+}
+
+static int two_tables(int turn, int precise)
+{
+    static u32 others_ever[1024];
+    GpuModelStats s;
+    size_t count;
+    int n[2], i, poses;
+    make_view(0);
+    Pgxp_Active = Pgxp_Positions = precise;
+    GpuModel_FrameOver();
+    Pgxp_NextFrame(), Pgxp_NextFrame(), Pgxp_DropEdges(0);
+    both_drawn(turn, 0);
+    memcpy(packets_ever, PACKETS, PACKETS_SIZE);
+    memcpy(tags_ever, TAGS, sizeof(tags_ever));
+    memcpy(others_ever, OTHER_TAGS, sizeof(others_ever));
+    both_joined();
+    n[0] = walk(as_ever, words_ever, &list_words);
+    draw_list(words_ever, list_words, vram_ever);
+    Pgxp_NextFrame(), Pgxp_NextFrame(), Pgxp_DropEdges(0);
+    poses = both_drawn(turn, 1);
+    GpuModel_InPackets(1);
+    EXPECT(!memcmp(PACKETS, packets_ever, PACKETS_SIZE) && !memcmp(TAGS, tags_ever, sizeof(tags_ever)) &&
+           !memcmp(OTHER_TAGS, others_ever, sizeof(others_ever)));
+    GpuModel_InPackets(0);
+    both_joined();
+    GpuModel_Stats(&s);
+    GpuModel_LinkNow();
+    n[1] = walk(now, words_now, &count);
+    EXPECT(n[0] == n[1]);
+    for (i = 0; i < n[0] && i < n[1]; i++)
+        EXPECT(as_ever[i].what == now[i].what && as_ever[i].first_uv == now[i].first_uv && (!precise || !memcmp(&as_ever[i], &now[i], sizeof(now[i]))));
+    draw_list(words_now, count, vram_now);
+    EXPECT(!memcmp(vram_now, vram_ever, sizeof(vram_ever)));
+    GpuModel_Stats(&s);
+    EXPECT(!s.lost && (poses < 2 || (s.most > 0 && s.most < s.markers))); /* the most of one table, and there are two */
+    GpuModel_Frame();
+    GpuModel_FrameOver();
+    GpuModel_Replayed();
+    return poses == 2;
+}
+
+/* The lists that gpu_model.c keeps, with a mark of ours behind each (CMakeLists.txt has the linker send its realloc and free here):
+ * it is there still unless something was written past the end. */
+void *__real_realloc(void *from, size_t size);
+void __real_free(void *from);
+#define MARK 0x5ea1ed5ea1ed5ea1ull
+#define LISTS 4096 /* 512 poses have some each */
+static struct { u8 *at; size_t size; } lists[LISTS];
+static int marks_whole(void)
+{
+    const unsigned long long mark = MARK;
+    int i, whole = 1;
+    for (i = 0; i < LISTS; i++) whole &= !lists[i].at || !memcmp(lists[i].at + lists[i].size, &mark, sizeof(mark));
+    return whole;
+}
+static void unlisted(const void *from)
+{
+    int i;
+    EXPECT(marks_whole());
+    for (i = 0; i < LISTS; i++)
+        if (from && lists[i].at == from) lists[i].at = NULL;
+}
+void *__wrap_realloc(void *from, size_t size)
+{
+    const unsigned long long mark = MARK;
+    u8 *now_at;
+    int i;
+    unlisted(from);
+    now_at = __real_realloc(from, size + sizeof(mark));
+    if (!now_at) return NULL;
+    memcpy(now_at + size, &mark, sizeof(mark));
+    for (i = 0; i < LISTS && lists[i].at; i++) continue;
+    EXPECT(i < LISTS);
+    if (i < LISTS) lists[i].at = now_at, lists[i].size = size;
+    return now_at;
+}
+void __wrap_free(void *from)
+{
+    unlisted(from);
+    __real_free(from);
 }
 
 int main(void)
@@ -441,7 +564,21 @@ int main(void)
     EXPECT(sum.taken == 1 && !sum.refused && !sum.lost && sum.undone == given_up);
     printf("gpu_fog_test: %u frames as poses, %u polygons, %u markers, %u edges; %u the drivers' for a polygon that has no place; "
            "%u past the end, %u in the first entry, %u only whole pixels turn to us; %u taken, %u refused, %u lost\n", posed, polygons, markers, edges_seen, given_up, past_end, first_ones, turned, sum.taken, sum.refused, sum.lost);
-    EXPECT(posed > 120 && polygons > 5000 && edges_seen > 60 && given_up > 10 && past_end > 4 && first_ones > 4 && turned > 10);
+    EXPECT(posed > 120 && polygons > 5000 && edges_seen > 60 && given_up > 10 && exactly_given_up > 10 && past_end > 4 && first_ones > 4 && turned > 10);
+    /* Two tables at once. */
+    entries = 1024;
+    clear_table();
+    EXPECT(begin_slot(0) == 1);
+    draw_model();
+    EXPECT(GpuModel_End() == -1);
+    for (round = i = 0; round < 40; round++) i += two_tables(round & 1, round >> 1 & 1);
+    EXPECT(i > 20);
+    /* The mesh of a state's other time is not kept. */
+    GpuModel_StateLoaded();
+    clear_table();
+    EXPECT(begin_ground() == 1);
+    draw_model();
+    EXPECT(GpuModel_End() == -1);
     /* A model that is given other drivers is taken anew the next time, though its records are what they were. */
     entries = 1024;
     make_view(0);
@@ -483,6 +620,29 @@ int main(void)
     GpuModel_LinkNow();
     GpuModel_FrameOver();
     frame(0, 1, 5);
+    /* More pieces than there may be: the drivers have that table's models for a while, not the other's. */
+    clear_table();
+    EXPECT(begin_slot(0) == 1);
+    draw_model();
+    EXPECT(GpuModel_End() == -1);
+    GpuModel_FrameOver();
+    make_view(0);
+    clear_table();
+    GpuModel_Pieces = 0;
+    draw_others(0, 5);
+    EXPECT(begin_ground() == 2);
+    draw_model();
+    EXPECT(GpuModel_End() > 0);
+    GpuModel_LinkLater();
+    GpuModel_LinkNow();
+    GpuModel_Pieces = 160;
+    GpuModel_FrameOver();
+    EXPECT(begin_ground() == 0);
+    clear_table();
+    EXPECT(begin_slot(0) == 2);
+    draw_model();
+    GpuModel_End();
+    EXPECT(marks_whole());
     if (failures) fprintf(stderr, "gpu_fog_test: %d failures\n", failures);
     else puts("gpu_fog_test: ok");
     return failures != 0;

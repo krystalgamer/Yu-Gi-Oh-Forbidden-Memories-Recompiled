@@ -1830,7 +1830,7 @@ if(BUILD_TESTING)
         target_compile_definitions(memories_gpu_fog_test PRIVATE MEMORIES_PC _LANGUAGE_C LANGUAGE_C)
         set_target_properties(memories_gpu_fog_test PROPERTIES C_EXTENSIONS ON)
         target_compile_options(memories_gpu_fog_test PRIVATE -m32 -g -O1 -fno-pie)
-        target_link_options(memories_gpu_fog_test PRIVATE -m32 -no-pie)
+        target_link_options(memories_gpu_fog_test PRIVATE -m32 -no-pie -Wl,--wrap=realloc -Wl,--wrap=free)
         add_test(NAME pc_gpu_fog COMMAND memories_gpu_fog_test)
         set_tests_properties(pc_gpu_fog PROPERTIES SKIP_RETURN_CODE 77)
         # What the game's fog drivers leave out for the picture (Model_FogLeftOut), against the drivers themselves.
