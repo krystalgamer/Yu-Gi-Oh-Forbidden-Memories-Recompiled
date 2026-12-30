@@ -412,6 +412,15 @@ void Platform_OnClockRebase(void (*rebase)(uint64_t now));
 void Platform_RequestQuit(void);
 void Platform_SetPresentCap(int fps);
 int Platform_PresentCap(void);
+/* Whether the game runs as a player has it from the start, so that the time its frames take says something of the machine:
+ * on the host's time at 100 %, every frame shown, on a display that takes 60 a second, and no control client, seek or
+ * replay's clock deciding when it goes on. */
+int Platform_PlainPace(void);
+/* MEMORIES_TEST_SLOW_PICTURE=<us>[,cpu][,held][,<from>-<to>], for tests: each picture (from one presented frame to another)
+ * takes that much longer, waiting as for a GPU, or on the CPU. On the host's time it does (sdl.c, show); on the virtual clock,
+ * where no picture takes any time, the watch over a new install's anti-aliasing is told so (menu.c), and a control client is
+ * then no reason to look away unless `held`. 0 without the variable; else 1, and what this frame's takes. */
+int Platform_TestPicture(unsigned *us, int *cpu);
 /* Present period from the cap and the display refresh, in microseconds; 0 for every frame. */
 unsigned Platform_PresentPeriodUs(void);
 /* Whether the game frame about to be shown should reach the window. Main thread. */
