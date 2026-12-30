@@ -175,7 +175,8 @@ MODULES += MODEL_MODULES
 # (pgxp.h); a mod has Pgxp_Stored and Pgxp_AddPrim, as ever.
 NOT_LENT_TO_MODS = {"Pgxp_Positions", "Pgxp_StoredTo", "Pgxp_StoredAt", "Pgxp_Copied", "Pgxp_StateLoaded", "Pgxp_Edge", "Pgxp_Edges",
                     "Pgxp_EdgeAt", "Pgxp_DropEdges", "Pgxp_MoveEdges", "Pgxp_EdgesFlat", "Pgxp_EdgesLast", "Pgxp_EdgesBegin",
-                    "Pgxp_EdgesNode", "Pgxp_EdgeBefore", "Pgxp_EdgesOnto", "Pgxp_EdgesEnd", "Model_FogLeftOut", "Model_FogBlock", "Memories_GteHold", "Memories_GpuNode", "SoftGpu_SetEdges",
+                    "Pgxp_EdgesNode", "Pgxp_EdgeBefore", "Pgxp_EdgesOnto", "Pgxp_EdgesEnd", "Model_FogLeftOut", "Model_FogBlock", "Memories_GteHold", "Memories_GpuNode", "Memories_GpuWhole", "WholeQuad_Active",
+                    "WholeQuad_Add", "WholeQuad_Begin", "WholeQuad_Node", "WholeQuad_At", "WholeQuad_NextFrame", "WholeQuad_Stats", "SoftGpu_SetEdges",
                     "SoftGpu_VramRaw", "SoftGpu_SettleObserver", "SoftGpu_SetDeferred", "SoftGpu_Deferred",
                     "SoftGpu_SetModVramUsers", "SoftGpu_HoldClock", "SoftGpu_InTick", "SoftGpu_Clock",
                     "SoftGpu_DeferredStats", "SoftGpu_UndoSaves", "SoftGpu_CopyTaken", "SoftGpu_CopyPatches", "SoftGpu_SetCopyReach",
@@ -254,6 +255,7 @@ COMMON_FILES = [
     "render/soft_gpu.c",
     "render/gpu_model.c",
     "render/gpu_scene.c",
+    "render/whole_quad.c",
     "models/glb.c",
     "render/texture_dump.c",
     "render/texture_pack.c",
