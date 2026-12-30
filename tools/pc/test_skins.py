@@ -178,7 +178,7 @@ def main() -> None:
         fights = dict(zip(WAYS, pool.map(lambda way: fight(args, mods, way), WAYS)))
         states = [state for way in WAYS for state in fights[way][1]]
         loads = dict(zip(WAYS, pool.map(lambda way: loaded(args, mods, way, states), WAYS)))
-        others = dict(zip(WAYS, pool.map(lambda way: elsewhere(args, mods, way), WAYS)))
+    others = {way: elsewhere(args, mods, way) for way in WAYS}   # one after the other: SESSION is the three games' alike
     differs = switched(args, mods, fights)
     assert differs > 50, f"the monster and its body look alike ({differs} looks)"
     assert drawn(args, "fight-switched") > 0
