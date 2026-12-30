@@ -3250,10 +3250,78 @@ can still pick. A driver that crashes only later is not caught.
 A resolution picked in the menu, the same one too, is the player's: all this ends,
 and a refusal is told as ever.
 
+##### Anti-aliasing, on Android
+
+There a new install also has 4x anti-aliasing: `msaa=4` and `new_install_msaa=1` in that first `settings.txt`. On the A22 at 2x
+ten 3D monsters take 14.0 ms a frame with it for 13.3, the campaign map 15.6 for 15.8, and two 3D attacks miss nothing either way
+("Anti-aliasing on a phone", below). A desktop and macOS stay Off, and so does whoever has the game already, by the rules above.
+It is the game's own choice for as long as that mark is there, over as many runs as it takes, and the game takes it back, at most
+once (nothing turns it on again but the player), when:
+
+- **The samples are not in the GPU's tiles** (`GlPicture_SamplesWay`): no extension, a driver that failed its trial, a framebuffer
+  that is not complete. Renderbuffers cost a phone two thirds of its frames. Off, saved, told in the log alone; one picture may
+  have been drawn with them. A player who picks it in the menu gets renderbuffers, as ever.
+- **2x cannot be had**: nobody saw how this phone draws the samples, should the player pick 2x one day.
+- **The last run ended in the first pictures of 2x.** The driver's trial, and the programs that draw with samples, are made for the
+  first of those 120 pictures, so they fall within them.
+- **A run ended while it drew with it**, at any later time. The mark is 2 from a run's first picture until `Menu_PauseTrial`
+  (an exit, a restart, the app in the background, each a save of the settings), so a start that finds 2 follows a run that
+  a driver, a bug of ours, a mod or the power ended with the game in front. Which of them is not known; it goes Off in the log
+  alone, and 2x, Precise geometry and the models stay. `adb shell am force-stop` with the game in front is such an end too.
+- **The phone does not keep its pace**, below: Off, saved, and one notice, in English, French, German, Italian or Spanish by
+  Game > Language, that says where to turn it on again.
+
+The mark goes when the player picks anything under Video > Anti-aliasing (what is picked stays, also the same value), when
+the file has another `msaa` than 4, or once it has proved itself. A Resolution picked is another load, not a choice of the samples:
+the watch goes on, its proof counted anew. At Internal 1x and under Original console look nothing is drawn with them and nothing is
+watched; back from there all goes on.
+
+**The watch** (`picture_guard.c`, decisions alone; `menu.c` has the marks, `sdl.c` and `libetc.c` the times). What it looks at, and why:
+
+- The host's time from one `VSync(0)`'s return to the next, against the VBlanks the game wants the frame to take
+  (`gGraphics_bSyncVBlankTarget` + 1: 1, or 2 in the 3D battles and the card viewers). Not "VBlanks missed": that counts a frame of 30 ms on a
+  screen of 60 as none, and a battle's VBlanks stand still while its models run (`Platform_ClockHold`), so the A22's logs have battles at 27
+  frames a second with 0 missed. Not game + present, which has the wait of a 30 fps screen in it.
+- Of the picture's replay, copy and swap, the time in which the game's thread did not run (`CLOCK_THREAD_CPUTIME_ID`): waiting for the GPU,
+  wherever the driver does it. That tells anti-aliasing from a CPU that is too slow, a mod's script, a load, the CPU duelist, who thinks until his
+  frame is over, all of which also make frames late. The A22's logs have a swap of 2.0 to 2.8 ms in time, the same in a battle at 27 for the CPU's
+  sake, and 5.5 to 25 where the GPU holds the frames up. Where the thread's time cannot be had (Windows), all of the picture's time counts.
+- Two seconds are a window. It is *behind* when it took 5 % more than its frames should have (17.5 ms for 16.7, where Fast HD pack drawing
+  turns itself on too, and sooner: 4 seconds). A frame counts for twice its time at most, so a stall is one late frame. Behind with 4 ms or
+  more of waiting in its late frames, on average, it is *slow*; behind with less, it says nothing. The late ones alone, since a driver may let
+  ten frames pass and then wait for them all, as Zink does.
+- Ten slow windows of one mode of the game, 20 seconds, turn it off. A good window of that mode takes one back, so a phone hot for
+  some seconds, or one bad scene, does not; a duel in time takes nothing from battles that are not.
+- Not looked at: the first 5 seconds of a run or after the app comes back, 2 after another mode, 1 after a menu, a notice, a panel. Nor what is not
+  shown from the OpenGL picture with samples (the logos, the movie, the title), another speed than 100 % or frame rate than the display's,
+  a display under 59 Hz, a recording, a replay of any kind, a control client, `MEMORIES_MSAA` or `MEMORIES_INTERNAL_SCALE`.
+- It is proved by 900 good windows, half an hour, in duels, battles and on the map, the last minute of them in 3D battles, the heaviest: a player who
+  sees none is watched on. A slow window takes 30 back. `new_install_msaa_good` keeps the count between runs, as of the last time the run was left.
+
+What it misses: the wait is what the GPU takes beyond the CPU, so a GPU less than 4 ms behind a CPU that is late itself is not blamed (a CPU
+of 16 ms a frame and a GPU of 19, 53 frames a second, or 20 and 23, 43). Off could win back no more than those 4 ms there, and a lower line
+would come near the waits a swap has of its own. A mode slow for less than half of its time is left as well, and a driver that spins instead
+of sleeping while it waits reads as the CPU. What it blames wrongly, for a harmless Off: a phone's GPU too slow for 2x alone, a system that holds the game to 30, and with VSync on a
+CPU, since a late frame's swap waits for the display as well.
+On the A22 (December 2026) late frames waited 0.2 to 2.2 ms in a duel with ten monsters, on the map, also when hot and 8 % behind, and with 14 ms more
+of computing a picture; 16 ms with 14 ms more of waiting, which turned it off after ten windows. The resolution is left alone: at 1x the CPU draws, and the A22 is slower
+for it. The watch reads a clock twelve times a frame (two of them, before and after the replay, the copy and the swap; eight on a desktop), and
+none once the mark is gone.
+
+From Android 7 on SDL tells of the background when the activity stops, not when it pauses. On the A22 the list of recent apps does that: the file had the mark
+back at 1 within 0.6 s of its key, before anything in it can be swiped away.
+
+`MEMORIES_TRACE=frames` has a line for each window ("anti-aliasing's watch: mode 5, 120 frames, 2 late, 0.1% behind, a late one
+waited 900 us: in time; slow windows 0, good ones 12"). For tests, `MEMORIES_TEST_PHONE=1` has a desktop build start as Android's, and
+`MEMORIES_TEST_SLOW_PICTURE=<us>[,cpu][,held][,<from>-<to>]` makes each picture take that much longer, waiting or on the CPU,
+between two presented frames; on a phone it goes in `environment.txt`. On the virtual clock, where nothing takes time, the watch
+is told that the picture took so long, and looks at a control client's game as well, unless `held`.
+
 A replay carries no resolution, so old ones play as recorded. Deleting the user
 directory, or a portable copy with no `user/` yet, is a new install;
 deleting `settings.txt` alone is not, and gives 1x and Off. `tests/pc/first_start_test.c` has the
-cases; `tools/pc/test_first_start.py` starts the game in them.
+cases and `tests/pc/picture_guard_test.c` the watch's, on phones made of numbers; `tools/pc/test_first_start.py` starts the game in them
+(`--gles`, with Mesa's Zink, for the phone's).
 
 A line is the console's one-pixel line made N
 times thicker, one quad covering each picture pixel once (`line_quad` in
@@ -3484,8 +3552,8 @@ must keep the first; two triangles with an edge in common, which must show no se
 subtraction. A wrong pixel or an OpenGL error, and renderbuffers are used until the next context. The log has "2x anti-aliasing: the
 driver was tried in N us: the samples stay in the tiles", or what was wrong. `MEMORIES_GL_SAMPLES_CHECK` makes it fail, for tests:
 `refuse`, `error`, `wrong`, `seam`, `depth`. It cannot see a driver that goes wrong only at the picture's size or in
-a longer pass; nor one that ends the game. Nothing guards against that last: the mark of a new
-install's first 2x ("Menu_PictureTried") does not cover a setting the player turns on, so the game would end again at each
+a longer pass; nor one that ends the game. A new install's own 4x is guarded against that last ("What a new install starts at"), a
+setting the player turns on is not: the game would end again at each
 start. Then `msaa=0` in the settings file, or `MEMORIES_GL_TILE_MSAA=0` in `environment.txt` for renderbuffers; a player who can reach neither has the
 app's data to clear in Android's settings, saves and all, so they should be copied out first. No such driver is known to us.
 

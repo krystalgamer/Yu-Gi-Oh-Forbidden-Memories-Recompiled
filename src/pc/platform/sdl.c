@@ -1134,6 +1134,56 @@ static void phase_end(int phase, uint64_t started)
     if (us > phases.max[phase]) phases.max[phase] = us;
 }
 
+/* How long this thread waited for the GPU over a frame's replay, copy and swap: the time that passed less what the thread
+ * ran (Menu_PictureShown). A driver makes the CPU wait in one place or another, and the swap alone does not have it all:
+ * the CPU's part of the replay, which a slow phone is late for as well, has to stay out. */
+static struct { uint64_t wall, cpu; unsigned waited; int on; } gpu_wait;
+
+static uint64_t thread_us(void)
+{
+#if defined(CLOCK_THREAD_CPUTIME_ID) && !defined(_WIN32)
+    struct timespec now;
+    if (!clock_gettime(CLOCK_THREAD_CPUTIME_ID, &now)) return (uint64_t)now.tv_sec * 1000000u + (uint64_t)now.tv_nsec / 1000u;
+#endif
+    return 0;
+}
+
+static void gpu_wait_begin(void)
+{
+    if (!(gpu_wait.on = Menu_PictureWatched())) return;
+    gpu_wait.wall = real_now_us();
+    gpu_wait.cpu = thread_us();
+}
+
+static void gpu_wait_end(void)
+{
+    uint64_t wall, cpu;
+    if (!gpu_wait.on) return;
+    wall = real_now_us() - gpu_wait.wall;
+    cpu = thread_us() - gpu_wait.cpu;
+    if (wall > cpu) gpu_wait.waited += (unsigned)(wall - cpu);
+}
+
+/* MEMORIES_TEST_SLOW_PICTURE (platform.h), on the host's time. */
+static void test_slow_picture(void)
+{
+    unsigned us;
+    int cpu;
+    uint64_t until;
+    if (!Platform_TestPicture(&us, &cpu) || !us || Platform_VirtualClock()) return;
+    if (!cpu) {
+        SDL_DelayNS((uint64_t)us * 1000u);
+        return;
+    }
+    until = real_now_us() + us;
+    while (real_now_us() < until) continue;
+}
+
+static void picture_shown(void)
+{
+    Menu_PictureShown(gpu_wait.waited, GlPicture_SamplesWay(), Panel_Shown() || controls_window || TouchPad_Editing() || background_paused);
+}
+
 static void phases_shown(void)
 {
     static int counting; /* the channel was on at the last frame */
@@ -2089,9 +2139,11 @@ static int es_copy_shown(void)
     to = (GLuint)SDL_GetNumberProperty(SDL_GetTextureProperties(es_shown), SDL_PROP_TEXTURE_OPENGLES2_TEXTURE_NUMBER, 0);
     {
         uint64_t started = phase_start();
+        gpu_wait_begin();
         es_enter();
         ok = GlPicture_CopyInto(from, gl_pass_rect[0], gl_pass_rect[1], w, h, to);
         es_leave();
+        gpu_wait_end();
         phase_end(PHASE_COPY, started);
     }
     return ok;
@@ -2354,7 +2406,10 @@ static void show(void)
         apply_swap_interval();
         {
             uint64_t started = phase_start();
+            gpu_wait_begin();
+            test_slow_picture();
             SDL_GL_SwapWindow(window);
+            gpu_wait_end();
             phase_end(PHASE_SWAP, started);
         }
         if (swap_interval == 1) Platform_NotifyPresent(real_now_us(), 1);
@@ -2387,7 +2442,10 @@ static void show(void)
     apply_swap_interval();
     {
         uint64_t started = phase_start();
+        gpu_wait_begin();
+        test_slow_picture();
         SDL_RenderPresent(renderer);
+        gpu_wait_end();
         phase_end(PHASE_SWAP, started);
     }
     if (swap_interval == 1) Platform_NotifyPresent(real_now_us(), 1);
@@ -4045,7 +4103,7 @@ int Platform_Open(const char *title)
         Monitor_Fact("gpu", "no OpenGL: SDL renderer %s", SDL_GetRendererName(renderer));
         LOG(LOG_WINDOW, "SDL fallback renderer %s, video %s", SDL_GetRendererName(renderer), SDL_GetCurrentVideoDriver());
     }
-    Menu_FirstPicture(software_gl);
+    Menu_FirstPicture(software_gl, GlPicture_SamplesWay());
     /* present_pass.c: the desktop presenter, or OpenGL ES 3 */
     Menu_SetPresentPass(use_gl ? MENU_PRESENT_PASS_ALL : es_effects ? MENU_PRESENT_PASS_ES : 0);
     /* The mods, now there is a window to show them on: a big one takes
@@ -4166,7 +4224,10 @@ int HERE(Platform_PresentPicture)(const uint32_t *pixels, int stride, int x, int
         /* The OpenGL pass's picture: replayed now, shown from its texture. */
         if (!gl_pass()) return 0;
         begin_present(w, h, at_scale);
+        gpu_wait.waited = 0;
+        gpu_wait_begin();
         drawn_ok = replay();
+        gpu_wait_end();
         take_refused_scale();
         if (!drawn_ok || GlPicture_Scale() != at_scale) {
             pumped = 1; /* the caller shows VRAM instead: one pump a frame */
@@ -4191,7 +4252,7 @@ int HERE(Platform_PresentPicture)(const uint32_t *pixels, int stride, int x, int
         compose_menu_if_changed();
         show();
         gl_pass_shown = 0;
-        Menu_PictureShown();
+        picture_shown();
         return 1;
     }
     if (x < 0 || x + w > stride) return 0;
@@ -4254,11 +4315,14 @@ int HERE(Platform_PresentWidePicture)(int x, int y, int w, int h, int wide_w, in
     if (!gl_pass() || at_scale < 2) return 0;
     begin_present(wide_w * at_scale, h * at_scale, at_scale);
     if (!background_paused) Menu_PictureTried();
+    gpu_wait.waited = 0;
+    gpu_wait_begin();
     es_enter();
     replayed = GlPicture_Replay() && GlPicture_Scale() == at_scale;
     take_refused_scale();
     if (replayed) texture = (GLuint)GlPicture_WideTexture(x, y, w, h, &pw, &ph);
     es_leave();
+    gpu_wait_end();
     if (!texture) {
         pumped = 1; /* the caller shows another picture: one pump a frame */
         return 0;
@@ -4286,7 +4350,7 @@ int HERE(Platform_PresentWidePicture)(int x, int y, int w, int h, int wide_w, in
     show();
     gl_pass_shown = 0;
     gl_pass_texture = 0;
-    Menu_PictureShown();
+    picture_shown();
     return 1;
 }
 
@@ -4362,6 +4426,7 @@ int Platform_PadConnected(int port) { return port == 0 || Gamepad_Connected(port
  * touch controls. "300:shot" saves the composed window (menu included)
  * like Shift+F12.
  * "300:text:abc" types that text, for a field.
+ * "300:away" and "400:back": the app in the background and in front again, as a phone's.
  * "500:rel:40:-5" moves the mouse by 40,-5 over the middle of the picture,
  * as a mod that steers with it sees motion (mod API 23), and "mdown",
  * "mup" (":left", ":right", ":middle") hold and let go of a button. */
@@ -4476,6 +4541,9 @@ static void run_event_script(unsigned frame)
             event.button.windowID = SDL_GetWindowID(window);
             SDL_PushEvent(&event);
             script = name + n;
+        } else if (strcmp(kind, "away") == 0 || strcmp(kind, "back") == 0) {
+            event.type = strcmp(kind, "away") == 0 ? SDL_EVENT_DID_ENTER_BACKGROUND : SDL_EVENT_DID_ENTER_FOREGROUND;
+            SDL_PushEvent(&event); /* app_event hears of it here */
         } else if (strcmp(kind, "text") == 0) { /* "text:abc", as typed: kept while SDL's queue points at it */
             static char typed[16][32];
             static unsigned next;

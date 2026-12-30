@@ -32,6 +32,10 @@ unsigned GlPicture_Texture(int *picture_w, int *picture_h);
  * frame. 0 when the pass is off. */
 unsigned GlPicture_ShownTexture(int x, int y, int w, int h);
 int GlPicture_Scale(void);
+/* Where the picture's samples are: 1, in the GPU's tiles, the way that costs a phone next to nothing (tile_msaa); -1, they
+ * are not, or would not be were anti-aliasing on (no extension, a driver that failed its trial, no room, a desktop's OpenGL);
+ * 0, there are none and nothing speaks against the tiles yet: before the first replay with anti-aliasing, and at 1x. */
+int GlPicture_SamplesWay(void);
 /* Whether models are not drawn by the GPU though the setting is on, and their
  * polygons made on the CPU (gl_models.inc): 2, this driver does not draw them as
  * it should; 1, an error came of it, until the next context or scale. */

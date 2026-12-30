@@ -192,6 +192,8 @@ NOT_LENT_TO_MODS = {"Pgxp_Positions", "Pgxp_StoredTo", "Pgxp_StoredAt", "Pgxp_Co
                     "Paths_SetModDataDir", "Paths_ModDataDir", "Settings_Hold", "Settings_SetNow", "Settings_LookHolds",
                     "Settings_FirstStart", "Settings_NewInstall", "Settings_SetNewInstall",
                     "Menu_FirstPicture", "Menu_PictureTried", "Menu_PictureShown", "Menu_PauseTrial", "Settings_StartAt",
+                    "Settings_Stored", "Menu_PictureWatched", "Menu_PictureFrame", "Platform_PlainPace", "Platform_TestPicture",
+                    "PictureGuard_Refuses", "PictureGuard_Begin", "PictureGuard_Leave", "PictureGuard_Frame", "GlPicture_SamplesWay",
                     "Mods_HasPictures", "Mods_ReplayPictures", "Mods_ReplayPicturesDiffer", "Mods_ReplayPicturesLine",
                     "Recorder_DeckSlots", "Recorder_ReplayState", "Recorder_Frame", "Settings_GetPending",
                     "ReplayFile_SnapshotModData", "ReplayFile_DropModDataSnapshots", "ReplayFile_AddModData",

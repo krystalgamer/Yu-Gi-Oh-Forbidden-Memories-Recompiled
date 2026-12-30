@@ -98,11 +98,19 @@ void Settings_Load(void);
  * Settings_NewInstall: that mark, 0 once it is gone; Settings_SetNewInstall changes it, for the next save (0 takes it
  * away). What its values mean is menu.c's, Menu_FirstPicture.
  * Settings_StartAt: what an install starts at instead, where 2x cannot be had: the player's value, as if it had
- * been the file's (a variable's and the console look's stay over it). No observer is told. */
+ * been the file's (a variable's and the console look's stay over it). No observer is told.
+ * On Android a new install also has 4x anti-aliasing and SETTINGS_MSAA_MARK=1, which stays while that is the game's own
+ * choice and not yet proved, over as many runs as it takes (2 while a run draws with it); SETTINGS_MSAA_GOOD is how far the
+ * proof got (picture_guard.h). Both are named keys, menu.c's to read and write.
+ * Settings_Stored: the player's value, whatever a variable, a replay or the console look has over it. */
+#define SETTINGS_MSAA_NEW_INSTALL 4
+#define SETTINGS_MSAA_MARK "new_install_msaa"
+#define SETTINGS_MSAA_GOOD "new_install_msaa_good"
 void Settings_FirstStart(void);
 int Settings_NewInstall(void);
 void Settings_SetNewInstall(int mark);
 void Settings_StartAt(SettingId id, int value);
+int Settings_Stored(SettingId id);
 #endif
 /* Returns nonzero after settings were successfully written. */
 int Settings_Save(void);

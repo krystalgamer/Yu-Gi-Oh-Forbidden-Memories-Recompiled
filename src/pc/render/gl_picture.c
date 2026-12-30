@@ -5131,6 +5131,12 @@ unsigned GlPicture_ShownTexture(int x, int y, int w, int h)
 
 int GlPicture_Scale(void) { return on ? scale : 0; }
 
+int GlPicture_SamplesWay(void)
+{
+    if (!on || !tile_msaa || (samples_given && !samples && scale >= 2)) return -1;
+    return samples && picture_ms_fbo && scale >= 2;
+}
+
 /* A target's multisampled picture into its texture, before it is read. */
 static void wide_resolve(GlWide *wt)
 {
