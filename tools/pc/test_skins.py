@@ -1,0 +1,152 @@
+#!/usr/bin/env python3
+"""Disc-backed check of a mod's monsters of any size (a model's "glb", API 38; src/pc/models/skins.h).
+
+examples/mods/own-monster's dragon, made with as many triangles as asked for, fights in the 3D battle three times over: where it
+is shown (Internal 2x), where it is not (the same with Video > 3D models on the GPU off) and at 1x, where its body, the disc's
+Blue-eyes, is seen. The game must not know: its memory is the same in every look. Then every state saved in one of them is
+loaded in each, with the same memory from there on; and in a duel the dragon has to be what the Library and 3D Monsters' field
+show, again with the game's memory as it is without.
+
+    python3 tools/pc/test_skins.py --binary tmp/pc/game32/memories-pc [--triangles 14000] [--output DIR] [--gles]
+
+Needs the player's disc (MEMORIES_DISC) and an OpenGL driver; no window opens. The pictures stay in the output folder to look at."""
+import argparse
+import json
+import os
+import re
+import shutil
+import sys
+from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[2]
+sys.path[:0] = [str(ROOT / "tools/pc"), str(ROOT / "examples/mods/own-monster")]
+import make_monster
+from model_oracle import OUTCOMES, PROPERTIES
+from yfm_control import Game
+
+WAYS = {"shown": (2, 1), "body": (2, 0), "1x": (1, 1)}   # Internal, and 3D models on the GPU
+DRAGON = 0x8000 + 1   # the first model of the mods', as the battle has it (one-based)
+LOOKS, EVERY, STATE_EVERY = 300, 6, 60
+
+
+def mods_of(folder: Path, binary: Path, triangles: int) -> Path:
+    """The shipped mods and one with the dragon, as card 1's model."""
+    mods = folder / "mods"
+    shutil.copytree(binary.parent / "mods" if (binary.parent / "mods").is_dir() else ROOT / "mods", mods)
+    own = mods / "test-skins"
+    (own / "models").mkdir(parents=True)
+    made = make_monster.write(own / "models/dragon.glb", triangles, 256)
+    (own / "mod.json").write_text(json.dumps({
+        "id": "test-skins", "name": "Test skins", "version": "1", "author": "test", "min_api": 38,
+        "models": [{"name": "dragon", "glb": "models/dragon.glb", "base": 1}], "cards": [{"replace": 1, "model": "dragon"}]}))
+    print(f"a dragon of {made} triangles")
+    return mods
+
+
+def game_of(args, mods: Path, name: str, way: str, field: bool = False) -> Game:
+    scale, gpu = WAYS[way]
+    settings = {"menu_scale": 1, "touch_controls": 0, "msaa": 0, "internal_scale": scale, "gpu_models": gpu, "pgxp": 2 if scale > 1 else 0,
+                "mod.test-skins": 1, "mod.3d-monsters": int(field), "mod.hand-camera": 0, "mod.ai-hard-mode": 0, "mod.yamyi-mods": 0,
+                "mod.drop-missing-cards": 0, "mod.reward-pool-selector": 0}
+    env = {"SDL_VIDEODRIVER": "offscreen", "SDL_AUDIODRIVER": "dummy", "MEMORIES_DUMP_PICTURE": "1", "MEMORIES_TRACE": "frames,mods",
+           **({"MEMORIES_GLES": "1"} if args.gles else {})}
+    return Game(args.binary, out=args.output / name, mods_dir=mods, settings=settings, env=env, headless=False, timeout=900)
+
+
+def drawn(args, name: str) -> int:
+    log = (args.output / name / "game.log").read_text(errors="replace")
+    assert "is not shown, its body stands in" not in log, f"{name}: {[line for line in log.splitlines() if 'stands in' in line]}"
+    return sum(int(count) for count in re.findall(r"drawn \((\d+) monsters", log))
+
+
+def fight(args, mods: Path, way: str) -> tuple[list, list]:
+    """The game's memory in each look, and the states saved on the way."""
+    seen, states = [], []
+    with game_of(args, mods, f"fight-{way}", way) as game:
+        game.goto("debug")
+        game.step(30)
+        first, second = OUTCOMES["attacker"]
+        game.poke("gMain_aAnimatedBattleModels", PROPERTIES.pack(DRAGON, first, 0, 0, 0) + PROPERTIES.pack(DRAGON, second, 0, 0, 0))
+        game.poke("gMain_bReturnMode", bytes([0]))
+        game.poke("gMain_bActiveModeState", bytes([1]))
+        for look in range(LOOKS):
+            game.step(EVERY)
+            seen.append(game.hash())
+            if look % STATE_EVERY == STATE_EVERY - 1:
+                states.append(Path(game.save(f"{look}.state")).resolve())
+                game.shot(f"{look:03d}.png")
+    return seen, states
+
+
+def loaded(args, mods: Path, way: str, states: list) -> list:
+    seen = []
+    with game_of(args, mods, f"load-{way}", way) as game:
+        game.goto("debug")
+        game.step(30)
+        for number, state in enumerate(states):
+            game.load(state)
+            for look in range(4):
+                game.step(EVERY)
+                seen.append(game.hash())
+            game.shot(f"{number:03d}.png")
+    return seen
+
+
+def elsewhere(args, mods: Path, way: str) -> tuple[list, int]:
+    """The Library's view of card 1, then a duel with it on 3D Monsters' field."""
+    seen = []
+
+    def look(count: int) -> None:
+        for _ in range(count):
+            game.step(20)
+            game.shot(f"{len(seen):03d}.png")
+            seen.append(game.hash())
+
+    with game_of(args, mods, f"else-{way}", way, True) as game:
+        game.poke("gLibrary_abCardChest", bytes([3] * 722))
+        game.goto("library")
+        game.step(200)
+        game.press("cross", after=160)
+        game.press("cross", after=60)
+        look(8)
+        game.goto("duel", opponent=1, deck=[1] * 40)
+        game.duel_ready()
+        game.play_card(0, face_up=True)
+        game.wait_turn(("field",))
+        look(8)
+    return seen
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser.add_argument("--binary", type=Path, required=True)
+    parser.add_argument("--triangles", type=int, default=14000)
+    parser.add_argument("--output", type=Path, default=ROOT / "tmp/skins-test")
+    parser.add_argument("--gles", action="store_true")
+    args = parser.parse_args()
+    args.binary, args.output = args.binary.resolve(), args.output.resolve()
+    if "MEMORIES_DISC" not in os.environ:
+        parser.error("MEMORIES_DISC names no disc")
+    shutil.rmtree(args.output, ignore_errors=True)
+    args.output.mkdir(parents=True)
+    mods = mods_of(args.output, args.binary, args.triangles)
+    with ThreadPoolExecutor(len(WAYS)) as pool:
+        fights = dict(zip(WAYS, pool.map(lambda way: fight(args, mods, way), WAYS)))
+        states = [state for way in WAYS for state in fights[way][1]]
+        loads = dict(zip(WAYS, pool.map(lambda way: loaded(args, mods, way, states), WAYS)))
+        others = dict(zip(WAYS, pool.map(lambda way: elsewhere(args, mods, way), WAYS)))
+    sizes = {state.stat().st_size for state in states}
+    for way in WAYS:
+        assert fights[way][0] == fights["body"][0], f"{way}: the fight is another in the game's memory"
+        assert loads[way] == loads["body"], f"{way}: a state goes on differently"
+        assert others[way] == others["body"], f"{way}: the Library or the duel is another in the game's memory"
+        for name in (f"fight-{way}", f"load-{way}", f"else-{way}"):
+            count = drawn(args, name)
+            assert (count > 0) == (way == "shown"), f"{name}: the dragon was drawn {count} times"
+    print(f"skins: {LOOKS} looks at a fight, {len(states)} states loaded in each of {len(WAYS)} ways, the Library and a duel: the game's memory is "
+          f"the same whether the monster or its body is shown; states of {', '.join(map(str, sorted(sizes)))} bytes; {args.output}")
+
+
+if __name__ == "__main__":
+    main()
