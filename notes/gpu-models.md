@@ -172,8 +172,8 @@ branch, so the pixels are the same.
 - **Images that do not fit** in a sheet are drawn from their own textures, a run for each change (`MEMORIES_GPU_MODELS_CHECK=apart`: always).
 - **The software raster** takes the pack's colours at 1x from the shadow of VRAM, for the reading that comes first of several: which polygons
   do is asked as the marker comes and kept behind its words, a bit each, and what the mesh reads of the shadow is frozen with the held work (`model_shadows`, `hold_as`).
-- The program is made with the first picture if there is a pack, or as the replay ends in which the first such model came, which is polygons until then; it is
-  tried with a pixel of an image in a sheet. Without it such models are polygons.
+- The program is made with the first picture if there is a pack, or as the first replay ends after one was switched on; it is
+  tried with a pixel of an image in a sheet. Without it such models are the drivers' polygons (`GpuModel_SetPacked`).
 - Polygons still, under a pack: a tint that subtracts, as an image may be there where the console has no texel, and more than 255 images on one mesh.
 
 `tools/pc/test_pack_models.py` (with a disc) makes a pack of patterns over a battle, the board and the campaign map and plays them off and on.

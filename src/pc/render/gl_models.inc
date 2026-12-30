@@ -1348,7 +1348,11 @@ static int models_ready_between(void)
 {
     model_packed_wanted |= TexturePack_EntryMap() != NULL;
     if (model_packed_wanted && model_packed_tried != 1 + (Settings_Get(SET_XBR) != 0)) models_tried[Settings_Get(SET_XBR) != 0] = 0;
-    return models_ready();
+    {
+        const int ready = models_ready();
+        GpuModel_SetPacked(ready && model_packed.name);
+        return ready;
+    }
 }
 
 /* Before and after a step of drawing the flush's models, in one flush of
@@ -1395,8 +1399,8 @@ static void models_upload(void)
 
 static int scene_test_model(const Run *run, GLint where, int *has); /* gl_scene.inc */
 
-/* The program that draws a model with a pack's image. 0: there is none, and such a model is polygons: for
- * the frame that first has one, after which models_ready makes it, or for good. */
+/* The program that draws a model with a pack's image. 0: there is none, and such a model is polygons, the drivers' own
+ * (GpuModel_SetPacked) but for one posed before that was known. */
 static int models_packed(void)
 {
     model_packed_wanted = 1;

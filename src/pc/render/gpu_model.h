@@ -277,6 +277,8 @@ typedef struct GpuModelTexel {
     int page_x, page_y, depth, clut_x, clut_y, u, v;
 } GpuModelTexel;
 GpuModelTexel GpuModel_FirstTexel(const GpuModelPose *pose, const GpuModelPolygon *p);
+/* Whether the picture can draw such a model, 1; else its polygons are the drivers', as without the GPU. */
+void GpuModel_SetPacked(int can);
 void GpuModel_SetPackMap(const uint16_t *(*map)(void), unsigned (*generation)(void));
 /* The palette, page word and texture window the marker's polygons leave set: 1
  * when one of them had a window (which leaves none). */

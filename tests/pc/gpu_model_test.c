@@ -1566,9 +1566,12 @@ static void check_vram_models(void)
         pack_words[at] = 1;
         EXPECT(!GpuModel_Painted(p)); /* the map's generation says when it changed */
         pack_changes++;
-        EXPECT(GpuModel_Painted(p) && begin(model, 0, 0, 0, 0) == 2);
+        EXPECT(GpuModel_Painted(p) && !begin(model, 0, 0, 0, 0) && begin(1, BANK, 0, 0, 0)); /* the picture has no program for it */
         GpuModel_End();
-        EXPECT(p->number == GpuModel_Pose(lists[1][0] + 1)->number);
+        GpuModel_SetPacked(1);
+        EXPECT(begin(model, 0, 0, 0, 0) == 2);
+        GpuModel_End();
+        EXPECT(p == GpuModel_Pose(lists[1][0] + 1));
         for (i = 0; i < (int)(sizeof(shadow) / sizeof(shadow[0])); i++) shadow[i] = (uint16_t)((i * 40503u >> 3) | 1); /* and no number of the other tests' */
         TextureDump_Shadow = shadow;
         TextureDump_Prepare = pack_prepare;

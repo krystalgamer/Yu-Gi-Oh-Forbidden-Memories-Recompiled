@@ -850,6 +850,7 @@ static char *es_source(const char *source)
                                  "precision highp int;\n"
                                  "precision highp sampler2D;\n"
                                  "precision highp usampler2D;\n"
+                                 "precision highp isampler2D;\n"
                                  "precision highp usampler2DArray;\n";
     static const char desktop[] = "#version 130\n";
     const char *body = source + sizeof(desktop) - 2, *from; /* at the first line's end */

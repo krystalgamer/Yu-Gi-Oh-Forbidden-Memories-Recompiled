@@ -160,7 +160,9 @@ static int16_t half(const uint8_t *p) { return (int16_t)(p[0] | p[1] << 8); }
 static uint32_t word_at(const uint8_t *p) { return (uint16_t)half(p) | (uint32_t)(uint16_t)half(p + 2) << 16; }
 static void put_word(uint8_t *p, uint32_t word) { memcpy(p, &word, sizeof(word)); } /* the hosts are little-endian too */
 
+static int packed; /* GpuModel_SetPacked */
 void GpuModel_SetPicture(int on) { able = on; }
+void GpuModel_SetPacked(int can) { packed = can; }
 int GpuModel_Active(void) { return phase == TAKING || phase == POSING; }
 void GpuModel_Frame(void)
 {
@@ -860,6 +862,7 @@ int GpuModel_Begin(int model, int bank, int fade, int solid, int verify, uint32_
         if (old->number && SoftGpu_HoldsModels(old->number)) SoftGpu_Settle(0, 0, SOFT_GPU_WIDTH, SOFT_GPU_HEIGHT);
         pose->number = 0;
         pose->mesh = mesh;
+        if (!bank && !packed && GpuModel_Painted(pose)) return 0;
         pose->generation = mesh->generation;
         pose->frame = frames;
         pose->bank = bank;
