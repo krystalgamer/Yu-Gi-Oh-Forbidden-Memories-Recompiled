@@ -2504,7 +2504,7 @@ scale, stepped, linear or curved. Shape keys are left out. The log names what is
 **How much it may have** is for you to judge: 50,000 triangles, 200,000, more. The game counts them for the player in Game > Mods and refuses none for being
 many; the reader's limits are the scene's, against broken files. What it costs is the graphics processor's: the rest of the game has the same work
 for 200 triangles and for 200,000. Memory is some 40 bytes a vertex and 4 a pixel of its images, in the game and again in the graphics memory; the monsters that were
-shown last are kept, up to 2 GB of them (448 MB in a 32-bit game), and one that does not fit shows its body until it is loaded again.
+shown last are kept, up to 2 GB of them (448 MB in a 32-bit game) and a sixth of the machine's memory, and one that does not fit shows its body until it is loaded again.
 
 What a texture pack or a bank of your own (`texture_pages`) paints is the body's. An attack that makes parts of the body glow, or turns it to stone, leaves the .glb as it is.
 

@@ -286,6 +286,7 @@ int GpuScene_KeepSkin(const GlbScene *scene)
     return i;
 }
 
+int GpuScene_SkinsAreShown(void) { return picture == GPU_SCENE_SHOWN; }
 void GpuScene_SkinFailed(int slot, int failed) { slots[slot].failed = failed; }
 int GpuScene_SkinHasFailed(int slot) { return slot >= 0 && slot < GPU_SCENE_ALL && slots[slot].failed; }
 

@@ -5,6 +5,7 @@
 #include <string.h>
 
 SkinsAsked skins_asked;
+struct SkinsTold skins_told = {0, 0, ""};
 
 int Skins_Declare(int model, int mod, const char *path, const SkinWish *wish, const char *clips, char *why, int why_size)
 {
@@ -29,7 +30,7 @@ void Skins_Place(const SkinBody *body, int index) { (void)body; (void)index; }
 int Skins_Of(int mod, uint32_t *triangles, char *why, int why_size)
 {
     (void)mod;
-    *triangles = 0;
-    if (why_size > 0) why[0] = 0;
-    return 0;
+    *triangles = skins_told.triangles;
+    snprintf(why, (size_t)why_size, "%s", skins_told.why);
+    return skins_told.count;
 }

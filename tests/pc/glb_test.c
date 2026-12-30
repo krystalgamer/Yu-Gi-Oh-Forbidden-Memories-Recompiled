@@ -666,6 +666,10 @@ static void moving(void)
     Glb_Pose(s, 0, 0, other);
     Glb_Between(s, other, nodes, 0.5f);
     CHECK(corner_is(s, nodes, 2, 1.92388f, 0.38268f, 0));
+    /* A turn and what is the same turn with every sign the other way: no detour. */
+    for (i = 0; i < 4; i++) s->motion->numbers[s->motion->tracks[0].values + 4 + (size_t)i] *= -1;
+    Glb_Pose(s, 0, 0.5f, nodes);
+    CHECK(s->motion->tracks[0].what == GLB_TURN && corner_is(s, nodes, 2, 1.70711f, 0.70711f, 0));
     for (i = 0; i < 5; i++) nodes[i] = s->motion->nodes[i].rest;
     CHECK(corner_is(s, nodes, 8, 3.5f, 0, 0));
     Glb_Free(s);

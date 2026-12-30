@@ -8,6 +8,9 @@
 #include <stdlib.h>
 #include <string.h>
 #include <time.h>
+#ifndef _WIN32
+#include <unistd.h>
+#endif
 #ifdef MEMORIES_NATIVE_MODELS /* the addresses are the guest's, this unit is the host's (build_arm64.py) */
 #include "pc/guest/translated_runtime.h"
 #define AT(address, size) ((uint8_t *)GuestRuntime_ResolveData((void *)(uintptr_t)(address), (size)))
@@ -22,8 +25,18 @@
 #define PLACES 32           /* whose last pose is kept: a battle's two and the service's models */
 #define OVER 6              /* frames that the bones take from one row's clip to the next's */
 #define ONE 4096.0f
-/* What all that are kept may take. The one that was drawn longest ago goes first; none of this frame's or the last one's. */
+/* What all that are kept may take, here and as much again in the graphics memory: a phone's system ends a game that asks for too
+ * much instead of refusing it, so no more than a sixth of what the machine has. The one that was drawn longest ago goes first; none
+ * of this frame's or the last one's. */
 #define BYTES_MOST (sizeof(void *) > 4 ? (size_t)2 << 30 : (size_t)448 << 20)
+static size_t bytes_most(void)
+{
+#ifdef _SC_PHYS_PAGES
+    const long pages = sysconf(_SC_PHYS_PAGES), size = sysconf(_SC_PAGESIZE);
+    if (pages > 0 && size > 0 && (uint64_t)pages * (uint64_t)size / 6 < BYTES_MOST) return (size_t)((uint64_t)pages * (uint64_t)size / 6);
+#endif
+    return BYTES_MOST;
+}
 
 typedef struct Skin {
     int mod;
@@ -232,6 +245,7 @@ static void fail(Skin *skin, const char *why)
 /* Room for `more` bytes: those that were drawn longest ago go. */
 static int room_for(size_t more, const Skin *but)
 {
+    const size_t most = bytes_most();
     for (;;) {
         size_t all = 0;
         Skin *oldest = NULL;
@@ -242,7 +256,7 @@ static int room_for(size_t more, const Skin *but)
             all += skin->scene->bytes;
             if (frames - skin->drawn > 1 && (!oldest || frames - skin->drawn > frames - oldest->drawn)) oldest = skin;
         }
-        if (more <= BYTES_MOST && all <= BYTES_MOST - more && GpuScene_SkinRoom()) return 1;
+        if (more <= most && all <= most - more && GpuScene_SkinRoom()) return 1;
         if (!oldest) return 0;
         drop(oldest);
     }
@@ -291,7 +305,7 @@ static int there(Skin *skin)
 void Skins_Want(int model)
 {
     Skin *skin = skin_of(model);
-    if (!skin) return;
+    if (!skin || !GpuScene_SkinsAreShown()) return;
     if (skin->failed == 2) skin->failed = 0;
     there(skin);
 }
@@ -407,7 +421,7 @@ static void place(const SkinBody *body, int index)
         last_frame = b.frame;
         frames++;
     }
-    if (!(skin = skin_of(b.model)) || b.who < 0 || b.who >= PLACES || index < 0 || index >= SKINS_EACH_FRAME || !there(skin)) return;
+    if (!GpuScene_SkinsAreShown() || !(skin = skin_of(b.model)) || b.who < 0 || b.who >= PLACES || index < 0 || index >= SKINS_EACH_FRAME || !there(skin)) return;
     skin->drawn = frames;
     s = &shown[b.who];
     GpuScene_Get(skin->slot, &generation, NULL, NULL);

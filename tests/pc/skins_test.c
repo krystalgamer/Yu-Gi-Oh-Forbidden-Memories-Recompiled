@@ -20,7 +20,7 @@ int png_image_finish_read(png_imagep image, png_const_colorp background, void *b
 void png_image_free(png_imagep image) { (void)image; }
 
 /* --- the post: from 0 to 2 metres up, its upper half on the second bone; clips of one second in which that bends over to +x --- */
-#define CLIPS "Idle\0Post|Attack_01\0ATTACK2\0Defeat\0attacker\0"
+#define CLIPS "Idle\0Post|Attack_01\0Defeat\0attacker\0"
 static char path[SCRATCH_MAX + 16];
 static uint8_t file[8192];
 
@@ -254,6 +254,11 @@ static void moves(void)
     b.row = 6;
     for (i = 0; i < 10; i++) p = next_frame(&b);
     CHECK(corner_at(p, 2, 7, ground - tall, 0));
+    /* With a picture that shows none nothing is made; and it goes on as it is when it does again. */
+    GpuScene_SetPicture(GPU_SCENE_LOW);
+    CHECK(!next_frame(&b));
+    GpuScene_SetPicture(GPU_SCENE_SHOWN);
+    CHECK(corner_at(next_frame(&b), 2, 7, ground - tall, 0));
     /* A fade, a light, a tint that is added, a part drawn once more. */
     b.fade = 51, b.light[1] = 128, b.blend = 2, b.unseen = 1;
     p = next_frame(&b);
@@ -272,7 +277,7 @@ static void wishes(void)
     b.frame = frame = 60 * 20 - 1;
     p = next_frame(&b);
     CHECK(corner_at(p, 2, 7, -10 + 480 * 0.05f - 240, 259) && !p->light);
-    CHECK(corner_at(p, 0, 7, -10 + 480 * 0.05f, 259 + 60) || corner_at(p, 0, 7, -10 + 480 * 0.05f, 259 - 60));
+    CHECK(corner_at(p, 0, 7, -10 + 480 * 0.05f, 259 + 60)); /* what was to the left is behind */
     b.row = 3;
     b.middle[2] = 0;
     for (i = 0; i < 30; i++) p = next_frame(&b);
@@ -302,8 +307,12 @@ static void kept(void)
     /* A marker of a skin that was let go since finds nothing. */
     memcpy(data, &packets[18], sizeof(data));
     CHECK(GpuScene_Pose(data) == p);
+    i = p->slot;
     Skins_Move(10, -1);
     CHECK(!GpuScene_Pose(data));
+    b = body_of(11); /* nor the one that has its place now */
+    p = next_frame(&b);
+    CHECK(p && p->slot == i && !GpuScene_Pose(data));
     /* All in one frame: the last do not fit, their bodies are shown, and why is told. */
     b.frame = ++frame;
     next_index = 0;
@@ -344,6 +353,7 @@ int main(void)
     char folder[SCRATCH_MAX];
     if (!scratch_dir(folder, sizeof(folder), "memories-skins")) return 1;
     snprintf(path, sizeof(path), "%s/post.glb", folder);
+    GpuScene_SetPicture(GPU_SCENE_SHOWN);
     declared();
     stands();
     broad();

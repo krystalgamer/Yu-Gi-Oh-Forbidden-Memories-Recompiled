@@ -135,7 +135,7 @@ table's order. A fade is drawn twice as a scene's is, its depths first.
 
 **It is fitted** to the body as that was first seen at rest: 1.2 times from its lowest to its highest joint, no more than 1.2 times as far to the sides as its joints reach.
 
-Memory: the skins drawn last are kept, 2 GB of them (448 MB in a 32-bit game) and 48 at most; one that finds no room is asked for again when a model is loaded next. The file is read as its model is
+Memory: the skins drawn last are kept, 2 GB of them (448 MB in a 32-bit game), a sixth of the machine's memory and 48 at most; one that finds no room is asked for again when a model is loaded next. The file is read as its model is
 loaded, on the game's thread.
 
 Tests: `tests/pc/skins_test.c`, `tests/pc/glb_test.c` (bones, clips and files changed at random), `tests/pc/model_service_test.c`, `tools/pc/test_skins.py` (with a disc).

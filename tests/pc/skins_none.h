@@ -10,3 +10,9 @@ typedef struct SkinsAsked {
     } first;
 } SkinsAsked;
 extern SkinsAsked skins_asked;
+/* What Skins_Of answers. */
+extern struct SkinsTold {
+    int count;
+    unsigned triangles;
+    const char *why;
+} skins_told;

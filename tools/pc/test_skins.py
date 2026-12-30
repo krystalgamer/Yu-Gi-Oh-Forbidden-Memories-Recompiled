@@ -4,7 +4,8 @@
 examples/mods/own-monster's dragon, made with as many triangles as asked for, fights in the 3D battle three times over: where it
 is shown (Internal 2x), where it is not (the same with Video > 3D models on the GPU off) and at 1x, where its body, the disc's
 Blue-eyes, is seen. The game must not know: its memory is the same in every look. Then every state saved in one of them is
-loaded in each, with the same memory from there on; and in a duel the dragon has to be what the Library and 3D Monsters' field
+loaded in each, with the same memory from there on. With the setting switched off and on again in the middle of the fight the body
+is what is seen in between, and the dragon after it. And in a duel the dragon has to be what the Library and 3D Monsters' field
 show, again with the game's memory as it is without.
 
     python3 tools/pc/test_skins.py --binary tmp/pc/game32/memories-pc [--triangles 14000] [--output DIR] [--gles]
@@ -22,12 +23,15 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 sys.path[:0] = [str(ROOT / "tools/pc"), str(ROOT / "examples/mods/own-monster")]
 import make_monster
+from test_gpu_models import apart
 from model_oracle import OUTCOMES, PROPERTIES
 from yfm_control import Game
 
 WAYS = {"shown": (2, 1), "body": (2, 0), "1x": (1, 1)}   # Internal, and 3D models on the GPU
 DRAGON = 0x8000 + 1   # the first model of the mods', as the battle has it (one-based)
 LOOKS, EVERY, STATE_EVERY = 300, 6, 60
+OFF, ON, SETTLE = 170, 210, 20   # looks: the setting is switched off and on; and until what was between two clips is over
+FRAMES = {}
 
 
 def mods_of(folder: Path, binary: Path, triangles: int) -> Path:
@@ -44,13 +48,13 @@ def mods_of(folder: Path, binary: Path, triangles: int) -> Path:
     return mods
 
 
-def game_of(args, mods: Path, name: str, way: str, field: bool = False) -> Game:
+def game_of(args, mods: Path, name: str, way: str, field: bool = False, asks: str = "") -> Game:
     scale, gpu = WAYS[way]
     settings = {"menu_scale": 1, "touch_controls": 0, "msaa": 0, "internal_scale": scale, "gpu_models": gpu, "pgxp": 2 if scale > 1 else 0,
                 "mod.test-skins": 1, "mod.3d-monsters": int(field), "mod.hand-camera": 0, "mod.ai-hard-mode": 0, "mod.yamyi-mods": 0,
                 "mod.drop-missing-cards": 0, "mod.reward-pool-selector": 0}
     env = {"SDL_VIDEODRIVER": "offscreen", "SDL_AUDIODRIVER": "dummy", "MEMORIES_DUMP_PICTURE": "1", "MEMORIES_TRACE": "frames,mods",
-           **({"MEMORIES_GLES": "1"} if args.gles else {})}
+           **({"MEMORIES_GLES": "1"} if args.gles else {}), **({"MEMORIES_REPLAY_HOLD_AT": asks} if asks else {})}
     return Game(args.binary, out=args.output / name, mods_dir=mods, settings=settings, env=env, headless=False, timeout=900)
 
 
@@ -60,10 +64,12 @@ def drawn(args, name: str) -> int:
     return sum(int(count) for count in re.findall(r"drawn \((\d+) monsters", log))
 
 
-def fight(args, mods: Path, way: str) -> tuple[list, list]:
-    """The game's memory in each look, and the states saved on the way."""
+def fight(args, mods: Path, way: str, name: str = "", asks: str = "") -> tuple[list, list]:
+    """The game's memory in each look, and the states saved on the way. FRAMES has each look's frame."""
     seen, states = [], []
-    with game_of(args, mods, f"fight-{way}", way) as game:
+    name = name or f"fight-{way}"
+    FRAMES[name] = []
+    with game_of(args, mods, name, way, asks=asks) as game:
         game.goto("debug")
         game.step(30)
         first, second = OUTCOMES["attacker"]
@@ -73,10 +79,27 @@ def fight(args, mods: Path, way: str) -> tuple[list, list]:
         for look in range(LOOKS):
             game.step(EVERY)
             seen.append(game.hash())
+            FRAMES[name].append(game.frame)
+            game.shot(f"{look:03d}.png")
             if look % STATE_EVERY == STATE_EVERY - 1:
                 states.append(Path(game.save(f"{look}.state")).resolve())
-                game.shot(f"{look:03d}.png")
     return seen, states
+
+
+def switched(args, mods: Path, fights: dict) -> int:
+    """The fight once more, the setting off from OFF to ON: how many looks showed the body, and all as the runs without a change."""
+    frames = FRAMES["fight-shown"]
+    seen, _ = fight(args, mods, "shown", "fight-switched", f"{frames[OFF]}:gpu_models=0,{frames[ON]}:gpu_models=1")
+    assert seen == fights["body"][0] and FRAMES["fight-switched"] == frames, "switched in play, the fight is another in the game's memory"
+    differs = 0
+    for look in range(LOOKS):
+        if any(0 <= look - at < SETTLE for at in (OFF, ON)):
+            continue
+        shown, body, now = (args.output / f"fight-{way}" / f"{look:03d}.png" for way in ("shown", "body", "switched"))
+        differs += apart(shown, body)[0] > 2000
+        # A few pixels: precise geometry goes by what it has seen (notes/pc-build.md, "Precise geometry").
+        assert apart(now, body if OFF <= look < ON else shown)[0] < 40, f"look {look}: the picture is not {'the body' if OFF <= look < ON else 'the monster'}'s"
+    return differs
 
 
 def loaded(args, mods: Path, way: str, states: list) -> list:
@@ -136,6 +159,8 @@ def main() -> None:
         states = [state for way in WAYS for state in fights[way][1]]
         loads = dict(zip(WAYS, pool.map(lambda way: loaded(args, mods, way, states), WAYS)))
         others = dict(zip(WAYS, pool.map(lambda way: elsewhere(args, mods, way), WAYS)))
+    differs = switched(args, mods, fights)
+    assert differs > 50, f"the monster and its body look alike ({differs} looks)"
     sizes = {state.stat().st_size for state in states}
     for way in WAYS:
         assert fights[way][0] == fights["body"][0], f"{way}: the fight is another in the game's memory"
@@ -144,7 +169,7 @@ def main() -> None:
         for name in (f"fight-{way}", f"load-{way}", f"else-{way}"):
             count = drawn(args, name)
             assert (count > 0) == (way == "shown"), f"{name}: the dragon was drawn {count} times"
-    print(f"skins: {LOOKS} looks at a fight, {len(states)} states loaded in each of {len(WAYS)} ways, the Library and a duel: the game's memory is "
+    print(f"skins: {LOOKS} looks at a fight, {len(states)} states loaded in each of {len(WAYS)} ways, a switch in play, the Library and a duel: the game's memory is "
           f"the same whether the monster or its body is shown; states of {', '.join(map(str, sorted(sizes)))} bytes; {args.output}")
 
 
