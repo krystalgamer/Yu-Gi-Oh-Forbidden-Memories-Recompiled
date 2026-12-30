@@ -898,12 +898,17 @@ own time a frame (a battle has 33 ms for each):
 | 13,000 | 24 | 21 | 7 |
 | two of 13,000 | 30 | 42 | 13 |
 
+Those are medians. A fight's slowest frames come as its monsters fade in, each polygon
+drawn twice: on the same server, busier, the worst of a whole fight at 2x were 30 ms with
+the 822 polygons, 129 with 13,000 and 155 with two of them, on (44, 124 and 197, off).
+
 So a model of many polygons is for players whose picture draws it by the GPU; at 1x,
 and with that off, a weak machine will show it slowly.
 
 The two rooms are the first 2 MiB of the mods' packet area (`host->packet_area`),
 set aside when a mod with a bigger model is loaded: other mods then share 6 MiB
-of it, not 8.
+of it, not 8, until the game is started again, also when that model is refused
+later or its mod is turned off.
 
 #### Texture pages of its own
 
@@ -945,7 +950,9 @@ palettes changed (a megabyte).
 monsters share the frame's packets, and a bigger model there is a follow-up.
 A save state taken with a bigger model in a battle slot carries its arena
 (3 MiB more for the two slots, written once a bigger model is added), and one taken in
-a battle the frame's packets of such a model, half a megabyte for one at the limit.
+a battle the room that such a model draws into, whatever its polygons: 2 MiB with one in
+slot 0, 1 MiB with one in slot 1 alone. It loads in a later version of the
+game as any state does.
 
 ### Attack code: C, not MIPS
 
@@ -4325,7 +4332,7 @@ offsets are in `src/game`. The same script runs on every system. This is **exper
   game's and may change. The events have no such risk: use one where there is one.
 - A function that the game calls from its VBlank stays the original there, and so does one called from inside its own hook.
 - `call` gives `GsSortPoly` and the three `Graphics_Submit...Packet` a place of their own for what they make (the mods' packet
-  area, 8 MiB a frame for all mods), so a script does not fill the 140,000 bytes the game has for its frame. With no room left
+  area, 8 MiB a frame for all mods, 6 with a bigger battle model), so a script does not fill the 140,000 bytes the game has for its frame. With no room left
   it gives `nil` and why. The functions that draw whole things, `Model_DrawSlot`, `Duel_RenderFieldCard3D` and the
   `DisplayObject_Render...`, do write there, and nobody looks at the end: a few more cards are fine, a hundred stop the game.
 - Those four, `LoadImage`, `StoreImage` and `DrawSync` are an error in `overlay()`, which may run twice for a frame, or not at

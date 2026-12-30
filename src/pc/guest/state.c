@@ -794,11 +794,16 @@ static void read_build_id(void)
     Memories_SymbolTablePath(path, sizeof(path));
 }
 
+/* What a word may be to be rewritten: a function's first address, any address inside of one, or the first of a driver of a
+ * model's primitives (model_primitive_handler.c, model_animation_unit.c). */
+enum { FUNCTIONS, INSIDE_FUNCTIONS, MODEL_DRIVERS };
+
 /* Returns the number of words rewritten, or -1 when the state cannot move.
  * `packets`: NULL, or a bit for each word to leave as it is. */
-static long relocate_words(uint8_t *bytes, size_t size, size_t step, int whole_functions, const uint8_t *packets,
+static long relocate_words(uint8_t *bytes, size_t size, size_t step, int what, const uint8_t *packets,
                            const Symbol *old, size_t old_count, const Symbol *new, size_t new_count)
 {
+    const int whole_functions = what == INSIDE_FUNCTIONS;
     long changed = 0;
     size_t at;
     for (at = 0; at + 4 <= size; at += step) {
@@ -812,6 +817,7 @@ static long relocate_words(uint8_t *bytes, size_t size, size_t step, int whole_f
         if (value != from->address && !whole_functions) {
             continue;
         }
+        if (what == MODEL_DRIVERS && strncmp(from->name, "Model_", 6) && strncmp(from->name, "GsU_", 4)) continue;
         to = by_name(new, new_count, from->name);
         if (!to || (value != from->address && to->size != from->size)) {
             /* A native frame below the game's entry is never returned to. */
@@ -876,13 +882,20 @@ static int relocate(uint8_t *image, size_t image_size, uint32_t saved_fingerprin
             break;
         }
         if (!strcmp(tag, "stack")) {
-            changed = relocate_words(image + at + 20, length, 4, 1, NULL, old, old_count, new, new_count);
+            changed = relocate_words(image + at + 20, length, 4, INSIDE_FUNCTIONS, NULL, old, old_count, new, new_count);
         } else if (!strcmp(tag, "memory") || !strncmp(tag, "data:", 5) || !strncmp(tag, "bss:", 4)) {
-            changed = relocate_words(image + at + 20, length, 4, 0, strcmp(tag, "memory") ? NULL : frame_packets, old,
+            changed = relocate_words(image + at + 20, length, 4, FUNCTIONS, strcmp(tag, "memory") ? NULL : frame_packets, old,
+                                     old_count, new, new_count);
+        } else if (!strcmp(tag, "mod-arenas")) {
+            /* The parsed data of the bigger models in the battle's slots (battle_models.c), whose primitives have their drivers'
+             * addresses: whole words, up to the chunk's end. Nothing else there is code, and of a megabyte of corners, normals
+             * and texels a few words are like some function's address (ten in a model of 13,000 polygons). */
+            const uint32_t first = length % 4;
+            changed = relocate_words(image + at + 20 + first, length - first, 4, MODEL_DRIVERS, NULL, old,
                                      old_count, new, new_count);
         } else if (!strcmp(tag, "libetc") || !strcmp(tag, "libpress") || !strcmp(tag, "libds")) {
             /* Packed fields: callbacks sit at any offset, all within the first kilobyte. */
-            changed = relocate_words(image + at + 20, length < 1024 ? length : 1024, 1, 0, NULL, old, old_count,
+            changed = relocate_words(image + at + 20, length < 1024 ? length : 1024, 1, FUNCTIONS, NULL, old, old_count,
                                      new, new_count);
         }
         if (changed < 0) {

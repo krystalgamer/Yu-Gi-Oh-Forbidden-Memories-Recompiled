@@ -347,6 +347,15 @@ static void roomy(void)
     EXPECT(gGraphics_pPacketWorkCursor == 1234 && BattleModels_RoomFrom() == MODEL_PACKETS_ROOM);
     EXPECT(BattleModels_Insufficient(0, 5) == 0 && BattleModels_Insufficient(0, 1) == 0); /* room for each polygon twice */
     EXPECT(BattleModels_Insufficient(1, 1) == 0 && BattleModels_Insufficient(1, 5) == 1); /* half is taken in this frame */
+    gModel_aSlots[1].tint.bytes[7] = 5; /* going over into the fade: a second drawing would pass the room */
+    EXPECT(BattleModels_BeginSort(1, &saved) == -1 && gGraphics_pPacketWorkCursor == 1234);
+    gModel_aSlots[1].tint.bytes[3] = 1; /* a tint of its own comes first, and draws once */
+    begun = BattleModels_BeginSort(1, &saved);
+    EXPECT(begun == 2);
+    BattleModels_EndSort(begun, saved);
+    gModel_aSlots[1].tint.bytes[3] = 5;
+    EXPECT(BattleModels_BeginSort(1, &saved) == -1);
+    memset(&gModel_aSlots[1].tint, 0, sizeof(gModel_aSlots[1].tint));
     begun = BattleModels_BeginSort(0, &saved);
     EXPECT(begun == 1 && gGraphics_pPacketWorkCursor == (s32)start);
     gGraphics_pPacketWorkCursor += 400;
