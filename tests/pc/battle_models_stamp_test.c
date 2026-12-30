@@ -52,6 +52,20 @@ static PgxpEdge edges[2]; /* the first is of something before the model */
 static unsigned edge_count;
 unsigned Pgxp_Edges(void) { return edge_count; }
 PgxpEdge *Pgxp_EdgeAt(unsigned index) { return &edges[index]; }
+void Pgxp_DropEdges(unsigned from) { edge_count = from; }
+/* No model here has a .glb (pc/models/skins.h, tests/pc/skins_test.c): what its body asks for is there for the linkers that keep
+ * a function that nothing calls, as those for Windows and macOS do. */
+volatile s32 gGraphics_dwSyncedFrameCount, gMain_dwFrameCounter;
+MATRIX gGraphics_LightSourceMatrix;
+u8 gModel_bBlendRateActive, gModel_bDrawTintBlue;
+u16 gModel_wDrawTintRedGreen;
+u32 gModel_dwSecondPassClutBits, gModel_dwTpageBlendRateBits;
+void GsGetLwUnit(GsCOORDUNIT *unit, MATRIX *world) { (void)unit; memset(world, 0, sizeof(*world)); }
+int GpuScene_Wrap(uint32_t cursor, uint32_t first, uint32_t last, uint32_t frame) { (void)cursor; (void)first; (void)last; (void)frame; return -1; }
+int Skins_Has(int model) { (void)model; return 0; }
+int Skins_Fitted(int model) { (void)model; return 1; }
+void Skins_FitBody(int model) { (void)model; }
+void Skins_Place(const SkinBody *body, int index) { (void)body; (void)index; }
 /* Nothing is drawn by the GPU here. */
 void SoftGpu_BankWritten(int bank) { (void)bank; }
 s32 gModel_PartMaskAddress;
