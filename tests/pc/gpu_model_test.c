@@ -860,6 +860,15 @@ static void check_given_up(int unit, unsigned *placed, unsigned *kept)
 
 static uint16_t pack_words[1024 * 512];
 static unsigned pack_changes;
+/* The pack's answer for a polygon by its first texel: its image is what the shadow has, another reading's image, or none. */
+static uint16_t shadow[4096 * 512];
+static unsigned prepared[3];
+static int pack_prepare(int page_x, int page_y, int depth, int clut_x, int clut_y, int u, int v)
+{
+    const int answer = (page_x + page_y + depth + clut_x / 16 + clut_y + u + v) % 3;
+    prepared[answer]++;
+    return answer;
+}
 static const uint16_t *pack_map(void) { return pack_words; }
 static unsigned pack_generation(void) { return pack_changes; }
 
@@ -1536,8 +1545,8 @@ static void check_vram_models(void)
 
     kept_light = 0;
     light_mode();
-    /* A texture pack's image on one of its texels: the drivers', and a marker made before it came is polygons as it is
-     * drawn. On a texel it does not read, nothing. */
+    /* A texture pack's image on one of its texels: a marker all the same, and what is held of it takes the pack's colours where
+     * its polygons do, as they were when it came. */
     {
         const GpuModelReads *r;
         const GpuModelPose *p;
@@ -1557,17 +1566,25 @@ static void check_vram_models(void)
         pack_words[at] = 1;
         EXPECT(!GpuModel_Painted(p)); /* the map's generation says when it changed */
         pack_changes++;
-        EXPECT(GpuModel_Painted(p) && !begin(model, 0, 0, 0, 0) && begin(1, BANK, 0, 0, 0));
+        EXPECT(GpuModel_Painted(p) && begin(model, 0, 0, 0, 0) == 2);
         GpuModel_End();
+        EXPECT(p->number == GpuModel_Pose(lists[1][0] + 1)->number);
+        for (i = 0; i < (int)(sizeof(shadow) / sizeof(shadow[0])); i++) shadow[i] = (uint16_t)((i * 40503u >> 3) | 1); /* and no number of the other tests' */
+        TextureDump_Shadow = shadow;
+        TextureDump_Prepare = pack_prepare;
         sort_as_ever(0, 0, 0, 1);
         words[0][0] = collect(lists[0][0]);
         draw_list(lists[0][0], words[0][0], vram_as_ever, state);
         SoftGpu_SetDeferred(1, 0);
         clear_screen();
+        prepared[1] = prepared[2] = 0;
         SoftGpu_Gp0(lists[1][0], words[1][0]);
-        EXPECT(!SoftGpu_HoldsModels(~0u));
+        EXPECT(SoftGpu_HoldsModels(~0u) && prepared[1] > 10 && prepared[2] > 10); /* asked for each, in the marker's place */
+        TextureDump_Prepare = NULL; /* by the time it is drawn there is no pack, and other colours in its place */
+        for (i = 0; i < (int)(sizeof(shadow) / sizeof(shadow[0])); i++) shadow[i] ^= 0x1234;
         EXPECT(!memcmp(SoftGpu_Vram(), vram_as_ever, sizeof(vram_of)));
         SoftGpu_SetDeferred(0, 0);
+        TextureDump_Shadow = NULL;
         pack_words[at] = 0;
         pack_changes++;
         EXPECT(begin(model, 0, 0, 0, 0) == 2);

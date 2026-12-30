@@ -17,12 +17,23 @@
  * no model's polygon can be is left out of it, and nothing else. Without
  * xBR it is plain_fragment_source instead (model_plain, without
  * depths and with, from a bank and from VRAM): the same but for rare roundings
- * of 1 or 2 levels, for half the cycles. */
+ * of 1 or 2 levels, for half the cycles.
+ *
+ * Of a model that texture packs' images lie on, each polygon is drawn with the image a pack has for
+ * its first texel, as polygons are (TexturePack_EntryFor), by model_packed: the picture's own with the
+ * pack's branch (MODEL_PACK). Which image that is each of its corners says (PackedMesh.slot), and a
+ * texture of numbers what the picture's program has in uniforms. A mesh's images are put side by
+ * side in one texture, its sheet, so that all of a stretch is one draw, where the polygons are one each
+ * time the image changes; the pixels read are the same. Images too large for a sheet are drawn from their own textures, a run for
+ * each change, in the order there is. */
 #define MODEL_ROWS 64           /* models drawn in one flush: past them it is flushed */
 #define POSE_VIEW (GPU_MODEL_PARTS * 4) /* the texel of a row where the view begins: five */
 #define POSE_WIDTH (POSE_VIEW + 5)
 #define MODEL_LOOK 120          /* flushes with models from one look for an OpenGL error to the next */
 #define POSE_UNIT 8             /* past the units the picture's program has */
+#define PACKS_UNIT (POSE_UNIT + 2) /* what each image of a mesh is (gl_scene.inc has the one between) */
+#define PACKS_MOST 256          /* images on one mesh, less one: 0 is none */
+#define SHEET_SIDE (es ? 4096 : 8192) /* 64 MB on a phone, 256 on a desktop, at the most */
 
 typedef struct ModelVertex {
     int16_t corner[4][4], normal[4];
@@ -37,7 +48,23 @@ typedef struct GlModelMesh {
     unsigned kept_stamp; /* of this set, 0 none yet */
     uint16_t *first;   /* each polygon's first vertex */
     int deep;          /* some texels are of 16 bits, which plain_fragment_source does not read */
+    struct PackedMesh *packed; /* with images of a pack's, once it had one */
 } GlModelMesh;
+typedef struct PackedMesh {
+    unsigned generation;       /* TexturePack_Generation: other entries, and it is made anew */
+    int count;                 /* its images, from place 1 on: */
+    int entry[PACKS_MOST];     /* the pack's numbers for them, */
+    int at[PACKS_MOST][2];     /* and where each is in the sheet */
+    uint16_t *slot;            /* each polygon's place, as it was last drawn */
+    GLuint buffer;             /* the same for each corner */
+    GLuint sheet;
+    int w, h, x, y, row;       /* the sheet's size, and where the next image goes: in a row so high */
+    int apart;                 /* they do not fit in one */
+    int listed;                /* its attribute is read from the buffer */
+    int some;                  /* of the polygons asked for last some have an image: else the plain program will do */
+    size_t runs;               /* model runs of this flush drawn with it, for a slot that changes since */
+    unsigned flushes;
+} PackedMesh;
 typedef struct ModelRow {
     uint32_t pose;
     int offset_x, offset_y, slot;
@@ -46,6 +73,7 @@ typedef struct ModelProgram {
     GLuint name;
     int xbr;
     GLint picture_size, scale, shift, corner, pass, tex_xbr, row, aside, pose, vram, banks, texel_back, scene_depth;
+    GLint packs_row;
     int tested; /* scene_depth is set (gl_scene.inc) */
 } ModelProgram;
 static GlModelMesh gl_meshes[GPU_MODEL_MESHES];
@@ -65,6 +93,11 @@ static size_t model_order_count, model_order_room;
 static GLuint model_pose_texture, model_order_buffer;
 static ModelProgram model_program, model_plain[4], model_check; /* model_plain: 1 with depths (Precise geometry) | 2 from VRAM */
 static int model_plain_tried[2]; /* in this context: it is there, or was refused */
+static ModelProgram model_packed; /* with a pack's image (models_packed) */
+static int model_packed_tried;    /* as model_plain_tried: 1 without xBR, 2 with */
+static int model_packed_wanted;   /* a model with one came: it is made as the next replay begins */
+static GLuint model_packs_texture; /* a row a mesh, three texels an image: pack_entry, pack_size, where it is in the sheet */
+static void (APIENTRY *model_slot_of_all)(GLuint, GLint, GLint, GLint, GLint); /* glVertexAttribI4i */
 static unsigned model_flushes;
 static int check_forgotten;
 static unsigned model_bank_stamps[SOFT_GPU_BANKS]; /* SoftGpu_BankStamp as each layer took its bank whole */
@@ -73,6 +106,7 @@ static struct {
     unsigned draws, plain, deep; /* draws, those of model_plain, and of these the ones with depths */
     unsigned kept;               /* sets of kept lights put in the GPU's memory */
     unsigned vram;               /* draws of the game's own models, whose textures are VRAM's */
+    unsigned packed;             /* and of these the ones with a pack's image */
 } model_stats;
 
 #ifdef __APPLE__
@@ -115,6 +149,14 @@ static const char *model_vertex_source = MODEL_VERSION
     "flat out ivec4 mode;\n"
     "flat out ivec4 bounds;\n"
     "flat out ivec4 window;\n"
+    "#endif\n"
+    "#ifdef MODEL_PACK\n"
+    "uniform isampler2D packs;\n"
+    "uniform int packs_row;\n"
+    "in int pack_slot;\n"
+    "flat out ivec4 pack_entry;\n"
+    "flat out ivec3 pack_size;\n"
+    "flat out ivec2 pack_at;\n"
     "#endif\n"
     "#ifdef CHECK\n"
     "uniform vec2 check_size;\n"
@@ -253,6 +295,17 @@ static const char *model_vertex_source = MODEL_VERSION
     "    rgb = (look.y & 32u) != 0u ? vec3(kept.xyz) : vec3(light(normal0, view1, view2, look.x, (kind & 64) != 0,\n"
     "        cue(quotient, half_low(look.w), int(fog.x)), ivec3(fog.yzw)));\n"
     "    flags = 4 | (semi ? 2 : 0) | (precise ? 32 : 0) | (corner != 0 ? 64 : 0);\n"
+    "#ifdef MODEL_PACK\n"
+    "    pack_entry = ivec4(0);\n"
+    "    pack_size = ivec3(1);\n"
+    "    pack_at = ivec2(0);\n"
+    "    if (pack_slot > 0) {\n"
+    "        flags |= 8;\n"
+    "        pack_entry = texelFetch(packs, ivec2(pack_slot * 3, packs_row), 0);\n"
+    "        pack_size = texelFetch(packs, ivec2(pack_slot * 3 + 1, packs_row), 0).xyz;\n"
+    "        pack_at = texelFetch(packs, ivec2(pack_slot * 3 + 2, packs_row), 0).xy;\n"
+    "    }\n"
+    "#endif\n"
     "    page = ivec4((tpage & 15) * 64, ((tpage >> 4) & 1) * 256, (clut & 63) * 16, (clut >> 6) & 511);\n"
     "    mode = ivec4(deep == 3 ? 2 : deep, (tpage >> 5) & 3, int(look.y >> 8) & 255, int(look.y >> 16) & 255);\n"
     "#ifdef PLAIN\n"
@@ -283,7 +336,7 @@ static const char *model_check_source = MODEL_VERSION
 static int model_link(ModelProgram *p, const char *fragment, const char *vertex_defines, const char *defines)
 {
     static const char *const others[6] = {"scratch", "entry_map", "place_map", "pack", "glyphs", "captured"}; /* 1, 3 to 7 */
-    static const char *const names[10] = {"corner0", "corner1", "corner2", "corner3", "normal0", "uv01", "uv23", "words", "window_word", "kept"};
+    static const char *const names[11] = {"corner0", "corner1", "corner2", "corner3", "normal0", "uv01", "uv23", "words", "window_word", "kept", "pack_slot"};
     char view[96];
     GLuint vs, fs, made;
     GLint ok = 0;
@@ -298,7 +351,7 @@ static int model_link(ModelProgram *p, const char *fragment, const char *vertex_
     made = gl_CreateProgram();
     gl_AttachShader(made, vs);
     gl_AttachShader(made, fs);
-    for (i = 0; i < 10; i++) gl_BindAttribLocation(made, (GLuint)i, names[i]);
+    for (i = 0; i < 11; i++) gl_BindAttribLocation(made, (GLuint)i, names[i]);
     gl_LinkProgram(made);
     gl_DeleteShader(vs);
     gl_DeleteShader(fs);
@@ -324,16 +377,30 @@ static int model_link(ModelProgram *p, const char *fragment, const char *vertex_
     p->banks = gl_GetUniformLocation(made, "banks");
     p->texel_back = gl_GetUniformLocation(made, "texel_back");
     p->scene_depth = gl_GetUniformLocation(made, "scene_depth");
+    p->packs_row = gl_GetUniformLocation(made, "packs_row");
     /* The samplers no model needs, each on the unit it has in the picture's program: left on 0, where VRAM is, one that a
      * driver keeps would be of another type than it, which no draw may have. */
     gl_UseProgram(made);
     for (i = 0; i < 6; i++) gl_Uniform1i(gl_GetUniformLocation(made, others[i]), i ? i + 2 : 1);
+    gl_Uniform1i(gl_GetUniformLocation(made, "packs"), PACKS_UNIT);
     gl_UseProgram(program);
     return 1;
 }
 
+static void model_unpack(GlModelMesh *g)
+{
+    PackedMesh *k = g->packed;
+    if (!k) return;
+    if (k->buffer) gl_DeleteBuffers(1, &k->buffer);
+    if (k->sheet) glDeleteTextures(1, &k->sheet);
+    free(k->slot);
+    free(k);
+    g->packed = NULL;
+}
+
 static void model_drop(GlModelMesh *g)
 {
+    model_unpack(g);
     if (g->buffer) gl_DeleteBuffers(1, &g->buffer);
     if (g->kept_buffer) gl_DeleteBuffers(1, &g->kept_buffer);
     if (g->array) glDeleteVertexArrays_(1, &g->array);
@@ -342,6 +409,9 @@ static void model_drop(GlModelMesh *g)
 }
 
 static int models_ready(void);
+static int models_packed(void);
+static int bind_pack_entry(int entry); /* gl_picture.c, these two */
+static int fitted(int side);
 static void models_refuse(int how, const char *why)
 {
     if (models_refused) return;
@@ -509,7 +579,7 @@ static int model_row(const GpuModelPose *p)
 }
 
 static int scene_on; /* gl_scene.inc */
-static void model_run(int row, int slot, int bank, size_t first, size_t count, int subtractive, int target)
+static void model_run(int row, int slot, int bank, int pack, size_t first, size_t count, int subtractive, int target)
 {
     Run *run;
     if (run_count == run_room) {
@@ -531,6 +601,7 @@ static void model_run(int row, int slot, int bank, size_t first, size_t count, i
     run->model = slot + 1;
     run->model_row = row;
     run->model_bank = bank;
+    run->model_pack = pack;
     run->model_first = first;
     run->model_count = count;
     run->depth = scene_on;
@@ -556,6 +627,227 @@ static void model_polygon(const GlModelMesh *g, uint16_t which)
     model_order_count = (size_t)(to - model_order);
 }
 
+/* The triangles from `first` on: a run, or one in the picture and one in the widescreen target. */
+static void model_runs(const GpuModelPose *p, int row, int slot, int pack, size_t first, int subtractive, int t)
+{
+    if (model_order_count == first) return;
+    model_run(row, slot, p->bank, pack, first, model_order_count - first, subtractive, -1);
+    if (t < 0) return;
+    state.clip_x2 += 2 * wide[t].margin;
+    model_run(row, slot, p->bank, pack, first, model_order_count - first, subtractive, t);
+    state.clip_x2 -= 2 * wide[t].margin;
+}
+
+/* --- packs' images --- */
+
+/* One image into the sheet at its place, the pack's in memory as bind_pack_entry has it. */
+static void sheet_put(const PackedMesh *k, int slot)
+{
+    const unsigned char *rgba;
+    int w, h, left, width, rows, per;
+    if (!TexturePack_EntryImage(k->entry[slot], &rgba, &w, &h, &left, &width, &rows, &per)) return;
+    glTexSubImage2D(GL_TEXTURE_2D, 0, k->at[slot][0], k->at[slot][1], w, h, GL_RGBA, GL_UNSIGNED_BYTE, rgba);
+}
+
+/* A place for the last image of the list in a sheet of `w` x `h`, in rows from the top. */
+static int sheet_place(PackedMesh *k, int slot, int image_w, int image_h, int w, int h)
+{
+    if (image_w > w) return 0;
+    if (k->x + image_w > w) {
+        k->y += k->row;
+        k->x = k->row = 0;
+    }
+    if (k->y + image_h > h) return 0;
+    k->at[slot][0] = k->x;
+    k->at[slot][1] = k->y;
+    k->x += image_w;
+    if (image_h > k->row) k->row = image_h;
+    return 1;
+}
+
+/* The last image of the list into the sheet: where it is, or a larger one with all of them. Else they are drawn apart
+ * (MEMORIES_GPU_MODELS_CHECK=apart: always). */
+static void sheet_add(PackedMesh *k)
+{
+    const int most = fitted(SHEET_SIDE);
+    int slot, w = k->w ? k->w : 1024, h = k->h ? k->h : 512, had = k->sheet != 0;
+    const unsigned char *rgba;
+    const char *env = k->count == 1 ? getenv("MEMORIES_GPU_MODELS_CHECK") : NULL;
+    int size[2], left, width, rows, per;
+    k->apart |= env && !strcmp(env, "apart");
+    if (k->apart) return;
+    if (!TexturePack_EntryImage(k->entry[k->count], &rgba, &size[0], &size[1], &left, &width, &rows, &per)) return;
+    if (had && sheet_place(k, k->count, size[0], size[1], w, h)) {
+        gl_ActiveTexture(GL_TEXTURE5);
+        glBindTexture(GL_TEXTURE_2D, k->sheet);
+        sheet_put(k, k->count);
+        gl_ActiveTexture(GL_TEXTURE0);
+        return;
+    }
+    for (;;) {
+        if (w > most || h > most) {
+            k->apart = 1;
+            LOG(LOG_FRAMES, "OpenGL picture: a model's %d images of a texture pack do not fit in one of %d x %d: drawn one by one", k->count, most, most);
+            break;
+        }
+        k->x = k->y = k->row = 0;
+        for (slot = 1; slot <= k->count; slot++)
+            if (!TexturePack_EntryImage(k->entry[slot], &rgba, &size[0], &size[1], &left, &width, &rows, &per) || !sheet_place(k, slot, size[0], size[1], w, h)) break;
+        if (slot > k->count) break;
+        if (w > h) h *= 2;
+        else w *= 2;
+    }
+    if (k->sheet) glDeleteTextures(1, &k->sheet);
+    k->sheet = 0;
+    if (k->apart) return;
+    models_quiet();
+    gl_ActiveTexture(GL_TEXTURE5);
+    k->sheet = make_texture(GL_RGBA8, w, h, GL_RGBA, GL_UNSIGNED_BYTE);
+    for (slot = 1; slot <= k->count; slot++) sheet_put(k, slot);
+    gl_ActiveTexture(GL_TEXTURE0);
+    k->w = w;
+    k->h = h;
+    if (glGetError() != GL_NO_ERROR) { /* no memory for it: as they were drawn before there was one */
+        glDeleteTextures(1, &k->sheet);
+        k->sheet = 0;
+        k->apart = 1;
+    }
+}
+
+/* What the shader is told of each image of a mesh: again when there is another. */
+static void packs_told(const PackedMesh *k, int mesh)
+{
+    static int32_t told[PACKS_MOST * 3][4];
+    int slot;
+    memset(told, 0, sizeof(told));
+    for (slot = 1; slot <= k->count; slot++) {
+        const unsigned char *rgba;
+        int32_t(*to)[4] = &told[slot * 3];
+        int w, h, left, width, rows, per;
+        if (!TexturePack_EntryImage(k->entry[slot], &rgba, &w, &h, &left, &width, &rows, &per)) continue;
+        to[0][0] = TexturePack_EntryHead(k->entry[slot]);
+        to[0][1] = left;
+        to[0][2] = width;
+        to[0][3] = rows;
+        to[1][0] = k->apart ? fitted(w) : w; /* its own texture may be smaller than it (bind_pack_entry) */
+        to[1][1] = k->apart ? fitted(h) : h;
+        to[1][2] = per;
+        to[2][0] = k->apart ? 0 : k->at[slot][0];
+        to[2][1] = k->apart ? 0 : k->at[slot][1];
+    }
+    gl_ActiveTexture(GL_TEXTURE0 + PACKS_UNIT);
+    if (!model_packs_texture) model_packs_texture = make_texture(GL_RGBA32I, PACKS_MOST * 3, GPU_MODEL_MESHES, GL_RGBA_INTEGER, GL_INT);
+    glBindTexture(GL_TEXTURE_2D, model_packs_texture);
+    glTexSubImage2D(GL_TEXTURE_2D, 0, 0, mesh, PACKS_MOST * 3, 1, GL_RGBA_INTEGER, GL_INT, told);
+    gl_ActiveTexture(GL_TEXTURE0);
+}
+
+static uint16_t *model_asked; /* the polygons of the stretch being drawn, and the images they have */
+static size_t model_asked_room;
+
+/* Which images the polygons `which` of a pose have now, as polygon() asks for each. 0: too many, or no memory; then its polygons are the
+ * picture's own. A flush first when what was gathered was to be drawn with others. */
+static int model_pack(GlModelMesh *g, const GpuModelPose *p, int mesh, const uint16_t *which, size_t count)
+{
+    PackedMesh *k = g->packed;
+    size_t i;
+    int found, changed = 0, listed, slot;
+    if (k && k->generation != TexturePack_Generation()) {
+        if (run_count) flush_runs();
+        model_unpack(g);
+        k = NULL;
+    }
+    if (!k) {
+        if (!(k = g->packed = calloc(1, sizeof(*k)))) return 0;
+        k->generation = TexturePack_Generation();
+        if (!(k->slot = calloc((size_t)p->mesh->polygon_count, sizeof(*k->slot)))) {
+            model_unpack(g);
+            return 0;
+        }
+        changed = 1;
+    }
+    listed = k->count;
+    k->some = 0;
+    for (i = 0; i < count; i++) {
+        const int polygon = which[i] & 0x3fff;
+        const GpuModelTexel at = GpuModel_FirstTexel(p, &p->mesh->polygons[polygon]);
+        const int entry = TexturePack_EntryFor(at.page_x, at.page_y, at.depth, at.clut_x, at.clut_y, at.u, at.v);
+        found = k->slot[polygon];
+        if (entry <= 0) found = 0;
+        else if (!found || k->entry[found] != entry) {
+            for (found = 1; found <= k->count && k->entry[found] != entry; found++) continue;
+            if (found > k->count) {
+                if (k->count == PACKS_MOST - 1) return 0;
+                k->entry[++k->count] = entry;
+            }
+        }
+        k->some |= found;
+        if (found != k->slot[polygon]) {
+            /* What was drawn with it in this flush had the other. */
+            if (k->runs && k->flushes == stats.flushes && run_count) flush_runs();
+            k->runs = 0;
+            k->slot[polygon] = (uint16_t)found;
+            changed = 1;
+        }
+    }
+    if (k->count > listed) {
+        const int last = k->count;
+        if (k->runs && k->flushes == stats.flushes && run_count) flush_runs(); /* they may move in the sheet */
+        k->runs = 0;
+        for (k->count = listed + 1; k->count <= last; k->count++) sheet_add(k);
+        k->count = last;
+        packs_told(k, mesh);
+        glBindTexture(GL_TEXTURE_2D, vram_texture);
+    }
+    if (changed) {
+        static uint16_t *corners;
+        static size_t room;
+        size_t to = 0;
+        if (room < (size_t)p->mesh->polygon_count * 4) {
+            uint16_t *more = realloc(corners, (size_t)p->mesh->polygon_count * 4 * sizeof(*more));
+            if (!more) return 0;
+            corners = more;
+            room = (size_t)p->mesh->polygon_count * 4;
+        }
+        for (slot = 0; slot < p->mesh->polygon_count; slot++)
+            for (found = p->mesh->polygons[slot].kind & GPU_MODEL_QUAD ? 4 : 3; found; found--) corners[to++] = k->slot[slot];
+        if (!k->buffer) {
+            gl_GenBuffers(1, &k->buffer);
+            glBindVertexArray_(g->array);
+            gl_BindBuffer(GL_ARRAY_BUFFER, k->buffer);
+            gl_VertexAttribIPointer(10, 1, GL_UNSIGNED_SHORT, 0, NULL);
+            glBindVertexArray_(vertex_array);
+        }
+        gl_BindBuffer(GL_ARRAY_BUFFER, k->buffer);
+        gl_BufferData(GL_ARRAY_BUFFER, (GLsizeiptr)(to * sizeof(*corners)), corners, GL_STREAM_DRAW);
+        gl_BindBuffer(GL_ARRAY_BUFFER, buffer);
+    }
+    k->runs++;
+    k->flushes = stats.flushes;
+    return 1;
+}
+
+/* The same for all that a marker draws: its stretch and the edges that go with it. */
+static int model_pack_all(GlModelMesh *g, const GpuModelPose *p, int mesh, const uint32_t *data, int alone, int edge, int last_edge)
+{
+    size_t count = 0;
+    const size_t most = (size_t)(alone ? 0 : data[2]) + (size_t)p->edge_count;
+    if (most > model_asked_room) {
+        uint16_t *more = realloc(model_asked, most * 2 * sizeof(*more));
+        if (!more) return 0;
+        model_asked = more;
+        model_asked_room = most * 2;
+    }
+    if (!alone) {
+        memcpy(model_asked, p->order + data[1], data[2] * sizeof(*model_asked));
+        count = data[2];
+        edge = GpuModel_FirstEdge(p, data[1]);
+        last_edge = data[1] + data[2] == (uint32_t)p->count ? p->edge_count : GpuModel_FirstEdge(p, data[1] + data[2]);
+    }
+    for (; edge < last_edge; edge++) model_asked[count++] = p->edges[edge].polygon;
+    return model_pack(g, p, mesh, model_asked, count);
+}
+
 /* The marker whose data words are at `data`, into the picture and the
  * widescreen target. */
 static void model_draw(const uint32_t *data)
@@ -565,14 +857,17 @@ static void model_draw(const uint32_t *data)
     const uint32_t *list;
     GlModelMesh *g = NULL;
     uint32_t clut = 0, page = 0, i;
-    size_t first, room;
-    int slot, row, t;
+    size_t first, from, room;
+    int slot, row, t, painted, subtractive, pack = 0;
     if (!p || scene_hiding) return;
     slot = GpuModel_Slot(p);
+    subtractive = p->semi && p->page_bits == 0x40u;
+    painted = GpuModel_Painted(p);
     /* A window the game left set is every polygon's until one of the model's own takes it away; and cards that began to
-     * burn since the pose was made take its polygons one by one. */
-    if (!models_ready() || GpuModel_Painted(p) || SoftGpu_FadeRegions() || state.window_mask_x || state.window_mask_y ||
-        !(g = model_mesh(&gl_meshes[slot], p->mesh))) {
+     * burn since the pose was made take its polygons one by one. A pack's texel may be there where the console has none,
+     * which does not blend: under a tint that subtracts, each polygon's take turns with the others'. */
+    if (!models_ready() || (painted && (subtractive || !models_packed())) || SoftGpu_FadeRegions() || state.window_mask_x || state.window_mask_y ||
+        !(g = model_mesh(&gl_meshes[slot], p->mesh)) || (painted && !model_pack_all(g, p, slot, data, alone != NULL, edge, last_edge))) {
         size_t total = GpuModel_Expand(data, GPU_MODEL_ROOM_PICTURE, &list);
         const uint32_t *kept = batch_words;
         if (alone) return;
@@ -586,7 +881,8 @@ static void model_draw(const uint32_t *data)
         flush_runs();
         row = model_row(p);
     }
-    first = model_order_count;
+    first = from = model_order_count;
+    if (painted) pack = g->packed->some && !g->packed->apart ? -1 : 0;
     if (first + (data[2] + (uint32_t)p->edge_count) * 6 > model_order_room) {
         uint16_t *more;
         for (room = model_order_room ? model_order_room : 16384; room < first + (data[2] + (uint32_t)p->edge_count) * 6;) room *= 2;
@@ -594,23 +890,26 @@ static void model_draw(const uint32_t *data)
         model_order = more;
         model_order_room = room;
     }
-    for (; alone && edge < last_edge; edge++) model_polygon(g, p->edges[edge].polygon);
+#define DRAW_ONE(which) do { \
+        const uint16_t one = (which); \
+        const int has = painted && g->packed->apart ? g->packed->slot[one & 0x3fff] : pack; \
+        if (has != pack) { \
+            model_runs(p, row, slot, pack, from, subtractive, t); \
+            from = model_order_count; \
+            pack = has; \
+        } \
+        model_polygon(g, one); \
+    } while (0)
+    for (; alone && edge < last_edge; edge++) DRAW_ONE(p->edges[edge].polygon);
     edge = GpuModel_FirstEdge(p, data[1]);
     last_edge = data[1] + data[2] == (uint32_t)p->count ? p->edge_count : GpuModel_FirstEdge(p, data[1] + data[2]);
     for (i = data[1]; !alone && i <= data[1] + data[2]; i++) {
         for (; edge < last_edge && (uint32_t)p->edges[edge].before <= i; edge++)
-            if (!p->edges[edge].alone) model_polygon(g, p->edges[edge].polygon);
-        if (i < data[1] + data[2]) model_polygon(g, p->order[i]);
+            if (!p->edges[edge].alone) DRAW_ONE(p->edges[edge].polygon);
+        if (i < data[1] + data[2]) DRAW_ONE(p->order[i]);
     }
-    if (model_order_count > first) {
-        const int subtractive = p->semi && p->page_bits == 0x40u;
-        model_run(row, slot, p->bank, first, model_order_count - first, subtractive, -1);
-        if (t >= 0) {
-            state.clip_x2 += 2 * wide[t].margin;
-            model_run(row, slot, p->bank, first, model_order_count - first, subtractive, t);
-            state.clip_x2 -= 2 * wide[t].margin;
-        }
-    }
+#undef DRAW_ONE
+    model_runs(p, row, slot, pack, from, subtractive, t);
     if (t >= 0) wide[t].drawn++;
     if (alone) return; /* the game knows of none: what is set stays */
     model_stats.drawn++;
@@ -763,6 +1062,7 @@ static void model_check_row(int row)
 static int model_try_pixel(const ModelProgram *p, const GlModelMesh *g, int texel, uint32_t light)
 {
     static const char *const names[4] = {"plain", "plain, with depths,", "plain, from VRAM,", "plain, from VRAM with depths,"};
+    const char *name = p == &model_program ? "picture's" : p == &model_packed ? "pack's" : names[p - model_plain];
     uint8_t pixel[4] = {0};
     int want[3], i, wrong = 0;
     model_program_set(p, 1, 16, 16);
@@ -783,7 +1083,7 @@ static int model_try_pixel(const ModelProgram *p, const GlModelMesh *g, int texe
     }
     if (wrong)
         fprintf(stderr, "memories-pc: OpenGL picture: models: the sample's pixel is %02x%02x%02x with the %s program, not %02x%02x%02x\n",
-                pixel[2], pixel[1], pixel[0], p == &model_program ? "picture's" : names[p - model_plain], want[2], want[1], want[0]);
+                pixel[2], pixel[1], pixel[0], name, want[2], want[1], want[0]);
     return wrong;
 }
 
@@ -904,6 +1204,53 @@ static const char *models_try(int depths, int *how)
             memset(plain_one, 0, sizeof(*plain_one));
         }
     }
+    /* And the pack's, of an image of another colour over all of that VRAM. */
+    if (!why && model_packed.name) {
+        enum { PACK_TEXEL = 0x5a94 };
+        static uint16_t entries[SIDE * SIDE];
+        static uint32_t places[SIDE * SIDE];
+        const uint8_t image[4] = {(PACK_TEXEL & 31) << 3 | (PACK_TEXEL & 31) >> 2, (PACK_TEXEL >> 5 & 31) << 3 | (PACK_TEXEL >> 5 & 31) >> 2,
+                                  (PACK_TEXEL >> 10 & 31) << 3 | (PACK_TEXEL >> 10 & 31) >> 2, 255};
+        GLuint of_pack[4];
+        /* The second of a sheet of two, the first image of a list. */
+        static const int32_t told[2][3][4] = {{{0}}, {{1, 0, SIDE * 4, SIDE}, {1, 1, 4, 0}, {1, 0, 0, 0}}};
+        for (i = 0; i < SIDE * SIDE; i++) {
+            entries[i] = 1;
+            places[i] = (uint32_t)(i / SIDE) << 16 | (uint32_t)(i % SIDE);
+        }
+        gl_ActiveTexture(GL_TEXTURE3);
+        of_pack[0] = make_texture(GL_R16UI, SIDE, SIDE, GL_RED_INTEGER, GL_UNSIGNED_SHORT);
+        glPixelStorei(GL_UNPACK_ALIGNMENT, 2);
+        glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, SIDE, SIDE, GL_RED_INTEGER, GL_UNSIGNED_SHORT, entries);
+        glPixelStorei(GL_UNPACK_ALIGNMENT, 4);
+        gl_ActiveTexture(GL_TEXTURE4);
+        of_pack[1] = make_texture(GL_R32UI, SIDE, SIDE, GL_RED_INTEGER, GL_UNSIGNED_INT);
+        glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, SIDE, SIDE, GL_RED_INTEGER, GL_UNSIGNED_INT, places);
+        gl_ActiveTexture(GL_TEXTURE5);
+        of_pack[2] = make_texture(GL_RGBA8, 2, 1, GL_RGBA, GL_UNSIGNED_BYTE);
+        glTexSubImage2D(GL_TEXTURE_2D, 0, 1, 0, 1, 1, GL_RGBA, GL_UNSIGNED_BYTE, image);
+        gl_ActiveTexture(GL_TEXTURE0 + PACKS_UNIT);
+        of_pack[3] = make_texture(GL_RGBA32I, 6, 1, GL_RGBA_INTEGER, GL_INT);
+        glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, 6, 1, GL_RGBA_INTEGER, GL_INT, told);
+        gl_ActiveTexture(GL_TEXTURE0);
+        texels[POSE_VIEW + 3][1] &= ~8u;
+        try_pose(texels, 0);
+        glClear(GL_COLOR_BUFFER_BIT);
+        gl_UseProgram(model_packed.name);
+        gl_Uniform1i(model_packed.packs_row, 0);
+        model_slot_of_all(10, 1, 0, 0, 0);
+        if (model_try_pixel(&model_packed, &g, PACK_TEXEL, lights[0]) | (glGetError() != GL_NO_ERROR)) {
+            fprintf(stderr, "memories-pc: OpenGL picture: models: the pack's program is refused, models with a pack's image are polygons\n");
+            gl_DeleteProgram(model_packed.name);
+            memset(&model_packed, 0, sizeof(model_packed));
+        }
+        glDeleteTextures(4, of_pack);
+        gl_ActiveTexture(GL_TEXTURE3);
+        glBindTexture(GL_TEXTURE_2D, entry_map_texture);
+        gl_ActiveTexture(GL_TEXTURE4);
+        glBindTexture(GL_TEXTURE_2D, place_map_texture);
+        gl_ActiveTexture(GL_TEXTURE0);
+    }
     gl_BindFramebuffer(GL_FRAMEBUFFER, 0);
     if (fbo) gl_DeleteFramebuffers(1, &fbo);
     if (target) glDeleteTextures(1, &target);
@@ -933,7 +1280,7 @@ static int models_ready(void)
         models_quiet();
         glGetIntegerv(GL_MAX_VERTEX_TEXTURE_IMAGE_UNITS, &vertex_units);
         glGetIntegerv(GL_MAX_COMBINED_TEXTURE_IMAGE_UNITS, &units);
-        if (vertex_units < 1 || units <= POSE_UNIT + 1) {
+        if (vertex_units < 1 || units <= PACKS_UNIT) {
             models_refuse(MODELS_NOT_HERE, "too few texture units");
             return 0;
         }
@@ -969,6 +1316,14 @@ static int models_ready(void)
             if (!model_link(&model_plain[i], plain_fragment_source, "#define PLAIN 1\n", plain_defines(defines[i])))
                 memset(&model_plain[i], 0, sizeof(model_plain[i])); /* the other draws them all */
     }
+    if (model_packed_wanted && model_packed_tried != 1 + xbr) {
+        model_packed_tried = 1 + xbr;
+        if (!model_slot_of_all) model_slot_of_all = (void (APIENTRY *)(GLuint, GLint, GLint, GLint, GLint))SDL_GL_GetProcAddress("glVertexAttribI4i");
+        if (model_packed.name) gl_DeleteProgram(model_packed.name);
+        if (!model_slot_of_all || !model_link(&model_packed, fragment_source, "#define MODEL_PACK 1\n",
+                                              xbr ? "#define MODEL 1\n#define MODEL_PACK 1\n#define TEXTURE_XBR 1\n" : "#define MODEL 1\n#define MODEL_PACK 1\n"))
+            memset(&model_packed, 0, sizeof(model_packed));
+    }
     model_program = made;
     model_program.xbr = xbr;
     if (!models_tried[xbr]) {
@@ -986,6 +1341,14 @@ static int models_ready(void)
         glBindTexture(GL_TEXTURE_2D, vram_texture); /* unit 0's, as the replay has it */
     }
     return !models_refused;
+}
+
+/* The same between two replays, where a program can still be made: the pack's, once there are images to replace any. */
+static int models_ready_between(void)
+{
+    model_packed_wanted |= TexturePack_EntryMap() != NULL;
+    if (model_packed_wanted && model_packed_tried != 1 + (Settings_Get(SET_XBR) != 0)) models_tried[Settings_Get(SET_XBR) != 0] = 0;
+    return models_ready();
 }
 
 /* Before and after a step of drawing the flush's models, in one flush of
@@ -1025,11 +1388,52 @@ static void models_upload(void)
     for (i = 0; i < 4; i++) {
         if (model_plain[i].name) model_program_set(&model_plain[i], scale, SOFT_GPU_WIDTH * scale, SOFT_GPU_HEIGHT * scale);
     }
+    if (model_packed.name) model_program_set(&model_packed, scale, SOFT_GPU_WIDTH * scale, SOFT_GPU_HEIGHT * scale);
     gl_UseProgram(program);
     models_look(1);
 }
 
 static int scene_test_model(const Run *run, GLint where, int *has); /* gl_scene.inc */
+
+/* The program that draws a model with a pack's image. 0: there is none, and such a model is polygons: for
+ * the frame that first has one, after which models_ready makes it, or for good. */
+static int models_packed(void)
+{
+    model_packed_wanted = 1;
+    return model_packed.name != 0;
+}
+
+/* The images in the program in use: a mesh's sheet, or one alone. */
+static void model_bind_pack(const ModelProgram *p, const GlModelMesh *g, int mesh, int pack)
+{
+    PackedMesh *k = g->packed;
+    gl_Uniform1i(p->packs_row, mesh);
+    gl_ActiveTexture(GL_TEXTURE0 + PACKS_UNIT);
+    glBindTexture(GL_TEXTURE_2D, model_packs_texture);
+    if (pack < 0) {
+        gl_ActiveTexture(GL_TEXTURE5);
+        glBindTexture(GL_TEXTURE_2D, k->sheet);
+    } else {
+        /* Its texture; the measures it writes are the picture's program's, and this has none of them. */
+        const GLint was[5] = {u_pack_entry, u_pack_size, u_bank_sprite, u_bank_source, u_bank_level};
+        u_pack_entry = u_pack_size = u_bank_sprite = u_bank_source = u_bank_level = -1;
+        bind_pack_entry(k->entry[pack]);
+        u_pack_entry = was[0];
+        u_pack_size = was[1];
+        u_bank_sprite = was[2];
+        u_bank_source = was[3];
+        u_bank_level = was[4];
+        model_slot_of_all(10, pack, 0, 0, 0);
+    }
+    gl_ActiveTexture(GL_TEXTURE0);
+    if (k->listed != (pack < 0)) {
+        k->listed = pack < 0;
+        glBindVertexArray_(g->array);
+        if (k->listed) gl_EnableVertexAttribArray(10);
+        else gl_DisableVertexAttribArray(10);
+        glBindVertexArray_(vertex_array);
+    }
+}
 
 /* A model's run, its target and scissor set, `program` in use before and after. */
 static void model_run_draw(const Run *run)
@@ -1040,11 +1444,14 @@ static void model_run_draw(const Run *run)
     models_look(0);
     ModelProgram *p = &model_plain[depths | (run->model_bank ? 0 : 2)];
     if (!p->name || smooth != plain_smooth || run->subtractive || tex_xbr_now || gl_meshes[run->model - 1].deep) p = &model_program;
+    if (run->model_pack) p = &model_packed;
     model_stats.draws++;
-    model_stats.plain += p != &model_program;
-    model_stats.deep += p != &model_program && depths;
+    model_stats.plain += p != &model_program && p != &model_packed;
+    model_stats.deep += p != &model_program && p != &model_packed && depths;
+    model_stats.packed += p == &model_packed;
     model_stats.vram += !run->model_bank;
     gl_UseProgram(p->name);
+    if (run->model_pack) model_bind_pack(p, &gl_meshes[run->model - 1], run->model - 1, run->model_pack);
     gl_Uniform1i(p->row, run->model_row);
     gl_Uniform1i(p->aside, run->wide < 0 ? 0 : wide[run->wide].margin);
     gl_Uniform1f(p->shift, smooth ? 0.0f : 0.5f);
@@ -1110,8 +1517,8 @@ static void models_log(void)
 {
     if (!model_stats.drawn) return;
     LOG(LOG_FRAMES, "OpenGL picture: models on the GPU over 120 replays: %u drawn (%u polygons, %u triangles), "
-        "%u draws, %u of them plain (%u with depths), %u from VRAM; %u sets of kept lights", model_stats.drawn, model_stats.polygons, model_stats.triangles,
-        model_stats.draws, model_stats.plain, model_stats.deep, model_stats.vram, model_stats.kept);
+        "%u draws, %u of them plain (%u with depths), %u from VRAM, %u with a pack's image; %u sets of kept lights", model_stats.drawn, model_stats.polygons, model_stats.triangles,
+        model_stats.draws, model_stats.plain, model_stats.deep, model_stats.vram, model_stats.packed, model_stats.kept);
     if (model_stats.checked)
         LOG(LOG_FRAMES, "models on the GPU, the shader against the CPU: %u polygons, wrong: %u place, %u light, %u texels",
             model_stats.checked, model_stats.wrong_place, model_stats.wrong_light, model_stats.wrong_texels);
@@ -1132,11 +1539,18 @@ static void models_plain_drop(void)
 static void models_forget(void)
 {
     int i;
-    for (i = 0; i < GPU_MODEL_MESHES; i++) free(gl_meshes[i].first);
+    for (i = 0; i < GPU_MODEL_MESHES; i++) {
+        free(gl_meshes[i].first);
+        if (gl_meshes[i].packed) free(gl_meshes[i].packed->slot);
+        free(gl_meshes[i].packed);
+    }
     memset(gl_meshes, 0, sizeof(gl_meshes));
     memset(&model_program, 0, sizeof(model_program));
     memset(model_plain, 0, sizeof(model_plain));
     model_plain_tried[0] = model_plain_tried[1] = 0;
+    memset(&model_packed, 0, sizeof(model_packed));
+    model_packed_tried = 0;
+    model_packs_texture = 0;
     memset(&model_check, 0, sizeof(model_check));
     model_pose_texture = model_order_buffer = 0;
     models_tried[0] = models_tried[1] = models_unlinked[0] = models_unlinked[1] = 0; /* another context, another try */
@@ -1155,7 +1569,9 @@ static void models_delete(void)
     for (i = 0; i < 4; i++) {
         if (model_plain[i].name) gl_DeleteProgram(model_plain[i].name);
     }
+    if (model_packed.name) gl_DeleteProgram(model_packed.name);
     if (model_check.name) gl_DeleteProgram(model_check.name);
     if (model_pose_texture) glDeleteTextures(1, &model_pose_texture);
+    if (model_packs_texture) glDeleteTextures(1, &model_packs_texture);
     if (model_order_buffer) gl_DeleteBuffers(1, &model_order_buffer);
 }

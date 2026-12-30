@@ -860,7 +860,6 @@ int GpuModel_Begin(int model, int bank, int fade, int solid, int verify, uint32_
         if (old->number && SoftGpu_HoldsModels(old->number)) SoftGpu_Settle(0, 0, SOFT_GPU_WIDTH, SOFT_GPU_HEIGHT);
         pose->number = 0;
         pose->mesh = mesh;
-        if (!bank && GpuModel_Painted(pose)) return 0;
         pose->generation = mesh->generation;
         pose->frame = frames;
         pose->bank = bank;
@@ -1811,6 +1810,15 @@ void GpuModel_SetPackMap(const uint16_t *(*map)(void), unsigned (*generation)(vo
 {
     pack_map = map;
     pack_generation = generation;
+}
+
+GpuModelTexel GpuModel_FirstTexel(const GpuModelPose *from, const GpuModelPolygon *p)
+{
+    const uint32_t page = GpuModel_Page(from, p);
+    const int depth = (int)(page >> 7 & 3);
+    const GpuModelTexel at = {(int)(page & 15) * 64, (int)(page >> 4 & 1) * 256, depth == 3 ? 2 : depth, (p->clut & 0x3f) * 16,
+                              p->clut >> 6 & 0x1ff, p->uv[0] & 0xff, p->uv[0] >> 8};
+    return at;
 }
 
 int GpuModel_Painted(const GpuModelPose *from)

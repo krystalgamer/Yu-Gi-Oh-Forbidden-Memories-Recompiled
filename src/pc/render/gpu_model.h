@@ -271,6 +271,12 @@ void GpuModel_Exactly(const GpuModelPose *pose, int vertex, int32_t at[2]);
  * take the pack's. The map (an entry's number a word of VRAM, NULL for no pack) and its generation are the pack's
  * (texture_pack.h), set by the picture. */
 int GpuModel_Painted(const GpuModelPose *pose);
+/* Where one of its polygons reads its first texel, as it is drawn: the image a pack has for it goes by that
+ * (TextureDump_Prepare and TexturePack_EntryFor take the seven in this order). */
+typedef struct GpuModelTexel {
+    int page_x, page_y, depth, clut_x, clut_y, u, v;
+} GpuModelTexel;
+GpuModelTexel GpuModel_FirstTexel(const GpuModelPose *pose, const GpuModelPolygon *p);
 void GpuModel_SetPackMap(const uint16_t *(*map)(void), unsigned (*generation)(void));
 /* The palette, page word and texture window the marker's polygons leave set: 1
  * when one of them had a window (which leaves none). */
