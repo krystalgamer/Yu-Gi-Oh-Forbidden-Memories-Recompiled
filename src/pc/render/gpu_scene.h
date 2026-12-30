@@ -78,6 +78,8 @@ void GpuScene_SkinFailed(int slot, int failed);
 int GpuScene_SkinHasFailed(int slot);
 /* Whether the picture draws any at all, as it is now, NULL, or why not: at 1x or with the setting off none is read. */
 const char *GpuScene_SkinsNotShown(void);
+/* The picture's word that this driver does not draw one as it should: none is, for the rest of the session. */
+void GpuScene_RefuseSkins(void);
 /* The pose that the frame's skin marker `index` stands for, with room for its bones. */
 GpuScenePose *GpuScene_SkinPose(uint32_t frame, int index, int slot, int bone_count, float (**bones)[3][4]);
 

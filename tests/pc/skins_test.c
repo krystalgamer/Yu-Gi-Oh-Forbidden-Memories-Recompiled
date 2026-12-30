@@ -151,6 +151,7 @@ static void declared(void)
     char why[200];
     uint32_t triangles = 9;
     save(post(CLIPS, 2));
+    CHECK(!Skins_Any());
     CHECK(!Skins_Has(3) && Skins_Declare(3, 1, path, &plain, NONE, why, sizeof(why)) == 1 && !why[0] && Skins_Has(3) && !Skins_Has(2) && !Skins_Has(4) && !Skins_Has(-1));
     CHECK(Skins_Declare(5, 1, path, &plain, NONE, why, sizeof(why)) == 1 && Skins_Of(1, &triangles, why, sizeof(why)) == 2 && triangles == 2 && !why[0]);
     CHECK(Skins_Of(0, &triangles, why, sizeof(why)) == 0 && triangles == 0);
@@ -162,7 +163,7 @@ static void declared(void)
     Skins_Move(5, 4);
     CHECK(!Skins_Has(5) && Skins_Has(4));
     Skins_Move(4, -1);
-    CHECK(!Skins_Has(4) && Skins_Of(1, &triangles, why, sizeof(why)) == 1);
+    CHECK(Skins_Any() && !Skins_Has(4) && Skins_Of(1, &triangles, why, sizeof(why)) == 1);
 }
 
 static void stands(void)
@@ -258,7 +259,7 @@ static void moves(void)
     GpuScene_SetPicture(GPU_SCENE_LOW);
     CHECK(!next_frame(&b));
     GpuScene_SetPicture(GPU_SCENE_SHOWN);
-    CHECK(corner_at(next_frame(&b), 2, 7, ground - tall, 0));
+    CHECK(corner_at(next_frame(&b), 2, 7, ground - tall, 0) && !GpuScene_SkinsNotShown());
     /* A fade, a light, a tint that is added, a part drawn once more. */
     b.fade = 51, b.light[1] = 128, b.blend = 2, b.unseen = 1;
     p = next_frame(&b);
@@ -342,6 +343,9 @@ static void kept(void)
     unlink(path);
     b.model = 91;
     CHECK(!next_frame(&b) && Skins_Of(5, &triangles, why, sizeof(why)) == 1 && strstr(why, "cannot be read"));
+    GpuScene_RefuseSkins(); /* the driver does not draw them as it should: none, and that is the reason */
+    b = body_of(11);
+    CHECK(!next_frame(&b) && strstr(GpuScene_SkinsNotShown(), "driver"));
     b.model = 92; /* one that has none, places that are none */
     CHECK(!next_frame(&b));
     b.model = 11, b.who = 99;

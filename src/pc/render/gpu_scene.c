@@ -286,7 +286,12 @@ int GpuScene_KeepSkin(const GlbScene *scene)
     return i;
 }
 
-const char *GpuScene_SkinsNotShown(void) { return picture == GPU_SCENE_SHOWN ? NULL : reasons[picture]; }
+static int skins_refused;
+void GpuScene_RefuseSkins(void) { skins_refused = 1; }
+const char *GpuScene_SkinsNotShown(void)
+{
+    return picture != GPU_SCENE_SHOWN ? reasons[picture] : skins_refused ? "this graphics driver does not draw it as it should" : NULL;
+}
 void GpuScene_SkinFailed(int slot, int failed)
 {
     if (failed && !slots[slot].failed) fprintf(stderr, "memories-pc: a model's .glb is not shown, its body stands in: the graphics memory has no room for it\n");

@@ -88,6 +88,12 @@ static void say(char *why, int why_size, const char *text)
 
 static Skin *skin_of(int model) { return model >= 0 && model < skin_count && skins[model].path ? &skins[model] : NULL; }
 int Skins_Has(int model) { return skin_of(model) != NULL; }
+int Skins_Any(void)
+{
+    int i;
+    for (i = 0; i < skin_count; i++) if (skins[i].path) return 1;
+    return 0;
+}
 
 static void drop(Skin *skin)
 {

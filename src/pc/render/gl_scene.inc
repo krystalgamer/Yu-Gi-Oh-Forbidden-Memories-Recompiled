@@ -914,6 +914,107 @@ static void scene_flushed(void)
 
 /* --- once a replay ------------------------------------------------------------------------------------------------------------ */
 
+static int skins_tried; /* in this context */
+
+/* A triangle held by the second of two bones, drawn with a skin's programs into a picture of 16 x 16: whether a driver does what
+ * the shader asks, and so that a phone has them whole before the first monster comes. What is wrong, or NULL. */
+static const char *skins_try(void)
+{
+    static float places[3][3] = {{-2000, -2000, 0}, {6000, -2000, 0}, {-2000, 6000, 0}};
+    static const float bones[2][3][4] = {{{0}}, {{1, 0, 0, 0}, {0, 1, 0, 0}, {0, 0, 1, 100}}}, eye[3][4] = {{1, 0, 0, 0}, {0, 1, 0, 0}, {0, 0, 1, 0}};
+    static const float view[4] = {100, SOFT_GPU_WIDTH / 2, SOFT_GPU_HEIGHT / 2, 0}, none[4] = {0}, ones[4] = {1, 1, 1, 1}, whole[4] = {1, 0, 0, 1}, straight[4] = {1, 0, 0, 0};
+    static const uint8_t want[3] = {200, 100, 50};
+    GlbLook looks[3] = {{{0, -127, 0, 0}, {0, 0}, {200, 100, 50, 255}}};
+    GlbHold holds[3] = {{{1, 0, 0, 0}, {255, 0, 0, 0}}};
+    uint32_t indices[3] = {0, 1, 2};
+    GlbScene s = {.vertex_count = 3, .index_count = 3, .places = places, .looks = looks, .indices = indices, .holds = holds};
+    GlScene g = {0};
+    GLuint target, fbo;
+    uint8_t pixel[4] = {0};
+    const char *why = NULL;
+    int i, k;
+    looks[1] = looks[2] = looks[0];
+    holds[1] = holds[2] = holds[0];
+    models_quiet();
+    if (!scene_upload(&g, &s, 1)) {
+        scene_drop(&g);
+        return NULL; /* no memory now: it is not the driver's sums */
+    }
+    gl_ActiveTexture(GL_TEXTURE0 + SCENE_BONES_UNIT);
+    if (!scene_bones) scene_bones = make_texture(GL_RGBA32F, SCENE_BONES_ACROSS * 3, 2 * SCENE_MARKS * SCENE_BONES_DOWN, GL_RGBA, GL_FLOAT);
+    glBindTexture(GL_TEXTURE_2D, scene_bones);
+    glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, 6, 1, GL_RGBA, GL_FLOAT, bones);
+    gl_ActiveTexture(GL_TEXTURE0);
+    target = make_texture(GL_RGBA8, 16, 16, GL_RGBA, GL_UNSIGNED_BYTE);
+    fbo = make_framebuffer(target);
+    gl_BindFramebuffer(GL_FRAMEBUFFER, fbo);
+    glViewport(0, 0, 16, 16);
+    glDisable(GL_SCISSOR_TEST);
+    glDisable(GL_BLEND);
+    glBindTexture(GL_TEXTURE_2D, scene_white);
+    glBindVertexArray_(g.array);
+    for (i = 2; i < 4 && !why; i++) {
+        const SceneProgram *p = &scene_programs[i];
+        glClearColor(0, 0, 0, 0);
+        glClear(GL_COLOR_BUFFER_BIT);
+        gl_UseProgram(p->name);
+        gl_Uniform4fv(p->rows, 3, &eye[0][0]);
+        gl_Uniform4fv(p->ground, 1, none);
+        gl_Uniform4fv(p->turned, 1, straight);
+        gl_Uniform4fv(p->horizon, 1, none);
+        gl_Uniform4fv(p->view, 1, view);
+        gl_Uniform4fv(p->color, 1, ones);
+        gl_Uniform4fv(p->look, 1, whole);
+        gl_Uniform1i(p->bone_row, 0);
+        glDrawElements(GL_TRIANGLES, 3, g.index_type, NULL);
+        glReadPixels(8, 8, 1, 1, GL_RGBA, GL_UNSIGNED_BYTE, pixel);
+        for (k = 0; k < 3; k++) if (abs((int)pixel[k] - want[k]) > 2) why = "a corner is not where its bone has it";
+    }
+    if (why) fprintf(stderr, "memories-pc: OpenGL picture: monsters (.glb): the sample's pixel is %02x%02x%02x, not c86432\n", pixel[0], pixel[1], pixel[2]);
+    glBindVertexArray_(vertex_array);
+    gl_BindFramebuffer(GL_FRAMEBUFFER, 0);
+    gl_DeleteFramebuffers(1, &fbo);
+    glDeleteTextures(1, &target);
+    scene_drop(&g);
+    glBindTexture(GL_TEXTURE_2D, vram_texture);
+    gl_UseProgram(program);
+    if (glGetError() != GL_NO_ERROR && !why) why = "an OpenGL error";
+    return why;
+}
+
+/* What monsters are drawn with, made before one is: the programs with the first picture, if a mod has one, as a phone may take
+ * a quarter of a second for them; and each monster's corners, images and the depth buffer once its file is read, which is as the
+ * battle loads it. One a replay. */
+static void skins_ahead(void)
+{
+    unsigned generation;
+    int i;
+    if (scale < 2 || scene_refused || !vertex_array || !Settings_Get(SET_GPU_MODELS) || !Skins_Any()) return;
+    if (!skins_tried) {
+        const unsigned long long began = SoftGpu_Clock ? SoftGpu_Clock() : 0;
+        const char *why;
+        skins_tried = 1;
+        if (!scene_programs_ready()) {
+            scene_programs_drop();
+            scene_refuse("the shaders did not build");
+        } else if ((why = skins_try()) != NULL) {
+            fprintf(stderr, "memories-pc: OpenGL picture: monsters (.glb) are refused: %s (%s)\n", why, (const char *)glGetString(GL_RENDERER));
+            GpuScene_RefuseSkins();
+        } else {
+            fprintf(stderr, "memories-pc: OpenGL picture: monsters (.glb): made and tried in %u us\n", SoftGpu_Clock ? (unsigned)(SoftGpu_Clock() - began) : 0u);
+        }
+        gl_UseProgram(program);
+        glBindTexture(GL_TEXTURE_2D, vram_texture);
+        return;
+    }
+    for (i = GPU_SCENE_SLOTS; i < GPU_SCENE_ALL; i++) {
+        GpuScenePose p = {.slot = i, .skin = 1};
+        if (!GpuScene_Get(i, &generation, NULL, NULL) || gl_scenes[i].generation == generation) continue;
+        scene_ready(&p, -1);
+        return;
+    }
+}
+
 static void scene_replayed(void)
 {
     int i, any = 0;
@@ -922,6 +1023,7 @@ static void scene_replayed(void)
         any |= GpuScene_Get(i, &generation, NULL, NULL) != NULL;
         if (gl_scenes[i].generation && gl_scenes[i].generation != generation) scene_drop(&gl_scenes[i]);
     }
+    skins_ahead();
     for (i = 0; !any && i <= WIDE_TARGETS; i++) scene_depth_drop(i);
     GpuScene_SetPicture(scale < 2 ? GPU_SCENE_LOW : !Settings_Get(SET_GPU_MODELS) ? GPU_SCENE_OFF
                         : scene_refused || !vertex_array ? GPU_SCENE_REFUSED : GPU_SCENE_SHOWN);
@@ -945,7 +1047,7 @@ static void scene_forget(void)
     memset(scene_programs, 0, sizeof(scene_programs));
     memset(scene_depths, 0, sizeof(scene_depths));
     scene_sky = scene_white = scene_bones = 0;
-    scene_mark_count = scene_now = scene_on = scene_kept = scene_laid_count = scene_hiding = 0;
+    scene_mark_count = scene_now = scene_on = scene_kept = scene_laid_count = scene_hiding = skins_tried = 0;
     scene_lapse();
     GpuScene_SetPicture(GPU_SCENE_SOFTWARE);
 }

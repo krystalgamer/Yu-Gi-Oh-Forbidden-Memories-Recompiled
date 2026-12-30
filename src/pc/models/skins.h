@@ -24,6 +24,8 @@ int Skins_Declare(int model, int mod, const char *path, const SkinWish *wish, co
 /* A model has another place among the mods', or with -1 none any more. */
 void Skins_Move(int from, int to);
 int Skins_Has(int model);
+/* Whether any of the mods' models has one: the picture then makes what it draws them with as the game starts. */
+int Skins_Any(void);
 /* It is going to be drawn: read now, while the game loads anyway. */
 void Skins_Want(int model);
 /* A mod's: how many models have one, their triangles together, and, once one could not be shown, why ("" so far none). */
