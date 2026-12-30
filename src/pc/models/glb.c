@@ -49,6 +49,7 @@ typedef struct Piece {
     int material;
     int vertices, indices;
     int flipped;     /* the node mirrors it */
+    int order;       /* as the nodes had it: no two are equal, so that every system's qsort has them alike */
     int node, skin;  /* moving: its node (GlbMotion's), and the file's skin or -1 */
 } Piece;
 
@@ -455,6 +456,7 @@ static int show(Reader *r, int mesh, Matrix m, int node, int skin)
         }
         p = &r->pieces[r->piece_count++];
         memcpy(p->m, m, sizeof(p->m));
+        p->order = r->piece_count;
         p->primitive = at;
         p->flipped = turned(m) < 0;
         p->node = node;
@@ -1192,7 +1194,7 @@ static int before(const void *a, const void *b)
 {
     const Piece *p = a, *q = b;
     const int blends = (sorting[p->material].alpha == GLB_BLEND) - (sorting[q->material].alpha == GLB_BLEND);
-    return blends ? blends : p->material != q->material ? p->material - q->material : p->primitive - q->primitive;
+    return blends ? blends : p->material != q->material ? p->material - q->material : p->primitive != q->primitive ? p->primitive - q->primitive : p->order - q->order;
 }
 
 static int build(Reader *r)
