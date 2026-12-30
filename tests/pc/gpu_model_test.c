@@ -253,6 +253,7 @@ static int twin_of(int driver) { return driver < 32 ? driver | 8 : ((driver - 32
 static int two_sided; /* all are drawn by those */
 static void drew_block(u32 from, int driver, int joined);
 
+static int unknown_at = -1; /* the unit after whose first block the drivers have the model after all */
 static int outline_at = -1; /* the unit an outline is drawn in, which nothing takes for a model */
 
 /* What GsSortUnit does over Model_DrawSlot's units. */
@@ -299,6 +300,7 @@ static void draw_model(void)
             next = drivers[two_sided ? twin_of(unit->driver[b]) : unit->driver[b]].draw(scratch);
             if (two_sided) drew_block(scratch[4], unit->driver[b], joined);
             EXPECT(next == unit->primitive[b] + 2);
+            if (u == unknown_at && !b) GpuModel_Unknown();
         }
         if (u == outline_at && !joined) {
             u32 none[2] = {1u << 16, unit->primitive[0][1]};
@@ -806,6 +808,53 @@ static GpuModelStats stats_since(void)
 }
 
 /* --- the game's own monsters: VRAM's textures (GPU_MODEL_SLOT) ------------- */
+/* A drawing that the drivers have after all from the middle of unit `unit` on, with exact places: the polygons made up for have theirs, and
+ * the edges are those the drivers keep, word for word. How many of each. */
+static void check_given_up(int unit, unsigned *placed, unsigned *kept)
+{
+    static struct Place { int found; float at[3]; } places[2][PACKETS_SIZE / 4];
+    static PgxpEdge edges[2][2048];
+    unsigned count[2], i;
+    u32 ever[2];
+    int way;
+    GpuModel_Forget(1);
+    clear_table();
+    gGraphics_pPacketWorkCursor = (u32)(uintptr_t)PACKETS;
+    EXPECT(begin(1, BANK, 0, 0, 0) == 1);
+    draw_model();
+    GpuModel_End();
+    unknown_at = unit;
+    Pgxp_Active = Pgxp_Positions = 1;
+    for (way = 0; way < 2; way++) {
+        Pgxp_NextFrame();
+        Pgxp_NextFrame();
+        Pgxp_DropEdges(0);
+        if (way) EXPECT(begin(1, BANK, 0, 0, 0) == 2);
+        ever[way] = sort_as_ever(0, 0, 0, 0);
+        if (way) EXPECT(GpuModel_End() == -1);
+        memset(places[way], 0, sizeof(places[way]));
+        for (i = 1; i < PACKETS_SIZE / 4; i++) {
+            struct Place *p = &places[way][i];
+            p->found = Pgxp_FindAt(((u32)(uintptr_t)PACKETS & LINK) + i * 4, ((const u32 *)PACKETS)[i], &p->at[0], &p->at[1], &p->at[2]);
+            if (p->found == 1) placed[0] += (unsigned)way;
+        }
+        count[way] = Pgxp_Edges();
+        EXPECT(count[way] <= 2048);
+        for (i = 0; i < count[way] && i < 2048; i++) edges[way][i] = *Pgxp_EdgeAt(i);
+    }
+    EXPECT(ever[0] == ever[1] && !memcmp(places[0], places[1], sizeof(places[0])));
+    EXPECT(count[0] == count[1]);
+    for (i = 0; i < count[0] && i < count[1]; i++) {
+        const unsigned words = edges[0][i].packet[0] >> 24;
+        EXPECT(edges[0][i].before == edges[1][i].before && !memcmp(edges[0][i].packet, edges[1][i].packet, (words + 1) * 4));
+        EXPECT(!memcmp(edges[0][i].xyw, edges[1][i].xyw, ((edges[0][i].packet[words > 6 && edges[0][i].packet[1] >> 24 == 0xe2 ? 2 : 1] >> 27 & 1) + 3) * sizeof(edges[0][i].xyw[0])));
+    }
+    kept[0] += count[1];
+    Pgxp_DropEdges(0);
+    Pgxp_Active = Pgxp_Positions = 0;
+    unknown_at = -1;
+}
+
 static uint16_t pack_words[1024 * 512];
 static unsigned pack_changes;
 static const uint16_t *pack_map(void) { return pack_words; }
@@ -1931,6 +1980,22 @@ int main(void)
         SoftGpu_SetDeferred(0, 0);
     }
     check_vram_models();
+    /* What the drivers have after all, half way. */
+    {
+        unsigned placed = 0, kept = 0;
+        bank_now = BANK;
+        make_model(0);
+        tint(0x808080, 0);
+        gModel_bCurrentDrawMode = 4;
+        for (i = 0; i < 42; i++) {
+            far_away = i & 1; /* small on the screen: many of them are nearly edge-on */
+            make_pose(0);
+            check_given_up(i % UNITS, &placed, &kept);
+        }
+        far_away = 0;
+        printf("gpu_model_test: given up midway: %u corners at their places, %u edges\n", placed, kept);
+        EXPECT(placed > 3000 && kept > 60);
+    }
     if (!failures) printf("gpu_model_test: ok\n");
     return failures != 0;
 }

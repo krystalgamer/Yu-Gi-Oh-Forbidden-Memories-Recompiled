@@ -892,12 +892,60 @@ int GpuModel_Begin(int model, int bank, int fade, int solid, int verify, uint32_
     return 1;
 }
 
+/* With Precise geometry: where the GTE would have a vertex of the pose fall, and its depth. 0 when it has no such place. */
+static int place_of_corner(int vertex, double to[3])
+{
+    const GpuModelVector *v = &mesh->vertices[vertex];
+    const GpuModelPoint *at = &points[vertex];
+    const uint32_t *words = pose->part[v->part];
+    int16_t r[9];
+    int64_t sum[3];
+    int k;
+    read_matrix(r, words);
+    for (k = 0; k < 3; k++) {
+        sum[k] = (int64_t)(int32_t)words[5 + k] * 4096 + (int64_t)r[k * 3] * v->x + (int64_t)r[k * 3 + 1] * v->y +
+                 (int64_t)r[k * 3 + 2] * v->z;
+    }
+    return Pgxp_Place(sum[0], sum[1], sum[2], 4096, pose->h & 0xffffu, (int32_t)pose->ofx, (int32_t)pose->ofy, at->z, at->x, at->y, to);
+}
+
+/* Those of a polygon's corners, a bit for each that has one. */
+static int places_of(const GpuModelPolygon *p, float to[4][3])
+{
+    int i, k, known = 0;
+    for (i = 0; i < (p->kind & GPU_MODEL_QUAD ? 4 : 3); i++) {
+        double at[3];
+        if (!place_of_corner(p->vertex[i], at)) continue;
+        for (k = 0; k < 3; k++) to[i][k] = (float)at[k];
+        known |= 1 << i;
+    }
+    return known;
+}
+
+/* A polygon that undo() has made at `packet`: its corners' places for the picture, as the drivers store them. Without them it
+ * would stand on whole pixels beside the drivers' own, with a gap between. */
+static void store_places(const GpuModelPolygon *p, uint32_t packet)
+{
+    const int corners = p->kind & GPU_MODEL_QUAD ? 4 : 3, step = p->kind & GPU_MODEL_GOURAUD ? 3 : 2;
+    float to[4][3];
+    const int known = places_of(p, to);
+    /* One that only whole pixels turn to us is not for the picture; the fog drivers do not look (with_pixels). */
+    const int hidden = pose->exact && !(p->kind & GPU_MODEL_FOG) && known == (1 << corners) - 1 && !faces_us(p, 1);
+    int i;
+    packet += 8 + (p->kind & GPU_MODEL_WINDOW ? 4 : 0);
+    for (i = 0; i < corners; i++) {
+        const uint32_t at = packet + (uint32_t)(i * step) * 4;
+        if (hidden) to[i][2] = -to[i][2];
+        Pgxp_StoreAt(at & LINK_MASK, word_at(AT(at, 4)), known >> i & 1 ? to[i] : NULL);
+    }
+}
+
 /* What was left out so far, as the drivers would have left it, and the rest theirs:
- * the model is not what its mesh was taken from. */
+ * the model is not what its mesh was taken from, or a polygon of it has no place. */
 static void undo(void)
 {
     Room *room = &rooms[GPU_MODEL_ROOM_NOW][0];
-    int i, k;
+    int i, k, e = 0;
     stats.undone++;
     phase = REGULAR;
     if (pose->own && elsewhere) {
@@ -911,15 +959,29 @@ static void undo(void)
     memset(room->lights, 0, (size_t)light_words(mesh) * sizeof(*room->lights));
     for (i = 0; i < mesh->parts; i++)
         if (part_done[i]) lights_of(pose, mesh, i, room->lights);
-    for (i = 0; i < kept_count; i++) {
-        const GpuModelPolygon *p = &mesh->polygons[kept[i].polygon & 0x3fff];
-        const int words = packet_words(p);
-        uint8_t *packet = AT(pose->at + kept[i].at, (size_t)(words + 1) * 4), *entry = AT(table_tags + (uint32_t)kept[i].entry * 4, 4);
+    for (i = 0; i <= kept_count; i++) {
+        const GpuModelPolygon *p;
+        int words;
+        uint8_t *packet, *entry;
         uint32_t made[16];
+        for (; e < edge_count && edges[e].after == i; e++) { /* the polygons that only the picture has (left_out, model_polygon_drivers.c) */
+            float to[4][3];
+            p = &mesh->polygons[edges[e].polygon & 0x3fff];
+            k = p->kind & GPU_MODEL_QUAD ? 4 : 3;
+            words = (int)(put_polygon(pose, p, points, room->lights, 1, made) - made);
+            entry = AT(table_tags + (uint32_t)edges[e].entry * 4, 4);
+            if (places_of(p, to) == (1 << k) - 1) Pgxp_Edge(word_at(entry), made, (unsigned)words, to, (unsigned)k);
+        }
+        if (i == kept_count) break;
+        p = &mesh->polygons[kept[i].polygon & 0x3fff];
+        words = packet_words(p);
+        packet = AT(pose->at + kept[i].at, (size_t)(words + 1) * 4);
+        entry = AT(table_tags + (uint32_t)kept[i].entry * 4, 4);
         put_polygon(pose, p, points, room->lights, 1, made);
         put_word(packet, (word_at(entry) & LINK_MASK) | (uint32_t)words << 24);
         for (k = 0; k < words; k++) put_word(packet + 4 + k * 4, made[k]);
         put_word(entry, (pose->at + kept[i].at) & LINK_MASK);
+        if (Pgxp_Active) store_places(p, pose->at + kept[i].at);
     }
     /* The pre-pass's results that polygons still to come may pick up: of the game's own model they are there. */
     for (i = 0; i < next_block; i++) {
@@ -930,6 +992,12 @@ static void undo(void)
             uint8_t *result = AT(b->normals + (uint32_t)k * 8, 8);
             put_word(result, (uint16_t)s->x | (uint32_t)(uint16_t)s->y << 16);
             put_word(result + 4, s->error_last ? 0xffffffffu : s->z);
+            if (Pgxp_Active) {
+                double at[3];
+                const int known = !s->error_last && place_of_corner((int)b->first + k, at);
+                const float to[3] = {known ? (float)at[0] : 0, known ? (float)at[1] : 0, known ? (float)at[2] : 0};
+                Pgxp_StoreAt(b->normals + (uint32_t)k * 8, word_at(result), known ? to : NULL);
+            }
         }
         for (k = 0; k < (int)b->stride; k++) put_word(AT(b->colors + (uint32_t)k * 8, 4), room->lights[b->polygon + (uint32_t)k]);
     }
@@ -1110,24 +1178,14 @@ static void meet(int entry)
  * the GTE project are entered as it does, each once, and the picture is what it is with the models off. */
 static void enter_corners(const GpuModelPolygon *p)
 {
-    int i, k;
+    int i;
     if (p->kind & GPU_MODEL_SHARED) return; /* the pre-pass did */
     for (i = 0; i < (fourth_too(p) ? 4 : 3); i++) {
-        const GpuModelVector *v = &mesh->vertices[p->vertex[i]];
         GpuModelPoint *at = &points[p->vertex[i]];
-        const uint32_t *words = pose->part[v->part];
-        int16_t r[9];
-        int64_t sum[3];
-        double place[3];
+        double to[3];
         if (at->entered) continue;
         at->entered = 1;
-        read_matrix(r, words);
-        for (k = 0; k < 3; k++) {
-            sum[k] = (int64_t)(int32_t)words[5 + k] * 4096 + (int64_t)r[k * 3] * v->x + (int64_t)r[k * 3 + 1] * v->y +
-                     (int64_t)r[k * 3 + 2] * v->z;
-        }
-        if (Pgxp_Place(sum[0], sum[1], sum[2], 4096, pose->h & 0xffffu, (int32_t)pose->ofx, (int32_t)pose->ofy, at->z, at->x, at->y, place))
-            Pgxp_Project((uint32_t)(uint16_t)at->x | (uint32_t)(uint16_t)at->y << 16, place[0], place[1], place[2]);
+        if (place_of_corner(p->vertex[i], to)) Pgxp_Project((uint32_t)(uint16_t)at->x | (uint32_t)(uint16_t)at->y << 16, to[0], to[1], to[2]);
     }
 }
 
@@ -1189,7 +1247,7 @@ int GpuModel_Block(unsigned kind, unsigned count, unsigned stride, uint32_t at, 
     GpuModelBlock now = {0};
     const GpuModelBlock *b;
     const int fog = (kind & GPU_MODEL_FOG) != 0;
-    int before, bytes, i;
+    int before, bytes, i, left;
     if (!GpuModel_Active() || !count || failed) return -1;
     if (phase == TAKING && odd_unit && !fog) {
         phase = REGULAR;
@@ -1223,6 +1281,7 @@ int GpuModel_Block(unsigned kind, unsigned count, unsigned stride, uint32_t at, 
     }
     before = pose->bytes;
     bytes = kept_count;
+    left = edge_count;
     for (i = 0; i < (int)count; i++) {
         if (!parts_there(&mesh->polygons[b->first + i])) failed = 1;
         else pose_polygon(b->first + i);
@@ -1230,6 +1289,7 @@ int GpuModel_Block(unsigned kind, unsigned count, unsigned stride, uint32_t at, 
     if (failed) { /* this block is the driver's, too */
         failed = 0;
         kept_count = bytes;
+        edge_count = left;
         pose->bytes = before;
         undo();
         return -1;
