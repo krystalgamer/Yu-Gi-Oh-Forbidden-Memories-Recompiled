@@ -627,6 +627,39 @@ void Platform_SetPresentCap(int fps)
 
 int Platform_PresentCap(void) { return present_cap; }
 
+static struct { int set, cpu, held; unsigned us, from, to; } test_picture = {-1, 0, 0, 0, 0, ~0u};
+
+static int test_picture_set(void)
+{
+    const char *at = test_picture.set < 0 ? getenv("MEMORIES_TEST_SLOW_PICTURE") : NULL;
+    if (test_picture.set >= 0) return test_picture.set;
+    test_picture.set = at && *at;
+    if (!test_picture.set) return 0;
+    test_picture.us = (unsigned)strtoul(at, NULL, 10);
+    while ((at = strchr(at, ',')) != NULL) {
+        at++;
+        if (!strncmp(at, "cpu", 3)) test_picture.cpu = 1;
+        else if (!strncmp(at, "held", 4)) test_picture.held = 1;
+        else if (sscanf(at, "%u-%u", &test_picture.from, &test_picture.to) < 1) fprintf(stderr, "memories-pc: MEMORIES_TEST_SLOW_PICTURE: %s?\n", at);
+    }
+    return 1;
+}
+
+int Platform_TestPicture(unsigned *us, int *cpu)
+{
+    const unsigned frame = Memories_PresentedFrames();
+    if (!test_picture_set()) return 0;
+    *us = frame >= test_picture.from && frame <= test_picture.to ? test_picture.us : 0;
+    *cpu = test_picture.cpu;
+    return 1;
+}
+
+int Platform_PlainPace(void)
+{
+    if (rate != 100 || present_cap || fast_forward || (present_refresh > 0.0f && present_refresh < 59.0f)) return 0;
+    return (!controlled && !virtual_clock()) || (test_picture_set() && !test_picture.held);
+}
+
 unsigned Platform_PresentPeriodUs(void)
 {
     if (present_cap == -1) return 0;

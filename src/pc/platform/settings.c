@@ -170,7 +170,7 @@ static const SettingInfo info[SET_COUNT] = {
      * internal resolution (src/pc/text/hd_text.h). */
     [SET_HD_TEXT] = {"hd_text", NULL, "MEMORIES_HD_TEXT", NULL, 0, 0, 1},
     /* Samples a pixel of the OpenGL picture is drawn with: 0 (off), 2, 4, 8
-     * (gl_picture.c). */
+     * (gl_picture.c). A new install on Android starts at 4 (Settings_FirstStart). */
     [SET_MSAA] = {"msaa", NULL, "MEMORIES_MSAA", NULL, 0, 0, 8},
     /* Video > 3D models on the GPU: 1, the models drawn for mods (3D Monsters' and a script's) are drawn by the GPU at
      * Internal 2x and up, the same picture for less of the CPU; 0, as the console draws them, polygon by polygon on the
@@ -451,6 +451,17 @@ static int played_before(void)
     return 0;
 }
 
+/* MEMORIES_TEST_PHONE=1, for tests: a desktop build starts as Android's does. */
+static int on_a_phone(void)
+{
+#ifdef __ANDROID__
+    return 1;
+#else
+    const char *test = getenv("MEMORIES_TEST_PHONE");
+    return test && !strcmp(test, "1");
+#endif
+}
+
 void Settings_FirstStart(void)
 {
     const char *named_path = getenv("MEMORIES_SETTINGS"), *path;
@@ -461,6 +472,7 @@ void Settings_FirstStart(void)
     if (played_before() || Paths_MakeDirs(Paths_UserDir())) return;
     if (!(file = fopen(path, "w"))) return;   /* the first save says why */
     fprintf(file, "%s=2\n%s=%d\n%s=1\n", info[SET_INTERNAL_SCALE].key, info[SET_PGXP].key, PGXP_NEW_INSTALL, NEW_INSTALL);
+    if (on_a_phone()) fprintf(file, "%s=%d\n%s=1\n", info[SET_MSAA].key, SETTINGS_MSAA_NEW_INSTALL, SETTINGS_MSAA_MARK);
     if (fclose(file)) remove(path);
 }
 
@@ -552,6 +564,11 @@ const char *Settings_TakeNewError(void)
 int Settings_Get(SettingId id)
 {
     return id >= 0 && id < SET_COUNT ? values[id] : 0;
+}
+
+int Settings_Stored(SettingId id)
+{
+    return id >= 0 && id < SET_COUNT ? stored[id] : 0;
 }
 
 static int (*holder)(SettingId id, int value);

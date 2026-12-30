@@ -29,6 +29,7 @@
 #include "pc/sdk/display.h"
 #include "title_jump.h"
 #include "quit_prompt.h"
+#include "picture_guard.h"
 #include "button_layout.h"
 #include "controls_runtime.h"
 #include "update_check.h"
@@ -1280,8 +1281,40 @@ static int starting;
 enum { INSTALL_NEW = 1, INSTALL_TRYING };
 #define TRIAL_PICTURES 120
 
+/* A new install's anti-aliasing (menu.h, Menu_FirstPicture): the mark, 0 once it is the player's or proved. */
+static int smooth_mark;
+static PictureGuard smooth_guard;
+static struct { int shown, busy, tell; unsigned waited_us; } smooth; /* the picture just shown; a notice is due */
+
+/* No longer the game's choice to take back. For the caller to save. */
+static void smooth_forget(void)
+{
+    if (!smooth_mark) return;
+    smooth_mark = 0;
+    Settings_RemoveStoredNamed(SETTINGS_MSAA_MARK);
+    Settings_RemoveStoredNamed(SETTINGS_MSAA_GOOD);
+}
+
+static void smooth_off(const char *why)
+{
+    fprintf(stderr, "memories-pc: a new install's anti-aliasing is turned off: %s\n", why);
+    smooth_forget();
+    Settings_StartAt(SET_MSAA, 0);
+}
+
+/* The player picked a resolution: the anti-aliasing is as much the game's choice as before, under another load. */
+static void smooth_afresh(void)
+{
+    if (!smooth_mark) return;
+    PictureGuard_Begin(&smooth_guard, 0);
+    smooth_mark = 1; /* until a picture is drawn with it again: at 1x none is */
+    Settings_SetStoredNamed(SETTINGS_MSAA_MARK, smooth_mark);
+    Settings_RemoveStoredNamed(SETTINGS_MSAA_GOOD);
+}
+
 static void start_at_console(const char *why)
 {
+    if (smooth_mark) smooth_off(why); /* nobody saw how it is drawn here, should 2x be picked later */
     starting = 0;
     Settings_SetNewInstall(0);
     LOG(LOG_MENU, "a new install without the 2x picture (%s): it starts at the console's resolution", why);
@@ -1429,15 +1462,30 @@ void Menu_SetHdPicture(int on)
     update_hd_items();
 }
 
+/* `mark` for the resolution's trial, 0 for none; what the anti-aliasing's is now goes with it. */
 static void mark_install(int mark)
 {
     Settings_SetNewInstall(mark);
+    if (smooth_mark) Settings_SetStoredNamed(SETTINGS_MSAA_MARK, smooth_mark);
     Settings_Save();
 }
 
-void Menu_FirstPicture(int software)
+void Menu_FirstPicture(int software, int way)
 {
     const int mark = Settings_NewInstall();
+    const char *why;
+    smooth_mark = Settings_GetStoredNamed(SETTINGS_MSAA_MARK, 0);
+    if (smooth_mark && Settings_Stored(SET_MSAA) != SETTINGS_MSAA_NEW_INSTALL) smooth_forget(); /* changed in the file */
+    if (smooth_mark) {
+        const int good = Settings_GetStoredNamed(SETTINGS_MSAA_GOOD, 0);
+        PictureGuard_Begin(&smooth_guard, good > 0 ? (unsigned)good : 0);
+        why = PictureGuard_Refuses(smooth_mark, mark && mark != INSTALL_NEW, hd_picture, way);
+        if (why) {
+            smooth_off(why);
+            Settings_Save();
+        }
+    }
+    if (smooth_mark || mark) atexit(Menu_PauseTrial);
     if (!mark) return;
     starting = 1;
     if (mark != INSTALL_NEW) {
@@ -1447,19 +1495,120 @@ void Menu_FirstPicture(int software)
         start_at_console("the last run ended while it tried it");
     } else if (!hd_picture) start_at_console("no picture pass");
     else if (software) start_at_console("OpenGL drawn by the CPU");
-    else atexit(Menu_PauseTrial);
     update_hd_items();
 }
 
 void Menu_PictureTried(void)
 {
-    if (!starting || Settings_NewInstall() != INSTALL_NEW || Settings_Get(SET_INTERNAL_SCALE) < 2) return;
-    mark_install(INSTALL_TRYING);
+    const int first = starting && Settings_NewInstall() == INSTALL_NEW, smooths = smooth_mark == 1 && Settings_Get(SET_MSAA) >= 2;
+    if ((!first && !smooths) || Settings_Get(SET_INTERNAL_SCALE) < 2) return;
+    if (smooths) smooth_mark = 2;
+    mark_install(first ? INSTALL_TRYING : Settings_NewInstall());
 }
 
-void Menu_PictureShown(void)
+int Menu_PictureWatched(void) { return smooth_mark != 0; }
+
+/* A variable decides, not the setting whose keeping is watched. */
+static int smooth_forced(void)
+{
+    static int forced = -1;
+    if (forced < 0) forced = getenv("MEMORIES_MSAA") || getenv("MEMORIES_INTERNAL_SCALE");
+    return forced;
+}
+
+static void smooth_shown(unsigned waited_us, int way, int busy)
+{
+    if (!smooth_mark) return;
+    if (Settings_Stored(SET_MSAA) != SETTINGS_MSAA_NEW_INSTALL) {
+        smooth_forget();
+        Settings_Save();
+    } else if (way < 0 && Settings_Get(SET_MSAA)) {
+        smooth_off("the samples do not stay in the GPU's tiles");
+        Settings_Save();
+        changed = 1;
+    } else {
+        smooth.shown = way > 0 && !smooth_forced();
+        smooth.waited_us = waited_us;
+        smooth.busy = busy;
+    }
+}
+
+/* The game runs as a player has it, with nothing over it. */
+static int smooth_plays(void)
+{
+    return !smooth.busy && open_menu < 0 && !notice.shown && Platform_PlainPace() && !Recorder_PadsInReplay() && !Recorder_PlayingReplay() &&
+           !Recorder_SeekRunning();
+}
+
+void Menu_PictureFrame(unsigned interval_us, unsigned vblanks)
+{
+    extern unsigned char gMain_bActiveModeState; /* main_mode_state.h: the active mode and its flags */
+    PictureGuardFrame frame = {gMain_bActiveModeState & 31, interval_us, vblanks, smooth.waited_us};
+    unsigned slow;
+    int cpu, now;
+    if (!smooth_mark) return;
+    if (!smooth.shown) return; /* the movie, a screen the software GPU draws, no anti-aliasing (the console look, 1x) */
+    smooth.shown = 0;
+    if (!smooth_plays()) {
+        PictureGuard_Leave(&smooth_guard, PICTURE_GUARD_SETTLE_OTHER);
+        return;
+    }
+    if ((gMain_bActiveModeState & 0xC0) != 0xC0) { /* not started yet, or on its way out */
+        PictureGuard_Leave(&smooth_guard, PICTURE_GUARD_SETTLE_SCREEN);
+        return;
+    }
+    if (Platform_VirtualClock() && Platform_TestPicture(&slow, &cpu)) {
+        frame.interval_us = vblanks * PICTURE_GUARD_VBLANK + (slow > PICTURE_GUARD_VBLANK ? slow - PICTURE_GUARD_VBLANK : 0);
+        frame.waited_us = cpu ? 0 : slow;
+    }
+    now = PictureGuard_Frame(&smooth_guard, &frame);
+    if (smooth_guard.window) {
+        static const char *const what[] = {"", "in time", "behind, but not for the GPU", "behind, waiting for the GPU"};
+        LOG(LOG_FRAMES, "anti-aliasing's watch: mode %d, %u frames, %u late, %u.%u%% behind, a late one waited %u us: %s; slow windows %d, good ones %u",
+            frame.mode, smooth_guard.window_frames, smooth_guard.window_late, smooth_guard.window_over / 10, smooth_guard.window_over % 10,
+            smooth_guard.window_waited, what[smooth_guard.window], smooth_guard.score[frame.mode], smooth_guard.good);
+    }
+    if (now == PICTURE_GUARD_PROVED) {
+        fprintf(stderr, "memories-pc: a new install's anti-aliasing stays: the game kept its pace with it\n");
+        smooth_forget();
+        Settings_Save();
+    } else if (now == PICTURE_GUARD_OFF) {
+        fprintf(stderr, "memories-pc: the game did not keep its pace: in mode %d, %u.%u%% behind, a late frame waiting %u us for the GPU\n",
+                frame.mode, smooth_guard.window_over / 10, smooth_guard.window_over % 10, smooth_guard.window_waited);
+        smooth_off("too slow here");
+        Settings_Save();
+        smooth.tell = changed = 1;
+    }
+}
+
+/* What the watch did, in the port's words (language.h). The menu's own are English in all of them. */
+static void tell_smooth_off(void)
+{
+    static const char *const ok[] = {"OK"};
+    static const char *const title[LANGUAGE_COUNT] = {
+        [LANGUAGE_US] = "Anti-aliasing turned off",
+        [LANGUAGE_FR] = "Anticrénelage désactivé",
+        [LANGUAGE_DE] = "Kantenglättung ausgeschaltet",
+        [LANGUAGE_IT] = "Antialiasing disattivato",
+        [LANGUAGE_ES] = "Antialiasing desactivado",
+    };
+    static const char *const text[LANGUAGE_COUNT] = {
+        [LANGUAGE_US] = "This phone could not keep the game's speed with it. To turn it on again: Video > Anti-aliasing.",
+        [LANGUAGE_FR] = "Ce téléphone ne tenait pas la vitesse du jeu avec. Pour le réactiver : Video > Anti-aliasing.",
+        [LANGUAGE_DE] = "Damit hielt dieses Handy das Tempo des Spiels nicht. Wieder einschalten: Video > Anti-aliasing.",
+        [LANGUAGE_IT] = "Con l'antialiasing questo telefono non teneva la velocità del gioco. Per riattivarlo: Video > Anti-aliasing.",
+        [LANGUAGE_ES] = "Este teléfono no mantenía la velocidad del juego con él. Para volver a activarlo: Video > Anti-aliasing.",
+    };
+    const int language = Language_Current(), at = language >= 0 && language < LANGUAGE_COUNT && text[language] ? language : LANGUAGE_US;
+    if (!smooth.tell || Menu_NoticeShown() || open_menu >= 0) return;
+    smooth.tell = 0;
+    Menu_ShowNotice(title[at], text[at], ok, 1, 0, NULL);
+}
+
+void Menu_PictureShown(unsigned waited_us, int way, int busy)
 {
     static int shown;
+    smooth_shown(waited_us, way, busy);
     if (!starting || Settings_NewInstall() != INSTALL_TRYING || ++shown < TRIAL_PICTURES) return;
     LOG(LOG_MENU, "a new install: Internal %dx works here", Settings_Get(SET_INTERNAL_SCALE));
     mark_install(0);
@@ -1467,7 +1616,15 @@ void Menu_PictureShown(void)
 
 void Menu_PauseTrial(void)
 {
-    if (starting && Settings_NewInstall() == INSTALL_TRYING) mark_install(INSTALL_NEW);
+    const int tried = starting && Settings_NewInstall() == INSTALL_TRYING;
+    const int good = smooth_mark && Settings_GetStoredNamed(SETTINGS_MSAA_GOOD, 0) != (int)smooth_guard.good;
+    if (!tried && smooth_mark < 2 && !good) return;
+    if (smooth_mark) {
+        smooth_mark = 1;
+        PictureGuard_Leave(&smooth_guard, PICTURE_GUARD_SETTLE_START);
+    }
+    if (good) Settings_SetStoredNamed(SETTINGS_MSAA_GOOD, (int)smooth_guard.good);
+    mark_install(tried ? INSTALL_NEW : Settings_NewInstall());
 }
 
 void Menu_SetPresentPass(int on)
@@ -1969,6 +2126,7 @@ int Menu_TakeChanged(void)
     int was;
     tell_settings_error();
     tell_scale_refused();
+    tell_smooth_off();
     update_saves();
     was = changed;
     changed = 0;
@@ -2927,6 +3085,7 @@ static void activate(const Item *item, int *quit)
          * replay's (Settings_Load lays them over again). */
         if (Recorder_Recording()) Recorder_HostAction("Reload settings");
         Menu_LoadSettings();
+        smooth_mark = Settings_GetStoredNamed(SETTINGS_MSAA_MARK, 0) ? smooth_mark : 0;
         Platform_ApplyDisplaySettings();
         break;
     case ACT_PAUSE:
@@ -2956,6 +3115,8 @@ static void activate(const Item *item, int *quit)
             starting = 0;
             Settings_SetNewInstall(0);
         }
+        if (item->setting == SET_INTERNAL_SCALE) smooth_afresh();
+        if (item->setting == SET_MSAA) smooth_forget(); /* the player's from here on, also when it is the same */
         if (item->setting >= 0 && item->kind == ITEM_CHECK) {
             Settings_Set(item->setting, !Settings_GetPending(item->setting));
         } else if (item->setting >= 0 && item->kind == ITEM_RADIO) {

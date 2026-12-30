@@ -18,6 +18,7 @@
 #include "pc/platform/platform.h"
 #include "pc/platform/button_layout.h"
 #include "pc/platform/settings.h"
+#include "pc/platform/menu.h"
 #include "pc/platform/ai_trace.h"
 #include "pc/platform/title_jump.h"
 #include "pc/saves/deck_menu.h"
@@ -450,6 +451,12 @@ __attribute__((noinline)) static int vsync(int mode, void *caller)
                 interval_squares += (double)interval * interval;
                 interval_min = interval < interval_min ? interval : interval_min;
                 interval_max = interval > interval_max ? interval : interval_max;
+                {
+                    /* The host's time, not the VBlanks counted: those stand still while the clock is held
+                     * (Platform_ClockHold), and a frame of a battle that takes too long misses none. */
+                    extern volatile unsigned char gGraphics_bSyncVBlankTarget; /* game/main.h: 1 on a screen of 30 frames a second */
+                    Menu_PictureFrame(interval, 1u + gGraphics_bSyncVBlankTarget);
+                }
             }
         }
         Memories_StatePoint(Memories_PresentedFrames());
