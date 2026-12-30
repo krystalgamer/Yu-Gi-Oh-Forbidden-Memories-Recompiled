@@ -2463,19 +2463,23 @@ processor, where that can be done. So:
 
 | the monster | clip | without it |
 |---|---|---|
+| appears: before each 3D battle, and now and then in the Library | `appear`, `enter`, `entrance` or `spawn` | rests |
 | rests | `rest`, `idle` or `stand` | the only clip there is; else it stands still |
 | attacks, put down with the card's first Guardian Star | `attack1` or `attack` | rests |
 | attacks, with the second | `attack2` or `attack` | rests |
 | is struck, and stands | `hit`, `hurt` or `damage` | rests |
 | guards | `guard`, `block` or `defend` | `hit` |
 | falls | `defeat`, `fall`, `death` or `die` | rests |
+| has won, and now and then in the Library | `win`, `victory`, `cheer` or `taunt` | rests |
 
-`"clips": {"rest": "Walk", "attack": "Bite", "defeat": "Collapse"}` in the entry names others (`rest`, `attack1`, `attack2`, `attack` for both, `hit`,
-`guard`, `defeat`; and `row2`, `row7` and `row9`, which few monsters of the disc have). The rest goes round at its own speed. Every other clip is made as long as
+All of the disc's monsters have a step for each of these, so each is seen: the entrance is the first thing that a 3D battle shows of your monster, for some two seconds.
+
+`"clips": {"rest": "Walk", "attack": "Bite", "defeat": "Collapse"}` in the entry names others (`appear`, `rest`, `attack1`, `attack2`,
+`attack` for both, `hit`, `guard`, `defeat`, `win`; and `row9`, which no monster of the disc has), in any language. The rest goes round at its own speed. Every other clip is made as long as
 the body's step, so that the blow lands when the game says so: a clip much longer than that looks hurried, which its `base` decides (most attacks take one to three seconds). From one to the next the bones take six frames.
 
-**Size and place.** It is made as large as the body, whatever the file's units: as high, and no broader. Its lowest point at rest is on the ground, and
-the file's middle under the body's. In front is Blender's front view (towards -Y).
+**Size and place.** It is made as large as the body, whatever the file's units: as high as what is seen of the body at rest, and no broader, unless it would be
+less than half as high then. Its lowest point at rest is where the body's lowest is, so over a body that hovers it hovers too, and the file's middle is under the body's. In front is Blender's front view (towards -Y).
 
 | key | |
 |---|---|
@@ -2513,7 +2517,11 @@ many; the reader's limits are the scene's, against broken files. On one phone, a
 a second at Internal 2x with 14,000, 50,000 and 200,000 triangles: over 33 seconds 0, 1 and 2 frames came late, and none with the disc's monster. At Internal
 4x some 40 came late, with the .glb and without it. What it costs is the graphics processor's: the rest of the game has the same work
 for 200 triangles and for 200,000. Memory is some 40 bytes a vertex and 4 a pixel of its images, in the game and again in the graphics memory; the monsters that were
-shown last are kept, up to 2 GB of them (448 MB in a 32-bit game) and a sixth of the machine's memory, and one that does not fit shows its body until it is loaded again.
+shown last are kept, up to 2 GB of them (448 MB in a 32-bit game) and a sixth of the machine's memory (a twelfth on a phone, where the graphics memory is the same), and
+one that does not fit shows its body until it is loaded again.
+
+**Reading it takes time**, on the game's own thread, as its model is loaded: before a 3D battle that is hardly seen, but on the field with 3D Monsters, or as a script loads it, the game
+stands still for so long. On a busy server 200,000 triangles took 0.45 to 0.7 seconds, with four images of 2048 x 2048 0.9 to 1.2, with sixteen 1.8. Once read it stays while there is room.
 
 What a texture pack or a bank of your own (`texture_pages`) paints is the body's. An attack that makes parts of the body glow, or turns it to stone, leaves the .glb as it is.
 

@@ -4,6 +4,8 @@ game's or of anybody else's in it. It is also what the port's live test and meas
 
     python3 make_monster.py [monster.glb] [--triangles 6000] [--texture 128]
 
+The monster.glb beside this file is a smaller one: --triangles 3000 --texture 64.
+
 It is what Blender writes with File > Export > glTF 2.0 (.glb): metres, y up, the front towards +z. The names of the clips say
 when the battle plays them (notes/modding.md, "Models of any size")."""
 import argparse

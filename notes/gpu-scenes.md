@@ -127,7 +127,8 @@ for most of the disc's), never as a marker of `gpu_model.h`: so there is one lis
 **A skin's bones** are a texture of numbers, 512 across and two rows a skin, put there once a flush. The vertex shader reads up to four for each corner. What an object of the
 file hangs on without a skeleton, a horn on a head, is held by one bone, its node; what no clip moves is baked, by one bone for all.
 
-**The clip** goes by the slot's row and how far it is in it (`Shown`, `move`), the rest's by the game's count of frames: nothing of it is in the game's memory. After a state is
+**The clip** goes by the slot's row and how far it is in it (`Shown`, `move`), the rest's by the game's own count of VBlanks (`gMain_dwFrameCounter`): a frame that is late
+is as much further, and as a state and a replay have that count in them, the rest is where it was after a jump. Nothing of the skin is in the game's memory. After a state is
 loaded only the crossing from one row's clip to the next and the easing after the body may differ for a few frames from the run it was saved in.
 
 **Before the first is seen** its programs are made with the first picture, if a mod has such a model, and tried: a triangle held by a bone has to come out
@@ -143,9 +144,16 @@ disc's and 87 to 88% with the .glb; working out a pose takes 0.04 ms.
 **In the depth buffer** with the scenes, if there is one, and by itself in a battle; nothing after it is tested by it: effects lie over it or under it by the
 table's order. A fade is drawn twice as a scene's is, its depths first.
 
-**It is fitted** to the body as that was first seen at rest: 1.2 times from its lowest to its highest joint, no more than 1.2 times as far to the sides as its joints reach.
+**It is fitted** to the body as its record has it, not as it happens to be seen: `ModelCheck_Rest` puts the parts where the first key of row 1 has them and takes what the polygons cover
+(a part's own place says little: 100 of the disc's 621 would be less than three quarters as high by those, six next to nothing). Once a session, as the model is loaded, or as a state brings it.
+`tools/pc/test_skin_bodies.py` holds it against the packets of all 621.
 
-Memory: the skins drawn last are kept, 2 GB of them (448 MB in a 32-bit game), a sixth of the machine's memory and 48 at most; one that finds no room is asked for again when a model is loaded next. The file is read as its model is
+**One that cannot be read** (a file that is broken, or of a kind that is not taken) is a model with a skin all the same: `Skins_Has` goes by the manifest, so the body is sorted as one run
+and a script's `yfm.model.load` finds it on every machine alike, whether that one can read the file or not.
+
+Memory: the skins drawn last are kept, 2 GB of them (448 MB in a 32-bit game), a sixth of the machine's memory and 48 at most; one that finds no room is asked for again when a model is loaded next, by its size alone
+(`Glb_Count` tells it from the file's head and its images' first bytes, as the game starts), so a file is not read to be let go again, and none goes for one that would not fit then. The mods' own scenes have
+the same rule, up to 1 GB (384 MB). The file is read as its model is
 loaded, on the game's thread.
 
 Tests: `tests/pc/skins_test.c`, `tests/pc/glb_test.c` (bones, clips and files changed at random), `tests/pc/model_service_test.c`, `tools/pc/test_skins.py` (with a disc).
