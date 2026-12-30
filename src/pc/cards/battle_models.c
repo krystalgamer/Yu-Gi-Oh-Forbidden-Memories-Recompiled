@@ -657,6 +657,10 @@ static void gpu_later(s32 bytes)
     if (bytes > 0) GpuModel_LinkLater();
 }
 
+/* Whether Model_DrawSlot draws it in the fade that shines through, each polygon twice: by the tint, or by the one it goes
+ * over from. */
+static int fades(const ModelSlot *s) { return (s->tint.bytes[3] ? s->tint.bytes[3] : s->tint.bytes[7]) == 5; }
+
 static int sorting_monster;
 int BattleModels_SortingMonster(void) { return sorting_monster; }
 
@@ -671,7 +675,7 @@ int BattleModels_BeginSort(int index, s32 *saved)
         else gpu_begin(index, -1);
         return begun;
     }
-    if (room(k) - parsed.packets[k] < MODEL_DATA_MIN_FREE_BYTES) {
+    if (room(k) - parsed.packets[k] * (fades(&gModel_aSlots[index]) ? 2 : 1) < MODEL_DATA_MIN_FREE_BYTES) {
         if (!refused_draw[k]) LOG(LOG_MODS, "battle slot %d: no room left this frame for its model's packets", k);
         refused_draw[k] = 1;
         sorting_monster = 0;
@@ -728,7 +732,7 @@ void BattleModels_State(struct MemoriesState *state)
     if (!fields[2].data || !fields[3].data) return;
     Memories_StateChunk(state, "mod-arenas", fields, 4);
     if (Memories_StateLoading(state)) {
-        BattleModels_BeginFrame();   /* the halves start over */
+        BattleModels_BeginFrame();   /* the rooms start over */
         placed[0] = placed[1] = -2;  /* and the banks take the pages again */
     }
 }

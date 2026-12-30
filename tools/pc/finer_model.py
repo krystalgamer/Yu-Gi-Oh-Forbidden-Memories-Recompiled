@@ -1,7 +1,9 @@
 #!/usr/bin/env python3
 """A disc monster with more polygons, for the tests of bigger battle models (notes/modding.md, "Bigger models"): the same shape,
 its shaded triangles cut in two at their longest edge, the largest first, until its GPU packets are as many bytes as wanted.
-Made from the player's own disc as a test runs; nothing of the disc is kept in the repository.
+Made from the player's own disc as a test runs; nothing of the disc is kept in the repository. The tests cut card 35's.
+It is no tool for any monster: of the disc's 722 records the game's check (model_check.c) takes 591 so cut. 98 come out
+broken (card 4's, 9's and 81's, for three), and 33 are not cut: no monster, or none with a plain shaded triangle.
 
     finer(record, packets) -> the file of a "models" entry: the model data, in whole sectors, and the record's other 180
 """
@@ -18,7 +20,7 @@ BYTES = {0x09: 32, 0x0D: 40, 0x11: 40, 0x15: 52}
 
 
 def primitives(words):
-    """(unit, the primitive's place, its header's place, type, how many polygons) of all that is drawn."""
+    """(unit, the primitive's place, its header's place, type, how many polygons) of all that is drawn (without a texture: not)."""
     for unit in range(words[3]):
         block = words[4 + unit] & 0x7FFFFFFF
         while block and block != 0x7FFFFFFF:
@@ -26,7 +28,7 @@ def primitives(words):
             at = block + 3
             for _ in range(count):
                 kind, size = words[at], words[at + 1]
-                if kind >> 24 in (0, 1) and kind & 0xFF and not kind & 0x00800000 or kind == 0x0080000D:
+                if kind >> 24 in (0, 1) and kind & 0xFF & ~2 in BYTES and not kind & 0x00800000 or kind == 0x0080000D:
                     yield unit, at, header, kind, size >> 16 & 0x7FFF
                 at += 1 + (size & 0xFFFF)
             block = 0x7FFFFFFF if following == 0xFFFFFFFF else following & 0x7FFFFFFF
@@ -94,6 +96,7 @@ def finer(record, packets):
             sides = [(length(row, a, b), a, b) for a, b in ((0, 1), (1, 2), (2, 0))]
             heapq.heappush(heap, (-max(sides)[0], order, at, i))
             order += 1
+    assert heap, "it has no plain shaded triangle to cut"
     now = packets_of(words)
     while now + BYTES[GT3] <= packets:
         _, _, at, i = heapq.heappop(heap)

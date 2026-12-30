@@ -366,7 +366,7 @@ struct MemoriesModHost {
     /* --- API 22 ---
      * `bytes` of this frame's share of the mods' packet area (src/pc/memory.h),
      * for polygons the game's own 140 KB frame buffer has no room for, or
-     * NULL (none left of its 8 MiB this frame, or no room for one: then use the
+     * NULL (none left of it this frame, or no room for one: then use the
      * game's buffer as before). Packets there link into the ordering tables like any
      * other: sort into it by pointing the packet cursor gGraphics_pPacketWorkCursor at it
      * around GsSortPoly and the like, and putting the cursor back after. Good
