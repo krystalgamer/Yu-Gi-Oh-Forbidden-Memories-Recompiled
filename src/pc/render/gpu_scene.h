@@ -78,6 +78,9 @@ void GpuScene_SkinFailed(int slot, int failed);
 int GpuScene_SkinHasFailed(int slot);
 /* Whether the picture draws any at all, as it is now, NULL, or why not: at 1x or with the setting off none is read. */
 const char *GpuScene_SkinsNotShown(void);
+/* What may be kept here for the picture: `most`, or less where the machine has little. As much again goes into the graphics
+ * memory, which on a phone is the same: a sixth of the machine's, both together there. */
+size_t GpuScene_MemoryMost(size_t most);
 /* The picture's word that this driver does not draw one as it should: none is, for the rest of the session. */
 void GpuScene_RefuseSkins(void);
 /* The pose that the frame's skin marker `index` stands for, with room for its bones. */

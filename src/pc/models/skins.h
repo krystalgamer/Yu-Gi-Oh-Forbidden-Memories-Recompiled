@@ -13,7 +13,8 @@
 
 /* A model's skin, as its manifest has it, once at startup: `model` is its place among the mods' (Mods_Model), `mod` whose it is.
  * `clips`: names for rows 1 to 9, one after the other with a line break after each, an empty one for none. Nothing of the file
- * is read but its head: how many triangles it has comes back, or 0 and why it cannot be shown. */
+ * is read but its head: how many triangles it has comes back, or 0 and why it cannot be shown. It has a skin all the same: whether
+ * this machine can read the file may not change how the game loads and sorts its body. */
 typedef struct SkinWish {
     int32_t size;   /* percent of the body's */
     int32_t turn;   /* degrees */
@@ -24,10 +25,20 @@ int Skins_Declare(int model, int mod, const char *path, const SkinWish *wish, co
 /* A model has another place among the mods', or with -1 none any more. */
 void Skins_Move(int from, int to);
 int Skins_Has(int model);
-/* Whether any of the mods' models has one: the picture then makes what it draws them with as the game starts. */
+/* Whether any of the mods' models has one that can be read: the picture then makes what it draws them with as the game starts. */
 int Skins_Any(void);
-/* It is going to be drawn: read now, while the game loads anyway. */
-void Skins_Want(int model);
+/* What the body it stands in for reaches as it rests, in the body's own space (y down), and the middle of its parts. One with no
+ * height: it cannot be measured, and the body stays. Once a session, before it is first placed: Skins_FitBody sees to that, the
+ * game's side of it (model_service.c), which reads the body's own record; Skins_Fitted says that there is nothing to do. */
+typedef struct SkinRest {
+    int32_t low[3], high[3], middle[3];
+} SkinRest;
+int Skins_Fitted(int model);
+void Skins_Fit(int model, const SkinRest *rest);
+void Skins_FitBody(int model);
+/* It is going to be drawn: read now, while the game loads anyway. `frame`: as SkinBody's. Skins_Ready: both, for the game (model_service.c). */
+void Skins_Want(int model, uint32_t frame);
+void Skins_Ready(int model);
 /* A mod's: how many models have one, their triangles together, and, once one could not be shown, why ("" so far none). */
 int Skins_Of(int mod, uint32_t *triangles, char *why, int why_size);
 
@@ -36,12 +47,11 @@ typedef struct SkinBody {
     int32_t model;
     int32_t who;           /* 0 and 1 the battle's slots, 2 up the model service's */
     int32_t row, position, length; /* its animation, in sixteenths of a frame */
-    uint32_t frame;        /* the game's own count of frames, */
-    int32_t step;          /* each so many sixtieths of a second */
+    uint32_t frame;        /* the game's own count of frames */
+    uint32_t clock;        /* and of sixtieths of a second (VBlanks), which a frame that is late has more of */
     int32_t camera[3][3], camera_at[3]; /* world to eye, as a MATRIX has it */
     int32_t root[3][3], root_at[3];     /* the body's own space to the world */
-    int32_t middle[3], top, feet, broad; /* its parts in the world: their mean, the highest and the lowest, and how far they reach
-                                          * from the mean over the floor */
+    int32_t middle[3];     /* the mean of its parts' places in the world */
     int32_t light[3];      /* 256 as it is */
     int32_t fade;          /* 255 whole to 0 gone */
     int32_t blend;         /* 0 over what is behind, 1 half of each, 2 added, 3 taken away, 4 a quarter added */

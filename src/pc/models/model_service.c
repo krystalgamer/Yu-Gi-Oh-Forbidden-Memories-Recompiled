@@ -71,6 +71,7 @@
 #include "pc/guest/state.h"
 #include "pc/memory.h" /* the mods' packet area */
 #include "pc/mods/mods.h"
+#include "pc/models/model_check.h"
 #include "pc/models/skins.h"
 #include "pc/platform/platform.h"
 #include "pc/render/gpu_model.h"
@@ -129,6 +130,7 @@ extern MATRIX GsWSMATRIX_ORG, gGraphics_LightSourceMatrix; /* GsLIGHTWSMATRIX, G
 #define SOLID_DOWN 0x100
 
 #define SECTOR 2048
+#define MODEL_DATA_SECTORS 96 /* of a record: its first stage */
 #define RECORD_SECTORS MODEL_MRG_SECTOR_COUNT
 #define META_SECTOR 275     /* the record's last sector: sounds, then the */
 #define META_COMMANDS 0x110 /* command words, the stance variants' and the primary's */
@@ -518,6 +520,35 @@ static int skin_of(const Model *model)
     return place >= 0 && Skins_Has(place) ? place : -1;
 }
 
+/* skins.h: the body measured as its record has it, the mod's own or its base's of the disc, so that the skin is as large in every
+ * place and after any state, whatever the body was doing as it was first seen. Nothing of the game is touched. */
+void Skins_FitBody(int place)
+{
+    SkinRest rest;
+    ModelRest found;
+    size_t bytes = MODEL_DATA_SECTORS * SECTOR;
+    unsigned char *data;
+    if (Skins_Fitted(place)) return;
+    memset(&found, 0, sizeof(found));
+    if (!(data = Mods_ModelData(place, &bytes)) && (data = malloc(bytes)) != NULL &&
+        read_record(place + CARDS_MODEL_MOD_FIRST + 1, 0, MODEL_DATA_SECTORS, data) != MODEL_DATA_SECTORS) {
+        free(data);
+        data = NULL;
+    }
+    if (!data || !ModelCheck_Rest(data, bytes, &found)) say("the body of the mods' model %d cannot be measured", place);
+    free(data);
+    memcpy(rest.low, found.low, sizeof(rest.low));
+    memcpy(rest.high, found.high, sizeof(rest.high));
+    memcpy(rest.middle, found.middle, sizeof(rest.middle));
+    Skins_Fit(place, &rest);
+}
+
+void Skins_Ready(int place)
+{
+    Skins_FitBody(place);
+    Skins_Want(place, gGraphics_dwSyncedFrameCount);
+}
+
 static int load(int owner, int id, int stance, int wanted)
 {
     int own, handle, entry;
@@ -530,7 +561,7 @@ static int load(int owner, int id, int stance, int wanted)
         if (own_room(&models[entry])) {
             if (fill(&models[entry], id, stance)) {
                 if (skin_of(&models[entry]) >= 0) {
-                    Skins_Want(skin_of(&models[entry])); /* now, and not as it is first drawn */
+                    Skins_Ready(skin_of(&models[entry])); /* now, and not as it is first drawn */
                 }
                 return handle;
             }
@@ -1374,6 +1405,7 @@ static int sort(Model *model, const ModelPose *pose, GsOT *into, ModelBounds *dr
                 body.model = skin;
                 body.who = 2 + (int)(model - models);
                 body.fade = body.fade * (255 - within(pose->fade, 0, 255)) / 255;
+                if (!Skins_Fitted(skin)) Skins_FitBody(skin);
                 Skins_Place(&body, marker);
                 first = gGraphics_pPacketWorkCursor & LINK_MASK;
                 last = GUEST_LINK((gGraphics_pPacketWorkCursor + GPU_SCENE_WRAP / 2) & LINK_MASK);

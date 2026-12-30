@@ -74,8 +74,9 @@ typedef struct GlbTrack {
     int node, what, how, count;
     size_t times, values; /* in `numbers`; a curve has three values a key: in, itself, out */
 } GlbTrack;
+#define GLB_NAME 64
 typedef struct GlbClip {
-    char name[64];
+    char name[GLB_NAME]; /* UTF-8 */
     float from, length; /* seconds */
     int first, count;   /* its tracks */
 } GlbClip;
@@ -112,9 +113,11 @@ typedef struct GlbScene {
 GlbScene *Glb_Read(const void *bytes, size_t size, char *why, size_t why_size);
 GlbScene *Glb_ReadMoving(const void *bytes, size_t size, char *why, size_t why_size);
 /* Of a file of `all` bytes, from its first 20: how many bytes its head takes, all but the corners, clips and images; 0: it is
- * none. And from those bytes how many triangles it shows, 0 and why when it cannot be. */
+ * none. And from those bytes how many triangles it shows, 0 and why when it cannot be; and in `memory`, if not NULL, about what
+ * it will take (GlbScene.bytes, without its clips): for its images' sizes `look` reads `size` bytes at `at` of the file, or says 0. */
+typedef int (*GlbLookIn)(void *file, size_t at, uint8_t *out, size_t size);
 size_t Glb_Head(const void *bytes, size_t all);
-int Glb_Count(const void *head, size_t size, size_t all, char *why, size_t why_size);
+int Glb_Count(const void *head, size_t size, size_t all, GlbLookIn look, void *file, size_t *memory, char *why, size_t why_size);
 void Glb_Free(GlbScene *scene);
 
 /* Where every node is in clip `clip` (-1: as the file has them) at `seconds` from its start, which goes no further than its end. */

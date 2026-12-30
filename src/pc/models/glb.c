@@ -754,14 +754,57 @@ static int attribute(Reader *r, const Piece *p, const char *name, int least, int
 
 /* --- what moves ----------------------------------------------------------- */
 
+/* Four digits of an escape, -1 for none. */
+static int escaped(const char *from, const char *end)
+{
+    int code = 0, i;
+    if (end - from < 6 || from[0] != '\\' || from[1] != 'u') return -1;
+    for (i = 2; i < 6; i++) {
+        const char c = from[i];
+        const int digit = c >= '0' && c <= '9' ? c - '0' : c >= 'a' && c <= 'f' ? c - 'a' + 10 : c >= 'A' && c <= 'F' ? c - 'A' + 10 : -1;
+        if (digit < 0) return -1;
+        code = code * 16 + digit;
+    }
+    return code;
+}
+
+/* A string as a manifest's is after json.c: UTF-8, its escapes undone, so that the two can be compared. What does not fit is left
+ * out by whole characters. */
 static void copy_name(const Reader *r, int token, char *out, size_t size)
 {
-    size_t k = 0;
-    for (; token >= 0 && k + 1 < size && r->tokens[token].from + (int)k < r->tokens[token].to; k++) {
-        const char c = r->text[r->tokens[token].from + (int)k];
-        out[k] = c >= ' ' && c < 127 ? c : '?';
+    const char *at = token >= 0 ? r->text + r->tokens[token].from : NULL, *end = token >= 0 ? r->text + r->tokens[token].to : NULL;
+    size_t used = 0;
+    while (at < end) {
+        char one[4];
+        size_t length = 1, k;
+        int code = escaped(at, end);
+        one[0] = *at;
+        if (code >= 0) {
+            const int low = code >= 0xD800 && code < 0xDC00 ? escaped(at + 6, end) : -1;
+            at += 6;
+            if (low >= 0xDC00 && low < 0xE000) {
+                code = 0x10000 + ((code - 0xD800) << 10) + (low - 0xDC00);
+                at += 6;
+            }
+            if (code < 0x80) {
+                one[0] = (char)code;
+            } else {
+                length = code < 0x800 ? 2 : code < 0x10000 ? 3 : 4;
+                for (k = length; k-- > 1; code >>= 6) one[k] = (char)(0x80 | (code & 0x3F));
+                one[0] = (char)((0xF00 >> length & 0xFF) | code);
+            }
+        } else if (*at == '\\' && end - at > 1) {
+            one[0] = at[1] == 'n' || at[1] == 't' || at[1] == 'r' || at[1] == 'b' || at[1] == 'f' ? ' ' : at[1];
+            at += 2;
+        } else {
+            for (at++; at < end && length < 4 && ((unsigned char)*at & 0xC0) == 0x80 && (unsigned char)one[0] >= 0xC0; at++) one[length++] = *at;
+        }
+        if (length == 1 && (unsigned char)one[0] < ' ') one[0] = '?';
+        if (used + length >= size) break;
+        memcpy(out + used, one, length);
+        used += length;
     }
-    out[k] = 0;
+    out[used] = 0;
 }
 
 /* An accessor's numbers, after those there are: where they begin. */
@@ -1304,8 +1347,41 @@ static int chunks(Reader *r, const uint8_t *bytes, size_t size, size_t all)
     return 1;
 }
 
+/* About what the scene will take, of what `walk` counted and the images' own words of how large they are. */
+static size_t memory_of(Reader *r, const uint8_t *bytes, GlbLookIn look, void *file)
+{
+    const GlbScene *s = r->scene;
+    size_t memory = sizeof(*s) + (size_t)s->vertex_count * (sizeof(*s->places) + sizeof(*s->looks) + (s->motion ? sizeof(*s->holds) : 0)) +
+                    (size_t)s->index_count * sizeof(*s->indices);
+    const size_t data = 28 + (size_t)word(bytes + 12);
+    unsigned char *seen = calloc((size_t)r->list_count[IMAGES] + 1, 1);
+    int i;
+    for (i = 0; seen && i < r->piece_count; i++) {
+        const int m = r->pieces[i].material, token = m >= 0 && m < r->list_count[MATERIALS] ? r->list[MATERIALS][m] : -1;
+        const int texture = member(r, member(r, token, "pbrMetallicRoughness"), "baseColorTexture"), at = whole(r, member(r, texture, "index"), LIST_MOST, -2);
+        const int image = whole(r, member(r, at >= 0 && at < r->list_count[TEXTURES] ? r->list[TEXTURES][at] : -1, "source"), LIST_MOST, -2);
+        size_t from, size, w, h;
+        uint8_t head[24];
+        char why[200] = "";
+        Reader quiet = *r; /* what is wrong with an image is told as it is read */
+        int stride;
+        if (texture < 0 || image < 0 || image >= r->list_count[IMAGES] || seen[image]) continue;
+        seen[image] = 1;
+        quiet.why = why, quiet.why_size = sizeof(why);
+        if (!view_at(&quiet, whole(r, member(r, r->list[IMAGES][image], "bufferView"), LIST_MOST, -2), &from, &size, &stride)) continue;
+        if (size < sizeof(head) || !look(file, data + from, head, sizeof(head)) || memcmp(head + 12, "IHDR", 4)) continue;
+        w = (size_t)head[18] << 8 | head[19] | (size_t)(head[16] | head[17]) << 16;
+        h = (size_t)head[22] << 8 | head[23] | (size_t)(head[20] | head[21]) << 16;
+        if (w > GLB_IMAGE_SIDE * 2 || h > GLB_IMAGE_SIDE * 2) continue; /* it will be refused */
+        for (; w > GLB_IMAGE_SIDE || h > GLB_IMAGE_SIDE; h = h > 1 ? h / 2 : 1) w = w > 1 ? w / 2 : 1;
+        memory += w * h * 4;
+    }
+    free(seen);
+    return memory;
+}
+
 /* `count`: only how many triangles there are, into it, from what Glb_Head says is needed. */
-static GlbScene *read_file(const void *bytes, size_t size, size_t all, char *why, size_t why_size, int moving, int *count)
+static GlbScene *read_file(const void *bytes, size_t size, size_t all, char *why, size_t why_size, int moving, int *count, GlbLookIn look, void *file, size_t *memory)
 {
     Reader r = {0};
     int64_t work = WORK_MOST;
@@ -1329,6 +1405,7 @@ static GlbScene *read_file(const void *bytes, size_t size, size_t all, char *why
         ok = no(&r, "it would take too long to read: something in it is very long and used over and over");
     }
     made = r.scene;
+    if (ok && count && memory) *memory = memory_of(&r, bytes, look, file);
     for (i = 0; ok && i < (int)(sizeof(left_names) / sizeof(left_names[0])); i++) {
         const size_t used = strlen(made->left_out);
         if (r.left >> i & 1) snprintf(made->left_out + used, sizeof(made->left_out) - used, "%s%s", used ? ", " : "", left_names[i]);
@@ -1346,8 +1423,8 @@ static GlbScene *read_file(const void *bytes, size_t size, size_t all, char *why
     return NULL;
 }
 
-GlbScene *Glb_Read(const void *bytes, size_t size, char *why, size_t why_size) { return read_file(bytes, size, size, why, why_size, 0, NULL); }
-GlbScene *Glb_ReadMoving(const void *bytes, size_t size, char *why, size_t why_size) { return read_file(bytes, size, size, why, why_size, 1, NULL); }
+GlbScene *Glb_Read(const void *bytes, size_t size, char *why, size_t why_size) { return read_file(bytes, size, size, why, why_size, 0, NULL, NULL, NULL, NULL); }
+GlbScene *Glb_ReadMoving(const void *bytes, size_t size, char *why, size_t why_size) { return read_file(bytes, size, size, why, why_size, 1, NULL, NULL, NULL, NULL); }
 
 size_t Glb_Head(const void *bytes, size_t all)
 {
@@ -1357,10 +1434,10 @@ size_t Glb_Head(const void *bytes, size_t all)
     return length + 28 < all ? length + 28 : all;
 }
 
-int Glb_Count(const void *head, size_t size, size_t all, char *why, size_t why_size)
+int Glb_Count(const void *head, size_t size, size_t all, GlbLookIn look, void *file, size_t *memory, char *why, size_t why_size)
 {
     int count = 0;
-    read_file(head, size, all, why, why_size, 1, &count);
+    read_file(head, size, all, why, why_size, 1, &count, look, file, memory);
     return count;
 }
 

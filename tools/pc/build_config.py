@@ -182,7 +182,7 @@ NOT_LENT_TO_MODS = {"Pgxp_Positions", "Pgxp_StoredTo", "Pgxp_StoredAt", "Pgxp_Co
                     "SoftGpu_DeferredStats", "SoftGpu_UndoSaves", "SoftGpu_CopyTaken", "SoftGpu_CopyPatches", "SoftGpu_SetCopyReach",
                     "SoftGpu_BankWritten", "SoftGpu_BankStamp", "SoftGpu_CopyKept", "SoftGpu_HoldsModels",
                     "SoftGpu_FadeRegions",
-                    "Mods_VramUsersChanged", "Mods_ModelsForget", "Mods_ModelsReturned", "Mods_ModelsFrame",
+                    "Mods_VramUsersChanged", "Mods_ModelsForget", "Mods_ModelData", "ModelCheck_Rest", "Mods_ModelsReturned", "Mods_ModelsFrame",
                     "Mods_CallBegins", "Mods_CallEnds", "Mods_CallsForgotten", "Mods_CallsUnderWay", "ModelService_State",
                     "Settings_Override", "Settings_DropOverrides",
                     "Settings_OverrideNamed", "Settings_OverrideNamedPrefix", "Settings_NamedOverridden",

@@ -434,7 +434,7 @@ void BattleModels_SkinBody(int index, struct SkinBody *b)
     b->position = slot->animation_position;
     b->length = row >= 0 && row < MODEL_SLOT_ROW_COUNT ? slot->animation_duration_rows[row].max << 4 : 0;
     b->frame = gGraphics_dwSyncedFrameCount;
-    b->step = Model_GetFrameStep();
+    b->clock = gMain_dwFrameCounter;
     b->unseen = gModel_PartMaskAddress != 0;
     GsGetLwUnit(slot->root_coordinate, &world);
     for (i = 0; i < 3; i++) {
@@ -445,28 +445,14 @@ void BattleModels_SkinBody(int index, struct SkinBody *b)
         b->camera_at[i] = gGraphics_LightSourceMatrix.t[i];
         b->root_at[i] = world.t[i];
     }
-    b->top = 0x7fffffff;
-    b->feet = -0x7fffffff;
     for (i = 0; i < slot->hmd_unit_count; i++) {
         const ModelSlotHeadEntry *unit = &slot->hmd_units[i];
         if (!unit->coord || !unit->primitive_data) continue;
         GsGetLwUnit((GsCOORDUNIT *)(uintptr_t)unit->coord, &world);
         for (k = 0; k < 3; k++) sum[k] += world.t[k];
-        if (world.t[1] < b->top) b->top = world.t[1];
-        if (world.t[1] > b->feet) b->feet = world.t[1];
         count++;
     }
     for (k = 0; k < 3; k++) b->middle[k] = count ? sum[k] / count : b->root_at[k];
-    for (i = 0; i < slot->hmd_unit_count; i++) {
-        const ModelSlotHeadEntry *unit = &slot->hmd_units[i];
-        if (!unit->coord || !unit->primitive_data) continue;
-        GsGetLwUnit((GsCOORDUNIT *)(uintptr_t)unit->coord, &world);
-        for (k = 0; k < 3; k += 2) {
-            const s32 away = world.t[k] < b->middle[k] ? b->middle[k] - world.t[k] : world.t[k] - b->middle[k];
-            if (away > b->broad) b->broad = away;
-        }
-    }
-    if (!count) b->top = b->feet = b->root_at[1];
     b->fade = 255;
     if (gModel_dwSecondPassClutBits) { /* the fade that shines through, by which a fight brings its monsters in and out */
         const int most = tint[0] > tint[1] ? tint[0] > gModel_bDrawTintBlue ? tint[0] : gModel_bDrawTintBlue
@@ -520,6 +506,7 @@ static void skin_run(int index, u32 *own, const u32 *now, u32 first)
     body.who = index;
     k = GpuScene_Wrap((u32)gGraphics_pPacketWorkCursor, first + ((head - first) & LINK), (u32)(uintptr_t)last, body.frame);
     if (k >= 0) {
+        if (!Skins_Fitted(body.model)) Skins_FitBody(body.model); /* a state brought it, or the setting was off */
         Skins_Place(&body, k);
         head = (u32)gGraphics_pPacketWorkCursor & LINK;
         last = (u32 *)(uintptr_t)((u32)gGraphics_pPacketWorkCursor + GPU_SCENE_WRAP / 2);

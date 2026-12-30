@@ -2890,6 +2890,20 @@ int Mods_ModelSector(int i)
     return one && one->path && !one->stale && !one->geometry && model_sound(i) ? MODEL_SECTORS + i * MODEL_RECORD_SECTORS : -1;
 }
 
+unsigned char *Mods_ModelData(int i, size_t *bytes)
+{
+    const ModModel *one = model_at(i);
+    unsigned char *file;
+    if (!one || one->skin || !model_sound(i)) return NULL;
+    file = malloc(one->geometry ? one->size : (size_t)MODEL_RECORD_SECTORS * SECTOR);
+    if (file && !(one->geometry ? read_file(i, file) : read_record(i, file))) {
+        free(file);
+        file = NULL;
+    }
+    *bytes = (size_t)(one->geometry ? one->geometry : MODEL_STAGE0_SECTORS) * SECTOR;
+    return file;
+}
+
 int Mods_ModelFile(int mod, const char *file, char *why, size_t why_size)
 {
     char path[PATH_MAX_];
@@ -2960,7 +2974,7 @@ int Mods_ModelNamed(int mod, const char *name, int any, char *why, size_t why_si
     for (int i = 0; i < model_count; i++)
         if (models[i].path && models[i].name && (mod < 0 || models[i].mod == mod) && !strcmp(models[i].name, name)) found = i;
     if (found < 0) return found;
-    if (Skins_Has(found)) return found; /* its base's body, if it has none that can be had, with its skin */
+    if (Skins_Has(found)) return found; /* its base's body, if it has none that can be had: on every machine, whether this one can show its .glb or not */
     if (models[found].stale) snprintf(why, why_size, "the file of %s is not what it was as the game started", name);
     else if (models[found].geometry) snprintf(why, why_size, "%s is bigger than a record: only a 3D battle draws it", name);
     else if (!model_sound(found)) {
@@ -3683,7 +3697,7 @@ int Mods_ModuleMips(int index)
 /* A "models" entry's "glb" and what goes with it, for the model at `place`: 0 and the mod's note when it cannot be. */
 static int add_skin(Mod *mod, int index, const JsonValue *entry, int at, int place)
 {
-    static const char *const rows[10] = {NULL, "rest", "row2", "attack1", "attack2", "hit", "defeat", "row7", "guard", "row9"};
+    static const char *const rows[10] = {NULL, "rest", "appear", "attack1", "attack2", "hit", "defeat", "win", "guard", "row9"};
     const char *file = Json_String(Json_Member(entry, "glb"), NULL), *attack;
     const JsonValue *size = Json_Member(entry, "size"), *turn = Json_Member(entry, "turn"), *clips = Json_Member(entry, "clips");
     SkinWish wish = {(int32_t)Json_Number(size, 100), (int32_t)Json_Number(turn, 0), Json_Bool(Json_Member(entry, "follow"), 1), !Json_Bool(Json_Member(entry, "light"), 1)};
@@ -3702,7 +3716,7 @@ static int add_skin(Mod *mod, int index, const JsonValue *entry, int at, int pla
         const char *key = Json_Name(clip);
         int known = key && !strcmp(key, "attack");
         for (int row = 1; row < 10; row++) known |= key && !strcmp(key, rows[row]);
-        if (!known) warn(mod, 0, "models[%d]: \"clips\" has no \"%s\" (rest, attack1, attack2, attack, hit, defeat, guard)", at, key ? key : "?");
+        if (!known) warn(mod, 0, "models[%d]: \"clips\" has no \"%s\" (appear, rest, attack1, attack2, attack, hit, guard, defeat, win)", at, key ? key : "?");
     }
     attack = Json_String(Json_Member(clips, "attack"), "");
     for (int row = 1; row < 10; row++) {

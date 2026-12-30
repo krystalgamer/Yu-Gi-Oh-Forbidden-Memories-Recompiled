@@ -8,6 +8,7 @@
  * What it does not see: pixels, palettes and samples, which can only look or sound wrong; the attack's code; and whether a
  * fight with it comes to its end, for which every part has to leave its row as the attack expects. */
 #include <stddef.h>
+#include <stdint.h>
 
 /* The most that a bigger model's polygons (notes/modding.md, "Bigger models") may take in a frame, in bytes of GPU packets: 13,000
  * shaded triangles of 40, 10,000 shaded quads of 52. The same on every machine and with every setting. And what each battle slot
@@ -22,5 +23,13 @@ int ModelCheck_Data(const unsigned char *data, size_t bytes, size_t room, int pa
 /* The same with the record's other 180 sectors right after the data: its list of sounds and their bank too, which a battle
  * reads. As Mods_SetModelCheck wants it. */
 int ModelCheck_Record(const unsigned char *data, size_t bytes, size_t room, int pages, char *why, size_t why_size);
+
+/* What its polygons cover as it rests (row 1, the pose that its first key has), in the root part's own space: y is down, so
+ * low[1] is its top and high[1] what it stands on. And the middle of its parts' places. A polygon without a surface, as of parts that an
+ * animation has made nothing of, does not count. 0: it cannot be told. The size of a mod's .glb goes by it (skins.h). */
+typedef struct ModelRest {
+    int32_t low[3], high[3], middle[3];
+} ModelRest;
+int ModelCheck_Rest(const unsigned char *data, size_t bytes, ModelRest *out);
 
 #endif

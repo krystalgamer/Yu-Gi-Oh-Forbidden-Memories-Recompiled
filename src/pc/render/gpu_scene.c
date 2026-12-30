@@ -7,6 +7,13 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#ifdef _WIN32
+#define WIN32_LEAN_AND_MEAN
+#define NOMINMAX
+#include <windows.h>
+#else
+#include <unistd.h>
+#endif
 #ifdef MEMORIES_NATIVE_MODELS /* arm64: the addresses are the guest's, this unit is the host's (build_arm64.py) */
 #include "pc/guest/translated_runtime.h"
 #define AT(address, size) ((uint8_t *)GuestRuntime_ResolveData((void *)(uintptr_t)(address), (size)))
@@ -15,7 +22,7 @@
 #endif
 
 #define FIRST 81               /* the first handle: after the pictures' (model_service.h) */
-#define MEGABYTES_MOST (sizeof(void *) > 4 ? 1024 : 384) /* of all the mods' scenes together, in the game's memory; as much again in the graphics' */
+#define MEGABYTES_MOST (sizeof(void *) > 4 ? 1024 : 384) /* of all the mods' scenes together, in the game's memory; as much again in the graphics', and never more than GpuScene_MemoryMost */
 #define LINK_MASK 0xffffffu
 #define PACKET_BYTES 16u       /* a marker's: the tag, the command, its two words */
 #define EACH_FRAME 8
@@ -53,6 +60,27 @@ static struct {
 
 /* --- keeping -------------------------------------------------------------- */
 
+/* A system ends a game that asks for too much instead of refusing it, a phone's above all. */
+size_t GpuScene_MemoryMost(size_t most)
+{
+    const char *named = getenv("MEMORIES_MODEL_MEMORY_KB"); /* for the tests: as if the machine had this much */
+    unsigned long long all = 0;
+#ifdef _WIN32
+    MEMORYSTATUSEX status;
+    status.dwLength = sizeof(status);
+    if (GlobalMemoryStatusEx(&status)) all = status.ullTotalPhys;
+#elif defined(_SC_PHYS_PAGES)
+    const long pages = sysconf(_SC_PHYS_PAGES), size = sysconf(_SC_PAGESIZE);
+    if (pages > 0 && size > 0) all = (unsigned long long)pages * (unsigned long long)size;
+#endif
+    if (named && atoi(named) > 0) all = (unsigned long long)atoi(named) << 10;
+#ifdef __ANDROID__
+    all /= 2;
+#endif
+    all /= 6;
+    return all && all < most ? (size_t)all : most;
+}
+
 static int slot_of(int owner, int handle)
 {
     const int slot = handle - FIRST;
@@ -67,7 +95,7 @@ static void say_why(char *why, int why_size, const char *text)
 int ModelService_LoadScene(int owner, const void *bytes, uint32_t size, char *why, int why_size)
 {
     char text[400] = "";
-    size_t all = 0;
+    size_t all = 0, most;
     int i, slot = -1, own = 0;
     GlbScene *scene;
     for (i = 0; i < GPU_SCENE_SLOTS; i++) {
@@ -83,9 +111,10 @@ int ModelService_LoadScene(int owner, const void *bytes, uint32_t size, char *wh
         say_why(why, why_size, text);
         return 0;
     }
-    if (scene->bytes > ((size_t)MEGABYTES_MOST << 20) - all) {
+    most = GpuScene_MemoryMost((size_t)MEGABYTES_MOST << 20);
+    if (scene->bytes > most || all > most - scene->bytes) {
         Glb_Free(scene);
-        snprintf(text, sizeof(text), "no room: the mods' .glb files take more than %d MB together", (int)MEGABYTES_MOST);
+        snprintf(text, sizeof(text), "no room: the mods' .glb files take more than %u MB together", (unsigned)(most >> 20));
         say_why(why, why_size, text);
         return 0;
     }

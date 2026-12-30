@@ -237,7 +237,7 @@ int Cards_ModelSector(int model)
 int Cards_ModelWindow(int slot, int model)
 {
     int i = mod_model(model), window;
-    if (i >= 0) Skins_Want(i); /* now, while the game waits for the disc anyway */
+    if (i >= 0) Skins_Ready(i); /* now, while the game waits for the disc anyway */
     window = i >= 0 ? Mods_ModelWindow(slot, i) : -1;
     if (window >= 0 && Mods_ModelPending(slot) && !BattleModels_Check(slot)) {
         Mods_ModelForget(slot);
