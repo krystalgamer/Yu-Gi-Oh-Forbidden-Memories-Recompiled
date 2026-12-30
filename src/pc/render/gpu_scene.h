@@ -24,6 +24,11 @@ int GpuScene_Place(int owner, int handle, uint32_t frame, const void *pose, uint
 /* The frame's markers, once all mods have drawn: into the packets at `cursor`, `room` bytes of them, and the tables of the field
  * (its farthest tag), the 3D scene (all `count` tags from `scene` on) and the interface (its farthest). The bytes it took. */
 uint32_t GpuScene_Finish(uint32_t cursor, uint32_t room, uint32_t frame, uint32_t field, uint32_t scene, uint32_t count, uint32_t face);
+/* A run of packets, from `first` to `last` as addresses, that is the body of a skin: a marker before it and one after it are put
+ * at `cursor`, GPU_SCENE_WRAP bytes, and linked with it. The marker before it is at the cursor, the one after it is the run's last
+ * now. Its index among the frame's (Skins_Place), or -1: there are too many, and nothing was put. */
+#define GPU_SCENE_WRAP 32u
+int GpuScene_Wrap(uint32_t cursor, uint32_t first, uint32_t last, uint32_t frame);
 int GpuScene_Free(int owner, int handle);
 void GpuScene_FreeOwner(int owner);
 
@@ -34,7 +39,9 @@ void GpuScene_FreeOwner(int owner);
  * in its frame, or a depth; and the frame. */
 #define GPU_SCENE_MARK 0x00D30002u
 #define GPU_SCENE_MARK_WORDS 2
-enum { GPU_SCENE_LEAVE = 1, GPU_SCENE_LEFT, GPU_SCENE_DRAW, GPU_SCENE_DEPTH, GPU_SCENE_END };
+enum { GPU_SCENE_LEAVE = 1, GPU_SCENE_LEFT, GPU_SCENE_DRAW, GPU_SCENE_DEPTH, GPU_SCENE_END,
+       GPU_SCENE_SKIN,      /* a skin (pc/models/skins.h) is drawn here, and its body, which follows, is not... */
+       GPU_SCENE_SKINNED }; /* ...up to here; where the skin cannot be, the body is seen */
 #define GPU_SCENE_KIND(word) ((word) >> 16 & 15u)
 #define GPU_SCENE_VALUE(word) ((word) & 0xffffu)
 static inline size_t GpuScene_DataWords(uint32_t word) { return word == GPU_SCENE_MARK ? GPU_SCENE_MARK_WORDS : 0; }
@@ -54,11 +61,27 @@ typedef struct GpuScenePose {
     int has_sky, light, over;
     int behind;           /* a backdrop: it hides nothing, of the game's or of another scene */
     int apart;            /* another camera than the field's: it has the depth buffer for itself, and nothing is tested by it */
+    int skin;             /* a monster's: it has bones, and what follows it is not tested by it */
+    int blend;            /* SkinBody's */
+    int bone_count, bone_room;
+    float (*bones)[3][4]; /* a corner's own place to the scene's units */
 } GpuScenePose;
 /* The pose of a marker's data, or NULL when it is gone since (a marker in a loaded state). */
 const GpuScenePose *GpuScene_Pose(const uint32_t data[GPU_SCENE_MARK_WORDS]);
 
+/* A skin kept: its slot, or -1. The picture reads it until it is dropped. */
+int GpuScene_KeepSkin(const GlbScene *scene);
+void GpuScene_DropSkin(int slot);
+int GpuScene_SkinRoom(void);
+/* The picture's word that its driver had no room for one, or may have by now; and that. */
+void GpuScene_SkinFailed(int slot, int failed);
+int GpuScene_SkinHasFailed(int slot);
+/* The pose that the frame's skin marker `index` stands for, with room for its bones. */
+GpuScenePose *GpuScene_SkinPose(uint32_t frame, int index, int slot, int bone_count, float (**bones)[3][4]);
+
 #define GPU_SCENE_SLOTS 16
+#define GPU_SCENE_SKINS 48
+#define GPU_SCENE_ALL (GPU_SCENE_SLOTS + GPU_SCENE_SKINS)
 /* The scene in a slot, and its generation, another for each that is loaded; NULL and 0 for none. */
 const GlbScene *GpuScene_Get(int slot, unsigned *generation, float middle[2], float *reach);
 

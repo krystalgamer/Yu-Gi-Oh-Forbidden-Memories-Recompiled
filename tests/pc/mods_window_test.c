@@ -8,6 +8,7 @@
 #include "pc/mods/hd_pack.h"
 #include "pc/mods/import_job.h"
 #include "zip_writer.h"
+int ModelService_SceneShown(char *why, int why_size) { snprintf(why, (size_t)why_size, "a test has no picture"); return 0; }
 #include <limits.h>
 #ifdef _WIN32
 #include <process.h>

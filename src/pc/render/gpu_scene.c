@@ -15,7 +15,7 @@
 #endif
 
 #define FIRST 81               /* the first handle: after the pictures' (model_service.h) */
-#define BYTES_MOST (192u << 20) /* of all the mods' scenes together */
+#define MEGABYTES_MOST (sizeof(void *) > 4 ? 1024 : 384) /* of all the mods' scenes together, in the game's memory; as much again in the graphics' */
 #define LINK_MASK 0xffffffu
 #define PACKET_BYTES 16u       /* a marker's: the tag, the command, its two words */
 #define EACH_FRAME 8
@@ -28,8 +28,9 @@ static struct {
     GlbScene *scene;
     int owner;
     unsigned generation;
+    int failed;             /* a skin: the driver had no memory for it */
     float middle[2], reach; /* of its ground: x and z, and how far it goes from there */
-} slots[GPU_SCENE_SLOTS];
+} slots[GPU_SCENE_ALL]; /* the scenes', then the skins', which are nobody's here (pc/models/skins.c has them) */
 static unsigned generations;
 static GpuScenePose poses[POSES];
 static int next_pose;
@@ -41,6 +42,14 @@ static struct {
     int behind[EACH_FRAME];
 } now;
 static int picture = GPU_SCENE_SOFTWARE;
+#define SKIN_POSES 384         /* a dozen a frame of 32 frames */
+#define SKINS_MOST 64          /* a frame: SKINS_EACH_FRAME */
+static GpuScenePose skin_poses[SKIN_POSES];
+static int next_skin_pose;
+static struct {
+    uint32_t frame;
+    int count;
+} wrapped;
 
 /* --- keeping -------------------------------------------------------------- */
 
@@ -74,9 +83,10 @@ int ModelService_LoadScene(int owner, const void *bytes, uint32_t size, char *wh
         say_why(why, why_size, text);
         return 0;
     }
-    if (scene->bytes > BYTES_MOST - all) {
+    if (scene->bytes > ((size_t)MEGABYTES_MOST << 20) - all) {
         Glb_Free(scene);
-        say_why(why, why_size, "no room: the mods' .glb files take more than 192 MB together");
+        snprintf(text, sizeof(text), "no room: the mods' .glb files take more than %d MB together", (int)MEGABYTES_MOST);
+        say_why(why, why_size, text);
         return 0;
     }
     slots[slot].scene = scene;
@@ -255,10 +265,88 @@ uint32_t GpuScene_Finish(uint32_t cursor, uint32_t room, uint32_t frame, uint32_
     return cursor - from;
 }
 
+/* --- skins ---------------------------------------------------------------- */
+
+int GpuScene_SkinRoom(void)
+{
+    int i;
+    for (i = GPU_SCENE_SLOTS; i < GPU_SCENE_ALL; i++) if (!slots[i].scene) return 1;
+    return 0;
+}
+
+int GpuScene_KeepSkin(const GlbScene *scene)
+{
+    int i;
+    for (i = GPU_SCENE_SLOTS; i < GPU_SCENE_ALL && slots[i].scene; i++) continue;
+    if (i == GPU_SCENE_ALL) return -1;
+    slots[i].scene = (GlbScene *)scene; /* only read */
+    slots[i].owner = -1;
+    slots[i].generation = ++generations;
+    slots[i].middle[0] = slots[i].middle[1] = slots[i].reach = 0;
+    return i;
+}
+
+void GpuScene_SkinFailed(int slot, int failed) { slots[slot].failed = failed; }
+int GpuScene_SkinHasFailed(int slot) { return slot >= 0 && slot < GPU_SCENE_ALL && slots[slot].failed; }
+
+void GpuScene_DropSkin(int slot)
+{
+    if (slot >= GPU_SCENE_SLOTS && slot < GPU_SCENE_ALL) memset(&slots[slot], 0, sizeof(slots[slot]));
+}
+
+GpuScenePose *GpuScene_SkinPose(uint32_t frame, int index, int slot, int bone_count, float (**bones)[3][4])
+{
+    GpuScenePose *p = &skin_poses[next_skin_pose];
+    float (*kept)[3][4] = p->bones;
+    int room = p->bone_room;
+    if (bone_count > room) {
+        if (!(kept = realloc(kept, (size_t)bone_count * sizeof(*kept)))) return NULL;
+        room = bone_count;
+    }
+    next_skin_pose = (next_skin_pose + 1) % SKIN_POSES;
+    memset(p, 0, sizeof(*p));
+    p->bones = *bones = kept;
+    p->bone_room = room;
+    p->bone_count = bone_count;
+    p->frame = frame & LINK_MASK;
+    p->index = index + 1;
+    p->slot = slot;
+    p->generation = slots[slot].generation;
+    p->skin = p->over = 1;
+    return p;
+}
+
+int GpuScene_Wrap(uint32_t cursor, uint32_t first, uint32_t last, uint32_t frame)
+{
+    uint8_t *to = AT(cursor, GPU_SCENE_WRAP), *end = AT(last, 4);
+    int i;
+    frame &= LINK_MASK;
+    if (wrapped.frame != frame) {
+        wrapped.frame = frame;
+        wrapped.count = 0;
+    }
+    if (wrapped.count == SKINS_MOST || !to || !end) return -1;
+    for (i = 0; i < 2; i++) {
+        put_word(to + i * PACKET_BYTES, (i ? word_at(end) & LINK_MASK : first & LINK_MASK) | (PACKET_BYTES / 4 - 1) << 24);
+        put_word(to + i * PACKET_BYTES + 4, GPU_SCENE_MARK);
+        put_word(to + i * PACKET_BYTES + 8, (uint32_t)(i ? GPU_SCENE_SKINNED : GPU_SCENE_SKIN) << 16 | (uint32_t)wrapped.count);
+        put_word(to + i * PACKET_BYTES + 12, frame);
+    }
+    put_word(end, (word_at(end) & ~LINK_MASK) | ((cursor + PACKET_BYTES) & LINK_MASK));
+    return wrapped.count++;
+}
+
 const GpuScenePose *GpuScene_Pose(const uint32_t data[GPU_SCENE_MARK_WORDS])
 {
     const int index = (int)GPU_SCENE_VALUE(data[0]) + 1;
     int i, at;
+    if (GPU_SCENE_KIND(data[0]) == GPU_SCENE_SKIN) {
+        for (i = 1; i <= SKIN_POSES; i++) {
+            const GpuScenePose *p = &skin_poses[(next_skin_pose + SKIN_POSES - i) % SKIN_POSES];
+            if (p->index == index && p->frame == data[1]) return slots[p->slot].scene && slots[p->slot].generation == p->generation ? p : NULL;
+        }
+        return NULL;
+    }
     for (i = 1; i <= POSES; i++) { /* the newest first: a loaded state's frame may be here twice */
         at = (next_pose + POSES - i) % POSES;
         if (poses[at].index == index && poses[at].frame == data[1])

@@ -39,6 +39,8 @@
  * 4096 entries (a model lent to the slot has a table of its own), where the disc's models never reach, and what is further off
  * would be written past it. It gets a table of all the 16384 depths there are
  * for that long, and what is behind the game's last entry goes into that one.
+ * A model with a skin (pc/models/skins.h) becomes one run of packets between the
+ * skin's markers there, at the entry in the middle of it.
  * BattleModels_Insufficient: Model_HasInsufficientBufferSpace for such a
  * slot, or -1 for another. BattleModels_State: the arenas in a save state.
  * BattleModels_Watch: after Model_UpdateAnimatedBattle's step. A fight with a
@@ -67,6 +69,11 @@ int BattleModels_SortingMonster(void);
 int BattleModels_BeginSort(int index, s32 *saved);
 void BattleModels_EndSort(int begun, s32 saved);
 void BattleModels_Deep(int index, int begin);
+/* What the picture needs to know of the body in slot `index`, just drawn, to show its skin (pc/models/skins.h); and where in
+ * the models of the mods it is, or -1 when it has none. */
+struct SkinBody;
+int BattleModels_Skin(int index);
+void BattleModels_SkinBody(int index, struct SkinBody *body);
 int BattleModels_Insufficient(int index, int type);
 void BattleModels_State(struct MemoriesState *state);
 void BattleModels_Watch(void);

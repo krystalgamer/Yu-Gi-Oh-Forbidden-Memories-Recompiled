@@ -1843,6 +1843,14 @@ if(BUILD_TESTING)
         target_link_options(memories_gpu_scene_test PRIVATE -m32)
         target_link_libraries(memories_gpu_scene_test PRIVATE m)
         add_test(NAME pc_gpu_scene COMMAND memories_gpu_scene_test)
+        # A monster of a mod's own, a .glb with bones and clips, over the body of a battle model (src/pc/models/skins.c).
+        add_executable(memories_skins_test tests/pc/skins_test.c src/pc/models/skins.c src/pc/models/glb.c src/pc/render/gpu_scene.c)
+        target_include_directories(memories_skins_test PRIVATE src ${PNG_INCLUDE_DIRS})
+        target_compile_options(memories_skins_test PRIVATE -m32 -g -Wall -Wextra -Werror)
+        target_link_options(memories_skins_test PRIVATE -m32)
+        target_link_libraries(memories_skins_test PRIVATE m)
+        set_target_properties(memories_skins_test PROPERTIES C_EXTENSIONS ON)
+        add_test(NAME pc_skins COMMAND memories_skins_test)
     endif()
     # The cards' art records, made when asked (src/pc/cards/card_art_cache.c).
     if(NOT WIN32)
@@ -2382,6 +2390,17 @@ if(BUILD_TESTING)
                    memories_cards_refresh_test memories_cards_identity_test memories_card_notes_test memories_card_types_test)
         if(TARGET ${target})
             target_sources(${target} PRIVATE src/pc/guest/low_memory.c)
+        endif()
+    endforeach()
+    # Mods with no picture: none of their models has a skin (src/pc/models/skins.h).
+    foreach(target memories_cards_order_test memories_cards_refresh_test memories_cards_stars_test memories_card_types_test
+                   memories_card_variants_test memories_disc_test memories_lua_model_test memories_lua_mods_test memories_modpack_test
+                   memories_mods_folder_test memories_mods_manager_test memories_mods_map_live_test memories_mods_refused_test
+                   memories_mods_replay_test memories_mods_signature_test memories_mods_test memories_mods_window_no_code_test
+                   memories_mods_window_test memories_state_overlay_test)
+        if(TARGET ${target})
+            target_sources(${target} PRIVATE tests/pc/skins_none.c)
+            target_include_directories(${target} PRIVATE src)
         endif()
     endforeach()
 endif()

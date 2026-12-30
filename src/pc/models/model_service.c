@@ -71,6 +71,7 @@
 #include "pc/guest/state.h"
 #include "pc/memory.h" /* the mods' packet area */
 #include "pc/mods/mods.h"
+#include "pc/models/skins.h"
 #include "pc/platform/platform.h"
 #include "pc/render/gpu_model.h"
 #include "pc/render/gpu_scene.h"
@@ -510,6 +511,13 @@ static int own_room(Model *model)
     return 1;
 }
 
+/* A mod's model with a skin (skins.h): its place among the mods', else -1. */
+static int skin_of(const Model *model)
+{
+    const int place = model->id - 1 - CARDS_MODEL_MOD_FIRST;
+    return place >= 0 && Skins_Has(place) ? place : -1;
+}
+
 static int load(int owner, int id, int stance, int wanted)
 {
     int own, handle, entry;
@@ -521,6 +529,9 @@ static int load(int owner, int id, int stance, int wanted)
         entry = ModelHandles_Entry(&model_handles, owner, handle);
         if (own_room(&models[entry])) {
             if (fill(&models[entry], id, stance)) {
+                if (skin_of(&models[entry]) >= 0) {
+                    Skins_Want(skin_of(&models[entry])); /* now, and not as it is first drawn */
+                }
                 return handle;
             }
             ModelHandles_Release(&model_handles, owner, handle);
@@ -1314,7 +1325,11 @@ static int sort(Model *model, const ModelPose *pose, GsOT *into, ModelBounds *dr
     GsOT *live = gGraphics_apOrderingTables[2];
     u32 *entry, *last, first, end;
     Room room;
+    SkinBody body;
+    u32 *body_last = NULL, body_first = 0;
+    int body_nearest = 0;
     int nearest, at = pose->depth, bank = bank_of((int)(model - models)), gpu = 0, posed = 0;
+    const int skin = skin_of(model);
     unsigned edge;
 
     if (!room_begin(&room, model, pose->leave_out)) {
@@ -1332,7 +1347,12 @@ static int sort(Model *model, const ModelPose *pose, GsOT *into, ModelBounds *dr
         say("card %d left out: its polygons did not fit, and no packet area", model->id);
         return 0;
     }
-    if (!room.moves) {
+    if (skin >= 0) {
+        if (!room.moves) {
+            draw_slot(model);
+        }
+        BattleModels_SkinBody(0, &body);
+    } else if (!room.moves) {
         /* Not what is to be moved: a marker's pose knows its polygons' place. */
         gpu = GpuModel_Begin((int)(model - models), bank, within(pose->fade, 0, 255), pose->blend != 0,
                              !model->fought ? GPU_MODEL_AS_TAKEN
@@ -1344,6 +1364,26 @@ static int sort(Model *model, const ModelPose *pose, GsOT *into, ModelBounds *dr
             posed = GpuModel_End();
             posed = posed < 0 ? 0 : posed; /* bytes of the packets that are not there */
         }
+    }
+    if (skin >= 0) {
+        /* A run of its own: what is left out when the skin is shown is not to have the effects in it. */
+        Pgxp_DropEdges(edges_from);
+        if ((last = flatten(end, &first, &nearest)) != NULL) {
+            const int marker = packet_room() >= PACKET_SLACK ? GpuScene_Wrap(gGraphics_pPacketWorkCursor, first, (u32)(uintptr_t)last, body.frame) : -1;
+            if (marker >= 0) {
+                body.model = skin;
+                body.who = 2 + (int)(model - models);
+                body.fade = body.fade * (255 - within(pose->fade, 0, 255)) / 255;
+                Skins_Place(&body, marker);
+                first = gGraphics_pPacketWorkCursor & LINK_MASK;
+                last = GUEST_LINK((gGraphics_pPacketWorkCursor + GPU_SCENE_WRAP / 2) & LINK_MASK);
+                gGraphics_pPacketWorkCursor += GPU_SCENE_WRAP;
+            }
+        }
+        body_first = first;
+        body_last = last;
+        body_nearest = nearest;
+        end = scratch_table();
     }
     if (model == effect.model) {
         if (room.moves) {
@@ -1360,6 +1400,16 @@ static int sort(Model *model, const ModelPose *pose, GsOT *into, ModelBounds *dr
     }
     Pgxp_EdgesFlat(edges_from, (const u32 *)scratch, TAGS_BYTES / 4, end);
     last = flatten(end, &first, &nearest);
+    if (skin >= 0 && body_last) { /* its effects over it */
+        if (last) {
+            *body_last = (*body_last & ~LINK_MASK) | first;
+        } else {
+            last = body_last;
+            nearest = body_nearest;
+        }
+        first = body_first;
+        nearest = body_nearest < nearest ? body_nearest : nearest;
+    }
     if (!last) {
         Pgxp_DropEdges(edges_from);
         room_end(&room, 1);

@@ -5,6 +5,8 @@
 #include "pc/compat/pgxp.h"
 #include "pc/memory.h"
 #include "pc/models/model_check.h"
+#include "pc/models/skins.h"
+#include "pc/render/gpu_scene.h"
 #include "pc/mods/mods.h"
 #include "pc/guest/state.h"
 #include "pc/debug/log.h"
@@ -14,6 +16,7 @@
 #include "psyq/libgte.h"
 #include "psyq/libgpu.h"
 #include "psyq/libgs.h"
+#include "psyq/libhmd.h"
 #include "game/graphics_frame_buffer.h"
 #include "game/main.h"
 #include "game/model.h"
@@ -21,6 +24,8 @@
 #define MODEL_SLOT_SETUP_EXPLICIT_TRANSFER_ARGS
 #include "game/model_slot_setup.h"
 #include "game/model_slot_control.h"
+#include "game/model_handler_state.h"
+#include "game/primitive_handler_modes.h"
 #include "game/sorted_entry_render.h"
 #include <stdint.h>
 #include <string.h>
@@ -406,15 +411,135 @@ static void shared_end(s32 saved)
 #define TABLE 0x1000u                     /* the entries of the game's table 2 */
 #define LINK 0x00FFFFFFu
 
+/* --- a model with a skin ---------------------------------------------------- */
+
+extern MATRIX gGraphics_LightSourceMatrix; /* GsWSMATRIX */
+
+int BattleModels_Skin(int index)
+{
+    const int model = gModel_aSlots[index].model_id - CARDS_MODEL_MOD_FIRST;
+    return model >= 0 && Skins_Has(model) ? model : -1;
+}
+
+void BattleModels_SkinBody(int index, struct SkinBody *b)
+{
+    const ModelSlot *slot = &gModel_aSlots[index];
+    const u8 *tint = (const u8 *)&gModel_wDrawTintRedGreen;
+    const s32 row = slot->current_animation_row;
+    MATRIX world;
+    s32 sum[3] = {0, 0, 0};
+    int i, k, count = 0;
+    memset(b, 0, sizeof(*b));
+    b->row = row;
+    b->position = slot->animation_position;
+    b->length = row >= 0 && row < MODEL_SLOT_ROW_COUNT ? slot->animation_duration_rows[row].max << 4 : 0;
+    b->frame = gGraphics_dwSyncedFrameCount;
+    b->step = Model_GetFrameStep();
+    b->unseen = gModel_PartMaskAddress != 0;
+    GsGetLwUnit(slot->root_coordinate, &world);
+    for (i = 0; i < 3; i++) {
+        for (k = 0; k < 3; k++) {
+            b->camera[i][k] = gGraphics_LightSourceMatrix.m[i][k];
+            b->root[i][k] = world.m[i][k];
+        }
+        b->camera_at[i] = gGraphics_LightSourceMatrix.t[i];
+        b->root_at[i] = world.t[i];
+    }
+    b->top = 0x7fffffff;
+    b->feet = -0x7fffffff;
+    for (i = 0; i < slot->hmd_unit_count; i++) {
+        const ModelSlotHeadEntry *unit = &slot->hmd_units[i];
+        if (!unit->coord || !unit->primitive_data) continue;
+        GsGetLwUnit((GsCOORDUNIT *)(uintptr_t)unit->coord, &world);
+        for (k = 0; k < 3; k++) sum[k] += world.t[k];
+        if (world.t[1] < b->top) b->top = world.t[1];
+        if (world.t[1] > b->feet) b->feet = world.t[1];
+        count++;
+    }
+    for (k = 0; k < 3; k++) b->middle[k] = count ? sum[k] / count : b->root_at[k];
+    for (i = 0; i < slot->hmd_unit_count; i++) {
+        const ModelSlotHeadEntry *unit = &slot->hmd_units[i];
+        if (!unit->coord || !unit->primitive_data) continue;
+        GsGetLwUnit((GsCOORDUNIT *)(uintptr_t)unit->coord, &world);
+        for (k = 0; k < 3; k += 2) {
+            const s32 away = world.t[k] < b->middle[k] ? b->middle[k] - world.t[k] : world.t[k] - b->middle[k];
+            if (away > b->broad) b->broad = away;
+        }
+    }
+    if (!count) b->top = b->feet = b->root_at[1];
+    b->fade = 255;
+    if (gModel_dwSecondPassClutBits) { /* the fade that shines through, by which a fight brings its monsters in and out */
+        const int most = tint[0] > tint[1] ? tint[0] > gModel_bDrawTintBlue ? tint[0] : gModel_bDrawTintBlue
+                                           : tint[1] > gModel_bDrawTintBlue ? tint[1] : gModel_bDrawTintBlue;
+        b->fade = most >= 0x80 ? 255 : most * 2;
+    } else if (gModel_bBlendRateActive) {
+        b->blend = (gModel_dwTpageBlendRateBits >> 21 & 3) + 1;
+    }
+    for (k = 0; k < 3; k++) {
+        const s32 ambient = slot->ambient_rgb_scale[k], light = ambient <= -0x1000 ? 0 : (ambient + 0x1000) * 256 / 0x1800;
+        const s32 of = gModel_dwSecondPassClutBits ? 0x80 : k == 2 ? gModel_bDrawTintBlue : tint[k];
+        b->light[k] = light * of / 0x80;
+    }
+}
+
+/* The packets that slot `index` was given since its table was `before`, taken out of `now`'s entries: the run of them, farthest
+ * first, between the skin's markers and at the entry in its middle; the farthest entry's stay, which are the shadow's. */
+static void skin_run(int index, u32 *own, const u32 *now, u32 first)
+{
+    SkinBody body;
+    u32 *last = NULL, *packet, head = LINK, i;
+    int count = 0, half = 0, at = -1, k;
+    own[TABLE - 1] = now[TABLE - 1];
+    for (k = 0; k < 2; k++) { /* how many, then where the middle is */
+        for (i = DEPTHS; i-- > 0;) {
+            const u32 stop = i < TABLE ? own[i] & LINK : LINK;
+            u32 link = now[i] & LINK;
+            if (i == TABLE - 1) continue;
+            for (; link != stop; link = *packet & LINK) {
+                packet = (u32 *)(uintptr_t)(first + ((link - first) & LINK));
+                if (!k) count++;
+                else if (at < 0 && ++half * 2 >= count) at = (int)(i < TABLE ? i : TABLE - 2);
+            }
+        }
+    }
+    if (!count) return;
+    for (i = DEPTHS; i-- > 0;) {
+        const u32 stop = i < TABLE ? own[i] & LINK : LINK;
+        u32 link = now[i] & LINK;
+        if (i == TABLE - 1) continue;
+        while (link != stop) {
+            packet = (u32 *)(uintptr_t)(first + ((link - first) & LINK));
+            if (last) *last = (*last & ~LINK) | link;
+            else head = link;
+            last = packet;
+            link = *packet & LINK;
+        }
+    }
+    BattleModels_SkinBody(index, &body);
+    body.model = BattleModels_Skin(index);
+    body.who = index;
+    k = GpuScene_Wrap((u32)gGraphics_pPacketWorkCursor, first + ((head - first) & LINK), (u32)(uintptr_t)last, body.frame);
+    if (k >= 0) {
+        Skins_Place(&body, k);
+        head = (u32)gGraphics_pPacketWorkCursor & LINK;
+        last = (u32 *)(uintptr_t)((u32)gGraphics_pPacketWorkCursor + GPU_SCENE_WRAP / 2);
+        gGraphics_pPacketWorkCursor += GPU_SCENE_WRAP;
+    }
+    *last = (*last & ~LINK) | (own[at] & LINK);
+    own[at] = (own[at] & ~LINK) | head;
+}
+
 void BattleModels_Deep(int index, int begin)
 {
     static u32 wide[DEPTHS];
     static u32 *own, first; /* the game's entries, and where this drawing's packets begin */
+    static int skin;
     GsOT *table;
     u32 i, chain;
     if (begin) {
         own = NULL;
         if (index < 0 || index > 1 || !gModel_aSlots[index].is_active || !(mods_model(0) || mods_model(1)) || !own_data(index)) return;
+        skin = BattleModels_Skin(index) >= 0;
         table = gGraphics_apOrderingTables[2];
         if (!table || !table->org) return;
         own = (u32 *)table->org;
@@ -426,6 +551,12 @@ void BattleModels_Deep(int index, int begin)
     }
     if (!own) return;
     gGraphics_apOrderingTables[2]->org = (GsOT_TAG *)own;
+    if (skin) {
+        Pgxp_DropEdges(edges_from); /* they are drawn where their packets were */
+        skin_run(index, own, wide, first);
+        own = NULL;
+        return;
+    }
     chain = wide[TABLE - 1] & LINK; /* the furthest is drawn first */
     for (i = TABLE; i < DEPTHS; i++) {
         u32 at = wide[i] & LINK, *packet;
@@ -499,7 +630,7 @@ static void gpu_begin(int index, int k)
         if (gpu_drawing) GpuModel_Table((u32)(uintptr_t)table->org, 1 << table->length);
         return;
     }
-    if (index < 0 || index > 1 || !gModel_aSlots[index].is_active || !own_data(index) || gModel_PartMaskAddress ||
+    if (index < 0 || index > 1 || !gModel_aSlots[index].is_active || !own_data(index) || gModel_PartMaskAddress || BattleModels_Skin(index) >= 0 ||
         !gGraphics_apOrderingTables[2] || !gGraphics_apOrderingTables[2]->org) return;
     if (k >= 0) {
         data = Mods_ModelArena(k, &size);

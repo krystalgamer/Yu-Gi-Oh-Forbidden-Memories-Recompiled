@@ -21,6 +21,8 @@
 #include "pc/mods/manifest_code.h"
 #include "pc/mods/mods.h"
 #include "pc/mods/overlap.h"
+#include "pc/models/model_service.h"
+#include "pc/models/skins.h"
 #include "pc/debug/recorder.h"
 #include "paths.h"
 #include "platform.h"
@@ -758,6 +760,19 @@ static int body(MenuCanvas *c, int w, int y)
         /* Its models' control modules: MIPS code (a warning) or a code mod's C. */
         if (Mods_ModuleNote(selected)[0])
             y = wrap(c, 0, y + 16 * unit, w, Mods_ModuleNote(selected), Mods_ModuleMips(selected) ? WARN : DIM);
+        {   /* Its models of any size, and whether they are what is shown. */
+            uint32_t triangles = 0;
+            char why[200] = "";
+            const int skins = Skins_Of(selected, &triangles, why, sizeof(why));
+            if (skins) {
+                snprintf(line, sizeof(line), "%d 3D model%s (.glb), %u triangles%s.", skins, skins == 1 ? "" : "s", (unsigned)triangles, skins == 1 ? "" : " in all");
+                y = wrap(c, 0, y + 16 * unit, w, line, DIM);
+                if (!why[0] && !ModelService_SceneShown(why, sizeof(why)))
+                    snprintf(line, sizeof(line), "Not shown now: %s. Simpler models stand in.", why);
+                else snprintf(line, sizeof(line), "Not shown, a simpler model stands in: %s.", why);
+                if (why[0]) y = wrap(c, 0, y, w, line, WARN);
+            }
+        }
     } else if (tab == 1) {
         if (!counts[selected])
             return wrap(c, 0, y, w, "This mod does not declare configurable settings.", DIM);

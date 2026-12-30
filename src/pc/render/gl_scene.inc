@@ -22,25 +22,34 @@
  * anti-aliasing, and at 8x 128. A phone may end a game that takes too much, and give no error first. */
 #define SCENE_DEPTH_MOST (es ? 64 : 512)
 #define SCENE_GROUND (-1)   /* Run.depth: the ground's; above 0 an entry's, + 1 */
+#define SCENE_BONES_ACROSS 512 /* of a skin's in a row of their texture, three texels each */
+#define SCENE_BONES_DOWN ((GLB_BONES_MOST + SCENE_BONES_ACROSS - 1) / SCENE_BONES_ACROSS)
+#define SCENE_BONES_UNIT (POSE_UNIT + 1)
+
+#include "pc/models/skins.h"
+static int fitted(int side); /* gl_picture.c */
+static unsigned char *shrunk(const unsigned char *rgba, int width, int height, int to_width, int to_height);
 
 typedef struct GlScene {
     unsigned generation;
     int failed;
-    GLuint buffers[3], array; /* places, looks, indices */
+    GLuint buffers[4], array; /* places, looks, indices, a skin's bones */
     GLenum index_type;
     GLuint textures[GLB_IMAGES_MOST];
 } GlScene;
 typedef struct SceneProgram {
     GLuint name;
-    GLint rows, view, depth_line, turned, ground, color, horizon, look;
+    GLint rows, view, depth_line, turned, ground, color, horizon, look, bone_row;
 } SceneProgram;
 typedef struct SceneMark {
     GpuScenePose pose;
     float middle[2], reach;
     int offset_x, offset_y;
 } SceneMark;
-static GlScene gl_scenes[GPU_SCENE_SLOTS];
-static SceneProgram scene_programs[2]; /* the second for GLB_MASK: a shader that may drop a pixel costs a tile GPU its early test */
+static GlScene gl_scenes[GPU_SCENE_ALL];
+/* 1: for GLB_MASK, as a shader that may drop a pixel costs a tile GPU its early test; 2: for a skin, whose corners its bones place. */
+static SceneProgram scene_programs[4];
+static GLuint scene_bones;
 static GLuint scene_sky, scene_white;
 static GLint scene_sky_rows, scene_sky_view, scene_sky_colors, scene_sky_fade;
 static struct {
@@ -68,7 +77,7 @@ static struct {
 static int scene_refused, scene_lapsed;
 static unsigned scene_looks;
 static struct {
-    unsigned drawn, triangles, calls, tested, apart, again;
+    unsigned drawn, triangles, calls, tested, apart, again, skins, bones;
 } scene_stats;
 static PFNGLINVALIDATEFRAMEBUFFERPROC scene_invalidate;
 static PFNGLRENDERBUFFERSTORAGEPROC scene_storage;
@@ -83,28 +92,49 @@ static const char *scene_vertex_source = MODEL_VERSION
     "uniform vec4 ground;\n"    /* its middle and 1 / its reach */
     "uniform vec4 color;\n"
     "in vec3 position;\n"
-    "in vec4 normal;\n"
+    "in vec4 facing;\n"
     "in vec2 texcoord;\n"
     "in vec4 tone;\n"
+    "#ifdef SKIN\n"
+    "uniform sampler2D bones;\n"
+    "uniform int bone_row;\n"
+    "in ivec4 bone;\n"
+    "in vec4 share;\n"
+    "vec4 bone_at(int i, int k) { return texelFetch(bones, ivec2((bone[i] & (BONES_ACROSS - 1)) * 3 + k, bone_row + bone[i] / BONES_ACROSS), 0); }\n"
+    "#endif\n"
     "out vec2 uv;\n"
     "out vec2 along;\n"
     "out vec4 tint;\n"
     "out vec2 shade;\n"
     "void main() {\n"
+    "#ifdef SKIN\n"
+    "    vec4 m0 = bone_at(0, 0) * share.x, m1 = bone_at(0, 1) * share.x, m2 = bone_at(0, 2) * share.x;\n"
+    "    for (int i = 1; i < 4; i++) {\n"
+    "        if (share[i] <= 0.0) continue;\n"
+    "        m0 += bone_at(i, 0) * share[i];\n"
+    "        m1 += bone_at(i, 1) * share[i];\n"
+    "        m2 += bone_at(i, 2) * share[i];\n"
+    "    }\n"
+    "    vec4 own = vec4(position, 1.0);\n"
+    "    vec4 v = vec4(dot(m0, own), dot(m1, own), dot(m2, own), 1.0);\n"
+    "    vec3 normal = normalize(vec3(dot(m0.xyz, facing.xyz), dot(m1.xyz, facing.xyz), dot(m2.xyz, facing.xyz)) + vec3(0.0, -1e-9, 0.0));\n"
+    "#else\n"
     "    vec4 v = vec4(position, 1.0);\n"
+    "    vec3 normal = facing.xyz;\n"
+    "#endif\n"
     "    vec3 p = vec3(dot(rows[0], v), dot(rows[1], v), dot(rows[2], v));\n"
     "    vec3 n = vec3(turned.x * normal.x + turned.y * normal.z, normal.y, turned.x * normal.z - turned.y * normal.x);\n"
     "    float light = dot(n, vec3(0.41, -0.82, -0.40));\n" /* from above, and a little from the player and the right */
     "    shade = mix(vec2(1.0), 0.42 + 0.68 * max(vec2(light, -light), 0.0), view.w);\n"
     "    uv = texcoord;\n"
-    "    along = (position.xz - ground.xy) * ground.z;\n"
+    "    along = (v.xz - ground.xy) * ground.z;\n"
     "    tint = tone * color;\n"
     "    gl_Position = vec4(p.xy * view.x * depth_line.xy + (view.yz * depth_line.xy - 1.0) * p.z, depth_line.z * p.z + depth_line.w, p.z);\n"
     "}\n";
 static const char *scene_fragment_source = MODEL_VERSION
     "uniform sampler2D image;\n"
     "uniform vec4 horizon;\n" /* and how much of the reach fades into it */
-    "uniform vec4 look;\n"    /* how much of it there is, whether its own alpha counts, the cutoff */
+    "uniform vec4 look;\n"    /* how much of it there is, whether its own alpha counts, the cutoff, how much of what is behind goes */
     "in vec2 uv;\n"
     "in vec2 along;\n"
     "in vec4 tint;\n"
@@ -118,7 +148,7 @@ static const char *scene_fragment_source = MODEL_VERSION
     "    vec3 rgb = min(c.rgb * (gl_FrontFacing ? shade.x : shade.y), 1.0);\n"
     "    rgb = mix(rgb, horizon.rgb, horizon.a > 0.0 ? clamp((length(along) - 1.0 + horizon.a) / horizon.a, 0.0, 1.0) : 0.0);\n"
     "    float alpha = look.x * mix(1.0, c.a, look.y);\n"
-    "    fragment = vec4(rgb * alpha, 1.0 - alpha);\n" /* the picture's blend: one, source alpha */
+    "    fragment = vec4(rgb * alpha, 1.0 - alpha * look.w);\n" /* the picture's blend: one, source alpha */
     "}\n";
 /* What is behind it: by how far up each pixel looks. */
 static const char *scene_sky_vertex_source = MODEL_VERSION
@@ -157,13 +187,14 @@ static void scene_lapse(void)
     if (!scene_refused || scene_lapsed == MODELS_CHANCES) return;
     scene_lapsed++;
     scene_refused = 0;
-    for (i = 0; i < GPU_SCENE_SLOTS; i++) gl_scenes[i].failed = 0;
+    for (i = 0; i < GPU_SCENE_ALL; i++) gl_scenes[i].failed = 0;
+    for (i = GPU_SCENE_SLOTS; i < GPU_SCENE_ALL; i++) gl_scenes[i].generation = 0, GpuScene_SkinFailed(i, 0); /* put there again */
 }
 
 static GLuint scene_link(const char *vertex, const char *fragment, const char *defines, int attributes)
 {
-    static const char *const names[4] = {"position", "normal", "texcoord", "tone"};
-    const GLuint vs = compile(GL_VERTEX_SHADER, vertex, NULL, NULL), fs = vs ? compile(GL_FRAGMENT_SHADER, fragment, defines, NULL) : 0;
+    static const char *const names[6] = {"position", "facing", "texcoord", "tone", "bone", "share"};
+    const GLuint vs = compile(GL_VERTEX_SHADER, vertex, defines, NULL), fs = vs ? compile(GL_FRAGMENT_SHADER, fragment, defines, NULL) : 0;
     GLuint made;
     GLint ok = 0;
     int i;
@@ -187,17 +218,19 @@ static GLuint scene_link(const char *vertex, const char *fragment, const char *d
 static void scene_programs_drop(void)
 {
     int i;
-    for (i = 0; i < 2; i++) if (scene_programs[i].name) gl_DeleteProgram(scene_programs[i].name);
+    for (i = 0; i < 4; i++) if (scene_programs[i].name) gl_DeleteProgram(scene_programs[i].name);
     if (scene_sky) gl_DeleteProgram(scene_sky);
     if (scene_white) glDeleteTextures(1, &scene_white);
+    if (scene_bones) glDeleteTextures(1, &scene_bones);
     memset(scene_programs, 0, sizeof(scene_programs));
-    scene_sky = scene_white = 0;
+    scene_sky = scene_white = scene_bones = 0;
 }
 
 static int scene_programs_ready(void)
 {
     static const unsigned char white[4] = {255, 255, 255, 255};
     static const float line[4] = {2.0f / SOFT_GPU_WIDTH, 2.0f / SOFT_GPU_HEIGHT, SCENE_LINE_A, SCENE_LINE_B};
+    char defines[4][96] = {""};
     int i;
     if (scene_sky) return 1;
     if (!scene_storage) {
@@ -210,9 +243,12 @@ static int scene_programs_ready(void)
             return 0;
         }
     }
-    for (i = 0; i < 2; i++) {
+    snprintf(defines[1], sizeof(defines[1]), "#define MASK 1\n");
+    snprintf(defines[2], sizeof(defines[2]), "#define SKIN 1\n#define BONES_ACROSS %d\n", SCENE_BONES_ACROSS);
+    snprintf(defines[3], sizeof(defines[3]), "#define MASK 1\n%s", defines[2]);
+    for (i = 0; i < 4; i++) {
         SceneProgram *p = &scene_programs[i];
-        if (!(p->name = scene_link(scene_vertex_source, scene_fragment_source, i ? "#define MASK 1\n" : NULL, 4))) return 0;
+        if (!(p->name = scene_link(scene_vertex_source, scene_fragment_source, i ? defines[i] : NULL, i < 2 ? 4 : 6))) return 0;
         p->rows = gl_GetUniformLocation(p->name, "rows");
         p->view = gl_GetUniformLocation(p->name, "view");
         p->depth_line = gl_GetUniformLocation(p->name, "depth_line");
@@ -223,6 +259,8 @@ static int scene_programs_ready(void)
         p->look = gl_GetUniformLocation(p->name, "look");
         gl_UseProgram(p->name);
         gl_Uniform1i(gl_GetUniformLocation(p->name, "image"), 0);
+        p->bone_row = gl_GetUniformLocation(p->name, "bone_row");
+        if (i >= 2) gl_Uniform1i(gl_GetUniformLocation(p->name, "bones"), SCENE_BONES_UNIT);
         gl_Uniform4fv(p->depth_line, 1, line);
     }
     glGenTextures(1, &scene_white);
@@ -242,7 +280,7 @@ static int scene_programs_ready(void)
 static void scene_drop(GlScene *g)
 {
     if (g->array) glDeleteVertexArrays_(1, &g->array);
-    if (g->buffers[0]) gl_DeleteBuffers(3, g->buffers);
+    if (g->buffers[0]) gl_DeleteBuffers(4, g->buffers);
     glDeleteTextures(GLB_IMAGES_MOST, g->textures); /* 0 is passed over */
     memset(g, 0, sizeof(*g));
 }
@@ -257,7 +295,7 @@ static int scene_upload(GlScene *g, const GlbScene *s, unsigned generation)
     models_quiet();
     glGenVertexArrays_(1, &g->array);
     glBindVertexArray_(g->array);
-    gl_GenBuffers(3, g->buffers);
+    gl_GenBuffers(4, g->buffers);
     /* The places in a buffer of their own: a tile GPU's first look at a triangle reads nothing else. */
     gl_BindBuffer(GL_ARRAY_BUFFER, g->buffers[0]);
     gl_BufferData(GL_ARRAY_BUFFER, (GLsizeiptr)((size_t)s->vertex_count * sizeof(*s->places)), s->places, GL_STATIC_DRAW);
@@ -267,7 +305,13 @@ static int scene_upload(GlScene *g, const GlbScene *s, unsigned generation)
     gl_VertexAttribPointer(1, 4, GL_BYTE, GL_TRUE, sizeof(GlbLook), (const void *)offsetof(GlbLook, normal));
     gl_VertexAttribPointer(2, 2, GL_FLOAT, GL_FALSE, sizeof(GlbLook), (const void *)offsetof(GlbLook, uv));
     gl_VertexAttribPointer(3, 4, GL_UNSIGNED_BYTE, GL_TRUE, sizeof(GlbLook), (const void *)offsetof(GlbLook, color));
-    for (i = 0; i < 4; i++) gl_EnableVertexAttribArray((GLuint)i);
+    if (s->holds) {
+        gl_BindBuffer(GL_ARRAY_BUFFER, g->buffers[3]);
+        gl_BufferData(GL_ARRAY_BUFFER, (GLsizeiptr)((size_t)s->vertex_count * sizeof(*s->holds)), s->holds, GL_STATIC_DRAW);
+        gl_VertexAttribIPointer(4, 4, GL_UNSIGNED_SHORT, sizeof(GlbHold), (const void *)offsetof(GlbHold, bone));
+        gl_VertexAttribPointer(5, 4, GL_UNSIGNED_BYTE, GL_TRUE, sizeof(GlbHold), (const void *)offsetof(GlbHold, share));
+    }
+    for (i = 0; i < (s->holds ? 6 : 4); i++) gl_EnableVertexAttribArray((GLuint)i);
     gl_BindBuffer(GL_ELEMENT_ARRAY_BUFFER, g->buffers[2]); /* the vertex array's */
     g->index_type = s->vertex_count > 0xffff ? GL_UNSIGNED_INT : GL_UNSIGNED_SHORT;
     if (g->index_type == GL_UNSIGNED_INT) {
@@ -283,8 +327,11 @@ static int scene_upload(GlScene *g, const GlbScene *s, unsigned generation)
     gl_BindBuffer(GL_ARRAY_BUFFER, 0);
     if (s->image_count) glGenTextures(s->image_count, g->textures);
     for (i = 0; i < s->image_count; i++) {
+        const int w = fitted(s->images[i].w), h = fitted(s->images[i].h); /* a driver may take no more than 2048 */
+        unsigned char *smaller = w != s->images[i].w || h != s->images[i].h ? shrunk(s->images[i].rgba, s->images[i].w, s->images[i].h, w, h) : NULL;
         glBindTexture(GL_TEXTURE_2D, g->textures[i]);
-        glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, s->images[i].w, s->images[i].h, 0, GL_RGBA, GL_UNSIGNED_BYTE, s->images[i].rgba);
+        glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, w, h, 0, GL_RGBA, GL_UNSIGNED_BYTE, smaller ? smaller : s->images[i].rgba);
+        free(smaller);
         gl_GenerateMipmap(GL_TEXTURE_2D);
         glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR_MIPMAP_NEAREST);
     }
@@ -375,7 +422,15 @@ static int scene_ready(const GpuScenePose *p, int target)
     gl_UseProgram(program);
     glBindTexture(GL_TEXTURE_2D, vram_texture);
     g = &gl_scenes[p->slot];
-    if (g->generation != generation && !scene_upload(g, s, generation)) scene_refuse("one could not be put in the graphics memory");
+    if (g->generation != generation && !scene_upload(g, s, generation)) {
+        if (!p->skin) scene_refuse("one could not be put in the graphics memory");
+        else {
+            scene_drop(g); /* what there is of it: the others can have it, and this one's body is seen */
+            g->generation = generation;
+            g->failed = 1;
+            GpuScene_SkinFailed(p->slot, 1);
+        }
+    }
     else if (!g->failed && (!scene_depth(-1) || (target >= 0 && !scene_depth(target)))) scene_refuse("no room for the depth buffer at this internal resolution and anti-aliasing");
     return !g->failed && !scene_refused;
 }
@@ -414,6 +469,10 @@ static void scene_draw(const uint32_t *data)
     unsigned generation;
     SceneMark *m;
     if (!p || !scene_ready(p, target)) return;
+    if (p->skin && p->behind) {
+        scene_hiding = 1;
+        return;
+    }
     if (scene_mark_count == SCENE_MARKS) flush_runs();
     m = &scene_marks[scene_mark_count++];
     m->pose = *p;
@@ -427,10 +486,33 @@ static void scene_draw(const uint32_t *data)
         state.clip_x2 -= 2 * wide[target].margin;
         wide[target].drawn++;
     }
+    if (p->skin) {
+        scene_hiding = 1;
+        return;
+    }
     if (!p->behind && !p->apart) { /* those two leave another's depths as they are */
         scene_on = 1;
         scene_now = SCENE_GROUND;
         scene_ground = scene_mark_count - 1;
+    }
+}
+
+/* The bones of some marks' skins into their texture, two rows and more a mark, from `row` on. */
+static void scene_bones_up(const SceneMark *marks, int count, int row)
+{
+    int i, first;
+    for (i = 0; i < count; i++) {
+        const GpuScenePose *p = &marks[i].pose;
+        if (!p->skin) continue;
+        gl_ActiveTexture(GL_TEXTURE0 + SCENE_BONES_UNIT);
+        if (!scene_bones) scene_bones = make_texture(GL_RGBA32F, SCENE_BONES_ACROSS * 3, 2 * SCENE_MARKS * SCENE_BONES_DOWN, GL_RGBA, GL_FLOAT);
+        glBindTexture(GL_TEXTURE_2D, scene_bones);
+        for (first = 0; first < p->bone_count; first += SCENE_BONES_ACROSS) {
+            const int across = p->bone_count - first < SCENE_BONES_ACROSS ? p->bone_count - first : SCENE_BONES_ACROSS;
+            glTexSubImage2D(GL_TEXTURE_2D, 0, 0, (row + i) * SCENE_BONES_DOWN + first / SCENE_BONES_ACROSS, across * 3, 1, GL_RGBA, GL_FLOAT, p->bones[first]);
+        }
+        scene_stats.bones += (unsigned)p->bone_count;
+        gl_ActiveTexture(GL_TEXTURE0);
     }
 }
 
@@ -453,6 +535,8 @@ static void scene_marker(const uint32_t *data)
     }
     case GPU_SCENE_LEFT: scene_leave_out(); break;
     case GPU_SCENE_DRAW: scene_draw(data); break;
+    case GPU_SCENE_SKIN: scene_draw(data); break;
+    case GPU_SCENE_SKINNED: scene_hiding = 0; break;
     case GPU_SCENE_DEPTH: if (scene_on) scene_now = value < SCENE_LAYERS ? (int)value + 1 : 0; break;
     case GPU_SCENE_END:
         scene_now = scene_on = 0;
@@ -468,7 +552,7 @@ static void scene_batch(int reading)
     int i;
     if (reading && scene_mark_count) flush_runs(); /* another frame's, whose depths are not this one's */
     scene_in_batch = reading;
-    scene_now = scene_on = scene_left.on = 0;
+    scene_now = scene_on = scene_left.on = scene_hiding = 0;
     if (reading) list_count++, scene_laid_count = 0;
     if (reading) for (i = 0; i <= WIDE_TARGETS; i++) scene_depths[i].live = 0;
 }
@@ -585,10 +669,10 @@ static int scene_test_model(const Run *run, GLint where, int *has)
     return 1;
 }
 
-static void scene_parts(const GlbScene *s, const GlScene *g, const SceneMark *m, const float rows[3][4], const float view[4], int from, int to, int colors)
+static void scene_parts(const GlbScene *s, const GlScene *g, const SceneMark *m, int bone_row, const float rows[3][4], const float view[4], int from, int to, int colors)
 {
     const GpuScenePose *p = &m->pose;
-    int order[GLB_MATERIALS_MOST + 1], count = 0, i, k, set[2] = {0, 0}, *sorted = order, many = to - from;
+    int order[GLB_MATERIALS_MOST + 1], count = 0, i, k, set[4] = {0, 0, 0, 0}, *sorted = order, many = to - from;
     float *far_off = malloc((size_t)(many + 1) * sizeof(*far_off));
     if (many > (int)(sizeof(order) / sizeof(order[0]))) sorted = malloc((size_t)many * sizeof(*sorted));
     for (i = from; far_off && sorted && i < to; i++) {
@@ -607,10 +691,13 @@ static void scene_parts(const GlbScene *s, const GlScene *g, const SceneMark *m,
         static const GLint wraps[3] = {GL_REPEAT, GL_MIRRORED_REPEAT, GL_CLAMP_TO_EDGE};
         const GlbPart *part = &s->parts[sorted[i]];
         const GlbMaterial *material = &s->materials[part->material];
-        const int mask = material->alpha == GLB_MASK, blend = material->alpha == GLB_BLEND;
+        const int blend = material->alpha == GLB_BLEND, mask = (material->alpha == GLB_MASK) | (p->skin ? 2 : 0);
         const SceneProgram *of = &scene_programs[mask];
-        const float color[4] = {material->color[0] * p->color[0], material->color[1] * p->color[1], material->color[2] * p->color[2], material->color[3]};
-        const float look[4] = {p->fade, blend ? 1.0f : 0.0f, material->cutoff, 0}, lit[4] = {view[0], view[1], view[2], p->light && !material->unlit ? 1.0f : 0.0f};
+        const float given = p->blend == 3 ? 0.0f : 1.0f;
+        const float color[4] = {material->color[0] * p->color[0] * given, material->color[1] * p->color[1] * given, material->color[2] * p->color[2] * given, material->color[3]};
+        /* A tint that blends: half of each; added to what is behind, all or a quarter of it; or, as good as it can be, taken away. */
+        const float whole = p->blend == 1 ? 0.5f : p->blend == 4 ? 0.25f : 1.0f, behind = p->blend == 2 || p->blend == 4 ? 0.0f : 1.0f;
+        const float look[4] = {p->fade * whole, blend ? 1.0f : 0.0f, material->cutoff, behind}, lit[4] = {view[0], view[1], view[2], p->light && !material->unlit ? 1.0f : 0.0f};
         gl_UseProgram(of->name);
         if (!set[mask]) {
             const float ground[4] = {m->middle[0], m->middle[1], m->reach > 0 ? 1.0f / m->reach : 0, 0}, turned[4] = {p->turned[0], p->turned[1], 0, 0};
@@ -620,6 +707,7 @@ static void scene_parts(const GlbScene *s, const GlScene *g, const SceneMark *m,
             gl_Uniform4fv(of->ground, 1, ground);
             gl_Uniform4fv(of->turned, 1, turned);
             gl_Uniform4fv(of->horizon, 1, horizon);
+            if (p->skin) gl_Uniform1i(of->bone_row, bone_row);
         }
         gl_Uniform4fv(of->view, 1, lit);
         gl_Uniform4fv(of->color, 1, color);
@@ -632,7 +720,7 @@ static void scene_parts(const GlbScene *s, const GlScene *g, const SceneMark *m,
         }
         if (material->two_sided) glDisable(GL_CULL_FACE);
         else glEnable(GL_CULL_FACE);
-        if (blend || p->fade < 1.0f) glEnable(GL_BLEND);
+        if (blend || p->fade < 1.0f || p->blend) glEnable(GL_BLEND);
         else glDisable(GL_BLEND);
         glDrawElements(GL_TRIANGLES, part->count, g->index_type, (const void *)((size_t)part->first * (g->index_type == GL_UNSIGNED_INT ? 4 : 2)));
         scene_stats.calls++;
@@ -668,7 +756,7 @@ static int scene_opaque(const GlbScene *s)
 }
 
 /* The depths alone of some marks' scenes, but those that hide nothing. */
-static void scene_lay(const SceneMark *marks, int count, int target)
+static void scene_lay(const SceneMark *marks, int count, int target, int row)
 {
     unsigned generation;
     int i;
@@ -680,7 +768,7 @@ static void scene_lay(const SceneMark *marks, int count, int target)
         if (!s || generation != m->pose.generation) continue;
         scene_camera(m, target, rows, view);
         glBindVertexArray_(gl_scenes[m->pose.slot].array);
-        scene_parts(s, &gl_scenes[m->pose.slot], m, (const float (*)[4])rows, view, 0, scene_opaque(s), 0);
+        scene_parts(s, &gl_scenes[m->pose.slot], m, (row + i) * SCENE_BONES_DOWN, (const float (*)[4])rows, view, 0, scene_opaque(s), 0);
     }
     glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
 }
@@ -693,7 +781,7 @@ static void scene_depths_again(const Run *run)
     while (next < runs + run_count && next->wide == run->wide && !next->depth) next++;
     glClear(GL_DEPTH_BUFFER_BIT);
     if (next == runs + run_count || next->wide != run->wide) return;
-    scene_lay(scene_marks, run->scene - 1, run->wide);
+    scene_lay(scene_marks, run->scene - 1, run->wide, 0);
 }
 
 /* After a scene's own drawing: the picture's state again. */
@@ -738,7 +826,8 @@ static void scene_again(int target, int origin_x, int origin_y)
     glEnable(GL_DEPTH_TEST);
     glDepthFunc(GL_LEQUAL);
     glFrontFace(GL_CW);
-    scene_lay(scene_laid, scene_laid_count, target);
+    scene_bones_up(scene_laid, scene_laid_count, SCENE_MARKS);
+    scene_lay(scene_laid, scene_laid_count, target, SCENE_MARKS);
     scene_put_back();
     scene_stats.again++;
 }
@@ -772,6 +861,7 @@ static void scene_run_draw(const Run *run)
     const GlScene *g = &gl_scenes[p->slot];
     float rows[3][4], view[4];
     const int look = !(++scene_looks % MODEL_LOOK); /* for an error of its own, now and then */
+    const int bone_row = (run->scene - 1) * SCENE_BONES_DOWN;
     int opaque;
     if (!s || g->generation != p->generation || generation != p->generation || !scene_depths[run->wide + 1].live) return;
     if (look) models_quiet();
@@ -793,19 +883,19 @@ static void scene_run_draw(const Run *run)
     glDepthFunc(GL_LEQUAL);
     glFrontFace(GL_CW); /* the picture is upside down to OpenGL */
     glBindVertexArray_(g->array);
-    if (p->fade < 1.0f) { /* its nearest surfaces first, that only they are seen through */
+    if (p->fade < 1.0f || p->blend) { /* its nearest surfaces first, that only they are seen through */
         glColorMask(GL_FALSE, GL_FALSE, GL_FALSE, GL_FALSE);
-        scene_parts(s, g, m, (const float (*)[4])rows, view, 0, opaque, 0);
+        scene_parts(s, g, m, bone_row, (const float (*)[4])rows, view, 0, opaque, 0);
         glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
     }
-    scene_parts(s, g, m, (const float (*)[4])rows, view, 0, opaque, 1);
+    scene_parts(s, g, m, bone_row, (const float (*)[4])rows, view, 0, opaque, 1);
     glDepthMask(GL_FALSE);
-    scene_parts(s, g, m, (const float (*)[4])rows, view, opaque, s->part_count, 1);
+    scene_parts(s, g, m, bone_row, (const float (*)[4])rows, view, opaque, s->part_count, 1);
     glDepthMask(GL_TRUE);
     if (p->apart) scene_depths_again(run);
     scene_put_back();
     if (look && glGetError() != GL_NO_ERROR) scene_refuse("an OpenGL error in play");
-    if (run->wide < 0) scene_stats.drawn++;
+    if (run->wide < 0) scene_stats.drawn++, scene_stats.skins += (unsigned)p->skin;
 }
 
 static void scene_flushed(void)
@@ -828,7 +918,7 @@ static void scene_replayed(void)
 {
     int i, any = 0;
     unsigned generation;
-    for (i = 0; i < GPU_SCENE_SLOTS; i++) {
+    for (i = 0; i < GPU_SCENE_ALL; i++) {
         any |= GpuScene_Get(i, &generation, NULL, NULL) != NULL;
         if (gl_scenes[i].generation && gl_scenes[i].generation != generation) scene_drop(&gl_scenes[i]);
     }
@@ -840,8 +930,12 @@ static void scene_replayed(void)
 static void scene_log(void)
 {
     if (!scene_stats.drawn) return;
-    LOG(LOG_FRAMES, "mods' scenes over 120 replays: %u drawn, %u triangles and %.1f calls each; of what is drawn after them %u runs tested, %u apart; depths drawn again %u times",
-        scene_stats.drawn, scene_stats.triangles / scene_stats.drawn, (double)scene_stats.calls / scene_stats.drawn, scene_stats.tested, scene_stats.apart, scene_stats.again);
+    if (scene_stats.skins) {
+        const unsigned placed = Skins_Placed(0);
+        LOG(LOG_FRAMES, "mods' monsters (.glb): %u placed, %.1f us each", placed, (double)Skins_Placed(1) / (placed ? placed : 1));
+    }
+    LOG(LOG_FRAMES, "mods' scenes over 120 replays: %u drawn (%u monsters, %u bones), %u triangles and %.1f calls each; of what is drawn after them %u runs tested, %u apart; depths drawn again %u times",
+        scene_stats.drawn, scene_stats.skins, scene_stats.bones, scene_stats.triangles / scene_stats.drawn, (double)scene_stats.calls / scene_stats.drawn, scene_stats.tested, scene_stats.apart, scene_stats.again);
     memset(&scene_stats, 0, sizeof(scene_stats));
 }
 
@@ -850,8 +944,8 @@ static void scene_forget(void)
     memset(gl_scenes, 0, sizeof(gl_scenes));
     memset(scene_programs, 0, sizeof(scene_programs));
     memset(scene_depths, 0, sizeof(scene_depths));
-    scene_sky = scene_white = 0;
-    scene_mark_count = scene_now = scene_on = scene_kept = scene_laid_count = 0;
+    scene_sky = scene_white = scene_bones = 0;
+    scene_mark_count = scene_now = scene_on = scene_kept = scene_laid_count = scene_hiding = 0;
     scene_lapse();
     GpuScene_SetPicture(GPU_SCENE_SOFTWARE);
 }
@@ -859,7 +953,7 @@ static void scene_forget(void)
 static void scene_delete(void)
 {
     int i;
-    for (i = 0; i < GPU_SCENE_SLOTS; i++) scene_drop(&gl_scenes[i]);
+    for (i = 0; i < GPU_SCENE_ALL; i++) scene_drop(&gl_scenes[i]);
     for (i = 0; i <= WIDE_TARGETS; i++) scene_depth_drop(i);
     scene_programs_drop();
 }

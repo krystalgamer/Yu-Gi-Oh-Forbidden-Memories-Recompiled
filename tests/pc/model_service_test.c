@@ -312,6 +312,25 @@ uint32_t GpuScene_Finish(uint32_t cursor, uint32_t room, uint32_t frame, uint32_
 int GpuScene_Free(int owner, int handle) { asked.freed++; return owner == 0 && handle == 81; }
 void GpuScene_FreeOwner(int owner) { asked.owners |= 1 << owner; }
 
+/* A mod's model with a skin (src/pc/models/skins.h, tests/pc/skins_test.c): its body is a run between two markers. */
+static struct { int on, wanted, placed, wraps; SkinBody body; u32 first, last; } skin;
+int Skins_Has(int model) { return skin.on && model == 0; }
+void Skins_Want(int model) { skin.wanted += model == 0; }
+void Skins_Place(const SkinBody *body, int index) { skin.body = *body; skin.placed += index == 0; }
+void BattleModels_SkinBody(int index, SkinBody *body) { memset(body, 0, sizeof(*body)); body->row = 1 + index; body->fade = 200; body->frame = 77; }
+int GpuScene_Wrap(uint32_t cursor, uint32_t first, uint32_t last, uint32_t frame)
+{
+    u32 *to = (u32 *)(uintptr_t)cursor, *end = (u32 *)(uintptr_t)last;
+    EXPECT(frame == 77);
+    to[0] = 3u << 24 | (first & LINK_MASK);
+    to[4] = 3u << 24 | (*end & LINK_MASK);
+    to[1] = to[2] = to[3] = to[5] = to[6] = to[7] = 0;
+    *end = (*end & ~LINK_MASK) | ((cursor + 16) & LINK_MASK);
+    skin.wraps++;
+    skin.first = first & LINK_MASK, skin.last = last & LINK_MASK;
+    return 0;
+}
+
 static int effect_packets; /* the polygons a control module draws */
 
 static int takes; /* a hook of the game's drawing that takes a piece of the packet area for itself */
@@ -1420,6 +1439,58 @@ static void own_scenes(void)
     gGraphics_apOrderingTables[1] = gGraphics_apOrderingTables[3] = NULL;
 }
 
+/* The body of a model with a skin: between the markers, and an attack's effects after them, over the skin. */
+static void skinned(void)
+{
+    ModelPose pose;
+    ModelBounds with, without;
+    ModelEffect state;
+    u32 *packets[16], before;
+    int entries[16], one, two, count, i;
+    memset(&skin, 0, sizeof(skin));
+    new_frame();
+    ModelService_Pose(&pose);
+    pose.fade = 51;
+    two = ModelService_Load(A, CARDS_MODEL_MOD_FIRST + 1, 0);
+    EXPECT(two && !skin.wanted && ModelService_Draw(A, two, &pose, &without) && !skin.wraps);
+    count = listed(packets, entries, 16);
+    ModelService_FreeOwner(A);
+    skin.on = 1;
+    new_frame();
+    one = ModelService_Load(A, CARDS_MODEL_MOD_FIRST + 1, 0);
+    EXPECT(one == two && skin.wanted == 1 && ModelService_Draw(A, one, &pose, &with) && skin.wraps == 1 && skin.placed == 1);
+    EXPECT(!memcmp(&with, &without, sizeof(with))); /* the game's side is told nothing of it */
+    EXPECT(skin.body.model == 0 && skin.body.who == 2 + (int)(model_of(A, one) - models) && skin.body.fade == 160);
+    EXPECT(listed(packets, entries, 16) == count + 2 && packets[0] == packets[count + 1] - 4 && !packets[0][1] && !packets[count + 1][1]);
+    for (i = 1; i <= count; i++) EXPECT(packets[i][1] && entries[i] == entries[0]);
+    /* Another model of the disc's in the same frame has none. */
+    two = ModelService_Load(A, 2, 0);
+    EXPECT(ModelService_Draw(A, two, &pose, NULL) && skin.wraps == 1);
+
+    disc_commands[0] = 0;
+    memset(MODULES_AT, 0x77, MODULE_SPAN);
+    EXPECT(ModelService_Effect(A, one, 0, 5, 6));
+    control_answer = 0;
+    effect_packets = 2;
+    ModelService_Draw(A, one, &pose, NULL);
+    new_frame();
+    before = gGraphics_pPacketWorkCursor;
+    EXPECT(ModelService_Draw(A, one, &pose, NULL) && gGraphics_pPacketWorkCursor > before);
+    EXPECT(listed(packets, entries, 16) == count + 4 && packets[0] == packets[count + 1] - 4);
+    EXPECT(packets[count + 2][0] >> 24 == 7 && packets[count + 3][0] >> 24 == 7);
+    /* A body that draws nothing leaves no marker, and its effects are there. */
+    i = copies;
+    copies = 0;
+    new_frame();
+    skin.wraps = 0;
+    EXPECT(ModelService_Draw(A, one, &pose, NULL) && !skin.wraps && listed(packets, entries, 16) == 2);
+    copies = i;
+    effect_packets = 0;
+    ModelService_EffectState(A, one, &state);
+    ModelService_FreeOwner(A);
+    skin.on = 0;
+}
+
 int main(void)
 {
     int flags = MAP_FIXED_NOREPLACE | MAP_PRIVATE | MAP_ANONYMOUS, all = PROT_READ | PROT_WRITE;
@@ -1480,6 +1551,7 @@ int main(void)
     anothers_modules();
     by_the_gpu();
     own_scenes();
+    skinned();
     EXPECT(!unmatched);
     if (failures) {
         return 1;

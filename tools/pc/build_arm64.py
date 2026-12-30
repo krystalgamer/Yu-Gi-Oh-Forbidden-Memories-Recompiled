@@ -54,6 +54,8 @@ SOFT_GPU = "src/pc/render/soft_gpu.c"
 GPU_MODEL = "src/pc/render/gpu_model.c"
 # A mod's own scenes, likewise, and what reads their files.
 GPU_SCENE = "src/pc/render/gpu_scene.c"
+# And the monsters that are one.
+SKINS = "src/pc/models/skins.c"
 # Renderer caches and decoded PNGs never enter 32-bit guest storage.
 # Keep their LP64 pointers and lifetimes on the host, outside the token arena.
 # State restoration may replace guest heaps, but must not free live GL buffers.
@@ -170,6 +172,7 @@ def c_symbol(name):
 ORDINARY = {
     GPU_MODEL,
     GPU_SCENE,
+    SKINS,
     "src/pc/models/glb.c",
     "src/pc/memory.c",
     "src/pc/guest/state_translated.c",
@@ -271,7 +274,7 @@ def compile_sources(jobs, ordinary, path_for, cc, flags, game_extra, args):
         extra = game_extra if group != "native" else []
         if source == "src/pc/compat/gte.c" and source in ordinary:
             extra = [*extra, "-DMEMORIES_NATIVE_GTE"]
-        if source in (GPU_MODEL, GPU_SCENE):
+        if source in (GPU_MODEL, GPU_SCENE, SKINS):
             extra = [*extra, "-DMEMORIES_NATIVE_MODELS"]
         emit_flags = [
             ("-O2" if args.optimize and source in ordinary and flag == "-O0" else flag)
