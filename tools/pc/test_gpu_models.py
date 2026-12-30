@@ -41,7 +41,9 @@ Exodia's own scene, whose light takes its depths by their screen words (pgxp.h, 
 
 So is the ground they stand on, the model in the game's slot 2 (scenes `ground-`, GROUNDS): the campaign map as the camera goes
 from place to place, before the coup and after it, and the arena of each terrain. The duel's board is one too: the scenes with
-a duel must have it. Every picture off and on the same.
+a duel must have it. Every picture off and on the same. In `ground-shrine` (the camera goes down into the Vast Shrine) and
+`ground-hand` (the Hand camera mod brings it close to the board and turns it) a quad's corner leaves the screen's range and the
+drivers have some frames after all, with Precise geometry: those must come up, and be no different either.
 
 --sweep goes through every model of the disc, ten at a time, without a window's
 picture: the polygons of each against the game's own drivers', word for word.
@@ -81,10 +83,12 @@ BOOT = 20  # the game draws its first primitive some frames later
 LIGHTS = 0xE11  # ModelSlot.draw_mode_request: 1 lights the model once and keeps that, as a battle does; 4 lights it always
 FIGHTERS = {37: 1, 272: 5, 0x309: 0x309}  # the attacker, which wins, and the other; MODEL_SPECIAL_BATTLE_ID, Exodia alone
 STATE_EVERY = 25
-GROUNDS = {"map": None, "coup": None, **{f"arena-{terrain}": terrain for terrain in range(7)}}
+GROUNDS = {"map": None, "coup": None, "shrine": None, "hand": None, **{f"arena-{terrain}": terrain for terrain in range(7)}}
+GIVEN_UP = ("shrine", "hand")
 COUP = 0x47  # CAMPAIGN_FLAG_TOURNAMENT_COMPLETE: another package has the map
 WALK = ("up", "right", "down", "left", "up", "up")  # from the first place, one after another
 GROUND_FRAMES = 480
+TURNS = (("l3", 40), ("r1", 150), ("l3", 100), ("l1", 190))  # the Hand camera's: nearer, and round
 BATTLES = (37, 272)  # the attackers: subtractive in two passes with fetch too, and in fetch's runs
 BATTLE_FRAMES = 500, 2900  # the summons, the attack and the loser's death
 BATTLE_PIXELS = 40  # of a million, for PIXELS: their effects lie over each other seven times and more, and each can round
@@ -262,7 +266,15 @@ def start_ground(game, ground):
         at = 0x418 + COUP // 8  # SaveDataState.campaign_flags
         flags = game.peek("gSaveData_Workspace", at + 1)[at]
         game.poke("gSaveData_Workspace", bytes([flags | 0x80 >> (COUP & 7)]), at)
+    if ground == "hand":
+        game.goto("duel", opponent=1, deck=DECK)
+        game.duel_ready()
+        game.wait_turn(("hand",))
+        return
     game.goto("map")
+    if ground == "shrine":
+        game.step(60)
+        game.press("up", after=60)  # it is the place above the first
 
 
 def play(executable, out, scale, settings, env, first, frames, turns, every, looks, cards=0, kept=False, states=False, fight=None,
@@ -273,7 +285,7 @@ def play(executable, out, scale, settings, env, first, frames, turns, every, loo
         looks_mod(out, executable)
         settings = {"mod.model-looks": 1, **settings}
     settings = {"menu_scale": 1, "touch_controls": 0, "internal_scale": scale, "mod.3d-monsters": int(not looks),
-                **{f"mod.3d-monsters.{name}": value for name, value in FIGHTS.items()}, **settings}
+                **{f"mod.3d-monsters.{name}": value for name, value in FIGHTS.items()}, "mod.hand-camera": int(ground == "hand"), **settings}
     env = {"SDL_VIDEODRIVER": "offscreen", "SDL_AUDIODRIVER": "dummy", "MEMORIES_TRACE": "frames,mods",
            "MEMORIES_DUMP_PICTURE": "1", **env}
     if first:
@@ -313,6 +325,14 @@ def play(executable, out, scale, settings, env, first, frames, turns, every, loo
                 step(STATE_EVERY)
                 if isinstance(tables, int) and states:
                     notes.append(lists_of(game.save("each.state").read_bytes(), tables))
+        elif ground == "hand":
+            for button, held in TURNS:
+                game.pad(button)
+                step(held)
+            game.pad(0)
+        elif ground == "shrine":
+            game.press("cross", after=0)
+            step(frames)
         elif ground and not ground.startswith("arena"):
             for way in WALK:
                 game.press(way, after=0)
@@ -343,6 +363,7 @@ def compare(arguments, settings, env, name, first, frames, turns, looks=False, p
             cards=0, kept=False, states=False, fight=None, ground=None):
     if arguments.only and name not in arguments.only:
         return True
+    every = 2 if ground in GIVEN_UP else arguments.every  # some frames only
     if turned:
         settings = {**settings, "pgxp": 0}
         env = {**env, "MEMORIES_REPLAY_HOLD_AT": f"{TURNED}:pgxp=1"}
@@ -359,7 +380,7 @@ def compare(arguments, settings, env, name, first, frames, turns, looks=False, p
     try:
         with ThreadPoolExecutor(2) as pool:
             off, on, full, *polygons = pool.map(lambda way: play(arguments.executable, out / way, arguments.scale, settings, {**env, **ways[way]},
-                                                      first, frames, turns, arguments.every, looks, cards, kept, states, fight, ground), ways)
+                                                      first, frames, turns, every, looks, cards, kept, states, fight, ground), ways)
     except TimeoutError as error:
         print(f"{name}: the game did not come where it was sent: {error}", flush=True)
         return False
@@ -431,6 +452,8 @@ def compare(arguments, settings, env, name, first, frames, turns, looks=False, p
         problems.append("the Library had a ground" if cards else "the ground was not drawn by the GPU")
     if not own or (fight and totals(on[2], r"(\d+) poses \(") <= grounds):
         problems.append("the game's own models were not drawn by the GPU")
+    if ground in GIVEN_UP and int(settings.get("pgxp", 0)) and not totals(on[2], r"refused, (\d+) undone"):
+        problems.append("the drivers had to take over in no frame: not what was to be tried")
     if cards:
         log = (out / "on/game.log").read_bytes()
         marks = json.loads((out / "on/cards.json").read_text()) + [len(log)]
@@ -599,7 +622,7 @@ def main():
     for card, other in FIGHTERS.items():
         ok = compare(arguments, settings, env, f"monsters-{card}", 0, BATTLE_FRAMES[1], 0, states=True, fight=(card, other)) and ok
     for ground in GROUNDS:
-        ok = compare(arguments, settings, env, f"ground-{ground}", 0, GROUND_FRAMES, 0, ground=ground) and ok
+        ok = compare(arguments, settings, env, f"ground-{ground}", 0, 240 if ground == "shrine" else GROUND_FRAMES, 0, ground=ground) and ok
     for card in BATTLES + ((0,) if arguments.turns else ()):
         ok = battle(arguments, settings, env, card) and ok
     return 0 if ok else 1
