@@ -78,7 +78,12 @@ static uint32_t frame = 100;
 static int next_index;
 static uint32_t link_of(const void *at) { return (uint32_t)(uintptr_t)at & 0xffffffu; }
 
-/* A body at rest: 400 high, from its feet at y -10 up, its middle 250 along z from its origin, which is at 7, 0, 9. */
+/* A body at rest: 480 high, from what it stands on at y 14 up, its middle 250 along z from its origin, which is at 7, 0, 9. */
+static void fit(int model, int broad)
+{
+    const SkinRest rest = {{-broad, -466, 250 - broad / 2}, {broad / 2, 14, 250 + broad / 2}, {0, -200, 250}};
+    Skins_Fit(model, &rest);
+}
 static SkinBody body_of(int model)
 {
     SkinBody b;
@@ -88,14 +93,10 @@ static SkinBody body_of(int model)
     b.row = 1;
     b.length = 1600;
     b.frame = frame;
-    b.step = 1;
     for (i = 0; i < 3; i++) b.camera[i][i] = b.root[i][i] = 4096, b.light[i] = 256;
     b.camera_at[2] = 2000;
     b.root_at[0] = 7, b.root_at[2] = 9;
     b.middle[0] = 7, b.middle[1] = -200, b.middle[2] = 259;
-    b.top = -410;
-    b.feet = -10;
-    b.broad = 150;
     b.fade = 255;
     return b;
 }
@@ -112,12 +113,13 @@ static const GpuScenePose *shown(const SkinBody *b)
     CHECK(packets[16] == (3u << 24 | link_of(&packets[0])) && packets[4] == (1u << 24 | link_of(&packets[20])) && packets[20] == (3u << 24 | 0x123456u));
     CHECK(packets[17] == GPU_SCENE_MARK && GPU_SCENE_KIND(packets[18]) == GPU_SCENE_SKIN && packets[19] == b->frame);
     CHECK(packets[21] == GPU_SCENE_MARK && GPU_SCENE_KIND(packets[22]) == GPU_SCENE_SKINNED && !(packets[18] >> 24) && !(packets[22] >> 24));
+    if (!Skins_Fitted(b->model)) fit(b->model, 180);
     Skins_Place(b, index);
     return GpuScene_Pose(&packets[18]);
 }
 static const GpuScenePose *next_frame(SkinBody *b)
 {
-    b->frame = ++frame;
+    b->frame = b->clock = ++frame;
     next_index = 0;
     return shown(b);
 }
@@ -151,14 +153,24 @@ static void declared(void)
     char why[200];
     uint32_t triangles = 9;
     save(post(CLIPS, 2));
-    CHECK(!Skins_Any());
+    CHECK(!Skins_Any() && !Skins_Declare(6, 9, "/nowhere.glb", &plain, NONE, why, sizeof(why)) && !Skins_Any());
     CHECK(!Skins_Has(3) && Skins_Declare(3, 1, path, &plain, NONE, why, sizeof(why)) == 1 && !why[0] && Skins_Has(3) && !Skins_Has(2) && !Skins_Has(4) && !Skins_Has(-1));
     CHECK(Skins_Declare(5, 1, path, &plain, NONE, why, sizeof(why)) == 1 && Skins_Of(1, &triangles, why, sizeof(why)) == 2 && triangles == 2 && !why[0]);
     CHECK(Skins_Of(0, &triangles, why, sizeof(why)) == 0 && triangles == 0);
-    CHECK(!Skins_Declare(6, 1, "/nowhere.glb", &plain, NONE, why, sizeof(why)) && strstr(why, "cannot be read") && !Skins_Has(6));
+    CHECK(!Skins_Declare(6, 1, "/nowhere.glb", &plain, NONE, why, sizeof(why)) && strstr(why, "cannot be read"));
     file[0] = 'x';
     save(400);
-    CHECK(!Skins_Declare(6, 1, path, &plain, NONE, why, sizeof(why)) && strstr(why, "no .glb file"));
+    CHECK(!Skins_Declare(6, 9, path, &plain, NONE, why, sizeof(why)) && strstr(why, "no .glb file"));
+    /* It has a skin all the same, by which the game sorts its body: as on a machine that can read the file. But nothing is made ready for it. */
+    CHECK(Skins_Has(6) && Skins_Fitted(6) && Skins_Of(9, &triangles, why, sizeof(why)) == 1 && triangles == 0 && strstr(why, "no .glb file"));
+    Skins_Want(6, frame);
+    {
+        SkinBody b = body_of(6);
+        CHECK(!next_frame(&b));
+    }
+    Skins_Move(3, 2), Skins_Move(5, 3);
+    CHECK(Skins_Any());
+    Skins_Move(3, 5), Skins_Move(2, 3);
     save(post(CLIPS, 2));
     Skins_Move(5, 4);
     CHECK(!Skins_Has(5) && Skins_Has(4));
@@ -172,7 +184,8 @@ static void stands(void)
     const GpuScenePose *p;
     float tall = 480, first[3], then[3];
     int i;
-    Skins_Want(3);
+    CHECK(!Skins_Fitted(3));
+    Skins_Want(3, frame);
     p = next_frame(&b);
     CHECK(p && p->skin && p->bone_count == 2 && p->h == 512 && p->ofx == 160 && p->ofy == 108 && p->fade == 1 && p->blend == 0 && p->light && p->camera[2][3] == 2000);
     /* At rest it bends as the clip goes: from upright in a second by the game's frames, a sixtieth each. */
@@ -193,7 +206,7 @@ static void stands(void)
     /* Turned about, twice as large and twice as wide: all in the body's own space. */
     b = body_of(3);
     for (i = 0; i < 3; i++) b.root[i][i] = i == 1 ? 8192 : -8192;
-    b.middle[0] = 7, b.middle[1] = -400, b.middle[2] = 9 - 500, b.top = -820, b.feet = -20, b.broad = 300;
+    b.middle[0] = 7, b.middle[1] = -400, b.middle[2] = 9 - 500;
     b.frame = frame = 60 * 9 - 1;
     b.who = 1;
     p = next_frame(&b);
@@ -210,13 +223,13 @@ static void broad(void)
     save(post(CLIPS, 0.4f)); /* a metre broad, 0.4 high: 960 across to be as high as the body */
     CHECK(Skins_Declare(7, 6, path, &plain, NONE, why, sizeof(why)) == 1 && Skins_Declare(8, 6, path, &plain, NONE, why, sizeof(why)) == 1);
     b.who = 5;
-    b.broad = 300;
+    fit(7, 360);
     b.frame = frame = 60 * 30 - 1;
     p = next_frame(&b);
     if (p) corner(p, 0, at);
     CHECK(p && fabsf(fabsf(at[0] - 7) - 360) < 1.5f && corner_at(p, 2, 7, -10 + 480 * 0.05f - 360 * 0.8f, 259));
     b.model = 8;
-    b.broad = 130;
+    fit(8, 156);
     b.frame = frame = 60 * 31 - 1;
     p = next_frame(&b);
     CHECK(corner_at(p, 2, 7, -10 + 480 * 0.05f - 240, 259));
@@ -260,10 +273,10 @@ static void moves(void)
     CHECK(!next_frame(&b));
     GpuScene_SetPicture(GPU_SCENE_SHOWN);
     CHECK(corner_at(next_frame(&b), 2, 7, ground - tall, 0) && !GpuScene_SkinsNotShown());
-    /* A fade, a light, a tint that is added, a part drawn once more. */
-    b.fade = 51, b.light[1] = 128, b.blend = 2, b.unseen = 1;
+    /* A fade, a light, a tint that is added. */
+    b.fade = 51, b.light[1] = 128, b.blend = 2;
     p = next_frame(&b);
-    CHECK(p && fabsf(p->fade - 0.2f) < 0.001f && p->color[0] == 1 && p->color[1] == 0.5f && p->blend == 2 && p->behind);
+    CHECK(p && fabsf(p->fade - 0.2f) < 0.001f && p->color[0] == 1 && p->color[1] == 0.5f && p->blend == 2 && !p->behind);
 }
 
 static void wishes(void)
@@ -283,6 +296,102 @@ static void wishes(void)
     b.middle[2] = 0;
     for (i = 0; i < 30; i++) p = next_frame(&b);
     CHECK(corner_at(p, 2, 7, -10 + 480 * 0.05f - 240, 259)); /* it stays where it stood */
+}
+
+/* The rest goes by the game's count of VBlanks: a frame that is late is as much further, and none jumps; and the same count, after a
+ * state or a replay's jump, is the same pose. */
+static void clocked(void)
+{
+    static const int steps[] = {1, 1, 2, 1, 1, 3, 1, 2, 2, 1, 1, 1};
+    SkinBody b = body_of(3);
+    const GpuScenePose *p;
+    float at[3], was = 0;
+    uint32_t clock = 60 * 777 + 3, begun = clock;
+    int i, k;
+    b.who = 6;
+    for (k = 0; k < 2; k++, clock = begun) {
+        for (i = 0; i < 12; i++) {
+            const float turn = (float)(clock % 60) / 60 * 1.5707963f;
+            b.frame = ++frame, b.clock = clock, next_index = 0;
+            if (!(p = shown(&b))) break;
+            corner(p, 2, at);
+            CHECK(fabsf(at[0] - 7 - 240 * sinf(turn)) < 2.5f && (!i || at[0] > was)); /* the turn between two keys is a sphere's: near it */
+            was = at[0];
+            clock += (uint32_t)steps[i];
+        }
+        CHECK(i == 12);
+        b.frame = frame += 5000;
+    }
+}
+
+/* Parts drawn once more for an effect, in another row than the body is in: they are left out, and the crossing between two clips goes on. */
+static void once_more(void)
+{
+    SkinBody b = body_of(3), again;
+    const GpuScenePose *p;
+    float at[3];
+    int i;
+    b.who = 7;
+    b.row = 3, b.position = b.length;
+    for (i = 0; i < 9; i++) next_frame(&b);
+    b.row = 1;
+    for (i = 0; i < 8; i++) {
+        b.clock = 60 * 50;
+        b.frame = ++frame, next_index = 0;
+        p = shown(&b);
+        again = b;
+        again.unseen = 1, again.row = 3;
+        CHECK((p = shown(&again)) != NULL && p->behind);
+    }
+    b.frame = ++frame, next_index = 0;
+    p = shown(&b);
+    CHECK(p && !p->behind);
+    if (p) corner(p, 2, at);
+    CHECK(p && fabsf(at[0] - 7) < 1.5f);
+}
+
+static void named(void)
+{
+    char why[200];
+    SkinBody b = body_of(8);
+    const GpuScenePose *p;
+    int i;
+    save(post("Repouso \\u00e9\0Other\0Appear\0Hit\\u00e9\0", 2));
+    CHECK(Skins_Declare(8, 8, path, &plain, "Repouso \xC3\xA9\n\n\n\n\n\n\n\n\n", why, sizeof(why)) == 1);
+    b.who = 8;
+    b.clock = 30, b.frame = ++frame, next_index = 0;
+    p = shown(&b);
+    CHECK(corner_at(p, 2, 7 + 240 * 0.70711f, 14 - 240 * 1.70711f, 259)); /* it moves: the clip was found */
+    b.row = 2, b.position = b.length;
+    for (i = 0; i < 8; i++) p = next_frame(&b);
+    CHECK(corner_at(p, 2, 7 + 240, 14 - 240, 259)); /* as it appears */
+    b.row = 5; /* a word that goes on is another word */
+    for (i = 0; i < 8; i++) b.clock = 0, b.frame = ++frame, next_index = 0, p = shown(&b);
+    CHECK(corner_at(p, 2, 7, 14 - 480, 259));
+    save(post(CLIPS, 2));
+}
+
+/* No room by its size alone: the file is not read for it, and nobody has to go for one that would not fit. */
+static void no_room(void)
+{
+    char why[200], away[sizeof(path) + 8];
+    uint32_t triangles;
+    SkinBody a = body_of(60), b = body_of(61);
+    CHECK(Skins_Declare(60, 7, path, &plain, NONE, why, sizeof(why)) == 1 && Skins_Declare(61, 11, path, &plain, NONE, why, sizeof(why)) == 1);
+    a.who = 9, b.who = 10;
+    CHECK(next_frame(&a) != NULL);
+    frame += 1000;
+    setenv("MEMORIES_MODEL_MEMORY_KB", "1", 1);
+    snprintf(away, sizeof(away), "%s.away", path);
+    CHECK(!rename(path, away));
+    Skins_Want(61, frame);
+    CHECK(!next_frame(&b) && Skins_Of(11, &triangles, why, sizeof(why)) == 1 && strstr(why, "no memory left for it beside"));
+    unsetenv("MEMORIES_MODEL_MEMORY_KB");
+    CHECK(next_frame(&a) != NULL); /* it is still there */
+    CHECK(!next_frame(&b)); /* not asked for in every frame */
+    CHECK(!rename(away, path));
+    Skins_Want(61, frame);
+    CHECK(next_frame(&b) != NULL && Skins_Of(11, &triangles, why, sizeof(why)) == 1 && !why[0]);
 }
 
 /* What it keeps and what it does without. */
@@ -323,8 +432,8 @@ static void kept(void)
     }
     CHECK(seen == GPU_SCENE_SKINS && Skins_Of(3, &triangles, why, sizeof(why)) == many - 1 && strstr(why, "no memory left"));
     b.model = 9 + many; /* wanted again later, as its model is loaded, there is room */
-    CHECK(!next_frame(&b) && !next_frame(&b));
-    Skins_Want(9 + many);
+    CHECK(!next_frame(&b) && !next_frame(&b) && !next_frame(&b));
+    Skins_Want(9 + many, frame);
     CHECK(next_frame(&b) && Skins_Of(3, &triangles, why, sizeof(why)) == many - 1);
     /* No more markers in a frame than there are places for. */
     for (; next_index < SKINS_EACH_FRAME;) shown(&b);
@@ -362,7 +471,11 @@ int main(void)
     stands();
     broad();
     moves();
+    clocked();
+    once_more();
+    named();
     wishes();
+    no_room();
     kept();
     unlink(path);
     printf("skins: %d failures\n", failures);

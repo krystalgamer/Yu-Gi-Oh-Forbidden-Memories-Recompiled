@@ -313,9 +313,13 @@ int GpuScene_Free(int owner, int handle) { asked.freed++; return owner == 0 && h
 void GpuScene_FreeOwner(int owner) { asked.owners |= 1 << owner; }
 
 /* A mod's model with a skin (src/pc/models/skins.h, tests/pc/skins_test.c): its body is a run between two markers. */
-static struct { int on, wanted, placed, wraps; SkinBody body; u32 first, last; } skin;
+static struct { u32 frame; int fitted, on, wanted, placed, wraps; SkinBody body; u32 first, last; } skin;
 int Skins_Has(int model) { return skin.on && model == 0; }
-void Skins_Want(int model) { skin.wanted += model == 0; }
+int Skins_Fitted(int model) { (void)model; return skin.fitted; }
+void Skins_Fit(int model, const SkinRest *rest) { skin.fitted = 1 + (model == 0 && !rest->high[1]); }
+unsigned char *Mods_ModelData(int i, size_t *bytes) { (void)i; (void)bytes; return NULL; }
+int ModelCheck_Rest(const unsigned char *data, size_t bytes, ModelRest *out) { (void)data; (void)bytes; (void)out; return 0; }
+void Skins_Want(int model, uint32_t frame) { skin.wanted += model == 0; skin.frame = frame; }
 void Skins_Place(const SkinBody *body, int index) { skin.body = *body; skin.placed += index == 0; }
 void BattleModels_SkinBody(int index, SkinBody *body) { memset(body, 0, sizeof(*body)); body->row = 1 + index; body->fade = 200; body->frame = 77; }
 int GpuScene_Wrap(uint32_t cursor, uint32_t first, uint32_t last, uint32_t frame)

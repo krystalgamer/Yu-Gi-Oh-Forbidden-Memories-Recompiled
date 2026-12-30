@@ -25,7 +25,9 @@ int Skins_Declare(int model, int mod, const char *path, const SkinWish *wish, co
 }
 void Skins_Move(int from, int to) { (void)from; (void)to; }
 int Skins_Has(int model) { (void)model; return 0; }
-void Skins_Want(int model) { (void)model; }
+int Skins_Fitted(int model) { (void)model; return 1; }
+void Skins_FitBody(int model) { (void)model; }
+void Skins_Ready(int model) { (void)model; }
 void Skins_Place(const SkinBody *body, int index) { (void)body; (void)index; }
 int Skins_Of(int mod, uint32_t *triangles, char *why, int why_size)
 {

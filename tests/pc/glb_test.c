@@ -567,6 +567,14 @@ static void make_arm(void)
     data_size = 360;
 }
 
+static size_t looked_size;
+static int look(void *of, size_t at, uint8_t *out, size_t size)
+{
+    if (at > looked_size || size > looked_size - at) return 0;
+    memcpy(out, (const uint8_t *)of + at, size);
+    return 1;
+}
+
 static GlbScene *arm_of(size_t size)
 {
     uint8_t *own = malloc(size ? size : 1);
@@ -578,8 +586,14 @@ static GlbScene *arm_of(size_t size)
         char other[400] = "";
         uint8_t *front = malloc(head ? head : 1);
         int count = 0;
+        size_t memory = 0;
         memcpy(front, own, head);
-        if (head) count = Glb_Count(front, head, size, other, sizeof(other));
+        looked_size = size;
+        if (head) count = Glb_Count(front, head, size, look, own, &memory, other, sizeof(other));
+        /* What it will take is known before it is read, but for its clips. */
+        if (scene && (memory > scene->bytes || scene->bytes - memory > sizeof(GlbMotion) + GLB_BONES_MOST * sizeof(GlbBone) +
+                                                            scene->motion->number_count * 4 + (size_t)scene->motion->node_count * sizeof(GlbNode) + (size_t)scene->motion->track_count * sizeof(GlbTrack)))
+            printf("%u bytes told of %u\n", (unsigned)memory, (unsigned)scene->bytes), failures++;
         if (scene && count != scene->index_count / 3) printf("%d triangles counted of %d\n", count, scene->index_count / 3), failures++;
         free(front);
     }
@@ -651,6 +665,29 @@ static void moving(void)
         return;
     }
     CHECK(arm_sound(s) && s->index_count == 9 && s->motion->node_count == 5 && s->motion->bone_count == 4 && s->motion->clip_count == 1);
+    {   /* names as a manifest's are read: UTF-8, however the file has them; and cut between two characters */
+        static const char *const names[][2] = {
+            {"Repouso \\u00e9", "Repouso \xC3\xA9"}, {"Repouso \xC3\xA9", "Repouso \xC3\xA9"}, {"\\u4f11\\u307f", "\xE4\xBC\x91\xE3\x81\xBF"},
+            {"\\ud83d\\udc09!", "\xF0\x9F\x90\x89!"}, {"a\\\"b\\/c", "a\"b/c"}, {"\\u0041|x", "A|x"}, {"\\u00", "u00"}, {"\\ud83d", "\xED\xA0\xBD"},
+            {"0123456789012345678901234567890123456789012345678901234567890\xC3\xA9\xC3\xA9", "0123456789012345678901234567890123456789012345678901234567890\xC3\xA9"},
+            {"01234567890123456789012345678901234567890123456789012345678901\xC3\xA9", "01234567890123456789012345678901234567890123456789012345678901"}};
+        for (i = 0; i < (int)(sizeof(names) / sizeof(names[0])); i++) {
+            GlbScene *one;
+            strcpy(json, arm);
+            change("Arm|Wave", names[i][0]);
+            one = arm_of(pack(json));
+            if (!one || strcmp(one->motion->clips[0].name, names[i][1])) printf("the clip %s is called %s\n", names[i][0], one ? one->motion->clips[0].name : why), failures++;
+            Glb_Free(one);
+        }
+        /* And one with an image, whose size its first bytes tell. */
+        make_data();
+        fresh();
+        Glb_Free(arm_of(pack(json)));
+        CHECK(!why[0]);
+        make_arm();
+        strcpy(json, arm);
+        pack(json);
+    }
     CHECK(!strcmp(s->motion->clips[0].name, "Arm|Wave") && close_to(s->motion->clips[0].from, 0.5f) && close_to(s->motion->clips[0].length, 1));
     CHECK(strstr(s->left_out, "clips that move no node") && !strstr(s->left_out, "skeleton") && !strstr(s->left_out, "animations"));
     CHECK(close_to(s->low[1], -350) && close_to(s->high[1], 0) && close_to(s->high[0], 350));
