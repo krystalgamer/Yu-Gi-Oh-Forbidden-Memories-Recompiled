@@ -1,7 +1,8 @@
 # A mod's own big scenes (.glb)
 
-One glTF binary file of a mod's, of up to 200,000 triangles, drawn by the GPU
-with a depth for every pixel: a field of the modder's own, or a thing on it.
+One glTF binary file of a mod's, of hundreds of thousands of triangles, drawn by the GPU
+with a depth for every pixel: a field of the modder's own, or a thing on it. And a monster, with bones and clips
+("Monsters", below).
 What a modder writes is in `notes/modding.md`, "A scene of your own"; a C mod's
 calls are `ModelService_LoadScene` and its neighbours in
 `src/pc/models/model_service.h`. `examples/mods/lua-scene` is a whole one.
@@ -106,6 +107,38 @@ and over. Every accessor and index is
 checked against what it reads. It has a JSON reader of its own: `json.c` takes
 whole numbers only, which the manifests' signature relies on. Colours are linear
 in the format and are turned into the screen's, as the picture multiplies there.
+
+## Monsters
+
+A mod's model with a `glb` (`notes/modding.md`, "Models of any size"): the same file, reader and pictures, with its skeleton and
+clips (`Glb_ReadMoving`), over a battle model, its *body*.
+
+- `src/pc/models/skins.{h,c}`: which model has which file, the clip and the place in a frame, what is kept in memory.
+- `src/pc/cards/battle_models.c` (`skin_run`) and `src/pc/models/model_service.c` (`sort`): the body between its markers.
+- `src/pc/render/gpu_scene.c` (`GpuScene_Wrap`, `GpuScene_SkinPose`), `gl_scene.inc`: the markers, the poses, the bones.
+
+**The body is sorted as one run**, farthest first, at one entry of the game's table: the middle one of its packets in the battle, its nearest on the field, as
+the service does with every model. The entries among which it stood before are left out, so what is drawn between two of its parts is before or after all of it.
+That is so for a model with a skin only, on every machine. Its shadow (the farthest entry) and the effects of an attack on the field are outside the run.
+Before the run is the marker `SKIN i`, the frame's `i`-th; after it `SKINNED`. The picture draws the skin at the first, and takes nothing of what
+follows until the second (`scene_hiding`); if it has no pose for the marker, or cannot draw it, it does neither, and the body is seen. Its polygons are always made by the CPU (some 800
+for most of the disc's), never as a marker of `gpu_model.h`: so there is one list for all machines.
+
+**A skin's bones** are a texture of numbers, 512 across and two rows a skin, put there once a flush. The vertex shader reads up to four for each corner. What an object of the
+file hangs on without a skeleton, a horn on a head, is held by one bone, its node; what no clip moves is baked, by one bone for all.
+
+**The clip** goes by the slot's row and how far it is in it (`Shown`, `move`), the rest's by the game's count of frames: nothing of it is in the game's memory. After a state is
+loaded only the crossing from one row's clip to the next and the easing after the body may differ for a few frames from the run it was saved in.
+
+**In the depth buffer** with the scenes, if there is one, and by itself in a battle; nothing after it is tested by it: effects lie over it or under it by the
+table's order. A fade is drawn twice as a scene's is, its depths first.
+
+**It is fitted** to the body as that was first seen at rest: 1.2 times from its lowest to its highest joint, no more than 1.2 times as far to the sides as its joints reach.
+
+Memory: the skins drawn last are kept, 2 GB of them (448 MB in a 32-bit game) and 48 at most; one that finds no room is asked for again when a model is loaded next. The file is read as its model is
+loaded, on the game's thread.
+
+Tests: `tests/pc/skins_test.c`, `tests/pc/glb_test.c` (bones, clips and files changed at random), `tests/pc/model_service_test.c`, `tools/pc/test_skins.py` (with a disc).
 
 ## Is it shown
 
