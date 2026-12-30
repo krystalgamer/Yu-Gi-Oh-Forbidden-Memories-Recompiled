@@ -267,8 +267,8 @@ int GpuModel_FirstEdge(const GpuModelPose *pose, uint32_t first);
 const GpuModelPose *GpuModel_EdgesAlone(const uint32_t data[GPU_MODEL_MARK_WORDS], int *from, int *to);
 /* Where a vertex of the pose exactly is, as its shader has it (Pgxp_Exactly). */
 void GpuModel_Exactly(const GpuModelPose *pose, int vertex, int32_t at[2]);
-/* Whether a texture pack's image lies on a texel that a pose with VRAM's textures reads: it is drawn as polygons, which
- * take the pack's. The map (an entry's number a word of VRAM, NULL for no pack) and its generation are the pack's
+/* Whether a texture pack's image lies on a texel that a pose with VRAM's textures reads: each of its polygons then asks for its
+ * own (GpuModel_FirstTexel). The map (an entry's number a word of VRAM, NULL for no pack) and its generation are the pack's
  * (texture_pack.h), set by the picture. */
 int GpuModel_Painted(const GpuModelPose *pose);
 /* Where one of its polygons reads its first texel, as it is drawn: the image a pack has for it goes by that
