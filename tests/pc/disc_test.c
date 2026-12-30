@@ -171,6 +171,12 @@ static int bigger_models_case(void)
     snprintf(path, sizeof(path), "%s/mods", root); assert(!setenv("MEMORIES_MODS_DIR", path, 1));
     assert(!setenv("MEMORIES_USER_DIR", root, 1));
     snprintf(path, sizeof(path), "%s/settings", root); assert(!setenv("MEMORIES_SETTINGS", path, 1));
+    /* A bigger model's polygons have a room in the mods' packet area, which is mapped over the guest's memory. No process has that
+     * address free under ASan, nor on Windows without --large-address-aware: there the area is the test's own. */
+    if (!Memories_MapModPackets()) {
+        static uint32_t packets[MEMORIES_MOD_PACKETS_SIZE / 4];
+        Memories_SetModPackets(packets, MEMORIES_MOD_PACKETS_FIRST, sizeof(packets));
+    }
     Settings_Load(); Mods_Load();
     assert(Mods_Active(find("b-big")));
     assert(!Mods_Active(find("c-odd")) && strstr(Mods_Status(find("c-odd")), "not a bigger model"));
