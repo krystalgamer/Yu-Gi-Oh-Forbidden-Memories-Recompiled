@@ -34,6 +34,8 @@ FAULTS = {  # gl_join.inc's JOIN_FAULTs; what has to differ then
     4: ("the copy of VRAM does not hear of a load", "layers"),
     5: ("late fills do not reach VRAM's texture", "late"),
     6: ("late fills are left out of a target that the flush does not draw into", "late"),
+    7: ("a fill is left out of VRAM's texture where something was written since", "layers"),
+    8: ("a move is left out where something was drawn since", "layers"),
 }
 END = re.compile(r"fuzz: (\d+) lists at .*?: (\d+) differ by layers, (\d+) with late fills, (\d+) with both; (\d+) subtractive triangles in layers, "
                  r"(\d+) with opaque texels, in (\d+) draws; OpenGL error 0x0\b")
