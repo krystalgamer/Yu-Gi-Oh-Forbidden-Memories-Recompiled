@@ -454,7 +454,7 @@ static void kept(void)
     CHECK(!next_frame(&b) && Skins_Of(5, &triangles, why, sizeof(why)) == 1 && strstr(why, "cannot be read"));
     GpuScene_RefuseSkins(); /* the driver does not draw them as it should: none, and that is the reason */
     b = body_of(11);
-    CHECK(!next_frame(&b) && strstr(GpuScene_SkinsNotShown(), "driver"));
+    CHECK(!next_frame(&b) && strstr(GpuScene_SkinsNotShown(), "driver") && Skins_Of(3, &triangles, why, sizeof(why)) && strstr(why, "driver"));
     b.model = 92; /* one that has none, places that are none */
     CHECK(!next_frame(&b));
     b.model = 11, b.who = 99;

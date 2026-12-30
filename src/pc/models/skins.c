@@ -226,6 +226,7 @@ int Skins_Of(int mod, uint32_t *triangles, char *why, int why_size)
         if (skins[i].failed) say(why, why_size, skins[i].why);
         else if (skins[i].scene && GpuScene_SkinHasFailed(skins[i].slot)) say(why, why_size, "the graphics memory has no room for one of them");
     }
+    if (count && GpuScene_SkinsRefused()) say(why, why_size, GpuScene_SkinsRefused());
     memcpy(AT(triangles, sizeof(sum)), &sum, sizeof(sum));
     return count;
 }

@@ -83,6 +83,7 @@ const char *GpuScene_SkinsNotShown(void);
 size_t GpuScene_MemoryMost(size_t most);
 /* The picture's word that this driver does not draw one as it should: none is, for the rest of the session. */
 void GpuScene_RefuseSkins(void);
+const char *GpuScene_SkinsRefused(void); /* that reason, or NULL */
 /* The pose that the frame's skin marker `index` stands for, with room for its bones. */
 GpuScenePose *GpuScene_SkinPose(uint32_t frame, int index, int slot, int bone_count, float (**bones)[3][4]);
 
