@@ -864,16 +864,46 @@ bigger model:          [ model data, up to 512 ][ the other stages, 180 ]
 ```
 
 The battle parses the model data in an arena of its slot's own past the
-console's RAM, and draws the model into the RAM that model data takes for a
-record (`src/pc/cards/battle_models.h`): 106 KiB of GPU packets a frame
-for that slot alone, against any opponent, besides the frame's shared 137
-KiB. The disc's models take 29 KiB of packets for most, 62 KiB for the
-biggest, about 40 bytes a polygon, so a bigger model has room for about 2,600
-polygons, some 1.7 times the biggest disc model's and 3.7 times most. Its limits
-are the game's own besides: 58 animated parts, 60 units, 65,535 normals.
-Before it first loads the game checks it against all of them; one that does
-not fit fights as its `base`, and the log (`MEMORIES_TRACE=mods`) says which
-limit it passed. The palettes are a record's.
+console's RAM, and draws the model into a room of its slot's own as well
+(`src/pc/cards/battle_models.h`), against any opponent, besides the frame's
+shared 137 KiB.
+
+**A bigger model may have 13,000 shaded triangles**, or as many other polygons
+as take no more than 520,000 bytes of GPU packets a frame:
+
+| polygon | bytes | the most of them alone |
+|---|---:|---:|
+| flat triangle | 32 | 16,250 |
+| shaded triangle | 40 | 13,000 |
+| flat quad | 40 | 13,000 |
+| shaded quad | 52 | 10,000 |
+
+(8 more for one with a texture window.) The limit is the same on every machine
+and with every setting, so a model that loads for you loads for everyone. Up to
+v0.3.1-preview.4 it was 107,519 bytes, about 2,600 polygons. The disc's models
+take 29 KiB for most and 62 KiB for the biggest. Its limits are the game's own
+besides: 58 animated parts, 60 units, 65,535 normals, and 1 MiB of model data,
+in which triangles that share their corners take the least room. A model past any
+of them fights as its `base`; the Mods window says why beside the mod the first
+time the model is wanted, and so does the log (`MEMORIES_TRACE=mods`). The
+palettes are a record's.
+
+What it costs, on a server's processor with other work beside it, in the battle's
+own time a frame (a battle has 33 ms for each):
+
+| polygons | Internal 1x | 2x, 3D models on the GPU off | 2x, on |
+|---:|---:|---:|---:|
+| 822 (Dark Magician) | 8 ms | 4 | 2 |
+| 5,000 | 12 | 9 | 5 |
+| 13,000 | 24 | 21 | 7 |
+| two of 13,000 | 30 | 42 | 13 |
+
+So a model of many polygons is for players whose picture draws it by the GPU; at 1x,
+and with that off, a weak machine will show it slowly.
+
+The two rooms are the first 2 MiB of the mods' packet area (`host->packet_area`),
+set aside when a mod with a bigger model is loaded: other mods then share 6 MiB
+of it, not 8.
 
 #### Texture pages of its own
 
@@ -914,7 +944,8 @@ palettes changed (a megabyte).
 3D Monsters stands a bigger model's `base` on the field: the field's ten
 monsters share the frame's packets, and a bigger model there is a follow-up.
 A save state taken with a bigger model in a battle slot carries its arena
-(3 MiB more for the two slots, written once a bigger model is added).
+(3 MiB more for the two slots, written once a bigger model is added), and one taken in
+a battle the frame's packets of such a model, half a megabyte for one at the limit.
 
 ### Attack code: C, not MIPS
 
@@ -3108,7 +3139,7 @@ next frame. A mod that draws a lot can ask for room of its own instead:
 
 * **`packet_area(host, bytes)`** (check `host->api >= 22`): `bytes` of this
   frame's share of the mods' packet area, 8 MiB past guest RAM that all mods
-  share (1 MiB, and none on Android and macOS, in the games up to
+  share (6 while a mod with a bigger battle model is on; 1 MiB, and none on Android and macOS, in the games up to
   v0.3.1-preview.4). NULL when it is used up this frame, or where there is no
   room for one: then draw into the game's buffer as before. Either way the
   Mods window says so beside the mod, once until it is turned off. The packets

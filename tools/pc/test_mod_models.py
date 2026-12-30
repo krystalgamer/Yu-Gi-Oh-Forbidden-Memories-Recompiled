@@ -187,7 +187,7 @@ def run(binary: Path, disc: Path, out: Path, kind: str, record: bytes, state: Pa
     with Game(binary, out=out, mods_dir=mods,
               settings={"mod.3d-monsters": 1, "mod.hand-camera": 0, "mod.ai-hard-mode": 0,
                         "mod.yamyi-mods": 0, "mod.drop-missing-cards": 0, "mod.test-models": 1,
-                        **({} if gpu is None else {"internal_scale": 2, "pgxp": 2, "touch_controls": 0, "gpu_models": gpu})},
+                        **({} if gpu is None else {"internal_scale": 2, "pgxp": 2, "msaa": 0, "touch_controls": 0, "gpu_models": gpu})},
               env={"MEMORIES_DISC": str(disc), "MEMORIES_TRACE": "mods,frames", "MEMORIES_SPEED": "-1",
                    **({} if gpu is None else {"SDL_VIDEODRIVER": "offscreen", "SDL_AUDIODRIVER": "dummy", "MEMORIES_DUMP_PICTURE": "1"})},
               headless=gpu is None, timeout=300) as game:
@@ -256,14 +256,40 @@ def run(binary: Path, disc: Path, out: Path, kind: str, record: bytes, state: Pa
     return result
 
 
+def finer_runs(args, disc: Path, record: bytes, same: dict) -> None:
+    """The models cut finer; `same`: the disc's own fight."""
+    runs = {(kind, gpu): run(args.binary.resolve(), disc, args.output / f"{kind}-{gpu}", kind, record, gpu=gpu)
+            for kind in ("middle", "finer") for gpu in (0, 1)}
+    runs["finerload"] = run(args.binary.resolve(), disc, args.output / "finerload", "finerload", record,
+                            (args.output / "finer-0" / "battle.state").resolve(), gpu=1)
+    runs["past"] = run(args.binary.resolve(), disc, args.output / "past", "past", record)
+    for kind, most in (("middle", FINER["middle"]), ("finer", FINER["finer"])):
+        as_polygons, by_gpu = runs[kind, 0], runs[kind, 1]
+        for one in (as_polygons, by_gpu):
+            counted = re.search(r"a bigger model, \d+ bytes of model data, \d+ parts, (\d+) bytes of packets", one["log"])
+            assert counted and most - 40 < int(counted[1]) <= most, f"{kind}: not a model of {most} bytes of packets"
+        assert by_gpu["battle"] == as_polygons["battle"], f"{kind}: drawn by the GPU it is not as its polygons"
+        # The biggest pose of the log is a monster's: over the ground's and the other's.
+        assert "models on the GPU over" in by_gpu["log"] and "models on the GPU over" not in as_polygons["log"], f"{kind}: who drew it?"
+        assert not re.search(r"[1-9]\d* (refused|undone)", by_gpu["log"]), f"{kind}: the GPU could not have it"
+    assert runs["finer", 1]["again"] == runs["finer", 0]["again"], "from a save state the biggest model fights differently"
+    assert runs["finerload"]["again"] == runs["finer", 0]["again"], "a state of the biggest model, loaded in another game, fights differently"
+    assert "too many polygons: they may take 520000 bytes" in runs["past"]["log"], "one polygon past the limit was not refused"
+    assert runs["past"].get("data") == same["data"], "the model past the limit did not fight as its base"
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--binary", type=Path, required=True)
     parser.add_argument("--disc", type=Path, required=True)
     parser.add_argument("--output", type=Path, default=ROOT / "tmp/mod-models-test")
+    parser.add_argument("--finer", action="store_true", help="only the models of 5,000 and 13,000 polygons, and the one past the limit")
     args = parser.parse_args()
     disc = args.disc.resolve()
     record = disc_record(disc, DARK_MAGICIAN)
+    if args.finer:
+        finer_runs(args, disc, record, run(args.binary.resolve(), disc, args.output / "disc", "disc", record))
+        print(f"mod models: with 5,000 and 13,000 polygons it fights the same by the GPU and as polygons; {args.output}")
+        return
     runs = {kind: run(args.binary.resolve(), disc, args.output / kind, kind, record)
             for kind in ("mod", "disc", "none", "changed", "big")}
     runs["bigload"] = run(args.binary.resolve(), disc, args.output / "bigload", "bigload", record,
@@ -274,12 +300,6 @@ def main():
         runs[kind] = run(args.binary.resolve(), disc, args.output / kind, kind, record, words=words)
     runs["pagesload"] = run(args.binary.resolve(), disc, args.output / "pagesload", "pagesload", record,
                             (args.output / "pages" / "battle.state").resolve(), words)
-    for kind in ("middle", "finer"):
-        for gpu in (0, 1):
-            runs[kind, gpu] = run(args.binary.resolve(), disc, args.output / f"{kind}-{gpu}", kind, record, gpu=gpu)
-    runs["finerload"] = run(args.binary.resolve(), disc, args.output / "finerload", "finerload", record,
-                            (args.output / "finer-0" / "battle.state").resolve(), gpu=1)
-    runs["past"] = run(args.binary.resolve(), disc, args.output / "past", "past", record)
     mod, same, none, changed, big = runs["mod"], runs["disc"], runs["none"], runs["changed"], runs["big"]
     assert "test-models: 1 models" in mod["log"], "the test mod's model was not added"
     mine, theirs = mod["loaded"].get(MOD_MODEL_CARD), same["loaded"].get(DARK_MAGICIAN)
@@ -313,19 +333,7 @@ def main():
     assert runs["pagesload"]["again"] == pages["again"], "a save state's load did not make the model's bank again"
     assert "is on texture page 14 of row 1" in missing["log"], "a polygon on a page not given was not refused"
     assert missing.get("data") == same["data"], "the model refused for its pages did not fight as its base"
-    for kind, most in (("middle", FINER["middle"]), ("finer", FINER["finer"])):
-        as_polygons, by_gpu = runs[kind, 0], runs[kind, 1]
-        for one in (as_polygons, by_gpu):
-            counted = re.search(r"a bigger model, \d+ bytes of model data, \d+ parts, (\d+) bytes of packets", one["log"])
-            assert counted and most - 40 < int(counted[1]) <= most, f"{kind}: not a model of {most} bytes of packets"
-        assert by_gpu["battle"] == as_polygons["battle"], f"{kind}: drawn by the GPU it is not as its polygons"
-        # The biggest pose of the log is a monster's: over the ground's and the other's.
-        assert "models on the GPU over" in by_gpu["log"] and "models on the GPU over" not in as_polygons["log"], f"{kind}: who drew it?"
-        assert not re.search(r"[1-9]\d* (refused|undone)", by_gpu["log"]), f"{kind}: the GPU could not have it"
-    assert runs["finer", 1]["again"] == runs["finer", 0]["again"], "from a save state the biggest model fights differently"
-    assert runs["finerload"]["again"] == runs["finer", 0]["again"], "a state of the biggest model, loaded in another game, fights differently"
-    assert "too many polygons: they may take 520000 bytes" in runs["past"]["log"], "one polygon past the limit was not refused"
-    assert runs["past"].get("data") == same["data"], "the model past the limit did not fight as its base"
+    finer_runs(args, disc, record, same)
     slot = mod["slot"]
     print(f"mod models: the mod's record stands on the field and fights in battle slot {slot} as the disc's, "
           f"a changed file fights and stands as its base, and the same model bigger than a record fights "
