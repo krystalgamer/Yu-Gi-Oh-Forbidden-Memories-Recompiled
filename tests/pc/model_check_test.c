@@ -96,12 +96,30 @@ static int many(unsigned kind, unsigned words, unsigned count)
     return ok;
 }
 
+/* What it covers at rest: its plain triangle's corners 0, 2 and 3, and those of the quad whose corners are worked out before; not a
+ * corner that no surface has. */
+static void rests(void)
+{
+    static const int16_t at[4][4] = {{-10, -200, 5, 0}, {50, -300, 0, 0}, {30, -20, 0, 0}, {0, -100, 90, 0}};
+    uint16_t *const quad = (uint16_t *)(void *)(w + shared_records);
+    ModelRest r;
+    make();
+    if (ModelCheck_Rest((const unsigned char *)w, sizeof(w), &r) || r.high[1]) fprintf(stderr, "a model that is one point has a size\n"), failures++;
+    memcpy(w + corners, at, sizeof(at));
+    if (!ModelCheck_Rest((const unsigned char *)w, sizeof(w), &r) || r.low[0] != -10 || r.high[0] != 30 || r.low[1] != -200 || r.high[1] != -20 || r.high[2] != 90 || r.middle[1])
+        fprintf(stderr, "at rest it is y %d to %d, x %d to %d\n", (int)r.low[1], (int)r.high[1], (int)r.low[0], (int)r.high[0]), failures++;
+    for (int k = 0; k < 4; k++) quad[7 + k * 2] = (uint16_t)k;
+    if (!ModelCheck_Rest((const unsigned char *)w, sizeof(w), &r) || r.low[1] != -300 || r.high[0] != 50) fprintf(stderr, "shared corners: y %d to %d\n", (int)r.low[1], (int)r.high[1]), failures++;
+    if (ModelCheck_Rest((const unsigned char *)w, 100, &r)) fprintf(stderr, "a part of a model has a size\n"), failures++;
+}
+
 int main(int argc, char **argv)
 {
     const int changed = argc > 1 ? atoi(argv[1]) : 60000;
     uint32_t seed = 1;
     make();
     taken("the model");
+    rests();
     {
         /* The one limit of a bigger model's polygons, to the polygon: shaded and flat triangles and quads. */
         static const struct { unsigned kind, words, bytes; } kinds_of[] = {{0x0D, 6, 40}, {0x15, 7, 52}, {0x09, 5, 32}, {0x11, 6, 40}};
@@ -337,6 +355,11 @@ int main(int argc, char **argv)
             w[at] = seed & 0x10000 ? w[at] ^ 1u << (seed >> 20) % 32 : seed & 0x20000 ? w[at] + (seed >> 24) - 128 : seed * 7u;
         }
         (void)check();
+        {
+            ModelRest r;
+            if (i % 2) for (int k = 0; k < 24; k++) ((int16_t *)(void *)(w + corners))[k] = (int16_t)(seed >> k % 16);
+            (void)ModelCheck_Rest((const unsigned char *)w, sizeof(w), &r);
+        }
     }
     if (failures) return 1;
     puts("model_check_test: ok");

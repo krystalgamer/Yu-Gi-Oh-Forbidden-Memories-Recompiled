@@ -992,6 +992,7 @@ if(BUILD_TESTING)
     target_include_directories(memories_model_check_test PRIVATE src)
     if(NOT MSVC)
         target_compile_options(memories_model_check_test PRIVATE -Wall -Wextra -Wpedantic -Werror)
+        target_link_libraries(memories_model_check_test PRIVATE m)
     endif()
     add_test(NAME pc_model_check COMMAND memories_model_check_test)
     # A mod's .glb file (src/pc/models/glb.c): what is made of it, what is refused, and files changed at random.
