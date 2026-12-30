@@ -831,7 +831,10 @@ static void check_given_up(int unit, unsigned *placed, unsigned *kept)
         Pgxp_DropEdges(0);
         if (way) EXPECT(begin(1, BANK, 0, 0, 0) == 2);
         ever[way] = sort_as_ever(0, 0, 0, 0);
-        if (way) EXPECT(GpuModel_End() == -1);
+        if (way) {
+            EXPECT(GpuModel_End() == -1);
+            EXPECT(stats_since().undone == 1); /* it was a pose up to there */
+        }
         memset(places[way], 0, sizeof(places[way]));
         for (i = 1; i < PACKETS_SIZE / 4; i++) {
             struct Place *p = &places[way][i];
@@ -1983,11 +1986,28 @@ int main(void)
     /* What the drivers have after all, half way. */
     {
         unsigned placed = 0, kept = 0;
+        int bytes;
         bank_now = BANK;
-        make_model(0);
         tint(0x808080, 0);
-        gModel_bCurrentDrawMode = 4;
+        light_mode();
         for (i = 0; i < 42; i++) {
+            /* A model that can be a pose: some subtract by themselves, which is the drivers' to do. */
+            for (bytes = i % UNITS; bytes <= 0;) {
+                make_model(0);
+                make_pose(0);
+                GpuModel_Forget(1);
+                clear_table();
+                gGraphics_pPacketWorkCursor = (u32)(uintptr_t)PACKETS;
+                EXPECT(begin(1, BANK, 0, 0, 0) == 1);
+                draw_model();
+                GpuModel_End();
+                clear_table();
+                gGraphics_pPacketWorkCursor = (u32)(uintptr_t)PACKETS;
+                bytes = begin(1, BANK, 0, 0, 0) == 2;
+                draw_model();
+                bytes = bytes ? GpuModel_End() : 0;
+            }
+            stats_since();
             far_away = i & 1; /* small on the screen: many of them are nearly edge-on */
             make_pose(0);
             check_given_up(i % UNITS, &placed, &kept);
