@@ -1529,6 +1529,7 @@ typedef struct {
 static TextStamp stamps[STAMPS];
 static unsigned stamp_pass;
 static size_t stamp_bytes;
+static uint32_t stamps_made;
 static uint32_t *stamp_paper; /* where a piece is drawn before it is cut */
 static size_t stamp_paper_room;
 
@@ -1590,7 +1591,7 @@ static int stamp_cut(TextStamp *stamp, const uint32_t *paper, int w, int h)
     for (int y = y0; y < y1; y++)
         memcpy(stamp->pixels + (size_t)(y - y0) * (size_t)stamp->width, paper + (size_t)y * (size_t)w + x0,
                (size_t)(x1 - x0) * sizeof(*paper));
-    stamp->hash = pixels_hash(stamp->pixels, (size_t)stamp->width * (size_t)stamp->height);
+    stamp->hash = ++stamps_made; /* another for every picture, where a hash of it would say no more */
     stamp_bytes += (size_t)stamp->width * (size_t)stamp->height * sizeof(*paper);
     return 1;
 }
