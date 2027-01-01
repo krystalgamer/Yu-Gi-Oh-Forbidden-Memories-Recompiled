@@ -871,6 +871,8 @@ static int pack_prepare(int page_x, int page_y, int depth, int clut_x, int clut_
 }
 static const uint16_t *pack_map(void) { return pack_words; }
 static unsigned pack_generation(void) { return pack_changes; }
+static int pack_asked, pack_few;
+static int pack_fits(const GpuModelPose *pose) { (void)pose; pack_asked++; return pack_few; }
 
 /* The model's list as a pose, into `out`. */
 static size_t posed_list(int model, u32 *out)
@@ -1572,6 +1574,25 @@ static void check_vram_models(void)
         EXPECT(begin(model, 0, 0, 0, 0) == 2);
         GpuModel_End();
         EXPECT(p == GpuModel_Pose(lists[1][0] + 1));
+        /* How many images it has is asked once for a map; too many, then or later, and the drivers have it whole. */
+        pack_asked = 0, pack_few = 1;
+        GpuModel_SetPackFits(pack_fits);
+        pack_changes++;
+        EXPECT(begin(model, 0, 0, 0, 0) == 2);
+        GpuModel_End();
+        EXPECT(begin(model, 0, 0, 0, 0) == 2 && pack_asked == 1);
+        GpuModel_End();
+        GpuModel_PackRefused(GpuModel_Pose(lists[1][0] + 1));
+        EXPECT(!begin(model, 0, 0, 0, 0) && !begin(model, 0, 0, 0, 0) && pack_asked == 1);
+        pack_few = 0;
+        pack_changes++;
+        EXPECT(!begin(model, 0, 0, 0, 0) && !begin(model, 0, 0, 0, 0) && pack_asked == 2);
+        pack_few = 1;
+        pack_changes++;
+        EXPECT(begin(model, 0, 0, 0, 0) == 2 && pack_asked == 3);
+        GpuModel_End();
+        GpuModel_SetPackFits(NULL);
+        p = GpuModel_Pose(lists[1][0] + 1);
         for (i = 0; i < (int)(sizeof(shadow) / sizeof(shadow[0])); i++) shadow[i] = (uint16_t)((i * 40503u >> 3) | 1); /* and no number of the other tests' */
         TextureDump_Shadow = shadow;
         TextureDump_Prepare = pack_prepare;
