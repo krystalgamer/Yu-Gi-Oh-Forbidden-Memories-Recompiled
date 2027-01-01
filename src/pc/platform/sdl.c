@@ -2654,6 +2654,9 @@ static void compose_menu_if_changed(void)
     if (overlay_on_gpu && OverlayGl_Refused()) { /* one of their pictures cannot be a texture */
         fprintf(stderr, "memories-pc: the mods' overlays are drawn by the CPU from here on\n");
         overlays_to_canvas();
+        es_enter(); /* nothing where the context is the game's own, which is current */
+        OverlayGl_Stop();
+        es_leave();
         compose_menu();
     }
 }

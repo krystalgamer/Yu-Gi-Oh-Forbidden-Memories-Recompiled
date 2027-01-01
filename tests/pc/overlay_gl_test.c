@@ -113,7 +113,10 @@ static int run(int profile)
             shoot(profile, sink, turn);
         }
     }
-    OverlayGl_Lost();
+    if (sink && OverlayGl_Sink() != sink) fail(profile, "the sink in use is not told");
+    OverlayGl_Stop();
+    if (glGetError() != GL_NO_ERROR) fail(profile, "an OpenGL error at the end");
+    if (OverlayGl_Sink()) fail(profile, "a sink left after the end");
     if (OverlayGl_Any()) fail(profile, "quads left after the context");
     SDL_GL_DestroyContext(context);
     SDL_DestroyWindow(window);

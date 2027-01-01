@@ -21,7 +21,7 @@ enum { OVERLAY_GL_COMPATIBILITY, OVERLAY_GL_CORE, OVERLAY_GL_ES };
  * in the same context. The sink calls OpenGL only in its `begin`, `image`
  * and `end`. */
 const struct ModsOverlaySink *OverlayGl_SinkIn(int profile);
-/* The fixed pipeline's: a name and a type that released SDKs lent to mods. */
+/* The one in use, or NULL: a name and a type that released SDKs lent to mods. */
 const struct ModsOverlaySink *OverlayGl_Sink(void);
 /* Whether a picture since then could not be a texture (too large, or no
  * memory for it): its quad is missing, so the canvas has to draw instead. */
@@ -37,6 +37,8 @@ void OverlayGl_Draw(int win_w, int win_h, int output_w, int output_h);
  * window (in hundredths: every frame blends all of it, where the canvas is
  * blended once however much went into it), and what the pictures kept take. */
 void OverlayGl_ReadStats(int *quads, int *draws, int *covered, size_t *bytes);
+/* The same deleted, in their context, for the canvas to go on without them. */
+void OverlayGl_Stop(void);
 /* The program, the textures and the quads forgotten, their context gone. */
 void OverlayGl_Lost(void);
 

@@ -644,29 +644,39 @@ static int start(void)
     else if (!why && (!sample_right() || (test && !strcmp(test, "sample")))) why = "a sample came out wrong";
     if (!why) return 1;
     fprintf(stderr, "memories-pc: the mods' overlays are drawn by the CPU: %s\n", why);
+    OverlayGl_Stop();
+    return 0;
+}
+
+static const ModsOverlaySink *in_use;
+
+const struct ModsOverlaySink *OverlayGl_SinkIn(int wanted)
+{
+    OverlayGl_Lost();
+    profile = wanted;
+    if (profile == OVERLAY_GL_COMPATIBILITY ? FIXED_PIPELINE : start()) in_use = &sink;
+    return in_use;
+}
+
+const struct ModsOverlaySink *OverlayGl_Sink(void) { return in_use; }
+
+int OverlayGl_Refused(void) { return refused; }
+
+void OverlayGl_Stop(void)
+{
+    for (unsigned i = 0; i < BUCKETS; i++)
+        for (Texture *texture = buckets[i]; texture; texture = texture->next) glDeleteTextures(1, &texture->name);
     if (dead_count) glDeleteTextures(dead_count, dead);
     if (white) glDeleteTextures(1, &white);
     if (program) og_DeleteProgram(program);
     if (vertex_array) og_DeleteVertexArrays(1, &vertex_array);
     if (vertex_buffer) og_DeleteBuffers(1, &vertex_buffer);
     OverlayGl_Lost();
-    return 0;
 }
-
-const struct ModsOverlaySink *OverlayGl_SinkIn(int wanted)
-{
-    OverlayGl_Lost();
-    profile = wanted;
-    if (profile == OVERLAY_GL_COMPATIBILITY) return FIXED_PIPELINE ? &sink : NULL;
-    return start() ? &sink : NULL;
-}
-
-const struct ModsOverlaySink *OverlayGl_Sink(void) { return OverlayGl_SinkIn(OVERLAY_GL_COMPATIBILITY); }
-
-int OverlayGl_Refused(void) { return refused; }
 
 void OverlayGl_Lost(void)
 {
+    in_use = NULL;
     for (unsigned i = 0; i < BUCKETS; i++) {
         while (buckets[i]) {
             Texture *texture = buckets[i];
