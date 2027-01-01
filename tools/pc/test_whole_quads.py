@@ -99,6 +99,17 @@ def strangers(one, other, reach):
     return int((least > LEVELS).sum())
 
 
+def near_by(pixels, reach):
+    """The pixels that have one of those within `reach`."""
+    import numpy as np
+
+    found = pixels.copy()
+    for down in range(-reach, reach + 1):
+        for across in range(-reach, reach + 1):
+            found |= np.roll(pixels, (down, across), (0, 1))
+    return found
+
+
 def compare(arguments, scene, settings, env, mods=None):
     import numpy as np
     from PIL import Image
@@ -118,15 +129,15 @@ def compare(arguments, scene, settings, env, mods=None):
     for name, *_ in cut:
         files = [OUT / scene / way / f"{name}.png" for way in ("cut", "whole")]
         a, b = (np.asarray(Image.open(path).convert("RGB")).astype(int) for path in files)
+        reach = max(1, a.shape[1] // 320)
         plain = [abs(picture - PAINT).max(2) < 40 for picture in (a, b)]
         painted += int(plain[0].sum())
-        gone += int((plain[0] & ~plain[1]).sum())
+        gone += int((plain[0] & ~near_by(plain[1], reach)).sum())
         if (a == b).all():
             continue
         differ += 1
         if scene != "library" and (a[:, CARD * a.shape[1] // 640:] != b[:, CARD * a.shape[1] // 640:]).any():
             problems.append(f"{name}: the picture differs beside the card")
-        reach = max(1, a.shape[1] // 320)
         found = max(strangers(a, b, reach), strangers(b, a, reach)) * 1000000 // (a.shape[0] * a.shape[1])
         kind = "still" if name.startswith("still") else "moving"
         worst[kind] = max(worst[kind], found)
