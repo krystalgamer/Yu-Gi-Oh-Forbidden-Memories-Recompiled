@@ -320,6 +320,40 @@ static void es_leave(void)
     glPixelStorei(GL_PACK_ALIGNMENT, 1);
     glPixelStorei(GL_UNPACK_ALIGNMENT, 1);
 }
+
+/* MEMORIES_TEST_ES_STATE=1: with no context current whenever the window is
+ * about to be composed, as when another window's was the last, and before
+ * every frame is shown, whether what SDL's renderer relies on is as it left
+ * it (es_leave; the attributes and the buffer, gl_picture.c and overlay_gl.c). */
+static int test_es_state(void)
+{
+    static int on = -1;
+    if (on < 0) {
+        const char *test = getenv("MEMORIES_TEST_ES_STATE");
+        on = test && *test && strcmp(test, "0") != 0;
+    }
+    return on && es_context;
+}
+
+static void test_es_state_kept(void)
+{
+    static const struct { GLenum what; GLint want; const char *name; } states[] = {
+        {GL_UNPACK_ALIGNMENT, 1, "unpack alignment"}, {GL_PACK_ALIGNMENT, 1, "pack alignment"},
+        {GL_ARRAY_BUFFER_BINDING, 0, "buffer"}, {GL_VERTEX_ARRAY_BINDING, 0, "vertex array"},
+        {GL_ACTIVE_TEXTURE, GL_TEXTURE0, "texture unit"}, {GL_FRAMEBUFFER_BINDING, 0, "framebuffer"}};
+    static unsigned told, checked;
+    if (!test_es_state()) return;
+    if (!checked++) fprintf(stderr, "memories-pc: MEMORIES_TEST_ES_STATE: the state of SDL's renderer is looked at\n");
+    if (SDL_GL_GetCurrentContext() != es_context) SDL_GL_MakeCurrent(window, es_context);
+    for (unsigned i = 0; i < sizeof(states) / sizeof(states[0]); i++) {
+        GLint is = -1;
+        glGetIntegerv(states[i].what, &is);
+        if (is != states[i].want && told++ < 20)
+            fprintf(stderr, "memories-pc: MEMORIES_TEST_ES_STATE: frame %u: the %s was left at %d\n", current_frame,
+                    states[i].name, (int)is);
+    }
+}
+
 static SDL_Window *mods_window;
 static SDL_Renderer *mods_renderer;
 static SDL_Texture *mods_texture;
@@ -2495,6 +2529,7 @@ static void show(void)
         return;
     }
     if (!renderer || !picture || !overlay) return;
+    test_es_state_kept();
     physical.x = layout.dst.x * layout.pixel_x;
     physical.y = layout.dst.y * layout.pixel_y;
     physical.w = layout.dst.w * layout.pixel_x;
@@ -2637,6 +2672,7 @@ static void compose_menu_if_changed(void)
 {
     static unsigned other_signature, mods_signature;
     unsigned other = Hud_OtherSignature(), mods = Hud_ModsSignature();
+    if (test_es_state()) SDL_GL_MakeCurrent(window, NULL);
     if (menu_dirty || other != other_signature) {
         other_signature = other;
         mods_signature = mods;

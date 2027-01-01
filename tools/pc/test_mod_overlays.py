@@ -3,13 +3,13 @@
 
 A script mod draws over the game's picture what overlays are made of, and the window is saved. MIXED is opaque and clear fills, one
 over another, pictures with soft edges stretched, shrunk and faded, one whose pixels change every frame, text and clips: OpenGL ES's
-program has to give what desktop OpenGL's fixed pipeline gives. SOLID has nothing one sees through, and lies over the menu bar and the
-statistics: the GPU has to give what the CPU's canvas does to the last bit, the mod over both. (What
-is half clear is darker on the canvas, whose colors take their alpha twice, and an open menu's shadow cuts through the overlay there;
-so only SOLID is compared with it, with the menu closed.) Without --gles only a refused picture is tried.
+program has to give what desktop OpenGL's fixed pipeline gives, and the CPU's canvas within CANVAS. SOLID has nothing one sees through, and lies over the menu bar and the
+statistics: the GPU has to give what the CPU's canvas does to the last bit, the mod over both.
+(With the menu open the canvas is not asked: the menu's shadow cuts through the overlay there.) Without --gles desktop OpenGL
+is held against the canvas.
 
 In OpenGL ES the overlays are drawn in the context of SDL's renderer, which draws the picture before them and the menu and the HUD
-after: those must be whole, with the menu open, with an effect on the picture, and once the context was lost. Where the GPU
+after: its state is looked at before every frame (MEMORIES_TEST_ES_STATE), and those must be whole, with the menu open, with an effect on the picture, and once the context was lost. Where the GPU
 refuses, the window must be the canvas's to the last bit. VRAM is the same in all of them. The log has to say which of the two drew:
 a machine without OpenGL ES 3 would compare the CPU with itself.
 
@@ -31,6 +31,10 @@ OUT = ROOT / "tmp/pc/mod-overlays-test"
 # The most a pixel's red, green or blue may be off the fixed pipeline's: 0 with Mesa, a rounding on another driver. An effect on the
 # picture has sums of its own in each.
 NEAR = 1
+# And off the canvas's, which rounds every layer in 8 bits, and a stretched picture's texels otherwise; how many pixels of a million may
+# be further off: the edges of text and pictures.
+CANVAS, EDGES = 2, 300
+STATE = "MEMORIES_TEST_ES_STATE: "
 GPU = "the mods' overlays are drawn by the GPU"
 CPU = "the mods' overlays are drawn by the CPU"
 
@@ -118,7 +122,7 @@ def window(arguments, name, script, settings, env):
     out = OUT / name.replace(" ", "-")
     mods = make_mod(out, script)
     env = {key: value.format(before=arguments.frame - 30) for key, value in env.items()}
-    env = {"SDL_VIDEODRIVER": "offscreen", "SDL_AUDIODRIVER": "dummy", "MEMORIES_TRACE": "window,frames,mods", "MEMORIES_WINDOW_SHOT": str(arguments.frame),
+    env = {"SDL_VIDEODRIVER": "offscreen", "SDL_AUDIODRIVER": "dummy", "MEMORIES_TRACE": "window,frames,mods", "MEMORIES_TEST_ES_STATE": "1", "MEMORIES_WINDOW_SHOT": str(arguments.frame),
            "MEMORIES_SCREENSHOT_DIR": str(out / "shots"), **env}
     with Game(arguments.executable, out=out, settings={"touch_controls": 0, "internal_scale": arguments.scale, **settings}, env=env,
               mods_dir=mods, headless=False, timeout=300) as game:
@@ -131,15 +135,15 @@ def window(arguments, name, script, settings, env):
     return Image.open(shots[0]).convert("RGB"), vram, (out / "game.log").read_text(errors="replace")
 
 
-def apart(a, b):
-    """The most two pictures differ in a pixel, and how many pixels are past NEAR."""
+def apart(a, b, near=NEAR):
+    """The most two pictures differ in a pixel, and how many pixels are past `near`."""
     from PIL import ImageChops
 
     if a.size != b.size:
         return 255, a.size[0] * a.size[1]
     red, green, blue = ImageChops.difference(a, b).split()
     most = ImageChops.lighter(ImageChops.lighter(red, green), blue)
-    return most.getextrema()[1], sum(most.histogram()[NEAR + 1:])
+    return most.getextrema()[1], sum(most.histogram()[near + 1:])
 
 
 def main():
@@ -165,11 +169,11 @@ def main():
     for name, (script, settings, env) in WINDOWS.items():
         if not wanted(name):
             continue
-        if not arguments.gles:
-            continue  # MIXED is the measure itself, and the fixed pipeline's quads go under the bar
+        if not arguments.gles and (script is SOLID or env is MENU):
+            continue  # the fixed pipeline's quads go under the bar
         gpu = window(arguments, f"{name} gpu", script, settings, {**env, **gles})
         bare = window(arguments, f"{name} bare", BARE, settings, {**env, **gles})
-        if script is MIXED:
+        if script is MIXED and arguments.gles:
             other, by = window(arguments, f"{name} desktop", script, settings, env), "the fixed pipeline's"
             right = GPU in other[2] and "OpenGL renderer" in other[2]
         else:
@@ -185,7 +189,18 @@ def main():
         if apart(gpu[0], bare[0])[1] < 1000:
             problems.append("no overlay shows")
         most, many = apart(gpu[0], other[0])
-        if many or (script is SOLID and most):
+        if script is MIXED and env is not MENU:
+            drawn = window(arguments, f"{name} cpu", script, settings, {**env, **gles, **on_cpu})
+            off, edges = apart(gpu[0], drawn[0], CANVAS)
+            if edges * 1000000 > EDGES * gpu[0].size[0] * gpu[0].size[1]:
+                problems.append(f"{edges} pixels are more than {CANVAS} off the canvas's, {off} at most")
+            if arguments.gles:
+                print(f"  {name}: the canvas is at most {off} off, {edges} pixels by more than {CANVAS}")
+        if STATE + "frame" in gpu[2]:
+            problems.append("something was left that SDL's renderer does not expect")
+        if arguments.gles and STATE not in gpu[2]:
+            problems.append("the state was not looked at")
+        if (many and (arguments.gles or script is SOLID)) or (script is SOLID and most):
             problems.append(f"{many} pixels are more than {NEAR} off {by}")
         if len({bare[1], other[1], gpu[1]}) != 1:
             problems.append("VRAM is not the same")

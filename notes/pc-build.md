@@ -4932,13 +4932,17 @@ the session.
   it (`quads_over`), else under it. The one difference left: with a menu open,
   the statistics and the helpers show over an overlay that lies on them. The
   fixed pipeline's quads always go under the canvas, as they did.
-- What is half clear is lighter than the CPU's: the canvas holds colors
-  already multiplied by their alpha, and the window multiplies them again when
-  it draws the canvas. A black fade is the same; a colored fill at half is a
-  quarter of its color there, not half. Desktop OpenGL has been right since the
-  sink is there; Android and macOS are now as it is.
+- The canvas's colors are straight, its alpha beside them (`MenuCanvas.alpha`),
+  and the window weighs them by it. Until 2027-01-01 `mods.c` mixed what is half
+  clear with the clear canvas's black first, so it was weighed twice: a colored
+  fill at half showed a quarter of its color on the CPU's way, half on desktop
+  OpenGL. Now `blend_pixel` counts what is under by its own alpha, and the two
+  ways differ by a level or two of rounding (`mods_overlay_test.c` holds the
+  canvas against the same calls drawn onto the picture).
 - `MEMORIES_OVERLAY_CPU=1` keeps the canvas, to compare.
   `MEMORIES_TEST_OVERLAY_GL=program`, `=sample` or `=picture` fails that step.
+  `MEMORIES_TEST_ES_STATE=1` composes with no context current and says when
+  something SDL's renderer relies on was left changed.
   `MEMORIES_TRACE=window` says which of the two draws; `frames` has, every
   120 frames, the CPU's time for the quads beside `compose`, and of the last
   frame the quads, the draws and how many times over they cover the window:

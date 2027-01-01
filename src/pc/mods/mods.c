@@ -1103,6 +1103,20 @@ static int box_scale(int scale)
     return scale & MENU_TEXT_PX_FLAG ? ((scale & 0xFFFF) + 12) / 13 : scale;
 }
 
+/* a at wa and b at wb (each its alpha times its part, 255 * 255 in all at
+ * most) put together, straight as they were. */
+static inline uint32_t weighed(uint32_t a, unsigned wa, uint32_t b, unsigned wb)
+{
+    const unsigned total = wa + wb;
+    uint64_t part;
+    if (!total) return 0;
+    part = 0xFFFFFFFFu / total;
+    return (total + 127) / 255 << 24 |
+           (uint32_t)(((a >> 16 & 255) * wa + (b >> 16 & 255) * wb + total / 2) * part >> 32) << 16 |
+           (uint32_t)(((a >> 8 & 255) * wa + (b >> 8 & 255) * wb + total / 2) * part >> 32) << 8 |
+           (uint32_t)(((a & 255) * wa + (b & 255) * wb + total / 2) * part >> 32);
+}
+
 /* Text at `alpha` (255 as draw_text draws it) into the view: drawn as ever,
  * then, below 255, mixed with what was under it, pixel by pixel, over the
  * box it can take. x and middle are the view's. */
@@ -1135,6 +1149,10 @@ static void raster_text(int x, int middle, const char *text, uint32_t rgb, int s
             uint32_t now = line[column], old = was[column];
             unsigned r, g, b;
             if (now == old) continue;
+            if (canvas->alpha && (now & old) >> 24 != 255) {
+                line[column] = weighed(now, (now >> 24) * alpha, old, (old >> 24) * (255 - alpha));
+                continue;
+            }
             r = ((now >> 16 & 255) * alpha + (old >> 16 & 255) * (255 - alpha)) / 255;
             g = ((now >> 8 & 255) * alpha + (old >> 8 & 255) * (255 - alpha)) / 255;
             b = ((now & 255) * alpha + (old & 255) * (255 - alpha)) / 255;
@@ -1280,20 +1298,50 @@ int Mods_LinkPoll(void)
  * inner loop. */
 static inline unsigned by_255(unsigned x) { return (x + 1 + (x >> 8)) >> 8; }
 
-/* n pixels of `line` under `from`'s (or `color` everywhere, when `from` is
- * NULL), opaque colors, at `alpha`: each byte (src * alpha + under * (255 -
- * alpha)) / 255, the alpha byte so alpha + under's * (255 - alpha) / 255.
- * Four pixels at a time where there is SSE2, the same sums. */
-static void blend_span(uint32_t *line, int n, const uint32_t *from, uint32_t color, unsigned alpha)
+/* One pixel of `color` at `alpha` over `under`. The window's canvas is clear
+ * where nothing is drawn and its colors are straight (MenuCanvas.alpha: the
+ * window weighs them by their alpha as it lays the canvas over the
+ * picture), so what is under counts by its own alpha; over a canvas that
+ * holds the picture itself it counts whole. */
+static inline uint32_t blend_pixel(const MenuCanvas *canvas, uint32_t under, uint32_t color, unsigned alpha)
 {
-    const unsigned inverse = 255 - alpha;
+    const unsigned inverse = 255 - alpha, had = under >> 24;
+    if (canvas->alpha && had != 255) {
+        if (!alpha) return under;
+        if (!had) return alpha << 24 | (color & 0xFFFFFFu);
+        return weighed(color, alpha * 255, under, had * inverse);
+    }
+    return (alpha + by_255(had * inverse)) << 24 |
+           by_255((color >> 16 & 255) * alpha + (under >> 16 & 255) * inverse) << 16 |
+           by_255((color >> 8 & 255) * alpha + (under >> 8 & 255) * inverse) << 8 |
+           by_255((color & 255) * alpha + (under & 255) * inverse);
+}
+
+/* n pixels of `line` under `from`'s (or `color` everywhere, when `from` is
+ * NULL), opaque colors, at `alpha`: as blend_pixel has each. Four pixels at
+ * a time where there is SSE2, the same sums: those over opaque ones, and
+ * those over clear ones, which are most of a window's canvas. */
+static void blend_span(const MenuCanvas *canvas, uint32_t *line, int n, const uint32_t *from, uint32_t color, unsigned alpha)
+{
     int i = 0;
 #ifdef __SSE2__
     const __m128i zero = _mm_setzero_si128(), one = _mm_set1_epi16(1), constant = _mm_set1_epi32((int)color);
-    const __m128i times = _mm_set1_epi16((short)alpha), under_times = _mm_set1_epi16((short)inverse);
+    const __m128i times = _mm_set1_epi16((short)alpha), under_times = _mm_set1_epi16((short)(255 - alpha));
+    const __m128i colors = _mm_set1_epi32(0xFFFFFF), alphas = _mm_set1_epi32((int)(alpha << 24));
     for (; i + 4 <= n; i += 4) {
         __m128i src = from ? _mm_loadu_si128((const __m128i *)(from + i)) : constant;
         __m128i under = _mm_loadu_si128((const __m128i *)(line + i));
+        if (canvas->alpha) {
+            const __m128i had = _mm_srli_epi32(under, 24);
+            if (_mm_movemask_epi8(_mm_cmpeq_epi32(had, zero)) == 0xFFFF) {
+                if (alpha) _mm_storeu_si128((__m128i *)(line + i), _mm_or_si128(_mm_and_si128(src, colors), alphas));
+                continue;
+            }
+            if (_mm_movemask_epi8(_mm_cmpeq_epi32(had, _mm_set1_epi32(255))) != 0xFFFF) {
+                for (int k = i; k < i + 4; k++) line[k] = blend_pixel(canvas, line[k], from ? from[k] : color, alpha);
+                continue;
+            }
+        }
         __m128i low = _mm_add_epi16(_mm_mullo_epi16(_mm_unpacklo_epi8(src, zero), times),
                                     _mm_mullo_epi16(_mm_unpacklo_epi8(under, zero), under_times));
         __m128i high = _mm_add_epi16(_mm_mullo_epi16(_mm_unpackhi_epi8(src, zero), times),
@@ -1303,13 +1351,7 @@ static void blend_span(uint32_t *line, int n, const uint32_t *from, uint32_t col
         _mm_storeu_si128((__m128i *)(line + i), _mm_packus_epi16(low, high));
     }
 #endif
-    for (; i < n; i++) {
-        uint32_t src = from ? from[i] : color, under = line[i];
-        line[i] = (alpha + by_255((under >> 24) * inverse)) << 24 |
-                  by_255((src >> 16 & 255) * alpha + (under >> 16 & 255) * inverse) << 16 |
-                  by_255((src >> 8 & 255) * alpha + (under >> 8 & 255) * inverse) << 8 |
-                  by_255((src & 255) * alpha + (under & 255) * inverse);
-    }
+    for (; i < n; i++) line[i] = blend_pixel(canvas, line[i], from ? from[i] : color, alpha);
 }
 
 /* A fill into the view, x and y the view's. */
@@ -1329,7 +1371,7 @@ static void raster_fill(int x, int y, int w, int h, uint32_t rgb, unsigned alpha
         }
     } else if (alpha && col1 > col0) { /* none leaves every pixel as it was */
         for (int row = row0; row < row1; row++)
-            blend_span(canvas->pixels + (size_t)row * (size_t)canvas->stride + col0, col1 - col0, NULL,
+            blend_span(canvas, canvas->pixels + (size_t)row * (size_t)canvas->stride + col0, col1 - col0, NULL,
                        0xFF000000u | (rgb & 0xFFFFFFu), alpha);
     }
 }
@@ -2406,28 +2448,20 @@ static void host_free_image(const MemoriesModHost *host, uint32_t *pixels)
 }
 
 /* Pixels covered whole, blended by `alpha` alone: copied at 255. */
-static void whole_span(uint32_t *line, const uint32_t *from, int n, unsigned alpha)
+static void whole_span(const MenuCanvas *canvas, uint32_t *line, const uint32_t *from, int n, unsigned alpha)
 {
     if (alpha == 255) memcpy(line, from, (size_t)n * sizeof(*line));
-    else blend_span(line, n, from, 0, alpha);
+    else blend_span(canvas, line, n, from, 0, alpha);
 }
 
 /* Pixels of a stretch with coverage, one at a time, each blended by its
  * coverage times `alpha`. */
-static void cover_span(uint32_t *line, const uint32_t *from, const float *cover, int n, unsigned alpha)
+static void cover_span(const MenuCanvas *canvas, uint32_t *line, const uint32_t *from, const float *cover, int n, unsigned alpha)
 {
     for (int column = 0; column < n; column++) {
         float a = cover[column];
-        unsigned blend, inverse, under, color = from[column], out;
         if (a < 0.5f) continue;
-        blend = (unsigned)(a * alpha / 255 + 0.5f);
-        inverse = 255 - blend;
-        under = line[column];
-        out = blend + (under >> 24) * inverse / 255;
-        line[column] = (out > 255 ? 255 : out) << 24 |
-                       ((color >> 16 & 255) * blend + (under >> 16 & 255) * inverse) / 255 << 16 |
-                       ((color >> 8 & 255) * blend + (under >> 8 & 255) * inverse) / 255 << 8 |
-                       ((color & 255) * blend + (under & 255) * inverse) / 255;
+        line[column] = blend_pixel(canvas, line[column], from[column], (unsigned)(a * alpha / 255 + 0.5f));
     }
 }
 
@@ -2448,11 +2482,11 @@ static void draw_stretch(MenuCanvas *canvas, const Stretch *stretch, int x, int 
         int at = col0 - x, stop = col1 - x;
         const int *run, *end;
         if (!cover) { /* covered whole: blended by alpha alone */
-            whole_span(line + at, from + at, stop - at, alpha);
+            whole_span(canvas, line + at, from + at, stop - at, alpha);
             continue;
         }
         if (!stretch->runs) {
-            cover_span(line + at, from + at, cover + at, stop - at, alpha);
+            cover_span(canvas, line + at, from + at, cover + at, stop - at, alpha);
             continue;
         }
         run = stretch->runs + 2 * stretch->row_runs[row - y];
@@ -2462,11 +2496,11 @@ static void draw_stretch(MenuCanvas *canvas, const Stretch *stretch, int x, int 
             while (run < end && run[1] <= at) run += 2;
             next = run < end && run[0] < stop ? run[0] : stop;
             if (at < next) { /* up to the next run */
-                cover_span(line + at, from + at, cover + at, next - at, alpha);
+                cover_span(canvas, line + at, from + at, cover + at, next - at, alpha);
                 at = next;
             } else { /* inside a run */
                 next = run[1] < stop ? run[1] : stop;
-                whole_span(line + at, from + at, next - at, alpha);
+                whole_span(canvas, line + at, from + at, next - at, alpha);
                 at = next;
             }
         }
@@ -2502,14 +2536,9 @@ static void raster_image(const uint32_t *pixels, int w, int h, int x, int y, int
                 c[2] += (q[i] & 255) * qa;
             }
             if (a < 0.5f) continue;
-            {
-                unsigned blend = (unsigned)(a * alpha / 255 + 0.5f), inverse = 255 - blend, under = line[column];
-                unsigned r = ((unsigned)(c[0] / a) * blend + (under >> 16 & 255) * inverse) / 255;
-                unsigned g = ((unsigned)(c[1] / a) * blend + (under >> 8 & 255) * inverse) / 255;
-                unsigned b = ((unsigned)(c[2] / a) * blend + (under & 255) * inverse) / 255;
-                unsigned out = blend + (under >> 24) * inverse / 255;
-                line[column] = (out > 255 ? 255 : out) << 24 | r << 16 | g << 8 | b;
-            }
+            line[column] = blend_pixel(canvas, line[column],
+                                       (unsigned)(c[0] / a) << 16 | (unsigned)(c[1] / a) << 8 | (unsigned)(c[2] / a),
+                                       (unsigned)(a * alpha / 255 + 0.5f));
         }
     }
 }
@@ -2529,16 +2558,9 @@ static void draw_unscaled(MenuCanvas *canvas, const uint32_t *pixels, int w, int
             if (a == 255) {
                 int start = column++;
                 while (column < col1 && from[column - x] >> 24 == 255) column++;
-                whole_span(line + start, from + start - x, column - start, alpha);
+                whole_span(canvas, line + start, from + start - x, column - start, alpha);
             } else {
-                if (a) {
-                    uint32_t color = from[column - x], under = line[column];
-                    unsigned blend = (a * alpha + 127) / 255, inverse = 255 - blend;
-                    line[column] = (blend + by_255((under >> 24) * inverse)) << 24 |
-                        by_255((color >> 16 & 255) * blend + (under >> 16 & 255) * inverse) << 16 |
-                        by_255((color >> 8 & 255) * blend + (under >> 8 & 255) * inverse) << 8 |
-                        by_255((color & 255) * blend + (under & 255) * inverse);
-                }
+                if (a) line[column] = blend_pixel(canvas, line[column], from[column - x], (a * alpha + 127) / 255);
                 column++;
             }
         }

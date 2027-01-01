@@ -320,7 +320,7 @@ int main(int argc, char **argv)
             for (unsigned ai = 0; ai < sizeof(alphas) / sizeof(alphas[0]); ai++) {
                 unsigned alpha = alphas[ai];
                 scene->items[0].alpha = (int)alpha;
-                for (i = 0; i < W * H; i++) window[i] = fresh[i] = 0x80506070u;
+                for (i = 0; i < W * H; i++) window[i] = fresh[i] = 0xFF506070u;
                 for (int row = 5; row < 15; row++) {
                     float fy = (row - 5 + 0.5f) * SCENE_PICTURE_SIZE / dh - 0.5f;
                     int y0 = fy < 0 ? 0 : (int)fy, y1 = y0 + 1 < SCENE_PICTURE_SIZE ? y0 + 1 : y0;
@@ -341,7 +341,7 @@ int main(int argc, char **argv)
                         }
                         if (a < 0.5f || !alpha) continue;
                         unsigned blend = (unsigned)(a * alpha / 255 + 0.5f), inverse = 255 - blend;
-                        fresh[row * W + column] = (blend + 128 * inverse / 255) << 24 |
+                        fresh[row * W + column] = 0xFF000000u |
                             (((unsigned)(c[0] / a) * blend + 0x50 * inverse) / 255) << 16 |
                             (((unsigned)(c[1] / a) * blend + 0x60 * inverse) / 255) << 8 |
                             (((unsigned)(c[2] / a) * blend + 0x70 * inverse) / 255);
@@ -351,6 +351,39 @@ int main(int argc, char **argv)
                 compare(window, fresh, (int)ai);
             }
         }
+    }
+
+    /* The window's canvas, clear at first and laid over the picture by its
+     * own alpha, shows what the same calls drawn straight onto the picture
+     * do, half clear ones over half clear ones too. */
+    {
+        static uint32_t picture_under[W * H];
+        MenuCanvas onto = {fresh, W, W, H, 0};
+        int most = 0;
+        for (step = 0; step < 300; step++) {
+            for (scene->count = 0; scene->count < 8; scene->count++) item(scene, scene->count);
+            for (i = 0; i < SCENE_PICTURES; i++) picture(scene->pictures[i]);
+            for (i = 0; i < W * H; i++) fresh[i] = picture_under[i] = 0xFF000000u | (uint32_t)((i % W) << 16 | (i / W) << 8 | (i * 7 & 255));
+            memset(window, 0, sizeof(window));
+            Mods_DrawOverlay(&canvas, 1, text, width, &x, &y, &w, &h);
+            Mods_DrawOverlay(&onto, 1, text, width, &x, &y, &w, &h);
+            for (i = 0; i < W * H; i++) {
+                unsigned a = window[i] >> 24;
+                for (int shift = 0; shift < 24; shift += 8) {
+                    int shown = (int)(((window[i] >> shift & 255) * a + (picture_under[i] >> shift & 255) * (255 - a) + 127) / 255);
+                    int apart = abs(shown - (int)(fresh[i] >> shift & 255));
+                    if (apart > most) most = apart;
+                    if (apart > 4) { /* eight layers, each rounded down on the picture */
+                        fprintf(stderr, "pass %d: pixel %d,%d is %08x on the canvas, %d of byte %d shown, %08x on the picture\n", step,
+                                i % W, i / W, window[i], shown, shift / 8, fresh[i]);
+                        exit(1);
+                    }
+                }
+            }
+        }
+        printf("mods overlay: a clear canvas over the picture is the picture drawn on, %d off at most\n", most);
+        memset(window, 0, sizeof(window));
+        Mods_DrawOverlay(&canvas, 1, text, width, &x, &y, &w, &h);
     }
 
 #ifdef MEMORIES_TEST_OVERLAY_CACHE
