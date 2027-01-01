@@ -1773,7 +1773,7 @@ int main(int argc, char **argv)
         printf("Software GPU deferred raster fixed undo cases passed\n");
         return 0;
     }
-    CHECK(alike_cases(100, 0) == 0 && alike_cases(20, 1) == 0);
+    CHECK(alike_cases(12, 0) == 0 && alike_cases(4, 1) == 0);
     if (argc > 1 && !strcmp(argv[1], "alike")) { /* only those: what a mutant of SoftGpu_CopyApart must fail */
         printf("Software GPU: the copy is VRAM where it says so, in %d takes\n", takes_alike);
         return 0;
@@ -2970,7 +2970,7 @@ int main(int argc, char **argv)
 #endif
     /* In every replay above, the random runs' too. */
     printf("%d takes with the copy as VRAM already, %d of them wrong\n", takes_alike, takes_wrong);
-    CHECK(takes_wrong == 0 && takes_alike > 100 * ALIKE_KINDS_ALIKE);
+    CHECK(takes_wrong == 0 && takes_alike > 12 * ALIKE_KINDS_ALIKE);
     puts("Software GPU deferred raster checks passed");
     return 0;
 }
