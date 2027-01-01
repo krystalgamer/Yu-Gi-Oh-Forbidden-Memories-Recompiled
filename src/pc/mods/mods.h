@@ -333,6 +333,8 @@ int Mods_ModelBaseCard(int i, int *card);
 void Mods_ModelsSettle(int (*card)(const struct JsonValue *));
 int Mods_Model(int i, const char **name, const struct JsonValue **base, int *mod);
 int Mods_ModelSector(int i);
+/* The model data of model i's own file, malloc'd, and its bytes; NULL when it has none that can be given to the game. */
+unsigned char *Mods_ModelData(int i, size_t *bytes);
 /* What looks a model over before the game is given it (ModelCheck_Record, pc/models/model_check.h): a model of "models"
  * that it refuses has no sector and no window, so its base stands in. Without one all are taken as they are. */
 void Mods_SetModelCheck(int (*check)(const unsigned char *data, size_t bytes, size_t room, int pages, char *why, size_t why_size));

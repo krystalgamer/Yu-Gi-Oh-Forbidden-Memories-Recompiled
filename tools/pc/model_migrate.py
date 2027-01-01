@@ -334,6 +334,8 @@ def model_site(folder: Path, entry: dict) -> Site | None:
     its texture pages)."""
     path = folder / str(entry.get("file", ""))
     name = str(entry.get("name", path.stem))
+    if "glb" in entry and not entry.get("file"):
+        return None  # it attacks as its base, a monster of the disc
     if not path.is_file():
         print(f"mod-migrate: model {name}: no file {path}", file=sys.stderr)
         return None

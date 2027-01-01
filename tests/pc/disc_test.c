@@ -3,6 +3,7 @@
 #define main original_mods_test
 #include "pc/compat/fs.h"
 #include "mods_test.c"
+#include "skins_none.h"
 #undef main
 #include "psyq/libds.h"
 #include "pc/sdk/disc.h"
@@ -170,6 +171,12 @@ static int bigger_models_case(void)
     snprintf(path, sizeof(path), "%s/mods", root); assert(!setenv("MEMORIES_MODS_DIR", path, 1));
     assert(!setenv("MEMORIES_USER_DIR", root, 1));
     snprintf(path, sizeof(path), "%s/settings", root); assert(!setenv("MEMORIES_SETTINGS", path, 1));
+    /* A bigger model's polygons have a room in the mods' packet area, which is mapped over the guest's memory. No process has that
+     * address free under ASan, nor on Windows without --large-address-aware: there the area is the test's own. */
+    if (!Memories_MapModPackets()) {
+        static uint32_t packets[MEMORIES_MOD_PACKETS_SIZE / 4];
+        Memories_SetModPackets(packets, MEMORIES_MOD_PACKETS_FIRST, sizeof(packets));
+    }
     Settings_Load(); Mods_Load();
     assert(Mods_Active(find("b-big")));
     assert(!Mods_Active(find("c-odd")) && strstr(Mods_Status(find("c-odd")), "not a bigger model"));
@@ -219,6 +226,55 @@ static int bigger_models_case(void)
     /* Looked over whole, and only what is good is given to the battle. */
     Mods_SetModelCheck(not_paged);
     assert(Mods_ModelWindow(0, 1) == -1 && !Mods_ModelPending(0) && Mods_ModelWindow(1, 0) == window && Mods_ModelPending(1) && big_seen == 2);
+    Mods_Shutdown();
+    return 0;
+}
+
+/* "skin-models": a model with a .glb (src/pc/models/skins.h): what its entry asks for is handed on, and with no record of its own
+ * the game finds none, as if its file were gone, and nothing is said to be wrong. */
+static int all_sound(const unsigned char *data, size_t bytes, size_t room, int pages, char *why, size_t why_size)
+{
+    (void)data; (void)bytes; (void)room; (void)pages; (void)why; (void)why_size;
+    return 1;
+}
+static int skin_models_case(void)
+{
+    static unsigned char one[RECORD], got[2048];
+    char path[1024], why[200] = "";
+    int mod;
+    memset(one, 0x11, sizeof(one));
+    manifest("a-skins", "{\"enabled\":true,\"models\":[{\"name\":\"dragon\",\"glb\":\"d.glb\",\"base\":4,\"size\":150,\"turn\":-90,\"follow\":false,"
+                        "\"light\":false,\"clips\":{\"rest\":\"Walk\",\"attack\":\"Bite\",\"attack2\":\"Spit\",\"sleep\":\"No\"}}]}");
+    write_file("mods/a-skins/d.glb", (const unsigned char *)"glTF", 4);
+    manifest("b-both", "{\"enabled\":true,\"models\":[{\"name\":\"simple\",\"file\":\"one.bin\",\"glb\":\"d.glb\"},{\"name\":\"poor\",\"glb\":\"broken.glb\"}]}");
+    write_file("mods/b-both/one.bin", one, sizeof(one));
+    write_file("mods/b-both/d.glb", (const unsigned char *)"glTF", 4);
+    write_file("mods/b-both/broken.glb", (const unsigned char *)"glTF", 4);
+    manifest("c-size", "{\"enabled\":true,\"models\":[{\"name\":\"none\",\"glb\":\"d.glb\",\"size\":0}]}");
+    write_file("mods/c-size/d.glb", (const unsigned char *)"glTF", 4);
+    manifest("d-gone", "{\"enabled\":true,\"models\":[{\"name\":\"gone\",\"glb\":\"d.glb\"}]}");
+    manifest("e-away", "{\"enabled\":true,\"models\":[{\"name\":\"away\",\"glb\":\"../a-skins/d.glb\"}]}");
+    manifest("f-none", "{\"enabled\":true,\"models\":[{\"name\":\"none\"}]}");
+    snprintf(path, sizeof(path), "%s/mods", root); assert(!setenv("MEMORIES_MODS_DIR", path, 1));
+    assert(!setenv("MEMORIES_USER_DIR", root, 1));
+    snprintf(path, sizeof(path), "%s/settings", root); assert(!setenv("MEMORIES_SETTINGS", path, 1));
+    Settings_Load(); Mods_Load();
+    mod = find("b-both");
+    assert(Mods_Active(find("a-skins")) && strstr(Mods_Status(find("a-skins")), "\"clips\" has no \"sleep\""));
+    assert(Mods_Active(mod) && strstr(Mods_Status(mod), "broken.glb is not shown, its body stands in: it is no .glb file"));
+    assert(!Mods_Active(find("c-size")) && strstr(Mods_Status(find("c-size")), "percentage"));
+    assert(!Mods_Active(find("d-gone")) && strstr(Mods_Status(find("d-gone")), "cannot read d.glb"));
+    assert(!Mods_Active(find("e-away")) && strstr(Mods_Status(find("e-away")), "outside the mod"));
+    assert(!Mods_Active(find("f-none")) && strstr(Mods_Status(find("f-none")), "or a \"glb\""));
+    assert(Mods_ModelCount() == 3 && skins_asked.count == 3 && skins_asked.model == 2 && skins_asked.mod == mod);
+    assert(skins_asked.wish.size == 100 && !skins_asked.wish.turn && skins_asked.wish.follow && !skins_asked.wish.unlit && !strcmp(skins_asked.clips, "\n\n\n\n\n\n\n\n\n"));
+    assert(skins_asked.first.wish.size == 150 && skins_asked.first.wish.turn == -90 && !skins_asked.first.wish.follow && skins_asked.first.wish.unlit);
+    assert(!strcmp(skins_asked.first.clips, "Walk\n\nBite\nSpit\n\n\n\n\n\n") && strstr(skins_asked.first.path, "/a-skins/d.glb"));
+    /* The body of the first and the third is their base's: no sector, no window, and it is no model that is broken. */
+    Mods_SetModelCheck(all_sound);
+    assert(Mods_ModelSector(0) == -1 && Mods_ModelWindow(0, 0) == -1 && !Mods_ModelGeometry(0) && Mods_ModelRead(0x1000000, 1, got) == 0);
+    assert(!strstr(Mods_Status(find("a-skins")), "broken") && Mods_ModelSector(1) == 0x1000000 + 0x114 && Mods_ModelWindow(1, 1) > 0);
+    assert(Mods_ModelNamed(mod, "simple", 0, why, sizeof(why)) == 1);
     Mods_Shutdown();
     return 0;
 }
@@ -360,6 +416,11 @@ int main(int argc, char **argv)
         model_file = 1;
         fixture(600);
         return bigger_models_case();
+    }
+    if (argc > 1 && !strcmp(argv[1], "skin-models")) {
+        model_file = 1;
+        fixture(600);
+        return skin_models_case();
     }
     fixture(capacity ? MEMORIES_DISC_MAX_LBA - 2 : 40);
     for (size_t i = 0; i < sizeof(replacement); i++) replacement[i] = (unsigned char)(i * 13 + 7);

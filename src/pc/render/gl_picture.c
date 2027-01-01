@@ -1970,6 +1970,7 @@ static int bounds_now[4];
  * primitive that overlaps it. (With framebuffer fetch it has one pass, and
  * fetch_join joins the runs again.) */
 static int scene_now; /* Run.depth of what is read (gl_scene.inc) */
+static int scene_hiding; /* and that it is not drawn, a skin is in its place */
 static int run_matches(const Run *run, int subtractive)
 {
     return !subtractive && run->depth == scene_now && run->clip[0] == state.clip_x1 && run->clip[1] == state.clip_y1 && run->clip[2] == state.clip_x2 &&
@@ -1982,6 +1983,7 @@ static int run_matches(const Run *run, int subtractive)
 static GlVertex *push_vertices(size_t n, int subtractive)
 {
     GlVertex *out;
+    if (scene_hiding) return NULL;
     if (vertex_count + n > vertex_room) {
         size_t room = vertex_room ? vertex_room * 2 : 4096;
         GlVertex *more;
@@ -4525,6 +4527,7 @@ static void flush_runs(void)
     glBlendFunc(GL_ONE, GL_SRC_ALPHA);
     part(PART_VERTICES);
     models_upload();
+    scene_bones_up(scene_marks, scene_mark_count, 0);
     kinds = kinds_mark(); /* before the vertices go up: it moves the lean ones' texels */
     bind_attributes();
     gl_BufferData(GL_ARRAY_BUFFER, (GLsizeiptr)(vertex_count * sizeof(GlVertex)), vertices, GL_STREAM_DRAW);

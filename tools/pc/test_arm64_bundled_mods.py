@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Retail-disc checks for packaged Hand Camera and Yamyi's Back prompt."""
+"""Retail-disc checks for packaged Hand Camera and Yamyi's Back prompt, and for a mod's monster of any size (a model's "glb")."""
 
 import argparse
 import json
@@ -89,6 +89,29 @@ def back_prompt(args):
     assert log.count("menu-back-confirm: closed (cross)") == 2
 
 
+def own_monster(args):
+    """examples/mods/own-monster in the battle that a duel begins with card 4: the picture shows its .glb, by the log."""
+    folder, mods = args.output / "own-monster", args.output / "own-monster-mods"
+    shutil.rmtree(mods, ignore_errors=True)
+    shutil.copytree(ROOT / "examples/mods/own-monster", mods / "own-monster")
+    from test_mod_models import SESSION
+    with Game(args.binary, out=folder, mods_dir=mods, headless=False, timeout=600,
+              settings={"mod.own-monster": 1, "internal_scale": 2, "gpu_models": 1, "msaa": 0},
+              env={**args.env, "MEMORIES_TRACE": "mods,frames", **({} if args.window else {"SDL_VIDEODRIVER": "offscreen", "SDL_AUDIODRIVER": "dummy"})}) as game:
+        game.goto("duel", opponent=1, deck=[4] * 40)
+        game.duel_ready()
+        for _ in range(5):
+            game.play_card(0, face_up=True)
+            theirs = [column for column, card in enumerate(game.field()[1]) if card]
+            if theirs:
+                break
+            game.end_turn()
+        mine = next(column for column, card in enumerate(game.field()[2]) if card == 4)
+        SESSION.attack_3d(game, mine, theirs[0], animated=True)
+    log = (folder / "game.log").read_text(errors="replace")
+    assert "monster.glb is shown" in log, [line for line in log.splitlines() if ".glb" in line]
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--binary", type=Path, required=True)
@@ -104,8 +127,9 @@ def main():
         args.env.update(MEMORIES_INTERNAL_SCALE="4", MEMORIES_HD_TEXT="1", MEMORIES_NO_AUDIO="1")
     results = camera(args)
     back_prompt(args)
+    own_monster(args)
     (args.output / "results.json").write_text(json.dumps(results, indent=2) + "\n")
-    print(f"Hand Camera and Back prompt passed; {args.output}")
+    print(f"Hand Camera, Back prompt and a mod's own monster passed; {args.output}")
 
 
 if __name__ == "__main__":

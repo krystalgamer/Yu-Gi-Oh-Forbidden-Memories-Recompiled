@@ -4,6 +4,9 @@
 #include "pc/cards/fields.h"
 #include "pc/compat/pgxp.h"
 #include "pc/memory.h"
+#include "pc/models/model_check.h"
+#include "pc/models/skins.h"
+#include "pc/render/gpu_scene.h"
 #include "pc/mods/mods.h"
 #include "pc/guest/state.h"
 #include "pc/debug/log.h"
@@ -13,6 +16,7 @@
 #include "psyq/libgte.h"
 #include "psyq/libgpu.h"
 #include "psyq/libgs.h"
+#include "psyq/libhmd.h"
 #include "game/graphics_frame_buffer.h"
 #include "game/main.h"
 #include "game/model.h"
@@ -20,6 +24,8 @@
 #define MODEL_SLOT_SETUP_EXPLICIT_TRANSFER_ARGS
 #include "game/model_slot_setup.h"
 #include "game/model_slot_control.h"
+#include "game/model_handler_state.h"
+#include "game/primitive_handler_modes.h"
 #include "game/sorted_entry_render.h"
 #include <stdint.h>
 #include <string.h>
@@ -31,7 +37,7 @@ extern u8 gGraphics_bPacketBufferIndex;    /* the frame's half of the packet buf
 #define ARENAS 3                          /* slot 0's, slot 1's, the check's */
 #define PACKETS(slot) (0x80100000u + (unsigned)(slot) * 0x40000u)
 #define PACKET_AREA 0x35000u              /* the record's model data and what follows it */
-#define HALF (PACKET_AREA / 2)
+_Static_assert(2 * MODEL_PACKETS_MOST + 0x800 + MODEL_DATA_MIN_FREE_BYTES <= MODEL_PACKETS_ROOM, "each polygon twice, and the shadow");
 #define WORK_PARTS (MODEL_SLOT_PART_COUNT * 0x14)   /* Model_AdvanceSlotLoad's phase 4, at most */
 /* A model's own texture pages: its slot samples texture bank 17 or 18
  * (soft_gpu.h; not 16, which a stray bit 10 alone would name), which holds
@@ -46,7 +52,7 @@ extern u8 gGraphics_bPacketBufferIndex;    /* the frame's half of the packet buf
 static const unsigned char page_places[][2] = {{14, 1}, {15, 1}, {10, 0}, {11, 0}, {12, 0}, {13, 0}, {14, 0}, {15, 0}};
 
 /* What Model_InitSlot counted of the model each arena holds, for the cursor
- * of the half each slot draws into. */
+ * of the room each slot draws into. */
 static struct {
     s32 packets[ARENAS], normals[ARENAS];
 } parsed;
@@ -79,12 +85,13 @@ static int slot_arena(int index)
     return k < 2 ? k : -1;
 }
 
-/* The half of slot k's packet area this frame draws into, from its start. */
+/* Slot k's room for packets, from its start in each frame: DrawOTag copies the last one's list as it draws it. */
+static u32 room_of(int k) { return Memories_ModPacketsAside() + (u32)k * MODEL_PACKETS_ROOM; }
 static void begin_frame(int k)
 {
     if (!begun[k]) {
         begun[k] = 1;
-        cursor[k] = (s32)(PACKETS(k) + gGraphics_bPacketBufferIndex * HALF);
+        cursor[k] = (s32)room_of(k);
         refused_draw[k] = 0;
     }
 }
@@ -98,7 +105,16 @@ void BattleModels_BeginFrame(void)
 static s32 room(int k)
 {
     begin_frame(k);
-    return (s32)(PACKETS(k) + gGraphics_bPacketBufferIndex * HALF + HALF) - cursor[k];
+    return (s32)(room_of(k) + MODEL_PACKETS_ROOM) - cursor[k];
+}
+
+/* How far into what is set aside the first packet of this frame lies; all of it when there is none. */
+u32 BattleModels_RoomFrom(void)
+{
+    int k;
+    for (k = 0; k < 2; k++)
+        if (begun[k] && (u32)cursor[k] > room_of(k)) return (u32)k * MODEL_PACKETS_ROOM;
+    return 2 * MODEL_PACKETS_ROOM;
 }
 
 /* A fight with a record-sized model of a mod's: the polygons' bytes in each slot, and how long it has been in its phase. Zeros
@@ -308,16 +324,16 @@ int BattleModels_Check(int slot)
                       "base", slot, TEXTURE_BANK(slot));
     }
     ok = refused_page < 0 && !refused_image && !too_many_parts && inside && parsed.normals[2] <= 0xFFFF &&
-         parsed.packets[2] <= (s32)HALF - MODEL_DATA_MIN_FREE_BYTES && work <= (s32)size;
+         parsed.packets[2] <= MODEL_PACKETS_MOST && work <= (s32)size && Memories_ModPacketsAside();
     if (ok) {
         LOG(LOG_MODS, "battle slot %d: a bigger model, %d bytes of model data, %d parts, %d bytes of packets, "
-                      "drawn from its own RAM", slot, hmd_size, parts, parsed.packets[2]);
+                      "drawn from its slot's own room", slot, hmd_size, parts, parsed.packets[2]);
         drawn[slot] = 0;
     } else if (refused_page < 0 && !refused_image)   /* those are said above */
         LOG(LOG_MODS, "battle slot %d: a bigger model does not fit: %s%d parts (%d at most), %d bytes of "
                       "packets (%d at most), %d normals (65535 at most), %s%d bytes with its work area (%u at "
                       "most); it fights as its base", slot, too_many_parts ? "over " : "", parts,
-            MODEL_SLOT_PART_COUNT, parsed.packets[2], (int)HALF - MODEL_DATA_MIN_FREE_BYTES, parsed.normals[2],
+            MODEL_SLOT_PART_COUNT, parsed.packets[2], MODEL_PACKETS_MOST, parsed.normals[2],
             inside ? "" : "no type-2 unit in its data, ", work, size);
     too_many_parts = 0;
     return ok;
@@ -395,15 +411,122 @@ static void shared_end(s32 saved)
 #define TABLE 0x1000u                     /* the entries of the game's table 2 */
 #define LINK 0x00FFFFFFu
 
+/* --- a model with a skin ---------------------------------------------------- */
+
+extern MATRIX gGraphics_LightSourceMatrix; /* GsWSMATRIX */
+
+int BattleModels_Skin(int index)
+{
+    const int model = gModel_aSlots[index].model_id - CARDS_MODEL_MOD_FIRST;
+    return model >= 0 && Skins_Has(model) ? model : -1;
+}
+
+void BattleModels_SkinBody(int index, struct SkinBody *b)
+{
+    const ModelSlot *slot = &gModel_aSlots[index];
+    const u8 *tint = (const u8 *)&gModel_wDrawTintRedGreen;
+    const s32 row = slot->current_animation_row;
+    MATRIX world;
+    s32 sum[3] = {0, 0, 0};
+    int i, k, count = 0;
+    memset(b, 0, sizeof(*b));
+    b->row = row;
+    b->position = slot->animation_position;
+    b->length = row >= 0 && row < MODEL_SLOT_ROW_COUNT ? slot->animation_duration_rows[row].max << 4 : 0;
+    b->frame = gGraphics_dwSyncedFrameCount;
+    b->clock = gMain_dwFrameCounter;
+    b->unseen = gModel_PartMaskAddress != 0;
+    GsGetLwUnit(slot->root_coordinate, &world);
+    for (i = 0; i < 3; i++) {
+        for (k = 0; k < 3; k++) {
+            b->camera[i][k] = gGraphics_LightSourceMatrix.m[i][k];
+            b->root[i][k] = world.m[i][k];
+        }
+        b->camera_at[i] = gGraphics_LightSourceMatrix.t[i];
+        b->root_at[i] = world.t[i];
+    }
+    for (i = 0; i < slot->hmd_unit_count; i++) {
+        const ModelSlotHeadEntry *unit = &slot->hmd_units[i];
+        if (!unit->coord || !unit->primitive_data) continue;
+        GsGetLwUnit((GsCOORDUNIT *)(uintptr_t)unit->coord, &world);
+        for (k = 0; k < 3; k++) sum[k] += world.t[k];
+        count++;
+    }
+    for (k = 0; k < 3; k++) b->middle[k] = count ? sum[k] / count : b->root_at[k];
+    b->fade = 255;
+    if (gModel_dwSecondPassClutBits) { /* the fade that shines through, by which a fight brings its monsters in and out */
+        const int most = tint[0] > tint[1] ? tint[0] > gModel_bDrawTintBlue ? tint[0] : gModel_bDrawTintBlue
+                                           : tint[1] > gModel_bDrawTintBlue ? tint[1] : gModel_bDrawTintBlue;
+        b->fade = most >= 0x80 ? 255 : most * 2;
+    } else if (gModel_bBlendRateActive) {
+        b->blend = (gModel_dwTpageBlendRateBits >> 21 & 3) + 1;
+    }
+    for (k = 0; k < 3; k++) {
+        const s32 ambient = slot->ambient_rgb_scale[k], light = ambient <= -0x1000 ? 0 : (ambient + 0x1000) * 256 / 0x1800;
+        const s32 of = gModel_dwSecondPassClutBits ? 0x80 : k == 2 ? gModel_bDrawTintBlue : tint[k];
+        b->light[k] = light * of / 0x80;
+    }
+}
+
+/* The packets that slot `index` was given since its table was `before`, taken out of `now`'s entries: the run of them, farthest
+ * first, between the skin's markers and at the entry in its middle; the farthest entry's stay, which are the shadow's. */
+static void skin_run(int index, u32 *own, const u32 *now, u32 first)
+{
+    SkinBody body;
+    u32 *last = NULL, *packet, head = LINK, i;
+    int count = 0, half = 0, at = -1, k;
+    own[TABLE - 1] = now[TABLE - 1];
+    for (k = 0; k < 2; k++) { /* how many, then where the middle is */
+        for (i = DEPTHS; i-- > 0;) {
+            const u32 stop = i < TABLE ? own[i] & LINK : LINK;
+            u32 link = now[i] & LINK;
+            if (i == TABLE - 1) continue;
+            for (; link != stop; link = *packet & LINK) {
+                packet = (u32 *)(uintptr_t)(first + ((link - first) & LINK));
+                if (!k) count++;
+                else if (at < 0 && ++half * 2 >= count) at = (int)(i < TABLE ? i : TABLE - 2);
+            }
+        }
+    }
+    if (!count) return;
+    for (i = DEPTHS; i-- > 0;) {
+        const u32 stop = i < TABLE ? own[i] & LINK : LINK;
+        u32 link = now[i] & LINK;
+        if (i == TABLE - 1) continue;
+        while (link != stop) {
+            packet = (u32 *)(uintptr_t)(first + ((link - first) & LINK));
+            if (last) *last = (*last & ~LINK) | link;
+            else head = link;
+            last = packet;
+            link = *packet & LINK;
+        }
+    }
+    BattleModels_SkinBody(index, &body);
+    body.model = BattleModels_Skin(index);
+    body.who = index;
+    k = GpuScene_Wrap((u32)gGraphics_pPacketWorkCursor, first + ((head - first) & LINK), (u32)(uintptr_t)last, body.frame);
+    if (k >= 0) {
+        if (!Skins_Fitted(body.model)) Skins_FitBody(body.model); /* a state brought it, or the setting was off */
+        Skins_Place(&body, k);
+        head = (u32)gGraphics_pPacketWorkCursor & LINK;
+        last = (u32 *)(uintptr_t)((u32)gGraphics_pPacketWorkCursor + GPU_SCENE_WRAP / 2);
+        gGraphics_pPacketWorkCursor += GPU_SCENE_WRAP;
+    }
+    *last = (*last & ~LINK) | (own[at] & LINK);
+    own[at] = (own[at] & ~LINK) | head;
+}
+
 void BattleModels_Deep(int index, int begin)
 {
     static u32 wide[DEPTHS];
     static u32 *own, first; /* the game's entries, and where this drawing's packets begin */
+    static int skin;
     GsOT *table;
     u32 i, chain;
     if (begin) {
         own = NULL;
         if (index < 0 || index > 1 || !gModel_aSlots[index].is_active || !(mods_model(0) || mods_model(1)) || !own_data(index)) return;
+        skin = BattleModels_Skin(index) >= 0;
         table = gGraphics_apOrderingTables[2];
         if (!table || !table->org) return;
         own = (u32 *)table->org;
@@ -415,6 +538,12 @@ void BattleModels_Deep(int index, int begin)
     }
     if (!own) return;
     gGraphics_apOrderingTables[2]->org = (GsOT_TAG *)own;
+    if (skin) {
+        Pgxp_DropEdges(edges_from); /* they are drawn where their packets were */
+        skin_run(index, own, wide, first);
+        own = NULL;
+        return;
+    }
     chain = wide[TABLE - 1] & LINK; /* the furthest is drawn first */
     for (i = TABLE; i < DEPTHS; i++) {
         u32 at = wide[i] & LINK, *packet;
@@ -488,7 +617,7 @@ static void gpu_begin(int index, int k)
         if (gpu_drawing) GpuModel_Table((u32)(uintptr_t)table->org, 1 << table->length);
         return;
     }
-    if (index < 0 || index > 1 || !gModel_aSlots[index].is_active || !own_data(index) || gModel_PartMaskAddress ||
+    if (index < 0 || index > 1 || !gModel_aSlots[index].is_active || !own_data(index) || gModel_PartMaskAddress || BattleModels_Skin(index) >= 0 ||
         !gGraphics_apOrderingTables[2] || !gGraphics_apOrderingTables[2]->org) return;
     if (k >= 0) {
         data = Mods_ModelArena(k, &size);
@@ -515,6 +644,10 @@ static void gpu_later(s32 bytes)
     if (bytes > 0) GpuModel_LinkLater();
 }
 
+/* Whether Model_DrawSlot draws it in the fade that shines through, each polygon twice: by the tint, or by the one it goes
+ * over from. */
+static int fades(const ModelSlot *s) { return (s->tint.bytes[3] ? s->tint.bytes[3] : s->tint.bytes[7]) == 5; }
+
 static int sorting_monster;
 int BattleModels_SortingMonster(void) { return sorting_monster; }
 
@@ -529,7 +662,7 @@ int BattleModels_BeginSort(int index, s32 *saved)
         else gpu_begin(index, -1);
         return begun;
     }
-    if (room(k) - parsed.packets[k] < MODEL_DATA_MIN_FREE_BYTES) {
+    if (room(k) - parsed.packets[k] * (fades(&gModel_aSlots[index]) ? 2 : 1) < MODEL_DATA_MIN_FREE_BYTES) {
         if (!refused_draw[k]) LOG(LOG_MODS, "battle slot %d: no room left this frame for its model's packets", k);
         refused_draw[k] = 1;
         sorting_monster = 0;
@@ -554,7 +687,7 @@ void BattleModels_EndSort(int begun, s32 saved)
         return;
     }
     if (!drawn[k] && gGraphics_pPacketWorkCursor > cursor[k]) {   /* once a load, when it is first seen */
-        LOG(LOG_MODS, "battle slot %d: %d bytes of packets drawn in its own RAM", k, gGraphics_pPacketWorkCursor - cursor[k]);
+        LOG(LOG_MODS, "battle slot %d: %d bytes of packets drawn in its own room", k, gGraphics_pPacketWorkCursor - cursor[k]);
         drawn[k] = 1;
     }
     cursor[k] = gGraphics_pPacketWorkCursor;
@@ -586,7 +719,7 @@ void BattleModels_State(struct MemoriesState *state)
     if (!fields[2].data || !fields[3].data) return;
     Memories_StateChunk(state, "mod-arenas", fields, 4);
     if (Memories_StateLoading(state)) {
-        BattleModels_BeginFrame();   /* the halves start over */
+        BattleModels_BeginFrame();   /* the rooms start over */
         placed[0] = placed[1] = -2;  /* and the banks take the pages again */
     }
 }
