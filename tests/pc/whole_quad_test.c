@@ -62,6 +62,7 @@ static u32 any(u32 below)
 static int between(int a, int b) { return a + (int)any((u32)(b - a + 1)); }
 
 #define QUADS 5
+#define BANK 13
 static struct Cut {
     SVECTOR v[4];
     u32 uv[4], rgbc;
@@ -198,7 +199,8 @@ static void make(int one_turned)
             c->uv[i] = (u32)((i & 1) ^ flip ? u1 : u) | (u32)(i & 2 ? v1 : v) << 8;
         }
         c->uv[0] |= (u32)(between(0, 200) << 6 | between(24, 40)) << 16;            /* a palette outside the screen */
-        c->uv[1] |= (u32)(between(6, 11) | depth << 7 | between(0, 3) << 5 | (int)any(2) << 4) << 16;
+        c->uv[1] |= (u32)(between(6, 11) | depth << 7 | between(0, 3) << 5 | (int)any(2) << 4 |
+                            (any(4) ? 0 : (int)SOFT_GPU_BANK_TPAGE(BANK))) << 16; /* a mod's card frame is in a bank */
         c->rgbc = 0x2c000000u | any(2) << 25 | any(2) << 24 | (any(0xffffff));
         c->turn[2] = one_turned ? 0 : (s16)between(-300, 300);
         c->turn[0] = one_turned ? 0 : (s16)between(-300, 300);
@@ -224,6 +226,8 @@ int main(void)
     for (i = 0; i < SOFT_GPU_WIDTH * SOFT_GPU_HEIGHT; i++) noise[i] = (uint16_t)any(65536);
     for (i = 0; i < TEXTURE_SHADOW_WIDTH * SOFT_GPU_HEIGHT; i++) shadow[i] = (uint16_t)(0x8000 | any(32768));
     SoftGpu_Reset();
+    if (!SoftGpu_Bank(BANK)) return 1;
+    for (i = 0; i < SOFT_GPU_WIDTH * SOFT_GPU_HEIGHT; i++) SoftGpu_Bank(BANK)[i] = (uint16_t)any(65536);
     for (round_now = 0; round_now < 600 && !failures; round_now++) {
         size_t count[2];
         u8 *end[2];
