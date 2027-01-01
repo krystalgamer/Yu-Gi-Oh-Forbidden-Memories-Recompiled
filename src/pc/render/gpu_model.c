@@ -161,6 +161,8 @@ static uint32_t word_at(const uint8_t *p) { return (uint16_t)half(p) | (uint32_t
 static void put_word(uint8_t *p, uint32_t word) { memcpy(p, &word, sizeof(word)); } /* the hosts are little-endian too */
 
 static int packed; /* GpuModel_SetPacked */
+static int (*pack_fits)(const GpuModelPose *);
+static int takes_packs(const GpuModelPose *p);
 void GpuModel_SetPicture(int on) { able = on; }
 void GpuModel_SetPacked(int can) { packed = can; }
 int GpuModel_Active(void) { return phase == TAKING || phase == POSING; }
@@ -862,7 +864,7 @@ int GpuModel_Begin(int model, int bank, int fade, int solid, int verify, uint32_
         if (old->number && SoftGpu_HoldsModels(old->number)) SoftGpu_Settle(0, 0, SOFT_GPU_WIDTH, SOFT_GPU_HEIGHT);
         pose->number = 0;
         pose->mesh = mesh;
-        if (!bank && !packed && GpuModel_Painted(pose)) return 0;
+        if (!bank && GpuModel_Painted(pose) && !takes_packs(pose)) return 0;
         pose->generation = mesh->generation;
         pose->frame = frames;
         pose->bank = bank;
@@ -1813,6 +1815,26 @@ void GpuModel_SetPackMap(const uint16_t *(*map)(void), unsigned (*generation)(vo
 {
     pack_map = map;
     pack_generation = generation;
+}
+
+void GpuModel_SetPackFits(int (*fits)(const GpuModelPose *)) { pack_fits = fits; }
+void GpuModel_PackRefused(const GpuModelPose *from)
+{
+    GpuModelMesh *m = (GpuModelMesh *)from->mesh;
+    m->fits_at = pack_generation ? pack_generation() + 1 : 0;
+    m->fits = 0;
+}
+
+/* Whether the picture draws a painted pose's mesh. */
+static int takes_packs(const GpuModelPose *from)
+{
+    GpuModelMesh *m = (GpuModelMesh *)from->mesh;
+    if (!packed) return 0;
+    if (m->fits_at != pack_generation() + 1 || !m->fits_at) {
+        m->fits_at = pack_generation() + 1;
+        m->fits = !pack_fits || pack_fits(from);
+    }
+    return m->fits;
 }
 
 GpuModelTexel GpuModel_FirstTexel(const GpuModelPose *from, const GpuModelPolygon *p)

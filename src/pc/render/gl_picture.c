@@ -1812,6 +1812,7 @@ typedef struct Run {
     int wide; /* the widescreen target it is drawn into, -1 the picture */
     int model; /* a model the GPU draws (gl_models.inc): its mesh + 1, 0 not one. Then it has no vertices here: */
     int model_row, model_bank;       /* its pose's row, and the bank it samples */
+    unsigned model_stamp;            /* PackedMesh.stamp as it was gathered */
     int model_pack;                  /* and the packs' images on its polygons (`pack` is the picture's program's): 0 none, -1 a sheet
                                       * of them all, else one, the place + 1 in its mesh's list */
     size_t model_first, model_count; /* its part of model_order */

@@ -32,8 +32,13 @@
 #define MODEL_LOOK 120          /* flushes with models from one look for an OpenGL error to the next */
 #define POSE_UNIT 8             /* past the units the picture's program has */
 #define PACKS_UNIT (POSE_UNIT + 2) /* what each image of a mesh is (gl_scene.inc has the one between) */
-#define PACKS_MOST 256          /* images on one mesh, less one: 0 is none */
-#define SHEET_SIDE (es ? 4096 : 8192) /* 64 MB on a phone, 256 on a desktop, at the most */
+#define PACKS_MOST 2048         /* images on one mesh, less one: 0 is none. A monster of the disc's has up to some 300 */
+#define PACKS_ACROSS 512        /* of them in a row of the texture of numbers, three texels each: OpenGL ES 3.0 promises 2048 */
+#define PACKS_ROWS (PACKS_MOST / PACKS_ACROSS)
+#define PACKS_TEXT_(x) #x
+#define PACKS_TEXT(x) PACKS_TEXT_(x)
+#define SHEET_SIDE (es ? 4096 : 8192)
+#define SHEETS_MOST ((size_t)(es ? 64 : 256) << 20) /* bytes of all sheets together; a phone's graphics memory is the game's too */
 
 typedef struct ModelVertex {
     int16_t corner[4][4], normal[4];
@@ -59,12 +64,18 @@ typedef struct PackedMesh {
     GLuint buffer;             /* the same for each corner */
     GLuint sheet;
     int w, h, x, y, row;       /* the sheet's size, and where the next image goes: in a row so high */
+    unsigned replay;           /* `pack_replays` as it was last asked for */
     int apart;                 /* they do not fit in one */
     int listed;                /* its attribute is read from the buffer */
     int some;                  /* of the polygons asked for last some have an image: else the plain program will do */
     size_t runs;               /* model runs of this flush drawn with it, for a slot that changes since */
     unsigned flushes;
+    unsigned stamp;            /* another each time that a run gathered before would be drawn with other images */
 } PackedMesh;
+static size_t sheets_bytes;        /* all sheets */
+static unsigned pack_replays, pack_stamps;
+static int packs_check;            /* MEMORIES_GPU_MODELS_CHECK: PACKS_APART, PACKS_AGAIN */
+enum { PACKS_APART = 1, PACKS_AGAIN };
 typedef struct ModelRow {
     uint32_t pose;
     int offset_x, offset_y, slot;
@@ -107,6 +118,7 @@ static struct {
     unsigned kept;               /* sets of kept lights put in the GPU's memory */
     unsigned vram;               /* draws of the game's own models, whose textures are VRAM's */
     unsigned packed;             /* and of these the ones with a pack's image */
+    unsigned turned, grown, stale; /* flushes as a polygon's image changed, and as a mesh had another; runs drawn with others than they were gathered with */
 } model_stats;
 
 #ifdef __APPLE__
@@ -301,9 +313,10 @@ static const char *model_vertex_source = MODEL_VERSION
     "    pack_at = ivec2(0);\n"
     "    if (pack_slot > 0) {\n"
     "        flags |= 8;\n"
-    "        pack_entry = texelFetch(packs, ivec2(pack_slot * 3, packs_row), 0);\n"
-    "        pack_size = texelFetch(packs, ivec2(pack_slot * 3 + 1, packs_row), 0).xyz;\n"
-    "        pack_at = texelFetch(packs, ivec2(pack_slot * 3 + 2, packs_row), 0).xy;\n"
+    "        ivec2 told = ivec2(pack_slot % " PACKS_TEXT(PACKS_ACROSS) " * 3, packs_row + pack_slot / " PACKS_TEXT(PACKS_ACROSS) ");\n"
+    "        pack_entry = texelFetch(packs, told, 0);\n"
+    "        pack_size = texelFetch(packs, told + ivec2(1, 0), 0).xyz;\n"
+    "        pack_at = texelFetch(packs, told + ivec2(2, 0), 0).xy;\n"
     "    }\n"
     "#endif\n"
     "    page = ivec4((tpage & 15) * 64, ((tpage >> 4) & 1) * 256, (clut & 63) * 16, (clut >> 6) & 511);\n"
@@ -387,12 +400,25 @@ static int model_link(ModelProgram *p, const char *fragment, const char *vertex_
     return 1;
 }
 
+static void sheet_drop(PackedMesh *k)
+{
+    if (!k->sheet) return;
+    glDeleteTextures(1, &k->sheet);
+    sheets_bytes -= (size_t)k->w * (size_t)k->h * 4;
+    k->sheet = 0;
+}
+
 static void model_unpack(GlModelMesh *g)
 {
     PackedMesh *k = g->packed;
     if (!k) return;
+    if (k->listed) { /* the next one begins without it */
+        glBindVertexArray_(g->array);
+        gl_DisableVertexAttribArray(10);
+        glBindVertexArray_(vertex_array);
+    }
     if (k->buffer) gl_DeleteBuffers(1, &k->buffer);
-    if (k->sheet) glDeleteTextures(1, &k->sheet);
+    sheet_drop(k);
     free(k->slot);
     free(k);
     g->packed = NULL;
@@ -602,6 +628,7 @@ static void model_run(int row, int slot, int bank, int pack, size_t first, size_
     run->model_row = row;
     run->model_bank = bank;
     run->model_pack = pack;
+    run->model_stamp = gl_meshes[slot].packed ? gl_meshes[slot].packed->stamp : 0;
     run->model_first = first;
     run->model_count = count;
     run->depth = scene_on;
@@ -649,7 +676,7 @@ static void sheet_put(const PackedMesh *k, int slot)
     glTexSubImage2D(GL_TEXTURE_2D, 0, k->at[slot][0], k->at[slot][1], w, h, GL_RGBA, GL_UNSIGNED_BYTE, rgba);
 }
 
-/* A place for the last image of the list in a sheet of `w` x `h`, in rows from the top. */
+/* A place for an image of the list in a sheet of `w` x `h`, in rows from the top. */
 static int sheet_place(PackedMesh *k, int slot, int image_w, int image_h, int w, int h)
 {
     if (image_w > w) return 0;
@@ -665,52 +692,105 @@ static int sheet_place(PackedMesh *k, int slot, int image_w, int image_h, int w,
     return 1;
 }
 
-/* The last image of the list into the sheet: where it is, or a larger one with all of them. Else they are drawn apart
- * (MEMORIES_GPU_MODELS_CHECK=apart: always). */
-static void sheet_add(PackedMesh *k)
+static int (*sheet_sizes)[2]; /* of each image, while a sheet is laid out */
+static int sheet_taller(const void *a, const void *b)
 {
-    const int most = fitted(SHEET_SIDE);
-    int slot, w = k->w ? k->w : 1024, h = k->h ? k->h : 512, had = k->sheet != 0;
-    const unsigned char *rgba;
-    const char *env = k->count == 1 ? getenv("MEMORIES_GPU_MODELS_CHECK") : NULL;
-    int size[2], left, width, rows, per;
-    k->apart |= env && !strcmp(env, "apart");
-    if (k->apart) return;
-    if (!TexturePack_EntryImage(k->entry[k->count], &rgba, &size[0], &size[1], &left, &width, &rows, &per)) return;
-    if (had && sheet_place(k, k->count, size[0], size[1], w, h)) {
-        gl_ActiveTexture(GL_TEXTURE5);
-        glBindTexture(GL_TEXTURE_2D, k->sheet);
-        sheet_put(k, k->count);
-        gl_ActiveTexture(GL_TEXTURE0);
-        return;
+    const int i = *(const int *)a, j = *(const int *)b;
+    return sheet_sizes[i][1] != sheet_sizes[j][1] ? sheet_sizes[j][1] - sheet_sizes[i][1] : i - j;
+}
+
+/* Whether all sheets may have `bytes` more: those of models that were not drawn of late go for it, the longest unused first. */
+static int sheets_room(size_t bytes)
+{
+    static size_t most;
+    if (!most) {
+        const char *env = getenv("MEMORIES_GPU_MODELS_SHEETS_KB"); /* for the tests */
+        most = env && atoi(env) > 0 ? (size_t)atoi(env) << 10 : SHEETS_MOST;
     }
-    for (;;) {
-        if (w > most || h > most) {
-            k->apart = 1;
-            LOG(LOG_FRAMES, "OpenGL picture: a model's %d images of a texture pack do not fit in one of %d x %d: drawn one by one", k->count, most, most);
-            break;
+    while (sheets_bytes + bytes > most) {
+        GlModelMesh *oldest = NULL;
+        int i;
+        for (i = 0; i < GPU_MODEL_MESHES; i++) {
+            const PackedMesh *k = gl_meshes[i].packed;
+            if (k && k->sheet && pack_replays - k->replay > 1 && (!oldest || pack_replays - k->replay > pack_replays - oldest->packed->replay)) oldest = &gl_meshes[i];
         }
-        k->x = k->y = k->row = 0;
-        for (slot = 1; slot <= k->count; slot++)
-            if (!TexturePack_EntryImage(k->entry[slot], &rgba, &size[0], &size[1], &left, &width, &rows, &per) || !sheet_place(k, slot, size[0], size[1], w, h)) break;
-        if (slot > k->count) break;
-        if (w > h) h *= 2;
-        else w *= 2;
+        if (!oldest) return 0;
+        model_unpack(oldest); /* no run of this replay's is of it */
     }
-    if (k->sheet) glDeleteTextures(1, &k->sheet);
-    k->sheet = 0;
-    if (k->apart) return;
+    return 1;
+}
+
+/* All images of the list into a sheet no larger than they need, the tallest first, or, as it is not the first, with room for a
+ * few more. 0: none can be had. */
+static int sheet_made(PackedMesh *k)
+{
+    static int sizes[PACKS_MOST][2], order[PACKS_MOST];
+    const int most = fitted(SHEET_SIDE), had = k->sheet != 0;
+    const unsigned char *rgba;
+    size_t area = 0;
+    int i, w = 0, h = 0, widest = 1, left, width, rows, per, from, to, one;
+    sheet_drop(k);
+    for (i = 1; i <= k->count; i++) {
+        sizes[i][0] = sizes[i][1] = 0; /* one that cannot be had has no texel that asks for it */
+        order[i] = i;
+        if (!TexturePack_EntryImage(k->entry[i], &rgba, &sizes[i][0], &sizes[i][1], &left, &width, &rows, &per)) continue;
+        area += (size_t)sizes[i][0] * (size_t)sizes[i][1];
+        if (sizes[i][0] > widest) widest = sizes[i][0];
+    }
+    sheet_sizes = sizes;
+    qsort(order + 1, (size_t)k->count, sizeof(*order), sheet_taller);
+    /* Of some forty widths about the square's the one that leaves the least empty; then once more, to stay. */
+    for (to = 64; (size_t)to * (size_t)to < area; to += 64) continue;
+    from = to / 2 > widest ? to / 2 : widest;
+    for (one = from; one <= most && (one <= to * 2 || !w); one += to > 1280 ? to / 32 & ~7 : 32) {
+        k->x = k->y = k->row = 0;
+        for (i = 1; i <= k->count; i++) if (!sheet_place(k, order[i], sizes[order[i]][0], sizes[order[i]][1], one, most)) break;
+        if (i <= k->count || (w && (size_t)one * (size_t)(k->y + k->row) >= (size_t)w * (size_t)h)) continue;
+        w = one;
+        h = k->y + k->row;
+    }
+    if (!w) return 0;
+    k->x = k->y = k->row = 0;
+    for (i = 1; i <= k->count; i++) sheet_place(k, order[i], sizes[order[i]][0], sizes[order[i]][1], w, h);
+    if (had) h += h / 4;
+    h = (h + 31) & ~31;
+    if (h > most) h = most;
+    if (!sheets_room((size_t)w * (size_t)h * 4)) return 0;
     models_quiet();
     gl_ActiveTexture(GL_TEXTURE5);
     k->sheet = make_texture(GL_RGBA8, w, h, GL_RGBA, GL_UNSIGNED_BYTE);
-    for (slot = 1; slot <= k->count; slot++) sheet_put(k, slot);
+    for (i = 1; i <= k->count; i++) sheet_put(k, i);
     gl_ActiveTexture(GL_TEXTURE0);
     k->w = w;
     k->h = h;
-    if (glGetError() != GL_NO_ERROR) { /* no memory for it: as they were drawn before there was one */
-        glDeleteTextures(1, &k->sheet);
-        k->sheet = 0;
+    sheets_bytes += (size_t)w * (size_t)h * 4;
+    if (glGetError() != GL_NO_ERROR) { /* no memory for it */
+        sheet_drop(k);
+        return 0;
+    }
+    LOG(LOG_FRAMES, "OpenGL picture: a model's %d images of a texture pack are in one of %d x %d, %u%% full; %u KB of them in all", k->count, w, h,
+        (unsigned)((uint64_t)area * 100 / ((uint64_t)w * (uint64_t)h)), (unsigned)(sheets_bytes >> 10));
+    return 1;
+}
+
+/* The images of the list from place `from` on into the sheet: where it has room, or another one with all of them. Else they are drawn
+ * apart (MEMORIES_GPU_MODELS_CHECK=apart: always). */
+static void sheet_add(PackedMesh *k, int from)
+{
+    const unsigned char *rgba;
+    int slot, w, h, left, width, rows, per;
+    if (packs_check == PACKS_APART) k->apart = 1;
+    if (k->apart) return;
+    for (slot = from; k->sheet && slot <= k->count; slot++)
+        if (TexturePack_EntryImage(k->entry[slot], &rgba, &w, &h, &left, &width, &rows, &per) && !sheet_place(k, slot, w, h, k->w, k->h)) break;
+    if (k->sheet && slot > k->count) {
+        gl_ActiveTexture(GL_TEXTURE5);
+        glBindTexture(GL_TEXTURE_2D, k->sheet);
+        for (slot = from; slot <= k->count; slot++) sheet_put(k, slot);
+        gl_ActiveTexture(GL_TEXTURE0);
+    } else if (!sheet_made(k)) {
         k->apart = 1;
+        LOG(LOG_FRAMES, "OpenGL picture: a model's %d images of a texture pack do not fit in one, with %u KB of others: drawn one by one", k->count, (unsigned)(sheets_bytes >> 10));
     }
 }
 
@@ -718,8 +798,9 @@ static void sheet_add(PackedMesh *k)
 static void packs_told(const PackedMesh *k, int mesh)
 {
     static int32_t told[PACKS_MOST * 3][4];
+    const int rows_told = k->count / PACKS_ACROSS + 1;
     int slot;
-    memset(told, 0, sizeof(told));
+    memset(told, 0, (size_t)rows_told * PACKS_ACROSS * 3 * sizeof(*told));
     for (slot = 1; slot <= k->count; slot++) {
         const unsigned char *rgba;
         int32_t(*to)[4] = &told[slot * 3];
@@ -736,14 +817,72 @@ static void packs_told(const PackedMesh *k, int mesh)
         to[2][1] = k->apart ? 0 : k->at[slot][1];
     }
     gl_ActiveTexture(GL_TEXTURE0 + PACKS_UNIT);
-    if (!model_packs_texture) model_packs_texture = make_texture(GL_RGBA32I, PACKS_MOST * 3, GPU_MODEL_MESHES, GL_RGBA_INTEGER, GL_INT);
+    if (!model_packs_texture) model_packs_texture = make_texture(GL_RGBA32I, PACKS_ACROSS * 3, GPU_MODEL_MESHES * PACKS_ROWS, GL_RGBA_INTEGER, GL_INT);
     glBindTexture(GL_TEXTURE_2D, model_packs_texture);
-    glTexSubImage2D(GL_TEXTURE_2D, 0, 0, mesh, PACKS_MOST * 3, 1, GL_RGBA_INTEGER, GL_INT, told);
+    glTexSubImage2D(GL_TEXTURE_2D, 0, 0, mesh * PACKS_ROWS, PACKS_ACROSS * 3, rows_told, GL_RGBA_INTEGER, GL_INT, told);
     gl_ActiveTexture(GL_TEXTURE0);
+}
+
+/* The most images a mesh may have; fewer with MEMORIES_GPU_MODELS_PACKS, for the tests. */
+static int packs_most(void)
+{
+    static int most;
+    if (!most) {
+        const char *env = getenv("MEMORIES_GPU_MODELS_PACKS");
+        most = env && atoi(env) > 0 && atoi(env) < PACKS_MOST ? atoi(env) : PACKS_MOST - 1;
+    }
+    return most;
+}
+
+static int model_entry(const GpuModelPose *p, int polygon)
+{
+    const GpuModelTexel at = GpuModel_FirstTexel(p, &p->mesh->polygons[polygon]);
+    const int entry = TexturePack_EntryFor(at.page_x, at.page_y, at.depth, at.clut_x, at.clut_y, at.u, at.v);
+    return entry > 0 ? entry : 0;
+}
+
+/* Whether a mesh's images are no more than that, asked before it is first posed (GpuModel_SetPackFits): past it the drivers make its
+ * polygons, with all that Precise geometry gives them. */
+static int packs_fit(const GpuModelPose *p)
+{
+    static uint8_t seen[0x10001 / 8 + 1];
+    int i, count = 0;
+    memset(seen, 0, sizeof(seen));
+    for (i = 0; i < p->mesh->polygon_count; i++) {
+        const int entry = model_entry(p, i);
+        if (!entry || entry > 0x10000 || seen[entry >> 3] >> (entry & 7) & 1) continue;
+        seen[entry >> 3] |= (uint8_t)(1 << (entry & 7));
+        count++;
+    }
+    if (count <= packs_most()) return 1;
+    LOG(LOG_FRAMES, "OpenGL picture: a model has %d images of a texture pack, and %d are the most: its polygons are the CPU's", count, packs_most());
+    return 0;
 }
 
 static uint16_t *model_asked; /* the polygons of the stretch being drawn, and the images they have */
 static size_t model_asked_room;
+
+/* Its images are let go whole, as half of a change may have been made, and it is the drivers' from its next pose on (GpuModel_Begin). */
+static int model_pack_fails(GlModelMesh *g, const GpuModelPose *p)
+{
+    if (g->packed) {
+        if (run_count) flush_runs();
+        model_unpack(g);
+    }
+    GpuModel_PackRefused(p);
+    LOG(LOG_FRAMES, "OpenGL picture: a model has more than %d images of a texture pack by now, or there is no memory: its polygons are the CPU's", packs_most());
+    return 0;
+}
+
+/* Runs gathered with what a mesh's images were are drawn before it changes. */
+static void model_pack_flush(PackedMesh *k, unsigned *count)
+{
+    if (k->runs && k->flushes == stats.flushes && run_count) {
+        ++*count;
+        flush_runs();
+    }
+    k->runs = 0;
+}
 
 /* Which images the polygons `which` of a pose have now, as polygon() asks for each. 0: too many, or no memory; then its polygons are the
  * picture's own. A flush first when what was gathered was to be drawn with others. */
@@ -751,51 +890,46 @@ static int model_pack(GlModelMesh *g, const GpuModelPose *p, int mesh, const uin
 {
     PackedMesh *k = g->packed;
     size_t i;
-    int found, changed = 0, listed, slot;
+    int found, changed = 0, listed, slot, again;
     if (k && k->generation != TexturePack_Generation()) {
         if (run_count) flush_runs();
         model_unpack(g);
         k = NULL;
     }
     if (!k) {
-        if (!(k = g->packed = calloc(1, sizeof(*k)))) return 0;
+        if (!(k = g->packed = calloc(1, sizeof(*k)))) return model_pack_fails(g, p);
         k->generation = TexturePack_Generation();
-        if (!(k->slot = calloc((size_t)p->mesh->polygon_count, sizeof(*k->slot)))) {
-            model_unpack(g);
-            return 0;
-        }
+        k->stamp = ++pack_stamps;
+        if (!(k->slot = calloc((size_t)p->mesh->polygon_count, sizeof(*k->slot)))) return model_pack_fails(g, p);
         changed = 1;
     }
-    listed = k->count;
-    k->some = 0;
+    k->replay = pack_replays;
+    again = packs_check == PACKS_AGAIN && k->runs && k->flushes == stats.flushes; /* in one replay as if the first polygon had another image, in the next as if the last image were new */
+    listed = again && k->count && pack_replays & 1 ? k->count - 1 : k->count;
     for (i = 0; i < count; i++) {
-        const int polygon = which[i] & 0x3fff;
-        const GpuModelTexel at = GpuModel_FirstTexel(p, &p->mesh->polygons[polygon]);
-        const int entry = TexturePack_EntryFor(at.page_x, at.page_y, at.depth, at.clut_x, at.clut_y, at.u, at.v);
-        found = k->slot[polygon];
-        if (entry <= 0) found = 0;
+        const int polygon = which[i] & 0x3fff, entry = model_entry(p, polygon);
+        int was = k->slot[polygon];
+        if (again && !i && !(pack_replays & 1)) was = -1;
+        found = was < 0 ? 0 : was;
+        if (!entry) found = 0;
         else if (!found || k->entry[found] != entry) {
             for (found = 1; found <= k->count && k->entry[found] != entry; found++) continue;
             if (found > k->count) {
-                if (k->count == PACKS_MOST - 1) return 0;
+                if (k->count == packs_most()) return model_pack_fails(g, p);
                 k->entry[++k->count] = entry;
             }
         }
-        k->some |= found;
-        if (found != k->slot[polygon]) {
-            /* What was drawn with it in this flush had the other. */
-            if (k->runs && k->flushes == stats.flushes && run_count) flush_runs();
-            k->runs = 0;
+        if (found != was) {
+            model_pack_flush(k, &model_stats.turned); /* what was drawn with it in this flush had the other */
+            k->stamp = ++pack_stamps;
             k->slot[polygon] = (uint16_t)found;
             changed = 1;
         }
     }
     if (k->count > listed) {
-        const int last = k->count;
-        if (k->runs && k->flushes == stats.flushes && run_count) flush_runs(); /* they may move in the sheet */
-        k->runs = 0;
-        for (k->count = listed + 1; k->count <= last; k->count++) sheet_add(k);
-        k->count = last;
+        model_pack_flush(k, &model_stats.grown); /* they may move in the sheet */
+        k->stamp = ++pack_stamps;
+        sheet_add(k, listed + 1);
         packs_told(k, mesh);
         glBindTexture(GL_TEXTURE_2D, vram_texture);
     }
@@ -805,7 +939,7 @@ static int model_pack(GlModelMesh *g, const GpuModelPose *p, int mesh, const uin
         size_t to = 0;
         if (room < (size_t)p->mesh->polygon_count * 4) {
             uint16_t *more = realloc(corners, (size_t)p->mesh->polygon_count * 4 * sizeof(*more));
-            if (!more) return 0;
+            if (!more) return model_pack_fails(g, p);
             corners = more;
             room = (size_t)p->mesh->polygon_count * 4;
         }
@@ -827,16 +961,31 @@ static int model_pack(GlModelMesh *g, const GpuModelPose *p, int mesh, const uin
     return 1;
 }
 
-/* The same for all that a marker draws: its stretch and the edges that go with it. */
+/* Whether those polygons have the images they were last drawn with. */
+static int model_pack_same(const GlModelMesh *g, const GpuModelPose *p, const uint16_t *which, size_t count)
+{
+    const PackedMesh *k = g->packed;
+    size_t i;
+    if (!k || k->generation != TexturePack_Generation()) return 0;
+    for (i = 0; i < count; i++) {
+        const int slot = k->slot[which[i] & 0x3fff], entry = model_entry(p, which[i] & 0x3fff);
+        if (slot ? k->entry[slot] != entry : entry != 0) return 0;
+    }
+    return 1;
+}
+
+/* The images of all that a marker draws: its stretch and the edges that go with it. When one is another than it was, those of all the
+ * pose are asked for: its next stretch then finds them there. A change between two stretches of a model ends the drawing
+ * of a list in its middle, and with the samples in a phone's tiles the edges drawn so far lose theirs there. */
 static int model_pack_all(GlModelMesh *g, const GpuModelPose *p, int mesh, const uint32_t *data, int alone, int edge, int last_edge)
 {
-    size_t count = 0;
-    const size_t most = (size_t)(alone ? 0 : data[2]) + (size_t)p->edge_count;
-    if (most > model_asked_room) {
-        uint16_t *more = realloc(model_asked, most * 2 * sizeof(*more));
-        if (!more) return 0;
+    size_t count = 0, all, i;
+    const size_t most = (size_t)p->count + (size_t)p->edge_count, room = (size_t)(alone ? 0 : data[2]) + (size_t)p->edge_count + most;
+    if (room > model_asked_room) {
+        uint16_t *more = realloc(model_asked, room * 2 * sizeof(*more));
+        if (!more) return model_pack_fails(g, p);
         model_asked = more;
-        model_asked_room = most * 2;
+        model_asked_room = room * 2;
     }
     if (!alone) {
         memcpy(model_asked, p->order + data[1], data[2] * sizeof(*model_asked));
@@ -845,7 +994,17 @@ static int model_pack_all(GlModelMesh *g, const GpuModelPose *p, int mesh, const
         last_edge = data[1] + data[2] == (uint32_t)p->count ? p->edge_count : GpuModel_FirstEdge(p, data[1] + data[2]);
     }
     for (; edge < last_edge; edge++) model_asked[count++] = p->edges[edge].polygon;
-    return model_pack(g, p, mesh, model_asked, count);
+    if (packs_check == PACKS_AGAIN || model_pack_same(g, p, model_asked, count)) {
+        if (!model_pack(g, p, mesh, model_asked, count)) return 0;
+    } else {
+        memcpy(model_asked + count, p->order, (size_t)p->count * sizeof(*model_asked));
+        all = (size_t)p->count;
+        for (edge = 0; edge < p->edge_count; edge++) model_asked[count + all++] = p->edges[edge].polygon;
+        if (!model_pack(g, p, mesh, model_asked + count, all)) return 0;
+    }
+    g->packed->some = 0;
+    for (i = 0; i < count; i++) g->packed->some |= g->packed->slot[model_asked[i] & 0x3fff];
+    return 1;
 }
 
 /* The marker whose data words are at `data`, into the picture and the
@@ -1270,9 +1429,12 @@ static int models_ready(void)
     const int xbr = Settings_Get(SET_XBR) != 0, depths = Settings_Get(SET_PGXP) != 0;
     ModelProgram made = {0};
     GLint units = 0, vertex_units = 0;
+    const char *why_check;
     int i;
     if (models_refused || models_unlinked[xbr]) return 0;
     GpuModel_SetPackMap(TexturePack_EntryMap, TexturePack_MapGeneration);
+    GpuModel_SetPackFits(packs_fit);
+    packs_check = !(why_check = getenv("MEMORIES_GPU_MODELS_CHECK")) ? 0 : !strcmp(why_check, "apart") ? PACKS_APART : !strcmp(why_check, "again") ? PACKS_AGAIN : 0;
     if (plain_wanted() && !model_plain_tried[depths]) models_tried[xbr] = 0; /* with its program too */
     if (model_program.name && model_program.xbr == xbr && models_tried[xbr]) return 1;
     if (!vertex_array) return 0;
@@ -1346,7 +1508,12 @@ static int models_ready(void)
 /* The same between two replays, where a program can still be made: the pack's, once there are images to replace any. */
 static int models_ready_between(void)
 {
-    model_packed_wanted |= TexturePack_EntryMap() != NULL;
+    const int packs = TexturePack_EntryMap() != NULL;
+    int i;
+    pack_replays++;
+    model_packed_wanted |= packs;
+    for (i = 0; i < GPU_MODEL_MESHES; i++) /* of a pack that is off now, or another */
+        if (gl_meshes[i].packed && (!packs || gl_meshes[i].packed->generation != TexturePack_Generation())) model_unpack(&gl_meshes[i]);
     if (model_packed_wanted && model_packed_tried != 1 + (Settings_Get(SET_XBR) != 0)) models_tried[Settings_Get(SET_XBR) != 0] = 0;
     {
         const int ready = models_ready();
@@ -1411,7 +1578,7 @@ static int models_packed(void)
 static void model_bind_pack(const ModelProgram *p, const GlModelMesh *g, int mesh, int pack)
 {
     PackedMesh *k = g->packed;
-    gl_Uniform1i(p->packs_row, mesh);
+    gl_Uniform1i(p->packs_row, mesh * PACKS_ROWS);
     gl_ActiveTexture(GL_TEXTURE0 + PACKS_UNIT);
     glBindTexture(GL_TEXTURE_2D, model_packs_texture);
     if (pack < 0) {
@@ -1453,6 +1620,7 @@ static void model_run_draw(const Run *run)
     model_stats.plain += p != &model_program && p != &model_packed;
     model_stats.deep += p != &model_program && p != &model_packed && depths;
     model_stats.packed += p == &model_packed;
+    model_stats.stale += run->model_pack && run->model_stamp != gl_meshes[run->model - 1].packed->stamp;
     model_stats.vram += !run->model_bank;
     gl_UseProgram(p->name);
     if (run->model_pack) model_bind_pack(p, &gl_meshes[run->model - 1], run->model - 1, run->model_pack);
@@ -1521,8 +1689,9 @@ static void models_log(void)
 {
     if (!model_stats.drawn) return;
     LOG(LOG_FRAMES, "OpenGL picture: models on the GPU over 120 replays: %u drawn (%u polygons, %u triangles), "
-        "%u draws, %u of them plain (%u with depths), %u from VRAM, %u with a pack's image; %u sets of kept lights", model_stats.drawn, model_stats.polygons, model_stats.triangles,
-        model_stats.draws, model_stats.plain, model_stats.deep, model_stats.vram, model_stats.packed, model_stats.kept);
+        "%u draws, %u of them plain (%u with depths), %u from VRAM, %u with a pack's image; %u sets of kept lights; %u and %u flushes for its images, %u draws stale", model_stats.drawn, model_stats.polygons, model_stats.triangles,
+        model_stats.draws, model_stats.plain, model_stats.deep, model_stats.vram, model_stats.packed, model_stats.kept,
+        model_stats.turned, model_stats.grown, model_stats.stale);
     if (model_stats.checked)
         LOG(LOG_FRAMES, "models on the GPU, the shader against the CPU: %u polygons, wrong: %u place, %u light, %u texels",
             model_stats.checked, model_stats.wrong_place, model_stats.wrong_light, model_stats.wrong_texels);
@@ -1555,6 +1724,7 @@ static void models_forget(void)
     memset(&model_packed, 0, sizeof(model_packed));
     model_packed_tried = 0;
     model_packs_texture = 0;
+    sheets_bytes = 0;
     memset(&model_check, 0, sizeof(model_check));
     model_pose_texture = model_order_buffer = 0;
     models_tried[0] = models_tried[1] = models_unlinked[0] = models_unlinked[1] = 0; /* another context, another try */

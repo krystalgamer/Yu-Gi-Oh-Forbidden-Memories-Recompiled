@@ -173,6 +173,8 @@ typedef struct GpuModelMesh {
     GpuModelReads reads[GPU_MODEL_READS];
     unsigned painted_at; /* GpuModel_Painted's last answer: the pack's map generation + 1, and what it was */
     int painted;
+    unsigned fits_at;    /* and GpuModel_SetPackFits's */
+    int fits;
     int part_vertex[GPU_MODEL_PARTS + 1], part_normal[GPU_MODEL_PARTS + 1];
     GpuModelVector *vertices, *normals;
     uint32_t *vertex_from, *normal_from; /* where each was read */
@@ -279,6 +281,10 @@ typedef struct GpuModelTexel {
 GpuModelTexel GpuModel_FirstTexel(const GpuModelPose *pose, const GpuModelPolygon *p);
 /* Whether the picture can draw such a model, 1; else its polygons are the drivers', as without the GPU. */
 void GpuModel_SetPacked(int can);
+/* Whether such a model's images are not too many for it, asked once for a mesh and a map, before it is posed under them (NULL: they
+ * never are). And PackRefused: they came to be, or there was no memory: the drivers have it from the next pose on, until the map is another. */
+void GpuModel_SetPackFits(int (*fits)(const GpuModelPose *pose));
+void GpuModel_PackRefused(const GpuModelPose *pose);
 void GpuModel_SetPackMap(const uint16_t *(*map)(void), unsigned (*generation)(void));
 /* The palette, page word and texture window the marker's polygons leave set: 1
  * when one of them had a window (which leaves none). */
