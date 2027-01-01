@@ -167,8 +167,8 @@ branch, so the pixels are the same.
 
 - **One draw.** Where the polygons are parted into a run each time the image changes, up to one for each polygon, a mesh's images are put side
   by side in one texture, its sheet (`PackedMesh`), the tallest first and no larger than they need. Each corner says which image it
-  has, 0 none, and a texture of numbers where that lies and what of the texture it covers. The list grows as images are read or a palette calls for another. When
-  a stretch has another image than it had, those of the whole pose are asked for, so that its next stretch changes nothing: a change of what this flush has drawn
+  has, 0 none, and a texture of numbers where that lies and what of the texture it covers. The list grows as images are read or a palette calls for another. For
+  the first stretch of a pose in a replay those of the whole mesh are asked for, what does not face us too, so that its next stretch and its next pose change nothing: a change of what this flush has drawn
   already flushes first, which ends a list in its middle, and with anti-aliasing in a phone's tiles the edges drawn until then are taken for whole pixels. The log
   counts such flushes, and the draws that had other images than they were gathered with (`stale`), which is never to be any;
   `MEMORIES_GPU_MODELS_CHECK=again` has every image asked for anew while a draw waits that has it.

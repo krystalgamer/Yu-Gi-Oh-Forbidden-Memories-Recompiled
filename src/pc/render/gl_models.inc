@@ -64,7 +64,9 @@ typedef struct PackedMesh {
     GLuint buffer;             /* the same for each corner */
     GLuint sheet;
     int w, h, x, y, row;       /* the sheet's size, and where the next image goes: in a row so high */
-    unsigned replay;           /* `pack_replays` as it was last asked for */
+    size_t area;               /* of the images in it */
+    unsigned replay;           /* `pack_replays` as it was last asked for, */
+    uint32_t pose;             /* and the pose it was for */
     int apart;                 /* they do not fit in one */
     int listed;                /* its attribute is read from the buffer */
     int some;                  /* of the polygons asked for last some have an image: else the plain program will do */
@@ -768,8 +770,7 @@ static int sheet_made(PackedMesh *k)
         sheet_drop(k);
         return 0;
     }
-    LOG(LOG_FRAMES, "OpenGL picture: a model's %d images of a texture pack are in one of %d x %d, %u%% full; %u KB of them in all", k->count, w, h,
-        (unsigned)((uint64_t)area * 100 / ((uint64_t)w * (uint64_t)h)), (unsigned)(sheets_bytes >> 10));
+    k->area = area;
     return 1;
 }
 
@@ -782,7 +783,7 @@ static void sheet_add(PackedMesh *k, int from)
     if (packs_check == PACKS_APART) k->apart = 1;
     if (k->apart) return;
     for (slot = from; k->sheet && slot <= k->count; slot++)
-        if (TexturePack_EntryImage(k->entry[slot], &rgba, &w, &h, &left, &width, &rows, &per) && !sheet_place(k, slot, w, h, k->w, k->h)) break;
+        if (TexturePack_EntryImage(k->entry[slot], &rgba, &w, &h, &left, &width, &rows, &per) && (k->area += (size_t)w * (size_t)h, !sheet_place(k, slot, w, h, k->w, k->h))) break;
     if (k->sheet && slot > k->count) {
         gl_ActiveTexture(GL_TEXTURE5);
         glBindTexture(GL_TEXTURE_2D, k->sheet);
@@ -791,7 +792,10 @@ static void sheet_add(PackedMesh *k, int from)
     } else if (!sheet_made(k)) {
         k->apart = 1;
         LOG(LOG_FRAMES, "OpenGL picture: a model's %d images of a texture pack do not fit in one, with %u KB of others: drawn one by one", k->count, (unsigned)(sheets_bytes >> 10));
+        return;
     }
+    LOG(LOG_FRAMES, "OpenGL picture: a model's %d images of a texture pack are in one of %d x %d, %u%% full; %u KB of them in all", k->count, k->w, k->h,
+        (unsigned)((uint64_t)k->area * 100 / ((uint64_t)k->w * (uint64_t)k->h)), (unsigned)(sheets_bytes >> 10));
 }
 
 /* What the shader is told of each image of a mesh: again when there is another. */
@@ -974,13 +978,15 @@ static int model_pack_same(const GlModelMesh *g, const GpuModelPose *p, const ui
     return 1;
 }
 
-/* The images of all that a marker draws: its stretch and the edges that go with it. When one is another than it was, those of all the
- * pose are asked for: its next stretch then finds them there. A change between two stretches of a model ends the drawing
- * of a list in its middle, and with the samples in a phone's tiles the edges drawn so far lose theirs there. */
+/* The images of all that a marker draws: its stretch and the edges that go with it. For the first stretch of a pose in a replay, and when
+ * one is another than it was, those of all the mesh are asked for, also of what does not face us: its next stretch and its next pose then
+ * find them there. A change under a draw that waits ends the drawing of a list in its middle, and with the samples in a phone's tiles
+ * the edges drawn so far lose theirs there. */
 static int model_pack_all(GlModelMesh *g, const GpuModelPose *p, int mesh, const uint32_t *data, int alone, int edge, int last_edge)
 {
-    size_t count = 0, all, i;
-    const size_t most = (size_t)p->count + (size_t)p->edge_count, room = (size_t)(alone ? 0 : data[2]) + (size_t)p->edge_count + most;
+    const int begins = !g->packed || g->packed->replay != pack_replays || g->packed->pose != p->number;
+    size_t count = 0, i;
+    const size_t most = (size_t)p->mesh->polygon_count, room = (size_t)(alone ? 0 : data[2]) + (size_t)p->edge_count + most;
     if (room > model_asked_room) {
         uint16_t *more = realloc(model_asked, room * 2 * sizeof(*more));
         if (!more) return model_pack_fails(g, p);
@@ -994,14 +1000,13 @@ static int model_pack_all(GlModelMesh *g, const GpuModelPose *p, int mesh, const
         last_edge = data[1] + data[2] == (uint32_t)p->count ? p->edge_count : GpuModel_FirstEdge(p, data[1] + data[2]);
     }
     for (; edge < last_edge; edge++) model_asked[count++] = p->edges[edge].polygon;
-    if (packs_check == PACKS_AGAIN || model_pack_same(g, p, model_asked, count)) {
+    if (packs_check == PACKS_AGAIN || (!begins && model_pack_same(g, p, model_asked, count))) {
         if (!model_pack(g, p, mesh, model_asked, count)) return 0;
     } else {
-        memcpy(model_asked + count, p->order, (size_t)p->count * sizeof(*model_asked));
-        all = (size_t)p->count;
-        for (edge = 0; edge < p->edge_count; edge++) model_asked[count + all++] = p->edges[edge].polygon;
-        if (!model_pack(g, p, mesh, model_asked + count, all)) return 0;
+        for (i = 0; i < most; i++) model_asked[count + i] = (uint16_t)i;
+        if (!model_pack(g, p, mesh, model_asked + count, most)) return 0;
     }
+    g->packed->pose = p->number;
     g->packed->some = 0;
     for (i = 0; i < count; i++) g->packed->some |= g->packed->slot[model_asked[i] & 0x3fff];
     return 1;
