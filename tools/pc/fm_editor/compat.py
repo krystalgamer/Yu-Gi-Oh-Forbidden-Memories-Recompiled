@@ -19,7 +19,7 @@ from pathlib import Path
 from .gamedata import FRAME_COLOR_NAMES, TYPE_MAGIC
 from .model import type_named
 
-HOST_API = 37
+HOST_API = 38
 
 # The release each mod API first shipped in, for the hints. An API past the
 # last listed is newer than every release.
@@ -244,6 +244,9 @@ def features(manifest: dict, project=None) -> list:
     # --- API 21 -------------------------------------------------------------
     if manifest.get("models"):
         add(21, "battle models the mod adds (\"models\")")
+    # --- API 38 -------------------------------------------------------------
+    if any("glb" in entry for entry in _entries(manifest.get("models"))):
+        add(38, "a 3D model of any size (\"glb\")")
     # --- API 23 (also the code mods' mouse, overlay pictures and clip) -----
     menu = manifest.get("menu")
     if isinstance(menu, dict) and "slide" in menu:

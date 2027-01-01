@@ -254,7 +254,7 @@ static void broken(void)
     wrong("outside the file", "\"byteLength\":48", "\"byteLength\":-48");
     wrong("own binary part", "\"buffer\":0", "\"buffer\":1");
     wrong("no known kind", "\"componentType\":5126", "\"componentType\":5127");
-    wrong("no known kind", "\"VEC3\"", "\"MAT4\"");
+    wrong("reads past its data", "\"VEC3\"", "\"MAT4\"");
     wrong("no whole numbers", "\"componentType\":5123", "\"componentType\":5122");
     wrong("not three numbers", "\"type\":\"VEC3\"", "\"type\":\"VEC2\"");
     wrong("do not go with", "\"NORMAL\":1", "\"NORMAL\":2");
@@ -387,11 +387,11 @@ static void at_the_edges(void)
     image_of(1, 4097, NULL);
     fresh();
     refused("wood) is 1 by 4097 pixels");
-    /* Five of 2048 x 2048, each a material's: the four that fit are 64 MB. */
+    /* Seventeen of 2048 x 2048, each a material's: the sixteen that fit are 256 MB. */
     image_of(2048, 2048, NULL);
-    for (i = 4; i < 6; i++) {
+    for (i = 16; i < 18; i++) {
         size_t k;
-        char images[1024] = "", textures[256] = "", materials[1024] = "", primitives[1024] = "";
+        char images[2048] = "", textures[1024] = "", materials[2048] = "", primitives[2048] = "";
         for (k = 0; k < i; k++) {
             sprintf(images + strlen(images), "%s{\"name\":\"i%d\",\"bufferView\":5}", k ? "," : "", (int)k);
             sprintf(textures + strlen(textures), "%s{\"source\":%d}", k ? "," : "", (int)k);
@@ -407,24 +407,24 @@ static void at_the_edges(void)
         change("\"materials\":[", text);
         snprintf(text, sizeof(text), "\"primitives\":[%s],\"ignored4\":[", primitives);
         change("\"primitives\":[", text);
-        if (i == 5) refused("more than 64 MB together");
+        if (i == 17) refused("more than 256 MB together");
         else if ((s = read_of(pack(json))) != NULL) {
-            CHECK(sound(s) && s->image_count == 4);
+            CHECK(sound(s) && s->image_count == 16);
             Glb_Free(s);
         } else {
-            printf("four images of 2048: %s\n", why);
+            printf("sixteen images of 2048: %s\n", why);
             failures++;
         }
     }
-    /* Few triangles, and more vertices than are taken: 40 in a mesh that 15,001 nodes show. */
+    /* Few triangles, and more vertices than are taken: 540 in a mesh that 15,001 nodes show. */
     make_data();
-    memset(data + data_size, 0, 480);
+    memset(data + data_size, 0, 6480);
     fresh();
-    snprintf(text, sizeof(text), "\"bufferViews\":[{\"buffer\":0,\"byteOffset\":%d,\"byteLength\":480},", data_size);
+    snprintf(text, sizeof(text), "\"bufferViews\":[{\"buffer\":0,\"byteOffset\":%d,\"byteLength\":6480},", data_size);
     change("\"bufferViews\":[", text);
-    change("\"accessors\":[", "\"accessors\":[{\"bufferView\":0,\"componentType\":5126,\"count\":40,\"type\":\"VEC3\"},");
+    change("\"accessors\":[", "\"accessors\":[{\"bufferView\":0,\"componentType\":5126,\"count\":540,\"type\":\"VEC3\"},");
     change("{\"attributes\":{\"POSITION\":0,\"NORMAL\":1,\"TEXCOORD_0\":2,\"COLOR_0\":3},\"indices\":4,\"material\":0}", "{\"attributes\":{\"POSITION\":0}}");
-    data_size += 480;
+    data_size += 6480;
     many = malloc(1 << 20);
     strcpy(many, "\"nodes\":[0");
     for (i = 1; i < 15001; i++) sprintf(strrchr(many, '\0'), ",%d", (int)i);
@@ -439,17 +439,17 @@ static void at_the_edges(void)
         strcat(json, many);
     }
     free(many);
-    refused("more than 600000 vertices");
+    refused("more than 8000000 vertices");
     make_data();
 }
 
 /* Each of the files below takes less than half a second, with the sanitizers on a busy machine some five; without the reader's limits they took minutes. */
 #define IN_TIME (20 * CLOCKS_PER_SEC)
 
-/* 64 images that are one PNG, of a pixel and four megabytes of a chunk that means nothing: each would be read again. */
+/* 64 images that are one PNG, of a pixel and eight megabytes of a chunk that means nothing: each would be read again. */
 static void many_images(void)
 {
-    enum { LONG = 4 << 20 };
+    enum { LONG = 8 << 20 };
     uint8_t *own = malloc(20 + 65536 + 8 + LONG + 4096), *at = own + 20 + 65536 + 8;
     static const uint8_t pixel[4] = {1, 2, 3, 4};
     char *text = (char *)own + 20;
@@ -466,7 +466,7 @@ static void many_images(void)
     png.format = PNG_FORMAT_RGBA;
     CHECK(png_image_write_to_memory(&png, at + 36, &size, 0, pixel, 0, NULL));
     memmove(at + 36 + 33 + 12 + LONG, at + 36 + 33, size - 33); /* after the head */
-    memcpy(at + 36 + 33, "\0\x40\0\0prVt", 8);
+    memcpy(at + 36 + 33, "\0\x80\0\0prVt", 8);
     used += (size_t)sprintf(text, "{\"asset\":{\"version\":\"2.0\"},\"scenes\":[{\"nodes\":[0]}],\"nodes\":[{\"mesh\":0}],\"meshes\":[{\"primitives\":[");
     for (i = 0; i < 64; i++) used += (size_t)sprintf(text + used, "%s{\"attributes\":{\"POSITION\":0},\"material\":%d}", i ? "," : "", i);
     used += (size_t)sprintf(text + used, "]}],\"materials\":[");
@@ -530,6 +530,218 @@ static void in_time(void)
     many_images();
 }
 
+/* --- what moves ------------------------------------------------------------ */
+
+/* An arm along x of two bones, each corner held by one or by both, a flat thing with no bones that hangs on the second, and one that
+ * nothing moves. Its clip turns the second bone a quarter round z in a second, from 0.5 on, and moves the first in one step. */
+static const char *const arm =
+    "{\"asset\":{\"version\":\"2.0\"},\"scenes\":[{\"nodes\":[0,1,4]}],"
+    "\"nodes\":[{\"mesh\":0,\"skin\":0},{\"name\":\"upper\",\"children\":[2]},{\"name\":\"lower\",\"translation\":[1,0,0],\"children\":[3]},"
+    "{\"mesh\":1,\"translation\":[0.5,0,0]},{\"mesh\":1,\"translation\":[0,3,0]}],"
+    "\"meshes\":[{\"primitives\":[{\"attributes\":{\"POSITION\":0,\"JOINTS_0\":1,\"WEIGHTS_0\":2}}]},{\"primitives\":[{\"attributes\":{\"POSITION\":0}}]}],"
+    "\"skins\":[{\"name\":\"arm\",\"joints\":[1,2],\"inverseBindMatrices\":3}],"
+    "\"animations\":[{\"name\":\"Still\",\"channels\":[],\"samplers\":[]},{\"name\":\"Arm|Wave\",\"channels\":[{\"sampler\":1,\"target\":{\"node\":2,\"path\":\"rotation\"}},"
+    "{\"sampler\":0,\"target\":{\"node\":1,\"path\":\"translation\"}},{\"sampler\":0,\"target\":{\"node\":1,\"path\":\"weights\"}}],"
+    "\"samplers\":[{\"input\":4,\"output\":6,\"interpolation\":\"STEP\"},{\"input\":4,\"output\":5}]}],"
+    "\"accessors\":[{\"bufferView\":0,\"componentType\":5126,\"count\":3,\"type\":\"VEC3\"},{\"bufferView\":0,\"byteOffset\":36,\"componentType\":5121,\"count\":3,\"type\":\"VEC4\"},"
+    "{\"bufferView\":0,\"byteOffset\":48,\"componentType\":5126,\"count\":3,\"type\":\"VEC4\"},{\"bufferView\":0,\"byteOffset\":96,\"componentType\":5126,\"count\":2,\"type\":\"MAT4\"},"
+    "{\"bufferView\":0,\"byteOffset\":224,\"componentType\":5126,\"count\":2,\"type\":\"SCALAR\"},{\"bufferView\":0,\"byteOffset\":232,\"componentType\":5126,\"count\":2,\"type\":\"VEC4\"},"
+    "{\"bufferView\":0,\"byteOffset\":264,\"componentType\":5126,\"count\":2,\"type\":\"VEC3\"},{\"bufferView\":0,\"byteOffset\":288,\"componentType\":5126,\"count\":6,\"type\":\"VEC3\"}],"
+    "\"bufferViews\":[{\"buffer\":0,\"byteLength\":360}],\"buffers\":[{\"byteLength\":360}]}";
+
+static void make_arm(void)
+{
+    static const float places[9] = {0, 0, 0, 1, 0.5f, 0, 2, 0, 0}, shares[12] = {1, 0, 0, 0, 0.5f, 0.5f, 0, 0, 0, 2, 0, 0}, times[2] = {0.5f, 1.5f};
+    static const uint8_t joints[12] = {0, 0, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0};
+    static const float binds[32] = {1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, -1, 0, 0, 1};
+    static const float turns[8] = {0, 0, 0, 1, 0, 0, 0.70710678f, 0.70710678f}, moves[6] = {0, 0, 0, 0, 0, 4};
+    static const float curve[18] = {9, 9, 9, 0, 0, 0, 0, 2, 0, 0, -2, 0, 1, 0, 0, 9, 9, 9}; /* in, itself, out, twice */
+    memcpy(data, places, 36);
+    memcpy(data + 36, joints, 12);
+    memcpy(data + 48, shares, 48);
+    memcpy(data + 96, binds, 128);
+    memcpy(data + 224, times, 8);
+    memcpy(data + 232, turns, 32);
+    memcpy(data + 264, moves, 24);
+    memcpy(data + 288, curve, 72);
+    data_size = 360;
+}
+
+static size_t looked_size;
+static int look(void *of, size_t at, uint8_t *out, size_t size)
+{
+    if (at > looked_size || size > looked_size - at) return 0;
+    memcpy(out, (const uint8_t *)of + at, size);
+    return 1;
+}
+
+static GlbScene *arm_of(size_t size)
+{
+    uint8_t *own = malloc(size ? size : 1);
+    GlbScene *scene;
+    memcpy(own, file, size);
+    scene = Glb_ReadMoving(own, size, why, sizeof(why));
+    if (size > 20) { /* and its count, from the head alone */
+        const size_t head = Glb_Head(own, size);
+        char other[400] = "";
+        uint8_t *front = malloc(head ? head : 1);
+        int count = 0;
+        size_t memory = 0;
+        memcpy(front, own, head);
+        looked_size = size;
+        if (head) count = Glb_Count(front, head, size, look, own, &memory, other, sizeof(other));
+        /* What it will take is known before it is read, but for its clips. */
+        if (scene && (memory > scene->bytes || scene->bytes - memory > sizeof(GlbMotion) + GLB_BONES_MOST * sizeof(GlbBone) +
+                                                            scene->motion->number_count * 4 + (size_t)scene->motion->node_count * sizeof(GlbNode) + (size_t)scene->motion->track_count * sizeof(GlbTrack)))
+            printf("%u bytes told of %u\n", (unsigned)memory, (unsigned)scene->bytes), failures++;
+        if (scene && count != scene->index_count / 3) printf("%d triangles counted of %d\n", count, scene->index_count / 3), failures++;
+        free(front);
+    }
+    free(own);
+    return scene;
+}
+
+/* Where corner `i` is with the nodes as they are. */
+static int corner_is(const GlbScene *s, const GlbTurn *nodes, int i, float x, float y, float z)
+{
+    float bones[GLB_BONES_MOST][3][4], at[3] = {0, 0, 0};
+    const float *own = s->places[i];
+    int k, n;
+    if (!Glb_Bones(s, nodes, bones)) return 0;
+    for (k = 0; k < 3; k++)
+        for (n = 0; n < 4; n++) {
+            const float *row = bones[s->holds[i].bone[n]][k];
+            at[k] += (row[0] * own[0] + row[1] * own[1] + row[2] * own[2] + row[3]) * (float)s->holds[i].share[n] / 255;
+        }
+    if (fabsf(at[0] - x * GLB_UNITS) < 0.5f && fabsf(at[1] + y * GLB_UNITS) < 0.5f && fabsf(at[2] + z * GLB_UNITS) < 0.5f) return 1;
+    printf("corner %d is at %.2f %.2f %.2f\n", i, at[0] / GLB_UNITS, -at[1] / GLB_UNITS, -at[2] / GLB_UNITS);
+    return 0;
+}
+
+static int arm_sound(const GlbScene *s)
+{
+    const GlbMotion *m = s->motion;
+    GlbTurn nodes[16];
+    float bones[GLB_BONES_MOST][3][4];
+    int i, k;
+    if (!sound(s) || !m || m->bone_count < 1 || m->bone_count > GLB_BONES_MOST || m->node_count > 16) return 0;
+    for (i = 0; i < s->vertex_count; i++) {
+        int sum = 0;
+        for (k = 0; k < 4; k++) {
+            sum += s->holds[i].share[k];
+            if (s->holds[i].bone[k] >= m->bone_count) return 0;
+        }
+        if (sum != 255) return 0;
+    }
+    for (i = 0; i < m->node_count; i++) if (m->nodes[i].parent >= i) return 0;
+    for (i = -1; i < m->clip_count; i++)
+        for (k = -1; k < 5; k++) {
+            Glb_Pose(s, i, (float)k * 0.4f, nodes);
+            if (!Glb_Bones(s, nodes, bones)) return 0;
+        }
+    return 1;
+}
+
+static void arm_wrong(const char *says, const char *from, const char *to)
+{
+    GlbScene *s;
+    strcpy(json, arm);
+    change(from, to);
+    s = arm_of(pack(json));
+    if (s || !strstr(why, says)) printf("wanted \"%s\", got %s\n", says, s ? "a scene" : why), failures++;
+    Glb_Free(s);
+}
+
+static void moving(void)
+{
+    GlbTurn nodes[16], other[16];
+    GlbScene *s;
+    int i;
+    make_arm();
+    strcpy(json, arm);
+    if (!(s = arm_of(pack(json)))) {
+        printf("the arm: %s\n", why);
+        failures++;
+        return;
+    }
+    CHECK(arm_sound(s) && s->index_count == 9 && s->motion->node_count == 5 && s->motion->bone_count == 4 && s->motion->clip_count == 1);
+    {   /* names as a manifest's are read: UTF-8, however the file has them; and cut between two characters */
+        static const char *const names[][2] = {
+            {"Repouso \\u00e9", "Repouso \xC3\xA9"}, {"Repouso \xC3\xA9", "Repouso \xC3\xA9"}, {"\\u4f11\\u307f", "\xE4\xBC\x91\xE3\x81\xBF"},
+            {"\\ud83d\\udc09!", "\xF0\x9F\x90\x89!"}, {"a\\\"b\\/c", "a\"b/c"}, {"\\u0041|x", "A|x"}, {"\\u00", "u00"}, {"\\ud83d", "\xED\xA0\xBD"},
+            {"0123456789012345678901234567890123456789012345678901234567890\xC3\xA9\xC3\xA9", "0123456789012345678901234567890123456789012345678901234567890\xC3\xA9"},
+            {"01234567890123456789012345678901234567890123456789012345678901\xC3\xA9", "01234567890123456789012345678901234567890123456789012345678901"}};
+        for (i = 0; i < (int)(sizeof(names) / sizeof(names[0])); i++) {
+            GlbScene *one;
+            strcpy(json, arm);
+            change("Arm|Wave", names[i][0]);
+            one = arm_of(pack(json));
+            if (!one || strcmp(one->motion->clips[0].name, names[i][1])) printf("the clip %s is called %s\n", names[i][0], one ? one->motion->clips[0].name : why), failures++;
+            Glb_Free(one);
+        }
+        /* And one with an image, whose size its first bytes tell. */
+        make_data();
+        fresh();
+        Glb_Free(arm_of(pack(json)));
+        CHECK(!why[0]);
+        make_arm();
+        strcpy(json, arm);
+        pack(json);
+    }
+    CHECK(!strcmp(s->motion->clips[0].name, "Arm|Wave") && close_to(s->motion->clips[0].from, 0.5f) && close_to(s->motion->clips[0].length, 1));
+    CHECK(strstr(s->left_out, "clips that move no node") && !strstr(s->left_out, "skeleton") && !strstr(s->left_out, "animations"));
+    CHECK(close_to(s->low[1], -350) && close_to(s->high[1], 0) && close_to(s->high[0], 350));
+    CHECK(s->holds[1].share[0] + s->holds[1].share[1] == 255 && s->holds[2].share[1] == 255);
+    Glb_Pose(s, -1, 0, nodes);
+    CHECK(corner_is(s, nodes, 0, 0, 0, 0) && corner_is(s, nodes, 1, 1, 0.5f, 0) && corner_is(s, nodes, 2, 2, 0, 0));
+    CHECK(corner_is(s, nodes, 6, 1.5f, 0, 0) && corner_is(s, nodes, 3, 0, 3, 0));
+    Glb_Pose(s, 0, 9, nodes); /* no further than its end */
+    CHECK(corner_is(s, nodes, 0, 0, 0, 4) && corner_is(s, nodes, 2, 1, 1, 4) && corner_is(s, nodes, 6, 1, 0.5f, 4) && corner_is(s, nodes, 8, 1, 2.5f, 4));
+    CHECK(corner_is(s, nodes, 1, 0.75f, 0.25f, 4) && corner_is(s, nodes, 4, 1, 3.5f, 0)); /* half of it with each bone; what nothing moves */
+    Glb_Pose(s, 0, 0.5f, nodes);
+    CHECK(corner_is(s, nodes, 2, 1.70711f, 0.70711f, 0)); /* half a turn on, and the step not made yet */
+    Glb_Pose(s, 0, 0, other);
+    Glb_Between(s, other, nodes, 0.5f);
+    CHECK(corner_is(s, nodes, 2, 1.92388f, 0.38268f, 0));
+    /* A turn and what is the same turn with every sign the other way: no detour. */
+    for (i = 0; i < 4; i++) s->motion->numbers[s->motion->tracks[0].values + 4 + (size_t)i] *= -1;
+    Glb_Pose(s, 0, 0.5f, nodes);
+    CHECK(s->motion->tracks[0].what == GLB_TURN && corner_is(s, nodes, 2, 1.70711f, 0.70711f, 0));
+    for (i = 0; i < 5; i++) nodes[i] = s->motion->nodes[i].rest;
+    CHECK(corner_is(s, nodes, 8, 3.5f, 0, 0));
+    Glb_Free(s);
+
+    strcpy(json, arm);
+    change("\"output\":6,\"interpolation\":\"STEP\"", "\"output\":7,\"interpolation\":\"CUBICSPLINE\"");
+    if ((s = arm_of(pack(json))) != NULL) {
+        Glb_Pose(s, 0, 0.5f, nodes);
+        CHECK(arm_sound(s) && close_to(nodes[1].move[0], 0.5f) && close_to(nodes[1].move[1], 0.5f)); /* 2 up as it goes, and 2 down as it comes */
+        Glb_Pose(s, 0, 1, nodes);
+        CHECK(close_to(nodes[1].move[0], 1) && close_to(nodes[1].move[1], 0));
+        Glb_Free(s);
+    } else printf("a curve: %s\n", why), failures++;
+
+    arm_wrong("bone that its skeleton does not have", "\"joints\":[1,2]", "\"joints\":[1]");
+    arm_wrong("do not go with its bones", "\"joints\":[1,2]", "\"joints\":[1,2,3]");
+    arm_wrong("no bones", "\"joints\":[1,2]", "\"joints\":[]");
+    arm_wrong("a bone that is not in the scene", "\"nodes\":[0,1,4]", "\"nodes\":[0,4]");
+    arm_wrong("a skeleton that the file does not", "\"skin\":0", "\"skin\":1");
+    arm_wrong("do not go with their times", "\"input\":4,\"output\":5", "\"input\":4,\"output\":6");
+    arm_wrong("a sampler that it does not have", "\"sampler\":1", "\"sampler\":2");
+    arm_wrong("in a way that is not known", "STEP", "HOP");
+    arm_wrong("reads past its data", "\"byteOffset\":96", "\"byteOffset\":296");
+    memcpy(data + 228, data + 36, 4); /* 0 comes after 0.5 */
+    arm_wrong("not in order", "\"name\":\"arm\"", "\"name\":\"arm\"");
+    make_arm();
+    /* A node that mirrors: its triangles go round the other way, and its normals still look out. */
+    strcpy(json, arm);
+    change("{\"mesh\":1,\"translation\":[0,3,0]}", "{\"mesh\":1,\"scale\":[-1,1,1]}");
+    if ((s = arm_of(pack(json))) != NULL) {
+        CHECK(s->indices[4] == 5 && s->indices[5] == 4 && arm_sound(s));
+        Glb_Free(s);
+    } else printf("a mirror: %s\n", why), failures++;
+}
+
 static uint32_t state = 1;
 static uint32_t any(uint32_t below)
 {
@@ -540,7 +752,7 @@ static uint32_t any(uint32_t below)
 }
 
 /* Bytes and numbers changed at random: how many were still scenes. */
-static int shaken(long rounds)
+static int shaken(long rounds, int arms)
 {
     static const char *const numbers[] = {"0", "1", "2", "3", "5", "-1", "4294967295", "2147483647", "65535", "1e30", "-1e30", "1e-40", "0.5", "48", "49", "64", "5121",
                                           "5123", "5125", "5126", "null", "[]", "{}", "\"x\"", "true"};
@@ -550,7 +762,8 @@ static int shaken(long rounds)
         size_t size;
         GlbScene *s;
         int k, changes = 1 + (int)any(4);
-        fresh();
+        if (arms) strcpy(json, arm);
+        else fresh();
         for (k = 0; k < changes; k++) { /* a number of the JSON's for another, or a member's name lost */
             const size_t length = strlen(json);
             size_t at = any((uint32_t)length), end;
@@ -565,8 +778,8 @@ static int shaken(long rounds)
         size = pack(json);
         for (k = (int)any(4); k > 0; k--) file[any((uint32_t)size)] = (uint8_t)any(256);
         if (!any(8)) size = any((uint32_t)size);
-        s = read_of(size);
-        if (s && !sound(s)) {
+        s = arms ? arm_of(size) : read_of(size);
+        if (s && !(arms ? arm_sound(s) : sound(s))) {
             printf("round %ld: a scene that is not sound\n", round);
             failures++;
         }
@@ -590,8 +803,12 @@ int main(int count, char **arguments)
     broken();
     at_the_edges();
     in_time();
-    kept = shaken(rounds);
+    kept = shaken(rounds, 0);
     CHECK(kept > rounds / 100 && kept < rounds); /* it tries both sides */
     printf("glb: %d failures; %ld changed files, %d still scenes\n", failures, rounds, kept);
+    moving();
+    kept = shaken(rounds, 1);
+    CHECK(kept > rounds / 100 && kept < rounds);
+    printf("glb, with bones and clips: %d failures; %ld changed files, %d still scenes\n", failures, rounds, kept);
     return failures != 0;
 }

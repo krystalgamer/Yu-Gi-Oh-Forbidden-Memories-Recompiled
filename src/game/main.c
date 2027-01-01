@@ -278,7 +278,7 @@ void Graphics_BeginFrame(void)
     GsSetWorkBase(arg);
 #ifdef MEMORIES_PC
     {
-        /* A slot drawing a bigger model starts its own half here too
+        /* A slot drawing a bigger model starts its own room here too
            (src/pc/cards/battle_models.h). */
         extern void BattleModels_BeginFrame(void);
         BattleModels_BeginFrame();

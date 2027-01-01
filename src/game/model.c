@@ -3958,7 +3958,7 @@ void Model_DrawSlot(s32 index)
 #ifdef MEMORIES_PC
 #undef Model_DrawSlot
 #include "pc/cards/battle_models.h"
-/* A battle slot holding a mod's bigger model draws into its own RAM
+/* A battle slot holding a mod's bigger model draws into a room of its own
    (src/pc/cards/battle_models.h); any other draws as the console does. */
 void Model_DrawSlot(s32 index)
 {
