@@ -11,7 +11,7 @@
 #define FIRST_PICTURE 33
 #define SCENES MODEL_SERVICE_SCENES_EACH
 #define FIRST_SCENE 0x10000 /* a .glb file's number comes of its name (scene_number) */
-#define SCENE_FILE_MOST (64u << 20) /* as pc/models/glb.h */
+#define SCENE_FILE_MOST (256u << 20) /* as pc/models/glb.h */
 #define PICTURE_W 256
 #define PICTURE_H 224
 #define RECORD_SECTORS 276
@@ -403,7 +403,7 @@ static int read_scene(const Script *s, const char *file, char *why, size_t why_s
         return 0;
     }
     {
-        char text[400] = "it is larger than 64 MB";
+        char text[400] = "it is larger than 256 MB";
         scene = size > SCENE_FILE_MOST ? 0 : s->service->load_scene(s->owner, bytes, (uint32_t)size, text, (int)sizeof(text));
         if (scene && !text[0]) why[0] = '\0';
         else snprintf(why, why_size, scene ? "%.80s: left out: %s" : "%.80s: %s", file, text);

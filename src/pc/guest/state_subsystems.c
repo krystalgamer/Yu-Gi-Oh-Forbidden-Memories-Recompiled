@@ -221,9 +221,11 @@ static void mod_packets(MemoriesState *state)
 {
     size_t size;
     if (!Memories_StateLoading(state)) {
-        uint32_t physical = Memories_ModPacketPhysical;
-        MemoriesStateField fields[] = {{&physical, sizeof(physical)}, {Memories_ModPacketBase, Memories_ModPacketsUsed()}};
-        if (Memories_ModPacketsUsed()) Memories_StateChunk(state, "mod-packets", fields, 2);
+        /* Of what is set aside for the battle's slots only from where they have drawn. */
+        const uint32_t from = Memories_ModPacketsAside() ? BattleModels_RoomFrom() : 0, used = Memories_ModPacketsUsed();
+        uint32_t physical = Memories_ModPacketPhysical + from;
+        MemoriesStateField fields[] = {{&physical, sizeof(physical)}, {Memories_ModPacketBase + from, used - from}};
+        if (used > from) Memories_StateChunk(state, "mod-packets", fields, 2);
     } else {
         const uint8_t *chunk = Memories_StateFindChunk(state, "mod-packets", &size);
         uint32_t physical;

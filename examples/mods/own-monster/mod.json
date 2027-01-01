@@ -1,0 +1,15 @@
+{
+    "id": "own-monster",
+    "name": "Marsh Dragon",
+    "version": "1.0",
+    "author": "DecompRecomp",
+    "description": "An example of a monster of any size, monster.glb: a dragon with a skeleton and six animations. Card 4, Baby Dragon, has it as its model in 3D battles, on the field with 3D Monsters and in the Library. It is drawn with OpenGL at Internal resolution 2x and up; else Baby Dragon is what is seen.",
+    "min_api": 38,
+    "enabled": false,
+    "models": [
+        { "name": "marsh-dragon", "glb": "monster.glb", "base": "Baby Dragon" }
+    ],
+    "cards": [
+        { "replace": 4, "model": "marsh-dragon" }
+    ]
+}

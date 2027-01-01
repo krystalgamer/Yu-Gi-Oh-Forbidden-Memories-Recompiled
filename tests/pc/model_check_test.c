@@ -20,6 +20,7 @@ static unsigned put(unsigned at, unsigned count, const uint32_t *values)
 }
 #define PUT(at, ...) put(at, sizeof((uint32_t[]){__VA_ARGS__}) / 4, (uint32_t[]){__VA_ARGS__})
 #define TO(at) (0x80000000u | (at))
+#define RECORD_AND_MORE (0x100000u) /* the most model data there is */
 
 static void make(void)
 {
@@ -74,12 +75,62 @@ static void taken(const char *what)
     if (!check()) fprintf(stderr, "%s: refused: %s\n", what, why), failures++;
 }
 
+/* A bigger model of so many polygons, each with a record of its own: of `kind` (a type's low byte), `words` a record. */
+static int many(unsigned kind, unsigned words, unsigned count)
+{
+    const size_t size = RECORD_AND_MORE;
+    uint32_t *data = calloc(1, size);
+    unsigned at = 1024, i, k;
+    int ok;
+    make();
+    memcpy(data, w, sizeof(w));
+    data[plain + 1] = TO(at);
+    data[polygons_block + 2] = TOP | 1;
+    data[polygons_block + 3] = 0x00800000 | kind;
+    data[polygons_block + 4] = TOP | count << 16 | 2;
+    for (i = 0; i < count; i++)
+        for (k = 0; k < words; k++) data[at + i * words + k] = k == 1 ? 0x001A0000 : 0;
+    data[0] = (uint32_t)size;
+    ok = ModelCheck_Data((const unsigned char *)data, size, size + 0x40000, 0, why, sizeof(why));
+    free(data);
+    return ok;
+}
+
+/* What it covers at rest: its plain triangle's corners 0, 2 and 3, and those of the quad whose corners are worked out before; not a
+ * corner that no surface has. */
+static void rests(void)
+{
+    static const int16_t at[4][4] = {{-10, -200, 5, 0}, {50, -300, 0, 0}, {30, -20, 0, 0}, {0, -100, 90, 0}};
+    uint16_t *const quad = (uint16_t *)(void *)(w + shared_records);
+    ModelRest r;
+    make();
+    if (ModelCheck_Rest((const unsigned char *)w, sizeof(w), &r) || r.high[1]) fprintf(stderr, "a model that is one point has a size\n"), failures++;
+    memcpy(w + corners, at, sizeof(at));
+    if (!ModelCheck_Rest((const unsigned char *)w, sizeof(w), &r) || r.low[0] != -10 || r.high[0] != 30 || r.low[1] != -200 || r.high[1] != -20 || r.high[2] != 90 || r.middle[1])
+        fprintf(stderr, "at rest it is y %d to %d, x %d to %d\n", (int)r.low[1], (int)r.high[1], (int)r.low[0], (int)r.high[0]), failures++;
+    for (int k = 0; k < 4; k++) quad[7 + k * 2] = (uint16_t)k;
+    if (!ModelCheck_Rest((const unsigned char *)w, sizeof(w), &r) || r.low[1] != -300 || r.high[0] != 50) fprintf(stderr, "shared corners: y %d to %d\n", (int)r.low[1], (int)r.high[1]), failures++;
+    if (ModelCheck_Rest((const unsigned char *)w, 100, &r)) fprintf(stderr, "a part of a model has a size\n"), failures++;
+}
+
 int main(int argc, char **argv)
 {
     const int changed = argc > 1 ? atoi(argv[1]) : 60000;
     uint32_t seed = 1;
     make();
     taken("the model");
+    rests();
+    {
+        /* The one limit of a bigger model's polygons, to the polygon: shaded and flat triangles and quads. */
+        static const struct { unsigned kind, words, bytes; } kinds_of[] = {{0x0D, 6, 40}, {0x15, 7, 52}, {0x09, 5, 32}, {0x11, 6, 40}};
+        for (unsigned i = 0; i < 4; i++) {
+            const unsigned most = (MODEL_PACKETS_MOST - 52) / kinds_of[i].bytes; /* and a quad that shares its corners */
+            if (!many(kinds_of[i].kind, kinds_of[i].words, most))
+                fprintf(stderr, "%u polygons of kind %02X: refused: %s\n", most, kinds_of[i].kind, why), failures++;
+            if (many(kinds_of[i].kind, kinds_of[i].words, most + 1) || !strstr(why, "520000 bytes"))
+                fprintf(stderr, "%u polygons of kind %02X: \"%s\", not the limit\n", most + 1, kinds_of[i].kind, why), failures++;
+        }
+    }
     wrong("flags", 1, 1);
     wrong("sections' headers", 2, WORDS);
     wrong("over something else", 2, 3);
@@ -304,6 +355,11 @@ int main(int argc, char **argv)
             w[at] = seed & 0x10000 ? w[at] ^ 1u << (seed >> 20) % 32 : seed & 0x20000 ? w[at] + (seed >> 24) - 128 : seed * 7u;
         }
         (void)check();
+        {
+            ModelRest r;
+            if (i % 2) for (int k = 0; k < 24; k++) ((int16_t *)(void *)(w + corners))[k] = (int16_t)(seed >> k % 16);
+            (void)ModelCheck_Rest((const unsigned char *)w, sizeof(w), &r);
+        }
     }
     if (failures) return 1;
     puts("model_check_test: ok");
