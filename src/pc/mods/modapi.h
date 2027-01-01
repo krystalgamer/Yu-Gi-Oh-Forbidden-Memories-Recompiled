@@ -105,6 +105,8 @@
  *  36  link_open, link_state, link_port, link_send, link_recv, link_close, link_why: one TCP link to another copy of the
  *      game, for a mod that plays across two devices (notes/modding.md, "The link between two devices (API 36)")
  *  37  text_capture(2): text only, the arrows, Enter and Escape stay the game's
+ *  39  "ai_levels", how strong each duelist plays, and "on_for", a mod that is on for the ones with a key it reads
+ *      (notes/modding.md); manifest only; no host layout or event change
  * A data mod declares its required version with min_api in mod.json. */
 #include "mod_types.h"
 

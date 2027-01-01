@@ -84,6 +84,8 @@ static int read_duel(MemoriesLuaDuel *out)
 
 /* The first is Free Duel's Deck Build entry: no duelist to a script. */
 static int duelist_count(void) { return Duelists_Count() - 1; }
+/* The six that the disc's AI script lets see face-down cards: Heishin, Pegasus, Heishin 2nd, Seto 3rd, DarkNite, Nitemare. */
+static int script_sees(int base) { return base == 8 || base == 15 || (base >= 35 && base <= 38); }
 static int read_duelist(int id, MemoriesLuaDuelist *out)
 {
     const unsigned short *record;
@@ -91,6 +93,7 @@ static int read_duelist(int id, MemoriesLuaDuelist *out)
     record = Duelists_RecordSlot(gDuel_awPlayerDeck, id); /* the save's state begins with the deck */
     snprintf(out->name, sizeof(out->name), "%s", Duelists_Name(id));
     out->base = Duelists_BaseId(id);
+    out->sight = !Duelists_HidesFaceDown(id, !script_sees(out->base));
     out->wins = record[0], out->losses = record[1];
     return 1;
 }

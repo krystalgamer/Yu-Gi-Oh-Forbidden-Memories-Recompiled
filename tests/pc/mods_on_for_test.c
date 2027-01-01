@@ -1,0 +1,114 @@
+/* A mod that reads a key of the other mods' manifests ("on_for", mods.c turn_on_for_others): on where one of them has it, unless
+ * the player chose, with nothing of that stored; told from the player's choice by its "on_for_others" setting, which a recording
+ * holds; and what its script reads and says (yfm.manifests, yfm.note).
+ *   mods_on_for_test CASE   each a start of its own */
+#define main original_mods_test
+#include "mods_test.c"
+#undef main
+
+static void mod(const char *id, const char *rest)
+{
+    char path[128], manifest[1024];
+    snprintf(path, sizeof(path), "mods/%s", id);
+    make_dir(path);
+    snprintf(path, sizeof(path), "mods/%s/mod.json", id);
+    snprintf(manifest, sizeof(manifest), "{\"id\":\"%s\",\"name\":\"%s\",%s}", id, id, rest);
+    write_text(path, manifest);
+}
+
+static int stored(const char *key) { return Settings_GetStoredNamed(key, -1); }
+static int told(void) { return Mods_Setting("reader", "on_for_others", 0); }
+
+int main(int argc, char **argv)
+{
+    const char *const way = argc > 1 ? argv[1] : "";
+    const int asked = !strcmp(way, "asked"), nobody = !strcmp(way, "nobody"), off = !strcmp(way, "off"), own = !strcmp(way, "own"),
+              variable = !strcmp(way, "variable"), replay = !strcmp(way, "replay"), file = !strcmp(way, "file");
+    char path[1024], line[4096], error[200];
+    int reader, enabled[MODS_MAX] = {0}, i;
+    assert(asked + nobody + off + own + variable + replay + file == 1);
+    assert(scratch_dir(root, sizeof(root), "memories-on-for"));
+    make_dir("mods");
+    mod("reader", "\"on_for\":\"ai_levels\",\"script\":\"main.lua\",\"settings\":[{\"key\":\"power\",\"default\":3,\"min\":0,\"max\":9}]");
+    write_text("mods/reader/main.lua",
+               "function frame()\n"
+               "  local all, said = yfm.manifests('ai_levels'), {}\n"
+               "  for _, one in ipairs(all) do\n"
+               "    said[#said + 1] = one.id\n"
+               "    if one.id == 'zeta' then\n"
+               "      local v = one.value\n"
+               "      assert(v.Simon == 'easy' and v.Teana.level == 40 and v.Teana.effects == false and v.list[1] == 1 and v.list[2][1] == 'x')\n"
+               "      assert(v.nothing == nil and v.twice == 1)\n"
+               "      yfm.note('one line', one.id)\n"
+               "    end\n"
+               "  end\n"
+               "  assert(#yfm.manifests('none') == 0 and yfm.manifests('name')[1].value ~= nil and not pcall(yfm.manifests))\n"
+               "  yfm.note('read ' .. table.concat(said, ' '))\n"
+               "end\n");
+    /* In load order, not the folders': the second goes first. One that is off and one whose key is empty are none. */
+    mod("alpha", "\"enabled\":true,\"priority\":5,\"ai_levels\":{\"all\":\"hard\"}");
+    mod("zeta", "\"enabled\":true,\"ai_levels\":{\"Simon\":\"easy\",\"Teana\":{\"level\":40,\"effects\":false},\"list\":[1,[\"x\"]],"
+                "\"nothing\":null,\"twice\":1,\"twice\":2}");
+    mod("away", "\"ai_levels\":{\"all\":\"easy\"}");
+    mod("empty", "\"enabled\":true,\"ai_levels\":{}");
+    snprintf(path, sizeof(path), "%s/mods", root);
+    assert(!setenv("MEMORIES_MODS_DIR", path, 1));
+    assert(!setenv("MEMORIES_USER_DIR", root, 1));
+    snprintf(path, sizeof(path), "%s/settings", root);
+    assert(!setenv("MEMORIES_SETTINGS", path, 1));
+    write_text("settings", nobody ? "mod.alpha=0\nmod.zeta=0\n" : off ? "mod.reader=0\n" : own ? "mod.reader=1\n" :
+               file ? "mod.reader=1\nmod.reader.on_for_others=1\n" : "");   /* what tools/pc/replay.py makes of a recording */
+    if (variable) assert(!setenv("MEMORIES_MOD_READER", "0", 1));
+    Settings_Load();
+    if (replay) {   /* a play of a recording that a mod's levels turned it on in, on a machine whose player had it off */
+        Mods_ReplayBegin(0);
+        assert(!Mods_ReplayAdd("reader", 0, 0, 0, "", NULL, 0) && !Mods_ReplayAdd("zeta", 0, 0, 0, "", NULL, 0));
+        assert(Mods_ReplaySetting("mod.reader.on_for_others", 1));
+    }
+    Mods_Load();
+    reader = find("reader");
+    for (i = 0; i < Mods_Count(); i++) assert(!Mods_Failed(i) && !strstr(Mods_Status(i), "unknown key"));
+    assert(!Mods_LookOnly(find("zeta")) && Mods_RequiresRestart(find("zeta")) && !Mods_RequiresRestart(find("empty")));
+    if (nobody || off || variable) {
+        assert(!Mods_Enabled(reader) && !Mods_Active(reader) && !told());
+        assert(stored("mod.reader") == (off ? 0 : -1));
+        printf("mods on for others (%s): ok\n", way);
+        return 0;
+    }
+    assert(Mods_Enabled(reader) && Mods_Active(reader));
+    if (file) {
+        assert(told());
+        printf("mods on for others (file): ok\n");
+        return 0;
+    }
+    assert(told() == !own && stored("mod.reader.on_for_others") == -1 && stored("mod.reader") == (own ? 1 : -1));
+    /* A recording says which it was. */
+    assert(Mods_ReplaySettingsLine(line, sizeof(line)) < sizeof(line) && strstr(line, "mod.reader.power=3"));
+    assert(!!strstr(line, " mod.reader.on_for_others=1") == !own);
+    Mods_DrawFrame();
+    Mods_DrawFrame();
+    assert(!strcmp(Mods_Status(reader), replay ? "read zeta" : "read empty zeta alpha") && strstr(Mods_Status(find("zeta")), "one line"));
+    if (replay) {
+        printf("mods on for others (replay): ok\n");
+        return 0;
+    }
+    /* A change of another mod in the window, and a save, make no choice of it; nor does a reload of the settings. */
+    for (i = 0; i < Mods_Count(); i++) enabled[i] = Mods_Enabled(i);
+    enabled[find("empty")] = 0;
+    assert(Mods_Apply(enabled, error, sizeof(error)) && Settings_Save());
+    Mods_DrawFrame();
+    assert(strstr(Mods_Status(reader), "read zeta alpha"));   /* the one turned off is none from then on */
+    Settings_Load();
+    Mods_Load();
+    assert(Mods_Active(reader) && told() == !own && stored("mod.reader") == (own ? 1 : -1) && stored("mod.reader.on_for_others") == -1);
+    /* Off and on again in the window: the player's own from then on. */
+    enabled[reader] = 0;
+    assert(Mods_Apply(enabled, error, sizeof(error)) && !Mods_Active(reader) && stored("mod.reader") == 0 && !told());
+    Settings_Load();
+    Mods_Load();
+    assert(!Mods_Active(reader) && !told());
+    enabled[reader] = 1;
+    assert(Mods_Apply(enabled, error, sizeof(error)) && Mods_Active(reader) && stored("mod.reader") == 1 && !told());
+    printf("mods on for others (%s): ok\n", way);
+    return 0;
+}

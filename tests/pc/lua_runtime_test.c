@@ -497,7 +497,7 @@ static void yfm_module(void)
     MemoriesLua *lua;
     clear();
     script("main.lua",
-           "assert(yfm.version == 5)\n"
+           "assert(yfm.version == 6)\n"
            "assert(type(yfm.api) == 'number')\n"
            "assert(yfm.id == 'test-mod')\n"
            "assert(yfm.setting('damage_percent', 100) == 250)\n"

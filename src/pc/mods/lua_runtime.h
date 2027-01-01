@@ -38,6 +38,7 @@ typedef struct MemoriesLuaStatus {
  * sequence (mod_libc.c), so a Lua draw and a C draw advance the same one --
  * the one a save state carries. overlay_* are the drawing entries: they work
  * only inside the overlay callback, as a C mod's do. */
+struct JsonValue; /* json.h */
 typedef struct MemoriesLuaHost {
     void *context;
     const char *mod_id;
@@ -103,6 +104,10 @@ typedef struct MemoriesLuaHost {
     const char *(*card_notes)(void *context, int id);
     int (*card_tag)(void *context, int id, const char *key, char *out, size_t size);
     long (*limit)(void *context, const char *name);
+    /* The top-level `key` of each applied mod's manifest that has it, in load order: `each` is given the mod's id and the
+     * value. And a line beside a mod in the Mods window (Mods_Note), this one for an `id` of NULL. */
+    void (*manifests)(void *context, const char *key, void (*each)(const char *id, const struct JsonValue *value, void *to), void *to);
+    void (*note)(void *context, const char *id, const char *text);
     /* The model service (yfm.model, lua_model.h), NULL there until the cards are; and this script's number to it. */
     const struct MemoriesLuaModels *const *models;
     /* A model of a "models", the mod's own or with `any` whoever's, and a record in a file of the mod's own folder: its place

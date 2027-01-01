@@ -160,7 +160,7 @@ if(BUILD_TESTING)
         file(GLOB lua src/pc/third_party/lua/*.c)
         set_source_files_properties(${lua} PROPERTIES COMPILE_OPTIONS "-w")
         target_sources(${target} PRIVATE ${lua} src/pc/mods/lua_runtime.c src/pc/mods/lua_sandbox.c src/pc/mods/lua_library.c
-            src/pc/mods/lua_yfm.c src/pc/mods/lua_game.c src/pc/mods/lua_model.c src/pc/platform/paths.c)
+            src/pc/mods/lua_yfm.c src/pc/mods/lua_game.c src/pc/mods/lua_model.c src/pc/mods/json.c src/pc/platform/paths.c)
         target_include_directories(${target} PRIVATE src)
         if(WIN32)
             target_link_libraries(${target} PRIVATE memories_pc_fs)
@@ -860,8 +860,18 @@ if(BUILD_TESTING)
     target_link_libraries(memories_mods_replay_test PRIVATE m Threads::Threads PNG::PNG)
     add_test(NAME pc_mods_replay COMMAND memories_mods_replay_test)
     add_test(NAME pc_mods_replay_here COMMAND memories_mods_replay_test here)
+    # A mod that is on for the ones with a key it reads ("on_for"), and yfm.manifests.
+    add_executable(memories_mods_on_for_test tests/pc/mods_on_for_test.c ${MOD_TEST_SOURCES})
+    target_include_directories(memories_mods_on_for_test PRIVATE src)
+    target_link_libraries(memories_mods_on_for_test PRIVATE m Threads::Threads PNG::PNG)
+    if(WIN32)
+        target_link_libraries(memories_mods_on_for_test PRIVATE memories_pc_fs)
+    endif()
+    foreach(case asked nobody off own variable replay file)
+        add_test(NAME pc_mods_on_for_${case} COMMAND memories_mods_on_for_test ${case})
+    endforeach()
     # A script mod's sandbox, budgets, files and random sequence (src/pc/mods/lua_runtime.c), against a stand-in host.
-    add_executable(memories_lua_runtime_test tests/pc/lua_runtime_test.c $<TARGET_OBJECTS:memories_lua> src/pc/platform/paths.c)
+    add_executable(memories_lua_runtime_test tests/pc/lua_runtime_test.c $<TARGET_OBJECTS:memories_lua> src/pc/mods/json.c src/pc/platform/paths.c)
     target_include_directories(memories_lua_runtime_test PRIVATE src tests/pc)
     target_link_libraries(memories_lua_runtime_test PRIVATE m)
     if(WIN32)
@@ -1881,7 +1891,7 @@ if(BUILD_TESTING)
         # yfm.game's pointers in the translated game: the script's side built as there, over the arena.
         add_executable(memories_lua_address_test tests/pc/lua_address_test.c ${MEMORIES_LUA_LIBRARY}
             src/pc/mods/lua_runtime.c src/pc/mods/lua_sandbox.c src/pc/mods/lua_library.c src/pc/mods/lua_yfm.c
-            src/pc/mods/lua_game.c src/pc/mods/lua_model.c src/pc/platform/paths.c
+            src/pc/mods/lua_game.c src/pc/mods/lua_model.c src/pc/mods/json.c src/pc/platform/paths.c
             src/pc/guest/translated_runtime.c src/pc/memory.c)
         target_include_directories(memories_lua_address_test PRIVATE src)
         target_compile_definitions(memories_lua_address_test PRIVATE _DEFAULT_SOURCE MEMORIES_TRANSLATED)

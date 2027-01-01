@@ -713,7 +713,7 @@ static int view_duelist(int id, MemoriesLuaDuelist *out)
 {
     if (id < 1 || id > 2) return 0;
     strcpy(out->name, id == 1 ? "Simon Muran" : "Mine");
-    out->base = 1, out->wins = 3 * id, out->losses = id;
+    out->base = 1, out->wins = 3 * id, out->losses = id, out->sight = id == 2;
     return 1;
 }
 static int view_duelist_find(const char *name) { return strcmp(name, "Mine") ? -1 : 2; }
@@ -728,7 +728,7 @@ static void script_files(void)
            "  assert(yfm.files.write == nil and yfm.save.read('data.txt') == nil)\n"
            "  local d = yfm.duelists local m = d.get(2)\n"
            "  assert(d.count() == 2 and d.find('Mine') == 2 and d.find('none') == nil and d.get(0) == nil and d.get(3) == nil)\n"
-           "  assert(m.id == 2 and m.name == 'Mine' and m.base == 1 and m.wins == 6 and m.losses == 2)\n"
+           "  assert(m.id == 2 and m.name == 'Mine' and m.base == 1 and m.wins == 6 and m.losses == 2 and m.sight == true and d.get(1).sight == false)\n"
            "  local r = yfm.disc.read\n"
            "  assert(r('DATA/TEST.MRG', 0, 3) == string.char(0, 1, 2) and r('DATA/TEST.MRG', 2047, 2) == string.char(255, 1))\n"
            "  assert(#r('DATA/TEST.MRG', 0, 1048576) == 5000 and #r('DATA/TEST.MRG', 4990, 100) == 10 and r('DATA/TEST.MRG', 5000, 1) == nil)\n"

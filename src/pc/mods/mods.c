@@ -342,6 +342,9 @@ static void warn(Mod *mod, int lasting, const char *format, ...)
 
 /* --- settings -------------------------------------------------------- */
 
+/* The setting of a mod with "on_for" that says the other mods turned it on, not the player (turn_on_for_others). */
+#define MODS_ON_FOR_OTHERS "on_for_others"
+
 /* Both names return 0 when they do not fit: a cut name would be another
  * setting, so the caller treats it as unset. A mod id always fits (ID_MAX);
  * a key a mod passes may not. */
@@ -4255,6 +4258,7 @@ static const char *const manifest_keys[] = {
     "chest_overflow", "terrain_bonus", "trap_thresholds", "equip_bonus_default", "passwords", "starter",
     "starter_pools", "title", "menu", "limits", "guardian_stars", "attributes", "packs", "pack_shop",
     "card_text_colors", "card_layout", "palette_ramps", "ui", "tower", "card_types", "fields", "models", "script", "script_game",
+    "ai_levels", "on_for",
 };
 
 /* How many letters to add, remove or change to turn one word into the
@@ -4500,7 +4504,7 @@ static int read_manifest(Mod *mod, const char *directory, const char *origin)
                                              "text", "font", "terrain_bonus", "trap_thresholds",
                                              "chest_overflow", "passwords", "starter", "starter_pools",
                                              "limits", "guardian_stars", "attributes", "packs", "pack_shop",
-                                             "palette_ramps", "tower", "fields"};
+                                             "palette_ramps", "tower", "fields", "ai_levels"};
         for (size_t t = 0; t < sizeof(tables) / sizeof(tables[0]); t++) {
             const JsonValue *value = Json_Member(root, tables[t]);
             /* "text": "text.txt" is one file named as a string. */
@@ -6396,6 +6400,46 @@ void Mods_Applied(void)
 int Mods_Refused(int index) { return at(index) && mods[index].refused; }
 int Mods_RefusedInPlace(void) { return refused_in_place; }
 
+/* The player's own word on a mod: a stored choice (0 included), or a variable for this run. */
+static int choice_made(int index)
+{
+    char key[256];
+    if (environment_choice(mods[index].id, 0) == environment_choice(mods[index].id, 1)) return 1;
+    return setting_key(key, sizeof(key), mods[index].id, NULL) &&
+           (Settings_GetNamed(key, INT_MIN) != INT_MIN || Settings_GetNamed(key, INT_MAX) != INT_MAX);
+}
+
+/* A mod whose manifest says `"on_for": "<key>"` is there to read that key of the other mods' manifests: it is on where one of
+ * them has it, unless the player chose. That is no choice of the player's, so it is not stored, and its `on_for_others` setting
+ * says so for this run, as one of the replay's (Settings_OverrideNamed): a recording holds it, and a play has it from there. */
+static void turn_on_for_others(int *enabled)
+{
+    int i, j;
+    if (replay_held) return;
+    for (i = 0; i < mod_count; i++) {
+        const char *wanted = Json_String(Json_Member(Json_Root(mods[i].manifest), "on_for"), "");
+        char mark[256];
+        int others = 0, was;
+        if (!*wanted || !setting_key(mark, sizeof(mark), mods[i].id, MODS_ON_FOR_OTHERS)) continue;
+        /* In the file only where tools/pc/replay.py wrote one for a play, with the mod on: as the recording had it. */
+        if (Settings_GetStoredNamed(mark, 0)) continue;
+        was = Settings_GetNamed(mark, 0);
+        for (j = 0; j < mod_count && !others; j++) {
+            const JsonValue *value = j != i && enabled[j] && !mods[j].broken ? Json_Member(Json_Root(mods[j].manifest), wanted) : NULL;
+            others = value && Json_Count(value) > 0;
+        }
+        if ((enabled[i] && !was) || mods[i].refused || mods[i].broken || choice_made(i)) others = -1;   /* not ours to say */
+        if (others > 0) {
+            if (!Settings_OverrideNamed(mark, 1)) continue;   /* it could not be told from the player's choice */
+            enabled[i] = mods[i].enabled = 1;
+            say("%s is on for the mods with \"%s\"", mods[i].id, wanted);
+        } else if (was) {
+            Settings_RemoveNamed(mark);
+            if (!others) enabled[i] = mods[i].enabled = 0;
+        }
+    }
+}
+
 void Mods_Load(void)
 {
     const char *all = getenv("MEMORIES_MODS");
@@ -6478,6 +6522,7 @@ void Mods_Load(void)
         FILE *marker;
         if (Settings_Save() && (marker = fopen(modpack_marker, "wb"))) fclose(marker);
     }
+    turn_on_for_others(enabled);
     for (i = 0; i < mod_count; i++) if (enabled[i] && !Mods_Compatible(i, enabled, error, sizeof(error))) {
         note(&mods[i], "%s", error); enabled[i] = 0;
     }
@@ -6649,6 +6694,7 @@ void Mods_SetEnabled(int mod, int enabled)
         mods[mod].refused = 0;
     }
     if (setting_key(key, sizeof(key), mods[mod].id, NULL)) Settings_SetNamed(key, enabled);
+    if (setting_key(key, sizeof(key), mods[mod].id, MODS_ON_FOR_OTHERS)) Settings_RemoveNamed(key);   /* the player's choice now */
     mods[mod].enabled = enabled;
     /* A mod that could not go in place (a replacement file missing, say) is
      * tried again when the player next applies it; one that cannot load at
@@ -7174,6 +7220,18 @@ static int script_model_named(void *context, const char *name, int any, char *wh
     return Mods_ModelNamed((int)(owner(HOST(context)) - mods), name, any, why, why_size);
 }
 static void script_model_done(void *context, int place) { (void)context, Mods_ModelFileDone(place); }
+/* yfm.manifests: a mod that is not applied has none, as for every reader of the tables (Mods_VisitManifests). */
+static void script_manifests(void *context, const char *key, void (*each)(const char *id, const JsonValue *value, void *to), void *to)
+{
+    int i;
+    (void)context;
+    for (i = 0; i < loaded_count; i++) {
+        const Mod *mod = &mods[loaded[i]];
+        const JsonValue *value = mod->active ? Json_Member(Json_Root(mod->manifest), key) : NULL;
+        if (value) each(mod->id, value, to);
+    }
+}
+static void script_note(void *context, const char *id, const char *text) { Mods_Note(id ? id : HOST(context)->id, "%s", text); }
 static long script_limit_of(void *context, const char *name) { return limit_source ? host_limit(HOST(context), name) : -2; }
 
 static const MemoriesLuaView *lua_view;
@@ -7369,7 +7427,7 @@ static void lua_start_script(int i)
         .model_named = script_model_named, .model_file = script_model_file, .model_done = script_model_done, .models = &lua_models, .owner = SCRIPT_MODELS_OWNER(i),
         .picture_new = script_picture_new, .sound_new = script_sound_new, .pad_take = script_pad_take,
         .menu_open = script_menu_open, .menu_height = script_menu_height, .hide_hud = script_hide_hud, .card_notes = script_card_notes,
-        .card_tag = script_card_tag, .limit = script_limit_of,
+        .card_tag = script_card_tag, .limit = script_limit_of, .manifests = script_manifests, .note = script_note,
         .picture_load = script_picture_load, .picture_draw = script_picture_draw, .picture_free = script_picture_free,
         .menu_item = script_menu_item, .option = script_option,
         .pointer = script_pointer, .mouse = script_mouse, .mouse_capture = script_mouse_capture, .wheel = script_wheel,
