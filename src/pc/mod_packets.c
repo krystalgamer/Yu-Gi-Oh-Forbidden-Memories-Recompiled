@@ -13,14 +13,14 @@
 
 uint8_t *Memories_ModPacketBase;
 uint32_t Memories_ModPacketPhysical, Memories_ModPacketSize;
-static uint32_t used;
+static uint32_t used, aside; /* `aside`: the first of them, never handed out */
 
 void Memories_SetModPackets(void *base, uint32_t physical, uint32_t size)
 {
     Memories_ModPacketBase = base;
     Memories_ModPacketPhysical = physical;
     Memories_ModPacketSize = base ? size : 0;
-    used = 0;
+    used = aside = 0;
 }
 
 /* `size` bytes for guest `address`: where the host has them, NULL when they cannot be had there. */
@@ -78,25 +78,46 @@ int Memories_RestoreModPackets(uint32_t physical, const void *bytes, uint32_t si
     used = physical - Memories_ModPacketPhysical;
     memcpy(Memories_ModPacketBase + used, bytes, size);
     used += size;
+    if (used < aside) used = aside;
     return 1;
+}
+
+/* `at` bytes into the area, as a pointer of the guest's. */
+static void *pointer_to(uint32_t at)
+{
+#ifndef MEMORIES_TRANSLATED
+    if (Memories_ModPacketBase != (uint8_t *)(uintptr_t)(MEMORIES_GUEST_RAM + Memories_ModPacketPhysical))
+        return Memories_ModPacketBase + at; /* a test's own */
+#endif
+    return (void *)(uintptr_t)(MEMORIES_GUEST_RAM + Memories_ModPacketPhysical + at);
+}
+
+uint32_t Memories_SetAsideModPackets(uint32_t bytes)
+{
+    if (!Memories_MapModPackets() || Memories_ModPacketSize < MEMORIES_MOD_PACKETS_STEP || bytes > Memories_ModPacketSize - MEMORIES_MOD_PACKETS_STEP)
+        return 0;
+    aside = bytes;
+    if (used < aside) used = aside;
+    return Memories_ModPacketsAside();
+}
+
+uint32_t Memories_ModPacketsAside(void)
+{
+    return aside ? (uint32_t)(uintptr_t)pointer_to(0) : 0;
 }
 
 void *Memories_TakeModPackets(size_t bytes)
 {
-    uint32_t at = Memories_ModPacketPhysical + used;
+    const uint32_t at = used;
     bytes = (bytes + 3u) & ~(size_t)3u;
     if (!Memories_ModPacketBase || !bytes || bytes > Memories_ModPacketSize - used) return NULL;
     used += (uint32_t)bytes;
-#ifndef MEMORIES_TRANSLATED
-    if (Memories_ModPacketBase != (uint8_t *)(uintptr_t)(MEMORIES_GUEST_RAM + Memories_ModPacketPhysical))
-        return Memories_ModPacketBase + (at - Memories_ModPacketPhysical); /* a test's own */
-#endif
-    return (void *)(uintptr_t)(MEMORIES_GUEST_RAM + at);
+    return pointer_to(at);
 }
 
 void Memories_ModPacketsFrame(void)
 {
-    used = 0;
+    used = aside;
 }
 
 uint32_t Memories_ModPacketsUsed(void)

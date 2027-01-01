@@ -8,6 +8,9 @@
 #include "pc/mods/hd_pack.h"
 #include "pc/mods/import_job.h"
 #include "zip_writer.h"
+#include "skins_none.h"
+static int scenes_shown;
+int ModelService_SceneShown(char *why, int why_size) { snprintf(why, (size_t)why_size, "%s", scenes_shown ? "" : "Internal resolution is 1x"); return scenes_shown; }
 #include <limits.h>
 #ifdef _WIN32
 #include <process.h>
@@ -2109,6 +2112,19 @@ int main(int argc, char **argv)
     ModsWindow_Init();
     ModsWindow_Size(&w, &h);
     assert(w == 920 && h == 640);
+    /* A mod's models of any size: how many triangles, and why they are not what is seen. */
+    draw(w, h);
+    assert(!strstr(drawn, ".glb"));
+    skins_told = (struct SkinsTold){2, 90000, ""};
+    draw(w, h);
+    assert(strstr(drawn, "2 3D models (.glb), 90000 triangles in all.") && strstr(drawn, "Not shown now: Internal resolution is 1x."));
+    scenes_shown = 1;
+    draw(w, h);
+    assert(strstr(drawn, "90000 triangles") && !strstr(drawn, "ot shown"));
+    skins_told = (struct SkinsTold){1, 50000, "dragon.glb: no memory"};
+    draw(w, h);
+    assert(strstr(drawn, "1 3D model (.glb), 50000 triangles.") && strstr(drawn, "Not shown, a simpler model stands in: dragon.glb: no memory."));
+    skins_told = (struct SkinsTold){0, 0, ""};
     click(32, 196);
     assert(!Mods_Enabled(0)); /* staged */
     click(800, 610);

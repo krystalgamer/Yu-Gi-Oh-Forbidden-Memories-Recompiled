@@ -6,6 +6,7 @@
  * It refuses what would have the game read or write past the model, or never come back. What is only odd passes, with a word for
  * the log (odd). */
 #include "model_check.h"
+#include <math.h>
 #include <stdarg.h>
 #include <stdint.h>
 #include <stdio.h>
@@ -22,7 +23,6 @@ enum { STRUCT = 1, POLYGON = 2, WRITTEN = 4, HEAD = 8, ROW = 16, EMPTY = 32 };
 #define COORDINATE 20                     /* words of a GsCOORDUNIT; its parent is the last */
 #define SEQUENCE 7                        /* words of a GsSEQ */
 #define KEY 5                             /* words of the longest keyframe, and of what is copied of one */
-#define PACKETS_MOST (0x35000 / 2 - 0x800) /* a frame of a slot (battle_models.c), less what the battle keeps free */
 #define STATES_FIRST 65536
 #define STATES_LAST 0x400000
 #define CORNERS_MOST 0x100000             /* shared ones to work out in a frame, all together */
@@ -162,7 +162,8 @@ static int polygons(Check *c, uint32_t head, uint32_t type, uint32_t size, uint3
         }
     }
     if (drawn) c->packets += (size_t)count * 4 * (1 + corners * 2 + (smooth ? corners : 1) + (window ? 2 : 0));
-    return !c->bigger || c->packets <= PACKETS_MOST || no(c, "it has more polygons than a frame has room for");
+    return !c->bigger || c->packets <= MODEL_PACKETS_MOST ||
+           no(c, "it has too many polygons: they may take %d bytes of a frame, 13,000 shaded triangles", MODEL_PACKETS_MOST);
 }
 
 /* The corners and normals worked out once for the polygons that share them. */
@@ -619,6 +620,162 @@ int ModelCheck_Data(const unsigned char *data, size_t bytes, size_t room, int pa
     free(c.needs);
     free(c.states);
     free(c.later);
+    return sound;
+}
+
+/* --- what it covers at rest ----------------------------------------------- */
+
+typedef struct Rest {
+    float at[UNITS_MOST][3][4]; /* each part's space to the root's */
+    struct { uint32_t source, result, count; int part; } shared[256]; /* corners worked out once, in whose space */
+    int shared_count;
+} Rest;
+
+/* A place as an animation's key has it: turned as RotMatrixYXZ does, then its columns by the sizes. */
+static void key_place(const int16_t *key, int with_size, float m[3][4])
+{
+    const float unit = 6.28318531f / 4096;
+    const float sx = sinf(key[3] * unit), cx = cosf(key[3] * unit), sy = sinf(key[4] * unit), cy = cosf(key[4] * unit), sz = sinf(key[5] * unit), cz = cosf(key[5] * unit);
+    m[0][0] = cy * cz + sz * sy * sx, m[0][1] = cz * sy * sx - cy * sz, m[0][2] = cx * sy;
+    m[1][0] = sz * cx, m[1][1] = cz * cx, m[1][2] = -sx;
+    m[2][0] = sz * cy * sx - sy * cz, m[2][1] = cz * cy * sx + sy * sz, m[2][2] = cx * cy;
+    for (int i = 0; i < 3; i++) {
+        for (int k = 0; k < 3 && with_size; k++) m[i][k] *= (float)key[6 + k] / 4096;
+        m[i][3] = key[i];
+    }
+}
+
+static int places_at_rest(Check *c, Rest *r)
+{
+    float own[UNITS_MOST][3][4];
+    for (uint32_t i = 0; i < c->coordinate_count; i++) {
+        const uint32_t *w = c->w + c->coordinates + 1 + i * COORDINATE;
+        const int16_t *turn = (const int16_t *)(const void *)(w + 1);
+        for (int k = 0; k < 3; k++) {
+            for (int j = 0; j < 3; j++) own[i][k][j] = (float)turn[k * 3 + j] / 4096;
+            own[i][k][3] = (float)(int32_t)w[6 + k];
+        }
+    }
+    for (int part = 0; part < c->parts; part++) {
+        const uint32_t first = c->first[1][part], place = (c->sequences[part * SEQUENCE] - 0x04000001u) / COORDINATE;
+        const uint32_t *word = first == NONE ? NULL : command(c, first);
+        uint32_t kind;
+        if (!word || *word & 0x80000000u || place >= c->coordinate_count) continue; /* it stays as it was made */
+        kind = *word >> 24 & 0x7F;
+        if (!readable(c, c->keys + (size_t)(*word & 0xFFFF), sized(c, kind) ? KEY : 3)) return 0;
+        key_place((const int16_t *)(const void *)(c->w + c->keys + (*word & 0xFFFF)), sized(c, kind), own[place]);
+    }
+    for (uint32_t i = 0; i < c->coordinate_count; i++) {
+        uint32_t k = i;
+        int begun = 0;
+        for (;;) { /* up to the root, whose own place is where the game puts the model */
+            const uint32_t parent = c->w[c->coordinates + 1 + k * COORDINATE + COORDINATE - 1];
+            float was[3][4];
+            if (!parent) break;
+            memcpy(was, r->at[i], sizeof(was));
+            for (int row = 0; row < 3; row++) for (int j = 0; j < 4; j++) {
+                r->at[i][row][j] = begun ? (j == 3 ? own[k][row][3] : 0) : own[k][row][j];
+                for (int n = 0; n < 3 && begun; n++) r->at[i][row][j] += own[k][row][n] * was[n][j];
+            }
+            begun = 1;
+            k = (parent - c->coordinates - 1) / COORDINATE;
+        }
+        if (!begun) for (int row = 0; row < 3; row++) for (int j = 0; j < 4; j++) r->at[i][row][j] = row == j;
+    }
+    return 1;
+}
+
+static int corner_at_rest(const Check *c, const Rest *r, int part, uint32_t at, int shared, float out[3])
+{
+    const int16_t *v;
+    if (shared) {
+        int i = r->shared_count;
+        while (--i >= 0 && !(at >= r->shared[i].result && at < r->shared[i].result + r->shared[i].count * 2)) continue;
+        if (i < 0) return 0;
+        at = r->shared[i].source + (at - r->shared[i].result), part = r->shared[i].part;
+    }
+    v = (const int16_t *)(const void *)(c->w + at);
+    for (int k = 0; k < 3; k++) out[k] = r->at[part][k][0] * v[0] + r->at[part][k][1] * v[1] + r->at[part][k][2] * v[2] + r->at[part][k][3];
+    return 1;
+}
+
+static int surface(const float a[3], const float b[3], const float c[3])
+{
+    const float u[3] = {b[0] - a[0], b[1] - a[1], b[2] - a[2]}, v[3] = {c[0] - a[0], c[1] - a[1], c[2] - a[2]};
+    const float x = u[1] * v[2] - u[2] * v[1], y = u[2] * v[0] - u[0] * v[2], z = u[0] * v[1] - u[1] * v[0];
+    return x * x + y * y + z * z >= 4; /* a triangle of one unit */
+}
+
+/* Primitive `at` of part `part` (-1 none), as `primitive` had it. */
+static void cover(const Check *c, Rest *r, uint32_t head, uint32_t at, int part, float low[3], float high[3])
+{
+    const uint32_t type = c->w[at] & ~0x800000u, size = c->w[at + 1], low_type = type & 0xFFFF, family = type >> 16 & 0x7F;
+    const int shared = type >> 24 == 1, quad = (type & 0xFF) >= 0x11, smooth = (type & 4) != 0, window = (type & 0x200) != 0, corners = quad ? 4 : 3;
+    const uint32_t stride = (uint32_t)((quad ? smooth ? 7 : 6 : smooth ? 6 : 5) + window);
+    if (type >> 24 > 1 || (part < 0 && (!shared || (!low_type && !family)))) return;
+    if (shared && !low_type && !family) {
+        if (c->w[at + 2] && r->shared_count < (int)(sizeof(r->shared) / sizeof(r->shared[0]))) {
+            r->shared[r->shared_count].count = c->w[at + 2];
+            r->shared[r->shared_count].source = section(c, head, 2) + c->w[at + 3] * 2;
+            r->shared[r->shared_count].result = section(c, head, 3) + c->w[at + 4] * 2;
+            r->shared[r->shared_count++].part = part;
+        }
+        return;
+    }
+    if (!has_driver(type >> 24, family, low_type) || !(low_type == 0x9 || low_type == 0xD || low_type == 0x11 || low_type == 0x15 || low_type == 0x209 ||
+                                                      low_type == 0x20D || low_type == 0x211 || low_type == 0x215)) return;
+    for (uint32_t i = 0; i < (size >> 16 & 0x7FFF); i++) {
+        const uint16_t *half = (const uint16_t *)(const void *)(c->w + section(c, head, 1) + c->w[at + 2] + i * stride + window);
+        float to[4][3];
+        int k, there = 1;
+        for (k = 0; k < corners && there; k++)
+            there = corner_at_rest(c, r, part, section(c, head, shared ? 3 : 2) + (uint32_t)(smooth ? half[7 + k * 2] : half[(quad ? 8 : 7) + k]) * 2, shared, to[k]);
+        if (!there || !(surface(to[0], to[1], to[2]) || (quad && surface(to[1], to[2], to[3])))) continue;
+        for (k = 0; k < corners; k++) for (int j = 0; j < 3; j++) {
+            if (to[k][j] < low[j]) low[j] = to[k][j];
+            if (to[k][j] > high[j]) high[j] = to[k][j];
+        }
+    }
+}
+
+int ModelCheck_Rest(const unsigned char *data, size_t bytes, ModelRest *out)
+{
+    Check c = {0};
+    Rest *r = calloc(1, sizeof(*r));
+    char why[200] = "";
+    float low[3] = {1e9f, 1e9f, 1e9f}, high[3] = {-1e9f, -1e9f, -1e9f}, middle[3] = {0, 0, 0};
+    int parts = 0, sound = 0;
+    memset(out, 0, sizeof(*out));
+    c.why = why, c.why_size = sizeof(why), c.normals = -1, c.n = bytes / 4, c.room = c.n + 0x10000;
+    c.w = malloc(c.n * 4 + 4);
+    c.marks = calloc(c.room, 1);
+    c.needs = calloc(c.n + 1, 1);
+    if (r && c.w && c.marks && c.needs && c.n >= 64) {
+        memcpy(c.w, data, c.n * 4);
+        c.units = c.w[3], c.used = c.units & 0xFF;
+        if (c.used > UNITS_MOST) c.used = UNITS_MOST;
+        sound = !(c.w[1] & 1) && c.used >= 3 && c.units <= c.n && headers(&c) && units(&c) && rows_built(&c) && c.coordinate_count <= UNITS_MOST && places_at_rest(&c, r);
+    }
+    for (uint32_t unit = 1; sound && unit < c.used; unit++) { /* the first is the animation's (Model_InitSlot) */
+        const int part = unit + 1 < c.used && unit <= c.coordinate_count ? (int)unit - 1 : -1; /* the last is no part: it has the polygons of shared corners */
+        if (!c.w[4 + unit]) continue;
+        for (int k = 0; k < 3 && part >= 0; k++) middle[k] += r->at[part][k][3];
+        parts += part >= 0;
+        for (uint32_t block = c.w[4 + unit]; block != END; block = c.w[block]) {
+            uint32_t at = block + 3;
+            for (uint32_t i = c.w[block + 2] & 0x7FFF; i; i--, at += 1 + (c.w[at + 1] & 0xFFFF)) cover(&c, r, c.w[block + 1], at, part, low, high);
+        }
+    }
+    sound = sound && parts && high[1] > low[1] && high[1] - low[1] < 1e6f && high[0] - low[0] < 1e6f && high[2] - low[2] < 1e6f;
+    for (int k = 0; k < 3 && sound; k++) {
+        out->low[k] = (int32_t)floorf(low[k] + 0.5f);
+        out->high[k] = (int32_t)floorf(high[k] + 0.5f);
+        out->middle[k] = (int32_t)floorf(middle[k] / (float)parts + 0.5f);
+    }
+    free(c.w);
+    free(c.marks);
+    free(c.needs);
+    free(r);
     return sound;
 }
 
