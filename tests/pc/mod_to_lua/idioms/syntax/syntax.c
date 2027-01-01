@@ -36,7 +36,10 @@ static s32 u10(s32 a, s32 b) { int x = a & 31, y = b & 31, z; z = (x++, y--, x *
 static s32 u11(s32 a, s32 b) { static const s8 way[4][2] = {[0] = {0, -1}, [1] = {1}, [2][1] = 1, [3] = {-1, 0}}; int x = 0, y = 0; for (u32 v = (u32)a ^ (u32)b; v; v >>= 2) x += way[v & 3][0], y += way[v & 3][1]; return x * 100 + y; }
 static s32 u12(s32 a, s32 b) { s64 big = ((s64)a << 20) - b; const double d = big; float f = (float)a; return (s32)(big >> 33) + (d == (double)big) + (s32)(f / 1e4f) + (s32)(d / 1e9) + (0.1 + 0.2 == 0.3) + (0.5f == 0.5); }
 static s32 u13(s32 a, s32 b) { u8 k = (u8)a; s8 m = (s8)b; k += 200; k >>= 1; m = -m; m /= 3; u16 w = k * m; w = ~w; return k * 1000 + m + (w > 0x7FFF) + (u8)(k + m) + (k - 300 < 0u) * 7; }
-static s32 (*const all[])(s32, s32) = {u0, u1, u2, u3, u4, u5, u6, u7, u8_, u9, u10, u11, u12, u13};
+/* 14 an enum inside a function whose number is the length of an array of structures */
+static const struct V corners[] = {{1, 2}, {3, 5}, {8, 13}};
+static s32 u14(s32 a, s32 b) { enum { CORNERS = sizeof corners / sizeof corners[0], LAST = CORNERS - 1 }; s32 n = 0; for (int i = 0; i < CORNERS; i++) if (i != (b & 3)) n += corners[i].x * (a & 15); return n + corners[LAST].y; }
+static s32 (*const all[])(s32, s32) = {u0, u1, u2, u3, u4, u5, u6, u7, u8_, u9, u10, u11, u12, u13, u14};
 static s32 every(s32 w, s32 a, s32 b) { return all[w](a, b); }
-const int piece_counts[] = {14, 0, 0, 0, 0};
+const int piece_counts[] = {15, 0, 0, 0, 0};
 int MemoriesModInit(const MemoriesModHost *from, MemoriesMod *mod) { (void)never; hh = from; mod->api = MEMORIES_MOD_API; return hh->hook(hh, (void *)Color_HslToBgr555Pixel, (void *)every, NULL); }
