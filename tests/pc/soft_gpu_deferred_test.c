@@ -764,7 +764,14 @@ static uint64_t copy_end(void)
  * then, and model_take compares it. */
 enum { ALIKE_NOTHING, ALIKE_FILL, ALIKE_LOAD, ALIKE_MOVE, ALIKE_SELF, ALIKE_HELD, ALIKE_STATE, ALIKE_KINDS_ALIKE,
        APART_FILL_WRAPS = ALIKE_KINDS_ALIKE, APART_LOAD_WRAPS, APART_MOVE_WRAPS, APART_MOVE_OVERLAPS, APART_LOAD_MASKED, APART_MOVE_MASKED, APART_LOAD_CHECKED,
-       APART_SMALL, APART_SETTLED, APART_MOD, APART_TICK, APART_TICK_BATCH, ALIKE_KINDS };
+       APART_SMALL, APART_SETTLED, APART_MOD, APART_TICK, APART_TICK_BATCH, APART_TICKS_BATCH, ALIKE_KINDS };
+
+/* The tick with a batch of its own: a fill of the first area's words. */
+static void tick_batch(void)
+{
+    static const uint32_t filled[] = {0x02654321u, 0, 240u << 16 | 320u};
+    SoftGpu_Gp0(filled, 3);
+}
 
 static int alike_poison;
 static void alike_do(int kind)
@@ -817,11 +824,12 @@ static void alike_do(int kind)
         SoftGpu_SetModVramUsers(0);
         break;
     case APART_TICK:
-    case APART_TICK_BATCH: /* between a load's or a batch's record and what it does, nothing held: the record has them the other way round */
+    case APART_TICK_BATCH:
+    case APART_TICKS_BATCH: /* between a load's or a batch's record and what it does, nothing held: the record has them the other way round */
         SoftGpu_SetDeferred(0, 0);
-        armed_tick = tick_clear;
-        if (kind == APART_TICK) SoftGpu_Load(x & 255, y & 127, w, h, words);
-        else SoftGpu_Gp0(filled, 3);
+        armed_tick = kind == APART_TICKS_BATCH ? tick_batch : tick_clear;
+        if (kind == APART_TICK_BATCH) SoftGpu_Gp0(filled, 3);
+        else SoftGpu_Load(x & 255, y & 127, w, h, words);
         SoftGpu_SetDeferred(SOFT_GPU_DEFERRED_AUTO, alike_poison);
         break;
     default: break;
