@@ -2845,6 +2845,7 @@ static int whole_parts(const uint32_t *quad, size_t pieces)
     state.clut_x = ((quad[2] >> 16) & 0x3f) * 16;
     state.clut_y = (quad[2] >> 22) & 0x1ff;
     set_page(quad[4] >> 16, 1);
+    if (!state.bank && !TexturePack_EntryMap()) return 0; /* no pack */
     entry = part_entry(quad);
     for (i = 0; i < side * side; i++) {
         whole_part(quad, from, side, i % side, i / side, part, corner);
