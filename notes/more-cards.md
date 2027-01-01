@@ -345,6 +345,11 @@ valuation never take a replacement for a retail spell/trap effect, rather
 than using it as the wrong one. Card types remain authoritative, so spells
 and traps never enter monster fusion or attack selection.
 
+[AI Hard Mode](../mods/ai-hard-mode/README.md) needs no analogue: without
+`"ai_effect"` it reads the list itself and weighs what the card would do on
+the field as it is, plays a spell that is worth it and sets a trap that is.
+With one, it takes the card for that card, as the disc's AI does.
+
 ## Monster effects
 
 `"monster_effects"` gives a monster things it does on the field. Each entry

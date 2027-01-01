@@ -462,6 +462,21 @@ can switch it on.
 
 ---
 
+#### Stronger than the row can make it
+
+The row turns the disc's own AI up or down. To have a duelist plan its hands, fusions and attacks, at a strength of its own from
+`"beginner"` to `"expert"`, name it under `"ai_levels"` in the manifest
+([AI Hard Mode](../mods/ai-hard-mode/README.md#a-strength-for-each-duelist-ai_levels)):
+
+```json
+"ai_levels": { "dark-simon": "hard" }
+```
+
+The row then counts no more, but for what the entry leaves to `"original"`: the cards it sees
+(`"deck_access": "original"`) and the hidden ones (`"hidden_cards": "original"`, which is `sight`).
+
+---
+
 ### `ranks` — how a duel against it is scored
 
 ```json

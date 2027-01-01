@@ -104,6 +104,25 @@ int Cards_MonsterEffectsEx(int card, const MonsterEffectEx **effects_ex)
     if (effects_ex) *effects_ex = card == 10 ? list : 0;
     return card == 10 ? 2 : 0;
 }
+/* Card 20's own effects in the place of its retail one, every field of an entry told apart; 21 the same with an "ai_effect". */
+static unsigned char replaced_conds;
+int Cards_CardEffectsReplace(int id) { return id == 20 || id == 21; }
+int Cards_CardEffects(int id, const MonsterEffect **effects)
+{
+    static const MonsterEffect list[] = {
+        {0, MONSTER_DO_BOOST, MONSTER_TARGET_ALL, -1, 300, 0, 700, -800, 0, MONSTER_EACH_OPPONENT, (signed char)200, -1},
+        {0, MONSTER_DO_DAMAGE, MONSTER_TARGET_OPPONENT, 5, -1, 337, 0, 0, 70000, 0, -1, 9}
+    };
+    *effects = id == 20 || id == 21 ? list : NULL;
+    return *effects ? 2 : 0;
+}
+int Cards_CardEffectsEx(int id, const MonsterEffectEx **effects)
+{
+    static MonsterEffectEx list[2];
+    list[1].cond_count = replaced_conds;
+    *effects = id == 20 ? list : NULL;
+    return *effects ? 2 : 0;
+}
 int Tables_TerrainBonus(int field, int type, int *bonus)
 {
     if (!terrain_override || field != 2 || type != 3) return 0;
@@ -184,6 +203,7 @@ static const ScriptName names[] = {
     VARIABLE_NAME(gDuel_adwCardStats),
     FUNCTION_NAME(Fields_Active), FUNCTION_NAME(MonsterEffects_BattleImmunity), FUNCTION_NAME(MonsterEffects_DestroysBoth),
     FUNCTION_NAME(MonsterEffects_HasPiercingDamage), FUNCTION_NAME(MonsterEffects_AiBattleEdge), FUNCTION_NAME(Cards_Valid),
+    FUNCTION_NAME(Cards_CardEffectsReplace), FUNCTION_NAME(Cards_CardEffects), FUNCTION_NAME(Cards_CardEffectsEx),
     FUNCTION_NAME(Cards_EffectId), FUNCTION_NAME(Cards_AiId), FUNCTION_NAME(Cards_MonsterEffects), FUNCTION_NAME(Cards_MonsterEffectsEx),
     FUNCTION_NAME(Tables_TerrainBonus), FUNCTION_NAME(Tables_Value), FUNCTION_NAME(Duel_CalcGuardianStarMatchup),
     FUNCTION_NAME(Duel_CheckFusion), FUNCTION_NAME(Duel_CheckEquip), FUNCTION_NAME(Duel_CheckRitual), FUNCTION_NAME(Ai_RefreshBoardSnapshot),
@@ -334,6 +354,18 @@ int main(void)
     assert(card_info(500).effect == 0);
     gDuel_adwCardStats[499] = 0;
     assert(card_info(500).effect == 500);
+
+    /* What a mod put there, read from the game's own structures (monster_effects.h). */
+    ai_card = 20; ai_value = -1; replaced_conds = 3;
+    script_run(hard,
+        "local list = shipped.rules.replaced(20) assert(#list == 2)\n"
+        "local a, b = list[1], list[2]\n"
+        "assert(a.action == 1 and a.target == 4 and a.type == -1 and a.attribute == 300 and a.attack == 700 and a.defense == -800)\n"
+        "assert(a.each == 2 and a.each_type == 200 and a.each_attribute == -1 and a.conds == 0)\n"
+        "assert(b.action == 3 and b.target == 3 and b.type == 5 and b.attribute == -1 and b.card == 337 and b.amount == 70000)\n"
+        "assert(b.each == 0 and b.each_type == -1 and b.each_attribute == 9 and b.conds == 3)\n"
+        "assert(shipped.rules.replaced(21) == false and shipped.rules.replaced(22) == false and shipped.rules.replaced(0) == false)");
+    ai_card = 0;
 
     /* A selected held material is reserved. The lowest-value other held card
      * swaps with an upcoming card; both deck identity and art index follow. */

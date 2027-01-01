@@ -132,6 +132,8 @@ editors write, is fine):
 | `packs`, `pack_shop` | card packs sold for starchips on the Password screen, and the shop's rules, below |
 | `title`, `menu` | the title screen, and its two menus: their entries, buttons of the mod's own and their background, below |
 | `text`, `font` | a translation of the game's text, and fonts for letters it has none of, below |
+| `ai_levels` | how strong the AI plays for each duelist, by a word (`"easy"`, `"normal"`, `"hard"`), a number or single settings: [How strong each duelist plays](#how-strong-each-duelist-plays) |
+| `on_for` | a key of the *other* mods' manifests, for a mod that is there to read it (`yfm.manifests`, [Script mods](#script-mods-experimental)): it is on where an enabled mod has something under that key, unless the player chose. Nothing of that is stored, and while it is so its undeclared setting `on_for_others` is 1. AI Hard Mode's is `"ai_levels"` |
 
 `version`, `author` and `description` are displayed in the manager. Version
 bounds in `requires` are checked before activation. API 3 also supports
@@ -197,6 +199,7 @@ checked as well, when it starts.
 | 34 | the release after v0.3.0 | monster effects `battle_immunity` and `piercing`, and a face-up effect's `conditions` ([monster effects](monster-effects.md)) |
 | 36 | the release after v0.3.0 | for a code mod, the [link between two devices](#the-link-between-two-devices-api-36); nothing in mod.json |
 | 37 | the release after v0.3.0 | `text_capture(host, 2)`: text only, the keys that are not text stay the game's; and the [duel seams](#the-duels-seams-taking-over-how-a-duel-is-shown-api-37), the places a mod can take over how a duel is shown, with what they use (`Cards_ArtFile`, `CardLayout_Spec`, `FusionHelper_Step`) |
+| 39 | the release after v0.3.0 | `ai_levels`, [how strong each duelist plays](#how-strong-each-duelist-plays), and `on_for`, a mod that is on for those with a key it reads |
 
 The FM Editor writes `min_api` on save as the lowest one of these that has
 everything the mod uses, never lowering one written higher, and its Mod
@@ -2654,6 +2657,22 @@ so a character can be added without touching a mod.
 how weights, unlocks, the AI row and the rank score work, and the disc layouts
 the whole thing rests on.
 
+### How strong each duelist plays
+
+```json
+"ai_levels": {
+    "Simon Muran": "easy",
+    "shadow-duelists:dark-simon": "hard",
+    "Heishin": {"level": "normal", "hidden_cards": "all"}
+}
+```
+
+`"beginner"`, `"easy"`, `"normal"`, `"hard"` and `"expert"`, a number from 0 to 100 for the steps between them, `"original"`
+for the disc's own AI, or single settings of AI Hard Mode. The mod works by itself: AI Hard Mode, which comes with the game,
+goes on for the duelists named and leaves the others as they are, in Free Duel, the campaign and the tower, and what the
+player set in Game > Mods goes over it. [AI Hard Mode's README](../mods/ai-hard-mode/README.md#a-strength-for-each-duelist-ai_levels)
+has what each step adds, every setting and an example of a ladder of five opponents.
+
 ## The tower: a run of duels
 
 A mod's `"tower"` puts one more button in the title's second menu: a run of
@@ -2876,6 +2895,7 @@ decides it:
 | `limits`, `chest_overflow` | each key, where `stats` is `attack` and `defense`, a life-point start (a number, or `start`) is both `player` and `opponent`, a duelist's own LP is a side (written as a number, it is the opponent's side, as the game reads it; `"all"` is a duelist of its own, which a named one goes over), and `chest_overflow` is the chest and its starchips, 250 and 0 for what it leaves out (one the game leaves out, a `limit` past 1-255 or `starchips` past 0-999999, is no claim) | the later; different duelists add up |
 | `terrain_bonus` | a terrain and a monster type | the later; a later `"replace": true` clears the earlier |
 | `trap_thresholds` | one of the six attack traps (or a copy of one) | the later |
+| `ai_levels` | a duelist | the later, whole; one named goes over any `"all"`. (Not listed in the Compatibility tab) |
 | duelists (`duelists/` folder and `"duelists"` list) | a duelist a valid `replace` names; a Free Duel `slot` (40-127, with a `copy`) | the later has the duelist; the earlier keeps the slot, the later takes the next free one |
 | `text` | a string id of the listings (an item may name several, `[8001 8002]`) | the later's words |
 | `font` | | the fonts add up |
@@ -3799,7 +3819,7 @@ reaches the host only through `yfm`:
 
 | | |
 |---|---|
-| `yfm.version`, `yfm.api`, `yfm.id` | the Lua API's version (5, below), the game's C mod API, the mod's id |
+| `yfm.version`, `yfm.api`, `yfm.id` | the Lua API's version (6, below), the game's C mod API, the mod's id |
 | `yfm.log(fmt, ...)`, `yfm.log_enabled()` | a line in the log (`MEMORIES_LOG=mods`), as a C mod's `host->log`; the format is `string.format`'s |
 | `yfm.setting(key[, default])`, `yfm.set_setting(key, n)` | the mod's settings: what the player chose, else the `"default"` the `mod.json` declares for it (what the Mods window shows), else the script's own `default`, else 0. A C mod's `host->setting` passes over the declared one |
 | `yfm.save.read(name)`, `yfm.save.write(name, text)` | a file in the mod's own `mod-data/<id>/` folder, as `host->open_data` allows |
@@ -3814,6 +3834,8 @@ reaches the host only through `yfm`:
 | `yfm.act` | what a script may do to the duel, below |
 | `yfm.model` | 3D models, on the field or the screen, below |
 | `yfm.duelists.count()`, `.get(id)`, `.find(name)`, `.drops(id, pool)`, `.deck(id)` | the duelists of this run, a mod's among them, below |
+| `yfm.manifests(key)` | what the applied mods have under a top-level key of their `mod.json`: a list in load order of `{id = the mod's, value = ...}`, objects and lists as tables (lists from 1), `null` left out. Any key, the port's or one of the mods' own agreeing (an unknown one has a warning in the Mods window); the lists of `cards` and `fusions` come empty, as they are read a part at a time. See `on_for` in [The manifest](#the-manifest) |
+| `yfm.note(text[, id])` | a line beside this mod in the Mods window, or beside the mod `id`: for a mistake in what it says under a key that this one reads |
 | `yfm.limit(name)` | a number the game counts with this run, after every mod's `limits`, by the names `host->limit` takes: `yfm.limit("attack")` is 9999 without a mod. Another name is an error |
 | `yfm.menu_open()` | which menu of the port's is up: `"bar"` (the menu bar's), `"window"` (the Mods, Controls or editor window), `"notice"`, `"save"` (the save slots) or `"decks"` (the deck slots); of several, the one the player is in; `false` for none. A second result is `false` where that is the menu bar with none of its menus down, which a phone shows over the picture, and `true` else: `local menu, down = yfm.menu_open()`. For what a script shows, not for the rules: a replay has other menus open |
 | `yfm.hud.hide(...)` | parts of the port's HUD not shown from now on: `"fusion_helper"`, `"rank"`, `"free_duel_progress"`. `hide()` shows them all again, and so does the script's end |
@@ -3853,6 +3875,7 @@ A script that needs something of a later version asks for it, `if yfm.version >=
 | 3 | `stop()`; what `yfm.on` and `yfm.after` return; the event `"effect"`; `yfm.menu_open`, `yfm.limit`, `yfm.share`, `yfm.shared`, `yfm.hud.hide`, `yfm.input.take`, `yfm.cards.notes`, `yfm.cards.tag`, `yfm.duelists.drops`, `yfm.duelists.deck`, `yfm.draw.image`, `yfm.draw.menu_height`, `yfm.sound.new`, `yfm.game.copy`; `yfm.game.call` of `LoadImage`, `StoreImage`, `DrawSync` and `GsSortPoly`; `yfm.setting` gives the declared default |
 | 4 | `yfm.work`, `yfm.model` |
 | 5 | `yfm.model` with .glb files, `yfm.model.shown` |
+| 6 | `yfm.manifests`, `yfm.note`, `sight` in `yfm.duelists.get`; `Cards_CardEffects`, `Cards_CardEffectsEx` and `Cards_CardEffectsReplace` for `yfm.game.call` |
 
 ### Changing the rules from a script
 
@@ -4186,7 +4209,8 @@ function overlay()
 end
 ```
 
-- `yfm.duelists.get(id)` is a duelist: `id`, `name`, `base` (the disc's one it is made from, itself for one of those), and `wins`
+- `yfm.duelists.get(id)` is a duelist: `id`, `name`, `base` (the disc's one it is made from, itself for one of those), `sight`
+  (whether its AI reads the player's face-down cards, by its `"ai"` or its base's), and `wins`
   and `losses` against them in the save being played. `nil` when there is none.
 - `yfm.duelists.drops(id, pool)` is what a win against them can give, from pool 1 (S/A-POW), 2 (B/C/D) or 3 (S/A-TEC), and
   `yfm.duelists.deck(id)` what their deck is dealt from: a table with the weight of each card in it, by its number, of 2,048 in all, with

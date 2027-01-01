@@ -901,6 +901,9 @@ if(BUILD_TESTING)
     # 3D Monsters (mods/3d-monsters), a script, over a stand-in of the game: its fights, its budget, its errors.
     add_test(NAME pc_lua_3d_monsters COMMAND memories_lua_script_test tests/pc/lua_3d_monsters_test.lua
         mods/3d-monsters/main.lua src/pc/mods/script_functions.inc WORKING_DIRECTORY ${CMAKE_SOURCE_DIR})
+    # AI Hard Mode's strength for each duelist, and the spells and traps whose effect a mod replaced.
+    add_test(NAME pc_ai_hard_levels COMMAND memories_lua_script_test tests/pc/ai_hard_levels_test.lua
+        mods/ai-hard-mode/main.lua mods/ai-hard-mode/mod.json WORKING_DIRECTORY ${CMAKE_SOURCE_DIR})
     # The editor's Save end to end: its Lua project through the real C writer (editor_data.c, mod_project.c).
     add_executable(memories_editor_save_test tests/pc/editor_save_test.c src/pc/platform/editor_data.c
         src/pc/mods/mod_project.c src/pc/mods/json_write.c src/pc/mods/json.c src/pc/platform/paths.c

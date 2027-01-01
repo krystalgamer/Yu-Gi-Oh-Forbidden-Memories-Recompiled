@@ -1,15 +1,35 @@
 {
   "id": "ai-hard-mode",
   "name": "AI Hard Mode",
-  "version": "2.0",
+  "version": "2.1",
   "author": "DecompRecomp",
-  "description": "Configurable hand planning, fusions, guardian stars, attacks, defense, spells and information advantages.",
+  "description": "Configurable hand planning, fusions, guardian stars, attacks, defense, spells and information advantages. A mod may give each of its duelists a strength.",
   "min_api": 4,
   "game": "slus_01411",
   "script": "main.lua",
   "script_game": true,
+  "on_for": "ai_levels",
   "enabled": false,
   "settings": [
+    {
+      "key": "levels",
+      "label": "Levels given by mods",
+      "type": "bool",
+      "default": 1,
+      "description": "Mods may give each duelist a strength. A setting changed below still counts for every duelist. Off: no mod's levels."
+    },
+    {
+      "key": "others",
+      "label": "Duelists without a level",
+      "type": "choice",
+      "default": 0,
+      "choices": [
+        "Automatic",
+        "The settings below",
+        "Original AI"
+      ],
+      "description": "Automatic: the settings below if you turned AI Hard Mode on, the original AI if another mod's levels did."
+    },
     {
       "key": "hand_planning",
       "label": "Plan hand plays",
@@ -23,6 +43,13 @@
       "type": "bool",
       "default": 1,
       "description": "Count a monster's effects (damage, healing, destruction, boosts, flips, draw steps, on destruction) when planning hand plays and attacks."
+    },
+    {
+      "key": "card_effects",
+      "label": "Weigh replaced spells and traps",
+      "type": "bool",
+      "default": 1,
+      "description": "Count what a mod put in the place of a spell's or trap's effect. Off leaves such a card set."
     },
     {
       "key": "fusion_search",

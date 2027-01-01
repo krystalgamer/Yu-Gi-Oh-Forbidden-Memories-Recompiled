@@ -9,12 +9,18 @@ The default configuration improves decisions while retaining each opponent's
 original deck-access limit and hidden-card knowledge. All options are in the
 Mods window and apply to subsequent decisions.
 
+Another mod may give each of its duelists [a strength of its own](#a-strength-for-each-duelist-ai_levels),
+and then turns this one on for them.
+
 ## Options
 
 | Setting | Behavior |
 |---|---|
+| Levels given by mods | On (default): a duelist that a mod gave a strength plays with it. A setting below that you changed from its default counts for every duelist all the same. Off: no mod's levels. |
+| Duelists without a level | Automatic (default): the settings below if you turned AI Hard Mode on, the original AI if it is only on because of a mod's levels. The other two choices say it outright; "The settings below" is also for the duelists that mods add, which Automatic leaves to the original AI. |
 | Plan hand plays | Score single cards, field upgrades, fusion chains and useful spell plays. Off uses the original hand script. |
 | Weigh monster effects | Count a monster's own effects when planning. Damage is worth 4 a Life Point, and a lethal amount wins the plan; a heal is worth the loss it prevents on the next turn, and one that makes the AI survive a lethal turn is worth the duel; a kill is worth the monster, plus what its draw step keeps costing; a boost is worth the attacks it turns; a draw-step effect counts every turn the monster survives; a flip counts at half, since it may never be attacked; a losing attack is still made when the attacker's "when destroyed" effect wins the duel; an attack that takes lethal "combat" damage first is never made. A face-down player card never gives the AI its effects, and a count it cannot know is worth half. Off plans as if no monster had effects. |
+| Weigh replaced spells and traps | A spell or trap whose effect a mod replaced (`"card_effects_mode": "replace"` and no `"ai_effect"`) is worth what the effects in its list are: damage and healing for either side, destruction and boosts by type, attribute and `for_each`, a disc card's effect, a change of field. A spell worth something is played, before the attacks if it makes them better; one that costs the AI more than it gives stays set. A trap is only ever set, before one that is worth less. With an effect in the list that is not one of these the card is left set, as with the option off. |
 | Search fusion chains | Include fusion and equip chains in planned hand plays. Requires Plan hand plays. |
 | Choose guardian stars | Compare both stars for new monster plays, including when using the original hand script. Each star is scored by the plan it leads to: holding in the safer stance, or winning a fight (what that removes and deals) and staying in attack through the opponent's turn. A star that only helps an attack the monster will not make does not decide, so a monster that will defend takes the star that holds. |
 | Plan attack sequences | Search attack orders, preserving stronger attackers when an economical attacker suffices. An attack costs what the attacker risks left in attack position through the opponent's turn (against what it can see and one more 1800 ATK monster), so a wall does not trade its defense for a few points; a direct attack for 0 is never made. Avoids futile 0-damage attacks into battle-immune monsters, counts piercing damage against defense targets, and chains attackers when needed to break N-hit battle immunity (`first_attacked`, `destroyed_after_2_attacks`, `destroyed_after_3_attacks`). Check winning sequences before fixed wall-card defense. |
@@ -49,6 +55,146 @@ longest are hands with many fusions to try: 110 frames, under two seconds, with
 20 cards to choose from and the default search budget, 284 with a budget of
 20,000. It takes the same frames in every run of the same duel.
 
+## A strength for each duelist (`ai_levels`)
+
+For mod makers. A mod says in its `mod.json` how strong its duelists play, with a word each:
+
+```json
+{
+    "id": "shadow-duelists",
+    "name": "Shadow Duelists",
+    "min_api": 39,
+    "ai_levels": {
+        "Simon Muran": "easy",
+        "Teana": "normal",
+        "dark-simon": "hard"
+    }
+}
+```
+
+That is all: the player turns on nothing. AI Hard Mode comes with the game and goes on by itself for the duelists named
+there, in Free Duel, the campaign and the tower alike, and every other duelist keeps the disc's AI.
+
+A duelist is named as in `decks` and `drops`: one of the disc's by its name (`"Seto 2nd"`) or number, one of the mod's own by
+its id (`duelists/dark-simon.json` is `"dark-simon"`), another mod's by its identity (`"shadow-duelists:dark-simon"`), and
+`"all"` for each one that is not named. After a change the game has to restart.
+
+### The words, and the numbers between them
+
+| Word | Number | Cards it sees | Fuses | Also |
+|---|---|---|---|---|
+| `"original"` | | as on the disc | as on the disc | the disc's own AI, also when the player has AI Hard Mode on |
+| `"beginner"` | 0 | its hand, 5 | no | plays its best single card, attacks and defends sensibly; weaker than the disc's AI |
+| `"easy"` | 15 | 7 | 2 cards from the hand | counts the field and equips, attacks set monsters; a little stronger than the disc's AI |
+| `"normal"` | 45 | 11 | 3 cards | chooses guardian stars, takes even trades, weighs monster effects and replaced spells |
+| `"hard"` | 70 | 15 | 4 cards | wears shields down over the turns, keeps its good hand cards when it takes one from the deck |
+| `"expert"` | 100 | 20 | 5 cards | sees the player's face-down cards |
+
+A number from 0 to 100 is a level too, and goes between the words: `"Simon Muran": 10, "Teana": 18, "Jono": 26`. Each step
+adds something and takes nothing away, and no two of the big things (one more card seen, one more in a fusion, seeing hidden
+cards) come at the same number, so a list whose numbers rise a little at a time has no sudden jump:
+
+| From | It gains |
+|---|---|
+| 5 | Use effective stats |
+| 7, 14, 20, 27, 34, 40, 47, 54, 60, 67, 74, 80, 87, 94, 100 | one more card seen, from 5 to 20 |
+| 10 | Attack face-down defenders |
+| 15 | fusions, with 2 cards from the hand |
+| 28, 33 | Choose guardian stars, Allow equal-power trades |
+| 38, 62, 88 | 3, 4 and 5 cards in a fusion |
+| 43 | Weigh monster effects, Weigh replaced spells and traps |
+| 55, 68 | Chip persistent shields, Preserve valuable hand cards |
+| 95 | See hidden stats |
+
+How big the steps are, measured in the game with the AI on both sides, one deck for the two (dealt from eight opponents' pools)
+and each pair from both seats, 16 duels a line:
+
+| | wins |
+|---|---|
+| `"easy"` against `"beginner"` | 16 |
+| `"normal"` against `"easy"` | 10 |
+| `"hard"` against `"normal"` | 12 |
+| `"expert"` against `"hard"` | 11 |
+| `"easy"` against `"original"` | 12 |
+
+The disc's AI stands between `"beginner"` and `"easy"`, so an opponent who is to be easier than on the disc wants a number below
+10, and every word from `"easy"` up makes one harder than on the disc.
+
+Nothing of a level comes from the disc's table of the duelist, so two duelists with the same number play alike. What is left
+to tell them apart is the deck, which weighs as much as the level: a weak deck at `"expert"` loses to a strong one at
+`"easy"`. Raise one at a time.
+
+### Single settings
+
+An object takes a level and settings that go over it, by the keys of this mod's `mod.json`:
+
+```json
+"ai_levels": {
+    "Heishin": {"level": "normal", "hidden_cards": "all", "deck_window": 15},
+    "Teana": {"fusion_search": false}
+}
+```
+
+Without a `"level"` the rest is this mod's defaults. Yes and no are `true` and `false`, `deck_access` is `"original"`, `"hand"`
+or `"custom"`, `hidden_cards` is `"original"`, `"none"` or `"all"`, and the others are whole numbers: `deck_window` 5 to 20
+(alone it means `"deck_access": "custom"`), `fusion_materials` 2 to 5, `search_budget` 128 to 20000, `blind_risk` 0 to 100,
+`material_cost` 0 to 1000.
+
+### Who has the last word
+
+1. The player. AI Hard Mode turned off in Game > Mods is off, whatever a mod says; a setting there that is not at its default
+   counts for every duelist; and **Levels given by mods** off is the end of all of them.
+2. A single setting of the duelist's entry, then its level.
+3. An entry for the duelist before `"all"`, and of several mods the later in the load order.
+
+A name or a word that is wrong is in the Mods window beside the mod that wrote it, and the rest still counts.
+
+### Worked example: a ladder of five, in the Free Duel and as a tower
+
+Three duelists of the disc and two new ones. `ladder/mod.json`:
+
+```json
+{
+    "id": "ladder",
+    "name": "The Ladder",
+    "min_api": 39,
+    "enabled": true,
+    "duelists": [
+        {"id": "squire", "copy": "Villager 1", "name": "The Squire"},
+        {"id": "warden", "copy": "Seto", "name": "The Warden"}
+    ],
+    "ai_levels": {
+        "squire": 5,
+        "Simon Muran": 20,
+        "Teana": 40,
+        "Jono": 60,
+        "warden": {"level": 80, "blind_risk": 70}
+    },
+    "tower": {
+        "name": "The Ladder",
+        "floors": [
+            {"duelist": "ladder:squire", "checkpoint": true},
+            {"duelist": "Simon Muran"},
+            {"duelist": "Teana", "checkpoint": true},
+            {"duelist": "Jono"},
+            {"duelist": "ladder:warden"}
+        ]
+    }
+}
+```
+
+A floor names a mod's own duelist by its identity, and takes its level. For the same duelist to be stronger on a later floor, make a copy of them for that floor
+(`"tower_only": true` keeps it out of the Free Duel) and give the copy its own level.
+
+To see what each opponent does, add `"trace": true` to its entry and start the game with `MEMORIES_TRACE=mods`; each decision
+is a line in the log:
+
+```
+ai-hard-mode: opponent=1 phase=hand result=1 card=13 target=1 defense=0 score=2100 nodes=34 level=20
+```
+
+`card` is the place it plays from: 11 to 15 the hand, from 16 on the deck's next cards.
+
 ## Behavior and limits
 
 The mod fills the existing twelve-byte AI selection record. The normal game
@@ -79,7 +225,8 @@ combat, destroyed, destroy_opponent; heal, damage, destroy, boost, magic,
 change field) are weighed by the planner as above when **Weigh monster
 effects** is on; a "magic" entry is weighed only when the card's retail
 effect is one the spell planner knows. Spell/trap effect evaluation models the retail
-effects identified by `Cards_EffectId`. Arbitrary replacement effects, damage
+effects identified by `Cards_EffectId`, and those of a replacement's `card_effects`
+list (**Weigh replaced spells and traps**). What a code mod or a script does, damage
 multipliers and stateful fusion/equip callbacks cannot be fully predicted.
 Compatibility callbacks may be queried repeatedly during planning and should
 not mutate game state merely because a hypothetical pairing was queried.
@@ -102,7 +249,9 @@ The tests run the script itself, in the port's own script runtime. What the
 planner has to decide is the `pc_ai_hard_mode` CTest, and `pc_ai_hard_lua`
 holds 500 decisions on random boards to those that the C made
 (`tests/pc/ai_hard_decisions.txt`; `--write` makes the file anew after a change
-that is meant to decide otherwise). The i386 adapter fixture checks real guest
+that is meant to decide otherwise). `pc_ai_hard_levels` has the levels, whom they
+are for and the replaced spells and traps, and `tests/pc/ai_levels_runtime.py` the
+same in the game. The i386 adapter fixture checks real guest
 layouts, hand/deck exchanges, hidden-data redaction,
 remaining-deck bounds, Swords ownership (and the opponent's last locked turn)
 and retail fallback without rendering.
