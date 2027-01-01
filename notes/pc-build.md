@@ -4748,7 +4748,7 @@ A Galaxy A22 took 3.3 to 3.7 ms for a replay on every flat screen at 2x, 3.6 wit
 of the thread's own time simpleperf gave 0.3 to the flush, primitives and all, and 0.4 to `upload_vram`; by elimination the rest was in
 the frame's two fills, as naming programs and textures is all else there is. Those fills were four passes: a frame begins with two of its drawing area, the
 same twice, and each went to VRAM's texture and then to the picture. And then all of VRAM went up into a texture that the
-passes just queued still wrote and read. What was not needed is left out (what it saves on the phone is not measured yet):
+passes just queued still wrote and read. What was not needed is left out:
 
 - **A fill that VRAM's texture has already** (`vram_fill`, `blanks`). What is drawn goes into the picture, never into that texture, so
   the area stays as the last clear left it, and the next one with the same colour changes nothing. The last four fills are remembered as
@@ -4767,6 +4767,11 @@ passes just queued still wrote and read. What was not needed is left out (what i
 - **Fills wait for the flush** (`fills_late`, below) on all of OpenGL ES, not with anti-aliasing alone: one clear for two, and in widescreen
   no copy of the picture into its target for each.
 - The record is not copied before it is read: the two arenas change places.
+
+What it saves on the phone is not measured yet. Mesa's software driver on OpenGL ES at 2x, where drawing is the CPU's too, January 2027, a replay
+against one with `MEMORIES_GL_VRAM_COPY=always`: Options 1.8 ms for 35.0 (the thread's own time 0.6 for 1.6), the duel 3.8 for 35.3, the map 18.8 for
+46.3, a 3D battle 39 for 84, where 90 of 120 moves are left out. Most of it is waiting: an upload into a texture that queued draws read
+waits for them there.
 
 `MEMORIES_GL_VRAM_COPY=always` makes every fill and move and uploads after every replay, to compare. With `MEMORIES_TRACE=frames` the line
 "OpenGL picture's parts" splits a replay's time every 120 of them: `start` (programs, settings, patches), `reading` the record, `fills`, `loads`, `moves`,

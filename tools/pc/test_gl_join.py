@@ -49,7 +49,7 @@ def run(arguments, name, settings, gles, fault=0):
     if gles:
         env["MEMORIES_GLES"] = "1"
     try:
-        with Game(arguments.executable, out=out, env=env, headless=False, timeout=3000,
+        with Game(arguments.executable, out=out, env=env, headless=False, timeout=3000, command_timeout=3000,
                   settings={"menu_scale": 1, "touch_controls": 0, "internal_scale": arguments.scale, **settings}) as game:
             game.step(200)
     except ControlError:
