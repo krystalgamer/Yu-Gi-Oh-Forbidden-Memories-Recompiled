@@ -2316,9 +2316,10 @@ static void draw_overlay(int *x, int *y, int *w, int *h)
      * the statistics, the fusion helper and the rank, and under the pad and
      * what opens over the game. The GPU has one place for all their quads:
      * over the canvas while none of the latter is on it, else under it, as on
-     * the canvas but for a mod over the statistics with a menu open. The fixed
-     * pipeline's always go under it. */
-    quads_over = quads_order_kept && !TouchPad_Shown() && Settings_Get(SET_SHOW_HUD) != 2 && !Menu_IsOpen() &&
+     * the canvas but for a mod over the statistics with a menu open, or with
+     * the full statistics and the bar showing (the bar is over the mods then).
+     * The fixed pipeline's always go under it. */
+    quads_over = quads_order_kept && !TouchPad_Shown() && (Settings_Get(SET_SHOW_HUD) != 2 || !menu_visible) && !Menu_IsOpen() &&
                  !Menu_NoticeShown() && !SaveMenu_Active() && !DeckMenu_Active();
     if (Settings_Get(SET_SHOW_HUD) == 2 || Menu_IsOpen() || Menu_NoticeShown()) {
         Hud_Draw(&canvas);

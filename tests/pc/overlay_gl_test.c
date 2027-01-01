@@ -58,6 +58,14 @@ static void shoot(int profile, const ModsOverlaySink *sink, int turn)
     sink->fill(corner, 0, 0, W, H, 0x20C040, 180);
     sink->image(corner, ball, BALL, BALL, 1, 220, 40, 64, 64, 255);
     sink->image(all, live, 2, 2, 100 + (uint32_t)turn, 20, 130, 80, 80, 200);
+    {   /* one buffer, painted again between two calls: each has what it was then */
+        static uint32_t buffer[4];
+        for (int i = 0; i < 4; i++) buffer[i] = 0xFFC02010u;
+        sink->image(all, buffer, 2, 2, 7, 150, 150, 20, 20, 255);
+        for (int i = 0; i < 4; i++) buffer[i] = 0xFF10C020u;
+        sink->image(all, buffer, 2, 2, 8, 180, 150, 20, 20, 255);
+        memset(buffer, 0, sizeof(buffer));
+    }
     sink->fill(all, W - 30, H - 30, 90, 90, 0xFF00FF, 60);
     sink->fill(all, 5, 5, 50, 50, 0xFFFFFF, 0); /* not there */
     sink->end();
@@ -80,6 +88,11 @@ static void shoot(int profile, const ModsOverlaySink *sink, int turn)
     glPixelStorei(GL_PACK_ALIGNMENT, 4);
     glReadPixels(0, 0, W, H, GL_RGBA, GL_UNSIGNED_BYTE, shots[profile][turn]);
     if (glGetError() != GL_NO_ERROR) fail(profile, "an OpenGL error");
+    for (int i = 0; i < 2; i++) {
+        static const uint8_t want[2][3] = {{0xC0, 0x20, 0x10}, {0x10, 0xC0, 0x20}};
+        if (memcmp(shots[profile][turn] + ((H - 1 - 160) * W + 160 + 30 * i) * 4, want[i], 3))
+            fail(profile, "a buffer painted again between two calls shows the wrong pixels");
+    }
 }
 
 static int run(int profile)

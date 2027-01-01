@@ -927,9 +927,12 @@ static struct {
     /* The pass this one makes again (Mods_RedrawOverlayIn): a picture at the
      * same place in it, the same pixels and size, keeps its hash. */
     const OverlayList *hashes;
+    const ModsOverlaySink *sink; /* where the calls go as they are made, or NULL */
 } overlay;
 
 static void stretch_age(void);
+static void stamps_begin(void);
+static void sink_text(const int box[4], int x, int middle, const char *text, uint32_t rgb, int scale, unsigned alpha);
 
 /* The clip taken away: the whole canvas again. */
 static void overlay_unclip(void)
@@ -1183,6 +1186,7 @@ static void overlay_text(int x, int middle, const char *text, uint32_t rgb, int 
         call->alpha = alpha;
         list_text(call, text);
     }
+    if (overlay.sink && alpha && box[0] < box[2]) sink_text(box, x, middle, text, rgb, scale, alpha);
     for (int r = 0; r < region_total(); r++) {
         if (region_enter(r, box)) raster_text(x - overlay.ox, middle - overlay.oy, text, rgb, scale, alpha);
     }
@@ -1394,6 +1398,7 @@ static void host_fill(const MemoriesModHost *host, int x, int y, int w, int h, u
         call->rgb = rgb & 0xFFFFFFu;
         call->alpha = alpha;
     }
+    if (overlay.sink && box[0] < box[2]) overlay.sink->fill(overlay.clip, x, y, w, h, rgb & 0xFFFFFFu, alpha);
     for (int r = 0; r < region_total(); r++) {
         if (region_enter(r, box)) raster_fill(x - overlay.ox, y - overlay.oy, w, h, rgb, alpha);
     }
@@ -1433,10 +1438,12 @@ static void callback_end(int which, uint64_t started)
 /* A pass over the canvas: every applied mod's overlay callback, in load
  * order, drawing (raster) through the regions given (all of the canvas
  * when NULL) or only listing its calls, into `list` when there is one. 0
- * when there is nothing to draw on. */
+ * when there is nothing to draw on. With a sink (not with raster or a list)
+ * the calls are its own as they are made: a mod may paint other pixels into
+ * the same buffer, or free it, before its callback is over. */
 static int overlay_pass(MenuCanvas *canvas, int scale, void (*text)(MenuCanvas *, int, int, const char *, uint32_t, int),
                         int (*width)(const char *, int), int raster, const int *regions, int count,
-                        OverlayList *list, const OverlayList *hashes)
+                        OverlayList *list, const OverlayList *hashes, const ModsOverlaySink *sink)
 {
     const int was = no_frame;
     uint64_t started;
@@ -1451,6 +1458,7 @@ static int overlay_pass(MenuCanvas *canvas, int scale, void (*text)(MenuCanvas *
     overlay.region_count = count;
     overlay.list = list;
     overlay.hashes = hashes;
+    overlay.sink = sink;
     if (list) {
         list->count = 0;
         list->used = 0;
@@ -1463,6 +1471,10 @@ static int overlay_pass(MenuCanvas *canvas, int scale, void (*text)(MenuCanvas *
      * forcing a scrolling menu to resample every new size on every frame. */
     if (raster) stretch_age();
     script_pictures_bury();
+    if (sink) {
+        stamps_begin();
+        sink->begin();
+    }
     started = callback_start();
     no_frame = 1;
     for (int i = 0; i < mod_count; i++) {
@@ -1473,6 +1485,8 @@ static int overlay_pass(MenuCanvas *canvas, int scale, void (*text)(MenuCanvas *
     }
     no_frame = was;
     callback_end(raster ? CALLBACK_OVERLAY : CALLBACK_LISTED, started);
+    if (sink) sink->end();
+    overlay.sink = NULL;
     overlay.canvas = overlay.whole = NULL;
     overlay.list = NULL;
     overlay.hashes = NULL;
@@ -1493,94 +1507,151 @@ void Mods_SetOverlaySink(const ModsOverlaySink *sink)
 }
 
 /* Text is drawn once into pictures of its own, for a sink that takes only
- * pictures: the menu's text is the CPU's, a whole string at a time. */
+ * pictures: the menu's text is the CPU's, a whole string at a time. What is
+ * clear round it is cut off, and a line wider than STAMP_WIDE, which every
+ * OpenGL has textures for, is in pieces, of which only those in the clip are
+ * made. Text that is another every frame (a clock) makes new ones all the
+ * time: they go after STAMP_PASSES without being drawn, and the least lately
+ * drawn when they are past STAMP_BYTES. */
 #define STAMPS 512
+#define STAMP_WIDE 1024
+#define STAMP_PASSES 60u
+#define STAMP_BYTES ((size_t)16 << 20)
 typedef struct {
-    char *text;
-    uint32_t rgb, hash, *pixels;
-    int scale, width, height;
+    char *text; /* NULL: no stamp here */
+    uint32_t text_hash, rgb, hash, *pixels;
+    int scale, piece;
+    int x, y, width, height; /* where its pixels are in the text's box; no width: nothing shows */
     unsigned used;
 } TextStamp;
 static TextStamp stamps[STAMPS];
 static unsigned stamp_pass;
+static size_t stamp_bytes;
+static uint32_t *stamp_paper; /* where a piece is drawn before it is cut */
+static size_t stamp_paper_room;
 
 static void stamp_drop(TextStamp *stamp)
 {
     if (overlay_sink && stamp->pixels) overlay_sink->forget(stamp->pixels);
+    stamp_bytes -= (size_t)stamp->width * (size_t)stamp->height * sizeof(*stamp->pixels);
     free(stamp->text);
     free(stamp->pixels);
     memset(stamp, 0, sizeof(*stamp));
 }
 
-static const TextStamp *stamp_for(const char *text, uint32_t rgb, int scale,
-                                  void (*draw)(MenuCanvas *, int, int, const char *, uint32_t, int),
-                                  int (*width)(const char *, int))
+static void stamps_begin(void)
 {
-    TextStamp *slot = NULL;
+    stamp_pass++;
+    for (int i = 0; i < STAMPS; i++)
+        if (stamps[i].text && stamp_pass - stamps[i].used > STAMP_PASSES) stamp_drop(&stamps[i]);
+}
+
+/* A place for one more: a free one, the least lately drawn's otherwise. */
+static TextStamp *stamp_place(void)
+{
+    TextStamp *oldest;
+    do {
+        oldest = NULL;
+        for (int i = 0; i < STAMPS; i++) {
+            if (!stamps[i].text) {
+                if (stamp_bytes <= STAMP_BYTES) return &stamps[i];
+            } else if (!oldest || stamps[i].used - oldest->used > 0x80000000u) {
+                oldest = &stamps[i];
+            }
+        }
+        if (oldest) stamp_drop(oldest);
+    } while (oldest);
+    return &stamps[0];
+}
+
+/* `paper` (w x h) without its clear edges, into the stamp: 0 without memory. */
+static int stamp_cut(TextStamp *stamp, const uint32_t *paper, int w, int h)
+{
+    int x0 = w, x1 = 0, y0 = h, y1 = 0;
+    for (int y = 0; y < h; y++) {
+        const uint32_t *row = paper + (size_t)y * (size_t)w;
+        int left = 0, right = w;
+        while (left < w && !row[left]) left++;
+        if (left == w) continue;
+        while (!row[right - 1]) right--;
+        if (left < x0) x0 = left;
+        if (right > x1) x1 = right;
+        if (y < y0) y0 = y;
+        y1 = y + 1;
+    }
+    if (x0 >= x1) return 1;
+    if (!(stamp->pixels = malloc((size_t)(x1 - x0) * (size_t)(y1 - y0) * sizeof(*paper)))) return 0;
+    stamp->x = x0;
+    stamp->y = y0;
+    stamp->width = x1 - x0;
+    stamp->height = y1 - y0;
+    for (int y = y0; y < y1; y++)
+        memcpy(stamp->pixels + (size_t)(y - y0) * (size_t)stamp->width, paper + (size_t)y * (size_t)w + x0,
+               (size_t)stamp->width * sizeof(*paper));
+    stamp->hash = pixels_hash(stamp->pixels, (size_t)stamp->width * (size_t)stamp->height);
+    stamp_bytes += (size_t)stamp->width * (size_t)stamp->height * sizeof(*paper);
+    return 1;
+}
+
+/* Piece `piece` of the text's box, `wide` x `high` of it. */
+static const TextStamp *stamp_for(const char *text, uint32_t rgb, int scale, int piece, int wide, int high)
+{
+    TextStamp *slot;
     MenuCanvas canvas;
-    int i;
-    for (i = 0; i < STAMPS; i++) {
+    const size_t count = (size_t)wide * (size_t)high;
+    const uint32_t text_hash = hash_bytes(2166136261u, text, strlen(text));
+    for (int i = 0; i < STAMPS; i++) {
         TextStamp *stamp = &stamps[i];
-        if (stamp->pixels && stamp->rgb == rgb && stamp->scale == scale && !strcmp(stamp->text, text)) {
+        if (stamp->text && stamp->text_hash == text_hash && stamp->rgb == rgb && stamp->scale == scale &&
+            stamp->piece == piece && !strcmp(stamp->text, text)) {
             stamp->used = stamp_pass;
             return stamp;
         }
-        if (!stamp->pixels) {
-            if (!slot || slot->pixels) slot = stamp;
-        } else if (!slot || (slot->pixels && stamp->used - slot->used > 0x80000000u)) {
-            slot = stamp;
-        }
     }
-    if (slot->pixels) stamp_drop(slot);
-    /* the box overlay_text gives a call: all a glyph can reach */
-    slot->width = width(text, scale) + 12 * box_scale(scale);
-    slot->height = 28 * box_scale(scale);
-    slot->text = malloc(strlen(text) + 1);
-    slot->pixels = calloc((size_t)slot->width * (size_t)slot->height, sizeof(*slot->pixels));
-    if (!slot->text || !slot->pixels) {
+    if (count > stamp_paper_room) {
+        uint32_t *more = realloc(stamp_paper, count * sizeof(*more));
+        if (!more) return NULL;
+        stamp_paper = more;
+        stamp_paper_room = count;
+    }
+    memset(stamp_paper, 0, count * sizeof(*stamp_paper));
+    memset(&canvas, 0, sizeof(canvas));
+    canvas.pixels = stamp_paper;
+    canvas.stride = canvas.width = wide;
+    canvas.height = high;
+    canvas.alpha = 1;
+    overlay.text(&canvas, 4 * box_scale(scale) - piece * STAMP_WIDE, 14 * box_scale(scale), text, rgb, scale);
+    slot = stamp_place();
+    if (!(slot->text = malloc(strlen(text) + 1))) return NULL;
+    strcpy(slot->text, text);
+    if (!stamp_cut(slot, stamp_paper, wide, high)) {
         free(slot->text);
-        free(slot->pixels);
         memset(slot, 0, sizeof(*slot));
         return NULL;
     }
-    strcpy(slot->text, text);
+    slot->text_hash = text_hash;
     slot->rgb = rgb;
     slot->scale = scale;
+    slot->piece = piece;
     slot->used = stamp_pass;
-    memset(&canvas, 0, sizeof(canvas));
-    canvas.pixels = slot->pixels;
-    canvas.stride = canvas.width = slot->width;
-    canvas.height = slot->height;
-    canvas.alpha = 1;
-    draw(&canvas, 4 * box_scale(scale), 14 * box_scale(scale), text, rgb, scale);
-    slot->hash = pixels_hash(slot->pixels, (size_t)slot->width * (size_t)slot->height);
     return slot;
 }
 
-/* The pass just listed, to the sink. */
-static void overlay_to_sink(void (*draw)(MenuCanvas *, int, int, const char *, uint32_t, int),
-                            int (*width)(const char *, int))
+/* draw_text's call to the sink. The text's box is the one overlay_text gives
+ * a call: all a glyph can reach. `box` is what of it is in the clip. */
+static void sink_text(const int box[4], int x, int middle, const char *text, uint32_t rgb, int scale, unsigned alpha)
 {
-    stamp_pass++;
-    overlay_sink->begin();
-    for (int i = 0; i < drawn.count; i++) {
-        const OverlayCall *call = &drawn.calls[i];
-        if (call->box[0] >= call->box[2]) continue;
-        if (call->kind == CALL_FILL) {
-            overlay_sink->fill(call->clip, call->x, call->y, call->w, call->h, call->rgb, call->alpha);
-        } else if (call->kind == CALL_IMAGE) {
-            overlay_sink->image(call->clip, call->pixels, call->pw, call->ph, call->hash, call->x, call->y, call->w,
-                                call->h, call->alpha);
-        } else if (call->alpha) {
-            const TextStamp *stamp = stamp_for(drawn.chars + call->text, call->rgb, call->w, draw, width);
-            if (stamp)
-                overlay_sink->image(call->clip, stamp->pixels, stamp->width, stamp->height, stamp->hash,
-                                    call->x - 4 * box_scale(call->w), call->y - 14 * box_scale(call->w), stamp->width,
-                                    stamp->height,
-                                    call->alpha);
-        }
+    const int room = box_scale(scale), left = x - 4 * room, top = middle - 14 * room;
+    const int wide = overlay.width(text, scale) + 12 * room;
+    int clip[4];
+    memcpy(clip, overlay.clip, sizeof(clip));
+    for (int piece = (box[0] - left) / STAMP_WIDE; piece * STAMP_WIDE < wide && left + piece * STAMP_WIDE < box[2]; piece++) {
+        const int at = piece * STAMP_WIDE;
+        const TextStamp *stamp = stamp_for(text, rgb & 0xFFFFFFu, scale, piece, wide - at < STAMP_WIDE ? wide - at : STAMP_WIDE, 28 * room);
+        if (stamp && stamp->width)
+            overlay.sink->image(clip, stamp->pixels, stamp->width, stamp->height, stamp->hash, left + at + stamp->x, top + stamp->y,
+                                stamp->width, stamp->height, alpha);
     }
-    overlay_sink->end();
 }
 
 void Mods_DrawOverlay(MenuCanvas *canvas, int scale, void (*text)(MenuCanvas *, int, int, const char *, uint32_t, int),
@@ -1589,11 +1660,10 @@ void Mods_DrawOverlay(MenuCanvas *canvas, int scale, void (*text)(MenuCanvas *, 
     *x = *y = *w = *h = 0;
     if (!listing_off) drawn_valid = 0;
     if (overlay_sink && !listing_off) {
-        if (overlay_pass(canvas, scale, text, width, 0, NULL, 0, &drawn, NULL) && drawn.whole)
-            overlay_to_sink(text, width);
+        overlay_pass(canvas, scale, text, width, 0, NULL, 0, NULL, NULL, overlay_sink);
         return;
     }
-    if (!overlay_pass(canvas, scale, text, width, 1, NULL, 0, listing_off ? NULL : &drawn, NULL)) return;
+    if (!overlay_pass(canvas, scale, text, width, 1, NULL, 0, listing_off ? NULL : &drawn, NULL, NULL)) return;
     if (!listing_off) drawn_valid = drawn.whole;
     if (overlay.x0 < overlay.x1) {
         *x = overlay.x0; *y = overlay.y0; *w = overlay.x1 - overlay.x0; *h = overlay.y1 - overlay.y0;
@@ -1742,7 +1812,7 @@ int Mods_OverlayChanges(MenuCanvas *canvas, int scale, void (*text)(MenuCanvas *
     for (i = 0; i < mod_count; i++) {
         if (mods[i].active && mods[i].initialized && mods[i].hooks.overlay && mods[i].hooks.api < 23) return -1;
     }
-    if (!overlay_pass(canvas, scale, text, width, 0, NULL, 0, &listed, NULL) || !listed.whole) return -1;
+    if (!overlay_pass(canvas, scale, text, width, 0, NULL, 0, &listed, NULL, NULL) || !listed.whole) return -1;
     overlay_diff(&drawn, &listed, &damage);
     while (damage.count > max) { /* the last two together, which may meet others */
         int last[4];
@@ -1768,7 +1838,7 @@ int Mods_RedrawOverlayIn(MenuCanvas *canvas, int scale, void (*text)(MenuCanvas 
         return 0;
     listed_valid = 0;
     drawn_valid = 0; /* until the pass is known to be the one listed */
-    if (!overlay_pass(canvas, scale, text, width, 1, rects, count, &check, &listed)) return 0;
+    if (!overlay_pass(canvas, scale, text, width, 1, rects, count, &check, &listed, NULL)) return 0;
     if (!check.whole || !lists_same(&check, &listed)) return 0;
     /* the canvas is now what `check` draws: it is the list to compare with */
     kept = drawn;
@@ -2604,6 +2674,7 @@ static void host_draw_image(const MemoriesModHost *host, const uint32_t *pixels,
         call->ph = h;
         call->hash = hash;
     }
+    if (overlay.sink) overlay.sink->image(overlay.clip, pixels, w, h, hash, x, y, dw, dh, alpha);
     overlay_touch(box);
     if (!region_total()) return;
     /* A cached stretch is needed only if a damaged rectangle meets it.
@@ -7059,7 +7130,7 @@ static int script_picture_new(void *context, int w, int h, const unsigned char *
         snprintf(why, why_size, "that picture is %d by %d, and stays so", script_pictures[i].w, script_pictures[i].h);
         return 0;
     }
-    /* What the overlays list is drawn once they are back, and they may run twice for one frame. */
+    /* The overlays may run twice for one frame. */
     if (picture && overlay.whole) {
         snprintf(why, why_size, "a picture gets its new pixels in frame() or an event, not in overlay()");
         return 0;
@@ -7070,8 +7141,8 @@ static int script_picture_new(void *context, int w, int h, const unsigned char *
     script_pictures[i].hashed = 0;
     return i + 1;
 }
-/* Let go of in the overlay callback, a picture may be on the list of what is drawn once the callbacks are back
- * (overlay_to_sink): it is freed as the next pass begins. */
+/* Let go of in the overlay callback, a picture may be on the list that the next pass is compared with: it is freed as
+ * that one begins. */
 typedef struct BuriedPicture {
     struct BuriedPicture *next;
     uint32_t *pixels;

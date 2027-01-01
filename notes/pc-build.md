@@ -4911,8 +4911,11 @@ first line is not `#version 130`.
 
 **The mods' overlays by the GPU** (`src/pc/render/overlay_gl.c`). `mods.c`
 hands the calls of a pass (fills, pictures, text drawn once into a picture)
-to a sink, which keeps the pictures as textures and the calls as quads; the
-window draws the quads with each frame. Desktop OpenGL uses the fixed
+to a sink as the mods make them, which keeps the pictures as textures and the
+calls as quads; the window draws the quads with each frame. A mod may paint
+its buffer again between two calls, or free it. Text's pictures go after 60
+passes without being drawn and past 16 MB, and a line wider than 1,024 pixels
+is in pieces. Desktop OpenGL uses the fixed
 pipeline; macOS's core profile and OpenGL ES 3 one small program, whose
 vertices are sent once for each pass that changed. On ES the sink is set
 when the renderer's context is there (`es_open`) and again after a reset; its
@@ -4929,9 +4932,11 @@ the session.
   closed menu bar, the statistics, the fusion helper and the rank, and under
   the touch pad, the open menus and the questions. On ES and in the core
   profile the quads go over the whole canvas while none of the latter is on
-  it (`quads_over`), else under it. The one difference left: with a menu open,
-  the statistics and the helpers show over an overlay that lies on them. The
-  fixed pipeline's quads always go under the canvas, as they did.
+  it (`quads_over`), else under it. Two differences are left: with a menu open,
+  or with the full statistics while the bar shows, the statistics and the
+  helpers show over an overlay that lies on them. The fixed pipeline's quads
+  always go under the canvas, as they did, but after a picture that no texture
+  holds, when the canvas draws the overlays there too.
 - The canvas's colors are straight, its alpha beside them (`MenuCanvas.alpha`),
   and the window weighs them by it. Until 2027-01-01 `mods.c` mixed what is half
   clear with the clear canvas's black first, so it was weighed twice: a colored

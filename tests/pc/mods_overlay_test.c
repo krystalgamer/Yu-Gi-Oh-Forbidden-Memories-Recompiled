@@ -153,6 +153,30 @@ static void change(OverlayScene *scene)
     }
 }
 
+/* A sink that draws: pictures at their own size, opaque where they are not clear, as the text's are here. */
+static uint32_t sink_paper[W * H];
+static int widest;
+static void paint_begin(void) { memset(sink_paper, 0, sizeof(sink_paper)); widest = 0; }
+static void paint_end(void) {}
+static void paint_fill(const int clip[4], int x, int y, int w, int h, uint32_t rgb, unsigned alpha)
+{
+    (void)clip; (void)x; (void)y; (void)w; (void)h; (void)rgb; (void)alpha;
+}
+static void paint_image(const int clip[4], const uint32_t *pixels, int w, int h, uint32_t hash, int x, int y, int dw,
+                        int dh, unsigned alpha)
+{
+    (void)hash;
+    assert(dw == w && dh == h && alpha == 255);
+    if (w > widest) widest = w;
+    for (int row = 0; row < h; row++) {
+        for (int column = 0; column < w; column++) {
+            int px = x + column, py = y + row;
+            if (px < clip[0] || px >= clip[2] || py < clip[1] || py >= clip[3] || !(pixels[row * w + column] >> 24)) continue;
+            sink_paper[py * W + px] = pixels[row * w + column];
+        }
+    }
+}
+
 /* What a sink was handed. */
 static struct {
     int begins, ends, count;
@@ -181,7 +205,9 @@ static void sink_image(const int clip[4], const uint32_t *pixels, int w, int h, 
 }
 
 static void sink_end(void) { sunk.ends++; }
-static void sink_forget(const uint32_t *pixels) { (void)pixels; }
+static size_t forgotten;
+static void sink_forget(const uint32_t *pixels) { (void)pixels; forgotten++; }
+static const ModsOverlaySink painter = {paint_begin, paint_fill, paint_image, paint_end, sink_forget};
 static const ModsOverlaySink sink = {sink_begin, sink_fill, sink_image, sink_end, sink_forget};
 
 static void compare(const uint32_t *a, const uint32_t *b, int step)
@@ -458,6 +484,47 @@ int main(int argc, char **argv)
         memset(&sunk, 0, sizeof(sunk));
         Mods_DrawOverlay(&whole, 1, text, width, &x, &y, &w, &h);
         assert(sunk.hash[3] != kept_hash);
+        /* Its pictures as they were when drawn, whatever becomes of the buffer after, and text wherever it is, a line
+         * wider than any texture too, in pieces: what the canvas has. */
+        memset(scene->kept, 0xFF, 16 * sizeof(uint32_t)); /* opaque: the painter does not mix */
+        scene->kept_changed = 1;
+        for (step = 0; step < 60; step++) {
+            scene->count = 2;
+            for (i = 0; i < 2; i++) {
+                scene->items[i].kind = ITEM_TEXT;
+                scene->items[i].alpha = 255;
+                scene->items[i].scale = i ? 1 + below(3) : 60;
+                scene->items[i].x = i ? below(W) - 20 : -below(2600);
+                scene->items[i].y = below(H);
+                scene->items[i].rgb = (uint32_t)below(0x1000000);
+                scene->items[i].clipped = below(2);
+                scene->items[i].clip[0] = scene->items[i].clip[1] = 10;
+                scene->items[i].clip[2] = 20 + below(150);
+                scene->items[i].clip[3] = 20 + below(100);
+                snprintf(scene->items[i].text, sizeof(scene->items[i].text), "%s%d", i ? "S" : "WIDE", step);
+            }
+            scene->repaint = step & 1;
+            Mods_SetOverlaySink(&painter);
+            Mods_DrawOverlay(&whole, 1, text, width, &x, &y, &w, &h);
+            assert(widest <= 1024);
+            Mods_SetOverlaySink(NULL);
+            memset(fresh, 0, sizeof(fresh));
+            Mods_DrawOverlay(&whole, 1, text, width, &x, &y, &w, &h);
+            compare(sink_paper, fresh, step);
+        }
+        scene->repaint = 0;
+        puts("mods overlay: a sink gets each picture as it was when drawn, and text of any width in pieces");
+        /* Text that is another every frame does not stay. */
+        forgotten = 0;
+        Mods_SetOverlaySink(&painter);
+        scene->count = 1;
+        scene->items[0].x = 0;
+        scene->items[0].scale = 60;
+        for (step = 0; step < 300; step++) {
+            snprintf(scene->items[0].text, sizeof(scene->items[0].text), "%d", step);
+            Mods_DrawOverlay(&whole, 1, text, width, &x, &y, &w, &h);
+        }
+        assert(forgotten > 200);
         Mods_SetOverlaySink(NULL);
         puts("mods overlay: a sink takes the calls in order; pictures the host made keep their hash");
         *scene = before;

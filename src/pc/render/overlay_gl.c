@@ -2,9 +2,10 @@
  * canvas keeps its stretches, and sampled the way they are: linear between
  * texels, the color weighted by alpha (the texture is premultiplied, so the
  * clear texels at a picture's edge bring no color in). The quads are made
- * when a pass runs, while the mod's pixels are alive, and drawn from then
- * on without looking at them. */
+ * as the mods' calls come, while their pixels are what they were, and drawn
+ * from then on without looking at them. */
 #include "overlay_gl.h"
+#include "pc/compat/fs.h"
 #include "pc/mods/mods.h"
 #include <SDL3/SDL.h>
 #include <SDL3/SDL_opengl.h>
@@ -205,18 +206,22 @@ static GLuint new_texture(GLint filter)
 
 static GLuint texture_for(const uint32_t *pixels, int w, int h, uint32_t hash)
 {
-    Texture **at = bucket_of(pixels), *texture;
-    for (; (texture = *at) != NULL; at = &texture->next) {
-        if (texture->pixels != pixels || texture->w != w || texture->h != h) continue;
-        if (texture->hash != hash) { /* new pixels in the same buffer */
-            glBindTexture(GL_TEXTURE_2D, texture->name);
-            if (!texture_fill(pixels, w, h, 0)) { /* not the old picture: none */
-                texture_drop(at);
-                refused = 1;
-                return 0;
-            }
-            texture->hash = hash;
+    Texture **at, *texture;
+    for (texture = *bucket_of(pixels); texture; texture = texture->next) {
+        if (texture->pixels != pixels || texture->w != w || texture->h != h || texture->hash != hash) continue;
+        texture->used = pass;
+        return texture->name;
+    }
+    for (at = bucket_of(pixels); (texture = *at) != NULL; at = &texture->next) {
+        /* new pixels in the same buffer, but not where a quad of this pass has the old */
+        if (texture->pixels != pixels || texture->w != w || texture->h != h || texture->used == pass) continue;
+        glBindTexture(GL_TEXTURE_2D, texture->name);
+        if (!texture_fill(pixels, w, h, 0)) { /* not the old picture: none */
+            texture_drop(at);
+            refused = 1;
+            return 0;
         }
+        texture->hash = hash;
         texture->used = pass;
         return texture->name;
     }
