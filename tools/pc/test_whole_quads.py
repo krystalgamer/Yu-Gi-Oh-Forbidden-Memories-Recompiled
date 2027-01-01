@@ -28,7 +28,7 @@ from yfm_control import Game
 
 ROOT = Path(__file__).resolve().parents[2]
 OUT = ROOT / "tmp/pc/whole-quads-test"
-SOUND = slice(0x1E1000, 0x1E2000)  # of the memory: the sound's, other from run to run with nothing changed
+UNSTEADY = slice(0x1E1000, 0x1E2000)  # of the memory: other from run to run with nothing changed
 KEPT = ("memory", "bss:game", "data:game", "gte", "soft_gpu", "libgpu", "libgte")  # not the sound's, which goes by the clock
 STATE_EVERY = 10
 STRANGE, STILL = 20000, 300
@@ -46,7 +46,7 @@ def parts(state):
         if name in KEPT:
             held = bytearray(state[at + 20:at + 20 + size])
             if name == "memory":
-                held[SOUND] = bytes(SOUND.stop - SOUND.start)
+                held[UNSTEADY] = bytes(UNSTEADY.stop - UNSTEADY.start)
             found[name] = hashlib.sha256(held).hexdigest()
         at += 20 + size
     return found
