@@ -98,6 +98,12 @@ def player(executable: Path, out: Path) -> None:
         simon, jono = duel(game, SIMON, 2), duel(game, JONO, 2)
         wanted("on by the player: Simon Muran keeps his level", simon and all(d[3] == "easy" for d in simon))
         wanted("on by the player: Jono plays with it too, with no level", jono and all(d[0] == JONO and not d[3] for d in jono))
+    bare = {**MANIFEST, "ai_levels": {"Simon Muran": "original"}}
+    with start(executable, out / "bare", bare, {f"mod.{HARD}": 1, f"mod.{HARD}.trace": 1}) as game:
+        squire, simon = duel(game, SQUIRE, 2), duel(game, SIMON, 2)
+        wanted("on by the player: the mod's own duelist without a level plays with it",
+               squire and all(d[0] == SQUIRE and not d[3] for d in squire))
+        wanted("on by the player: 'original' keeps Simon Muran on the disc's AI", not simon)
 
 
 def tower(executable: Path, out: Path) -> None:

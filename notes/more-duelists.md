@@ -472,7 +472,9 @@ The row turns the disc's own AI up or down. To have a duelist plan its hands, fu
 "ai_levels": { "dark-simon": "hard" }
 ```
 
-The row then counts no more, but for what the entry leaves to `"original"`: the cards it sees
+Without a level it plays by AI Hard Mode too where the player turned that on; `"original"` keeps it on its row all the same.
+
+With a level the row counts no more, but for what the entry leaves to `"original"`: the cards it sees
 (`"deck_access": "original"`) and the hidden ones (`"hidden_cards": "original"`, which is `sight`).
 
 ---

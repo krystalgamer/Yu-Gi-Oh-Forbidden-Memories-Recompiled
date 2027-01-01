@@ -1422,8 +1422,7 @@ local function plays(id)
     if level then return not level.original end
     local others = host_setting("others", 0)
     if others ~= 0 then return others == 1 end
-    -- Turned on by the player, not by the mods with levels; the duelists that mods add have the disc's AI then, as ever.
-    return host_setting("on_for_others", 0) == 0 and id < AI_OPPONENT_COUNT
+    return host_setting("on_for_others", 0) == 0 -- turned on by the player, for everybody, and not by the mods with levels
 end
 
 local function active()

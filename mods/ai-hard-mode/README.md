@@ -17,7 +17,7 @@ and then turns this one on for them.
 | Setting | Behavior |
 |---|---|
 | Levels given by mods | On (default): a duelist that a mod gave a strength plays with it. A setting below that you changed from its default counts for every duelist all the same. Off: no mod's levels. |
-| Duelists without a level | Automatic (default): the settings below if you turned AI Hard Mode on, the original AI if it is only on because of a mod's levels. The other two choices say it outright; "The settings below" is also for the duelists that mods add, which Automatic leaves to the original AI. |
+| Duelists without a level | Automatic (default): the settings below if you turned AI Hard Mode on, the original AI if it is only on because of a mod's levels. The duelists that mods add are no exception, as they were before version 2.1. The other two choices say it outright. |
 | Plan hand plays | Score single cards, field upgrades, fusion chains and useful spell plays. Off uses the original hand script. |
 | Weigh monster effects | Count a monster's own effects when planning. Damage is worth 4 a Life Point, and a lethal amount wins the plan; a heal is worth the loss it prevents on the next turn, and one that makes the AI survive a lethal turn is worth the duel; a kill is worth the monster, plus what its draw step keeps costing; a boost is worth the attacks it turns; a draw-step effect counts every turn the monster survives; a flip counts at half, since it may never be attacked; a losing attack is still made when the attacker's "when destroyed" effect wins the duel; an attack that takes lethal "combat" damage first is never made. A face-down player card never gives the AI its effects, and a count it cannot know is worth half. Off plans as if no monster had effects. |
 | Weigh replaced spells and traps | A spell or trap whose effect a mod replaced (`"card_effects_mode": "replace"` and no `"ai_effect"`) is worth what the effects in its list are: damage and healing for either side, destruction and boosts by type, attribute and `for_each`, a disc card's effect, a change of field. A spell worth something is played, before the attacks if it makes them better; one that costs the AI more than it gives stays set. A trap is only ever set, before one that is worth less. With an effect in the list that is not one of these the card is left set, as with the option off. |
@@ -145,7 +145,11 @@ or `"custom"`, `hidden_cards` is `"original"`, `"none"` or `"all"`, and the othe
 1. The player. AI Hard Mode turned off in Game > Mods is off, whatever a mod says; a setting there that is not at its default
    counts for every duelist; and **Levels given by mods** off is the end of all of them.
 2. A single setting of the duelist's entry, then its level.
+   `"original"` keeps the disc's AI for that duelist, also where the player turned AI Hard Mode on for everybody.
 3. An entry for the duelist before `"all"`, and of several mods the later in the load order.
+
+A duelist that no mod gives a level plays with the player's settings where the player turned AI Hard Mode on, one of the disc's
+or one that a mod adds, and with the disc's AI where it is only on for a mod's levels.
 
 A name or a word that is wrong is in the Mods window beside the mod that wrote it, and the rest still counts.
 

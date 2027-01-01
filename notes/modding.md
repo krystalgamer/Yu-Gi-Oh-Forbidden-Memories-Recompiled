@@ -2801,7 +2801,8 @@ the whole thing rests on.
 
 `"beginner"`, `"easy"`, `"normal"`, `"hard"` and `"expert"`, a number from 0 to 100 for the steps between them, `"original"`
 for the disc's own AI, or single settings of AI Hard Mode. The mod works by itself: AI Hard Mode, which comes with the game,
-goes on for the duelists named and leaves the others as they are, in Free Duel, the campaign and the tower, and what the
+goes on for the duelists named and leaves the others as they are (with a player who turned it on, everybody plays by it, the
+duelists that mods add too, but for an `"original"`), in Free Duel, the campaign and the tower, and what the
 player set in Game > Mods goes over it. [AI Hard Mode's README](../mods/ai-hard-mode/README.md#a-strength-for-each-duelist-ai_levels)
 has what each step adds, every setting and an example of a ladder of five opponents.
 

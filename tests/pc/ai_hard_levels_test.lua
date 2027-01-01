@@ -127,6 +127,7 @@ do
     assert(P.snapshot(56, 0, 1).id ~= -1)
     -- One that no mod speaks of plays as the player has it.
     g.opponent = 9 assert(P.plays(9)) same(P.options().materials, 4, "the mod's own")
+    assert(P.plays(42), "another mod's duelist without a level")
 end
 -- Turned on by the mods and not by the player: only for theirs, unless the player says otherwise.
 do
@@ -136,8 +137,8 @@ do
     g.settings.others = 1 assert(P.plays(9) and P.plays(42) and not P.plays(8))
     g.settings.others = 2 assert(P.plays(1) and not P.plays(9))
     g.settings.others, g.settings.levels = nil, 0 assert(not P.plays(1) and not P.plays(9))
-    -- Without the mods' levels it is the mod as the player has it, 1.0 to 2.0's: not for a duelist that a mod added.
-    g.settings.on_for_others = nil assert(P.plays(1) and P.plays(8) and not P.plays(40))
+    -- Without the mods' levels it is the mod as the player has it: turned on, for the duelists that mods add too.
+    g.settings.on_for_others = nil assert(P.plays(1) and P.plays(8) and P.plays(40))
     same(window(P, 1), 13, "the opponent's own window")
 end
 -- What the player changed counts for every duelist; what is left as it came does not.
@@ -193,7 +194,7 @@ do
     local P, g = new()
     yfm.manifests = nil
     P.forget_levels() frame()
-    assert(P.plays(1) and not P.plays(40))
+    assert(P.plays(1) and P.plays(40))
 end
 
 -- ---- Spells and traps whose effect a mod replaced ----
