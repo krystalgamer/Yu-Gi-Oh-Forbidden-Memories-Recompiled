@@ -227,6 +227,7 @@ FAULTS = {
 
 # The same for the pieces of traps/ and the mods of mods/ (small letters, then "mods/").
 TRAP_FAULTS = {
+    "what a hook is given is the mod's": (lambda: mock.patch.object(Pointers, "games_own", staticmethod(lambda node, cell: None)), "hook_only_fields"),
     "structures of one name are one": (lambda: mock.patch.object(mod_to_lua_c.Unit, "meaning", lambda self, text: ""), "same_names_two_files"),
     "a copy of the game's structure is zeros": (lambda: mock.patch.object(Ranges, "spoil_record", lambda self, record: None), "game_struct_through"),
     "what && said holds after a change": (lambda: mock.patch.object(mod_to_lua_flow, "changed_names", lambda node: set()), "refine_and"),
@@ -743,6 +744,7 @@ def command_line(work):
     case("a comma too much", {**good, "mod.json": '{"id": "m", "library": "m",}'}, {}, out, True, "mod.json")
     case("a setting that is a text", {**good, "mod.json": '{"id": "m", "library": "m", "settings": [{"key": "k", "default": "abc"}]}'}, {}, out, False, "nothing is known to be left")
     case("only what was built", {"mod.json": '{"id": "m", "library": "bin/m.so"}', "bin/m.so": "x"}, {}, out, True, "the .c files are needed")
+    case("C beside an object without its C", {**good, "m.c": "int more(int n) { return n + 1; }\n", "base.o": "x"}, {}, out, True, "no MemoriesModInit", "cannot be converted")
     case("a script and a program", {"mod.json": '{"id": "m", "script": "main.lua"}', "main.lua": "", "tool.exe": "x"}, {}, out, False, "works as it is")
     case("C in a folder below, and what was built", {**good, "more/x.c": "int x;", "m.so": "x"}, {}, out, False, "more/x.c")
     if os.name != "nt" and os.geteuid():

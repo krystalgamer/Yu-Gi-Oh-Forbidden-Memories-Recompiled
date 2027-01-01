@@ -67,6 +67,8 @@
 #endif
 #include "pc/compat/mman.h"
 #include "pc/memory.h" /* the mods' packet area */
+#include "pc/models/model_check.h" /* what a bigger model draws into of it */
+#include "pc/models/skins.h"
 #ifdef _WIN32
 #include <io.h>
 #else
@@ -237,6 +239,7 @@ typedef struct {
     int pages;      /* its own texture pages, after the record's other stages */
     int sound;      /* looked over (Mods_SetModelCheck): 1 good, -1 not, 0 not yet */
     int uses;       /* of a script's own file: how many have it (Mods_ModelFileDone) */
+    int skin;       /* it has no record, only a .glb over its base's body (pc/models/skins.h): it loads as its base, and nothing is wrong */
 } ModModel;
 static ModModel *models;
 static ModModel model_files[MODS_MODEL_FILES]; /* a script's own (Mods_ModelFile); a free one has no path */
@@ -2832,7 +2835,7 @@ static int look_over(int i, char *why, size_t why_size)
     unsigned char *file;
     const size_t front = one ? (size_t)(one->geometry ? one->geometry : MODEL_STAGE0_SECTORS) * SECTOR : 0;
     why[0] = '\0';
-    if (!one || !one->path) return 0;
+    if (!one || !one->path || one->skin) return 0;
     if (one->sound || !model_check) {
         if (one->sound < 0) snprintf(why, why_size, "its model data is broken");
         return one->sound >= 0;
@@ -2888,6 +2891,20 @@ int Mods_ModelSector(int i)
 {
     const ModModel *one = model_at(i);
     return one && one->path && !one->stale && !one->geometry && model_sound(i) ? MODEL_SECTORS + i * MODEL_RECORD_SECTORS : -1;
+}
+
+unsigned char *Mods_ModelData(int i, size_t *bytes)
+{
+    const ModModel *one = model_at(i);
+    unsigned char *file;
+    if (!one || one->skin || !model_sound(i)) return NULL;
+    file = malloc(one->geometry ? one->size : (size_t)MODEL_RECORD_SECTORS * SECTOR);
+    if (file && !(one->geometry ? read_file(i, file) : read_record(i, file))) {
+        free(file);
+        file = NULL;
+    }
+    *bytes = (size_t)(one->geometry ? one->geometry : MODEL_STAGE0_SECTORS) * SECTOR;
+    return file;
 }
 
 int Mods_ModelFile(int mod, const char *file, char *why, size_t why_size)
@@ -2960,6 +2977,7 @@ int Mods_ModelNamed(int mod, const char *name, int any, char *why, size_t why_si
     for (int i = 0; i < model_count; i++)
         if (models[i].path && models[i].name && (mod < 0 || models[i].mod == mod) && !strcmp(models[i].name, name)) found = i;
     if (found < 0) return found;
+    if (Skins_Has(found)) return found; /* its base's body, if it has none that can be had: on every machine, whether this one can show its .glb or not */
     if (models[found].stale) snprintf(why, why_size, "the file of %s is not what it was as the game started", name);
     else if (models[found].geometry) snprintf(why, why_size, "%s is bigger than a record: only a 3D battle draws it", name);
     else if (!model_sound(found)) {
@@ -3016,7 +3034,7 @@ static int fill_window(int slot, int i, int data)
      * another, and a transfer a save state resumes reads zeros. */
     if (!ok) {
         memset(window_data[slot], 0, (size_t)MODEL_RECORD_SECTORS * SECTOR);
-        say("model %d: %s cannot be read as it was at startup", i,
+        if (i < 0 || i >= model_count || !models[i].skin) say("model %d: %s cannot be read as it was at startup", i,
             i >= 0 && i < model_count && models[i].path ? models[i].path : "(none)");
         return -1;
     }
@@ -3258,7 +3276,8 @@ static void drop_overrides(int mod)
      * places (Cards_ModelId): a dropped mod's models stay in the list, with
      * no file, so that no other mod's moves; they load as their bases. */
     for (i = 0, kept = 0; i < model_count; i++) {
-        if (models[i].mod != mod) { models[kept++] = models[i]; continue; }
+        if (models[i].mod != mod) { Skins_Move(i, kept); models[kept++] = models[i]; continue; }
+        Skins_Move(i, -1);
         for (int slot = 0; slot < MODEL_WINDOWS; slot++) if (window_model[slot] == i) window_model[slot] = -1;
         free(models[i].path);
         models[i].path = NULL;
@@ -3425,7 +3444,7 @@ static int add_region(Mod *mod, int index, int named, int lba, int sectors, cons
 
 /* One of a mod's "models": a MODEL.MRG record of its own, read from the
  * mod's file whenever the game or a native extra wants it. */
-/* The arenas of the bigger models, mapped once, with the first one. */
+/* The arenas of the bigger models, mapped once, with the first one; and what the two slots draw into, set aside. */
 static int map_arenas(void)
 {
     for (int i = 0; i < MODEL_ARENAS; i++) {
@@ -3437,7 +3456,7 @@ static int map_arenas(void)
         if (got == MAP_FAILED) return 0;
         arenas[i] = got;
     }
-    return 1;
+    return Memories_ModPacketsAside() || Memories_SetAsideModPackets(2 * MODEL_PACKETS_ROOM);
 }
 
 /* --- a mod's own MIPS in a model's control modules ------------------- */
@@ -3530,7 +3549,7 @@ static void check_model_modules(Mod *mod, const ModModel *model)
     const char *owner = NULL;
     int count, native = 0;
     FILE *file;
-    if (!modules_mips || model->stale || !(file = fopen(model->path, "rb"))) return;
+    if (!modules_mips || model->stale || model->skin || !(file = fopen(model->path, "rb"))) return;
     if (!(stages = calloc(1, bytes))) {
         fclose(file);
         return;
@@ -3678,6 +3697,43 @@ int Mods_ModuleMips(int index)
     return index >= 0 && index < mod_count ? mods[index].mips_modules : 0;
 }
 
+/* A "models" entry's "glb" and what goes with it, for the model at `place`: 0 and the mod's note when it cannot be. */
+static int add_skin(Mod *mod, int index, const JsonValue *entry, int at, int place)
+{
+    static const char *const rows[10] = {NULL, "rest", "appear", "attack1", "attack2", "hit", "defeat", "win", "guard", "row9"};
+    const char *file = Json_String(Json_Member(entry, "glb"), NULL), *attack;
+    const JsonValue *size = Json_Member(entry, "size"), *turn = Json_Member(entry, "turn"), *clips = Json_Member(entry, "clips");
+    SkinWish wish = {(int32_t)Json_Number(size, 100), (int32_t)Json_Number(turn, 0), Json_Bool(Json_Member(entry, "follow"), 1), !Json_Bool(Json_Member(entry, "light"), 1)};
+    char path[PATH_MAX_], names[10 * NAME_MAX_] = "", why[200] = "";
+    size_t length = 0;
+    if (!Json_Member(entry, "glb")) return 1;
+    if (!file || !Paths_Contained(file) || snprintf(path, sizeof(path), "%s/%s", mod->directory, file) >= (int)sizeof(path)) {
+        note(mod, "models[%d]: \"glb\" is a file of the mod's", at);
+        return 0;
+    }
+    if (wish.size < 1 || wish.size > 10000 || wish.turn < -360 || wish.turn > 360 || (clips && Json_TypeOf(clips) != JSON_OBJECT)) {
+        note(mod, "models[%d]: \"size\" is a percentage from 1 to 10000, \"turn\" degrees from -360 to 360 and \"clips\" an object", at);
+        return 0;
+    }
+    for (const JsonValue *clip = clips ? Json_At(clips, 0) : NULL; clip; clip = Json_Next(clip)) {
+        const char *key = Json_Name(clip);
+        int known = key && !strcmp(key, "attack");
+        for (int row = 1; row < 10; row++) known |= key && !strcmp(key, rows[row]);
+        if (!known) warn(mod, 0, "models[%d]: \"clips\" has no \"%s\" (appear, rest, attack1, attack2, attack, hit, guard, defeat, win)", at, key ? key : "?");
+    }
+    attack = Json_String(Json_Member(clips, "attack"), "");
+    for (int row = 1; row < 10; row++) {
+        const char *name = Json_String(Json_Member(clips, rows[row]), row == 3 || row == 4 ? attack : "");
+        length += (size_t)snprintf(names + length, sizeof(names) - length, "%.*s\n", NAME_MAX_ - 2, name);
+        if (length >= sizeof(names)) return 0; /* each has its share */
+    }
+    if (!Skins_Declare(place, index, path, &wish, names, why, sizeof(why))) {
+        /* The model stays, as its body. */
+        warn(mod, 0, "%s is not shown, its body stands in: %s", file, why);
+    }
+    return 1;
+}
+
 static int add_model(Mod *mod, int index, const JsonValue *entry, int at)
 {
     const char *name = Json_String(Json_Member(entry, "name"), NULL);
@@ -3688,8 +3744,10 @@ static int add_model(Mod *mod, int index, const JsonValue *entry, int at)
     const JsonValue *pages_value = Json_Member(entry, "texture_pages");
     long pages = Json_Number(pages_value, 0);
     int handle, geometry = 0;
+    const char *skin = file ? NULL : Json_String(Json_Member(entry, "glb"), NULL);
+    if (!file) file = skin;
     if (!name || !*name || !file) {
-        note(mod, "models[%d] needs a \"name\" and a \"file\"", at);
+        note(mod, "models[%d] needs a \"name\" and a \"file\" or a \"glb\"", at);
         return 0;
     }
     if (model_count >= MODELS_MAX) {
@@ -3715,6 +3773,7 @@ static int add_model(Mod *mod, int index, const JsonValue *entry, int at)
         note(mod, "cannot read %s", file);
         return 0;
     }
+    if (skin) info.st_size = 0; /* only its picture's: what the game loads is the base's */
     if (pages && (uint64_t)info.st_size <= (uint64_t)MODEL_RECORD_SECTORS * SECTOR) {
         close(handle);
         note(mod, "%s: its %ld texture pages would follow the record's other stages, and it is no larger than a "
@@ -3738,28 +3797,29 @@ static int add_model(Mod *mod, int index, const JsonValue *entry, int at)
         }
         if (!map_arenas()) {
             close(handle);
-            note(mod, "%s: no room for a bigger model's data at 0x%X; model rejected", file, MODEL_ARENA_BASE);
+            if (arenas[MODEL_ARENAS - 1]) note(mod, "%s: no room for a bigger model's polygons (%d KiB); model rejected", file, 2 * MODEL_PACKETS_ROOM / 1024);
+            else note(mod, "%s: no room for a bigger model's data at 0x%X; model rejected", file, MODEL_ARENA_BASE);
             return 0;
         }
         geometry = (int)(sectors - after);
     }
     /* Read once, for its hash (the mod set's signature, which save states check). */
-    image = map_file(handle, (size_t)info.st_size);
+    image = skin ? NULL : map_file(handle, (size_t)info.st_size);
     close(handle);
-    if (!image) {
+    if (!image && !skin) {
         note(mod, "cannot read %s", file);
         return 0;
     }
     if (model_count == model_capacity) {
         int capacity = model_capacity ? model_capacity * 2 : 16;
         ModModel *grown = realloc(models, (size_t)capacity * sizeof(*models));
-        if (!grown) { unmap_file(image, (size_t)info.st_size); return 0; }
+        if (!grown) { if (image) unmap_file(image, (size_t)info.st_size); return 0; }
         models = grown;
         model_capacity = capacity;
     }
     for (int slot = 0; slot < MODEL_WINDOWS; slot++)
         if (!window_data[slot] && !(window_data[slot] = calloc(MODEL_RECORD_SECTORS, SECTOR))) {
-            unmap_file(image, (size_t)info.st_size);
+            if (image) unmap_file(image, (size_t)info.st_size);
             return 0;
         }
     for (int i = 0; i < model_count; i++)
@@ -3778,11 +3838,14 @@ static int add_model(Mod *mod, int index, const JsonValue *entry, int at)
     models[model_count].stale = models[model_count].sound = 0;
     models[model_count].geometry = geometry;
     models[model_count].pages = (int)pages;
-    unmap_file(image, (size_t)info.st_size);
+    models[model_count].skin = skin != NULL;
+    models[model_count].uses = 0;
+    if (image) unmap_file(image, (size_t)info.st_size);
     if (!(models[model_count].name = saved_text(name)) || !(models[model_count].path = saved_text(path))) {
         free(models[model_count].name);
         return 0;
     }
+    if (!add_skin(mod, index, entry, at, model_count)) return 0;
     model_count++;
     if (!layout_disc_files()) {
         note(mod, "virtual disc address space exhausted by the model windows");

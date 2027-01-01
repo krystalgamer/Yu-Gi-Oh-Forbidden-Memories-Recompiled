@@ -244,6 +244,9 @@ def features(manifest: dict, project=None) -> list:
     # --- API 21 -------------------------------------------------------------
     if manifest.get("models"):
         add(21, "battle models the mod adds (\"models\")")
+    # --- API 38 -------------------------------------------------------------
+    if any("glb" in entry for entry in _entries(manifest.get("models"))):
+        add(38, "a 3D model of any size (\"glb\")")
     # --- API 39 -------------------------------------------------------------
     if manifest.get("ai_levels"):
         add(39, "how strong each duelist plays (\"ai_levels\")")

@@ -76,3 +76,25 @@ static s32 t(s32 a, s32 b)
 }
 //# a_whole_structure ! string.pack
 static struct { s16 v, w; s32 z; } r; static s32 t(s32 a, s32 b) { FILE *f = hh->open_data(hh, "notes.txt", "wb"); if (!f) return 0; r.v = (s16)a; b = (s32)fwrite(&r, sizeof r, 1, f); fclose(f); return b; }
+//# hook_gives_address
+static void (*was)(TestRecord *, s32); static int seen; static void mine(TestRecord *r, s32 n) { if (!r) return; seen = r->b + r->list[n & 3]; r->c = (s8)(n / 3); r->at[n & 1].y -= 5; if (n & 4) was(r, n); }
+#define INIT hh->hook(hh, (void *)BuildDeck_AddCard, (void *)mine, (void **)&was)
+static s32 t(s32 a, s32 b) { BuildDeck_AddCard(&gTest_aRecords[a & 3], b); return seen; }
+//# hook_only_fields
+static int seen; static void mine(TestRecord *r, s32 n) { seen = r->d / 7 + r->low + n; r->middle = n; }
+#define INIT hh->hook(hh, (void *)BuildDeck_AddCard, (void *)mine, NULL)
+static s32 t(s32 a, s32 b) { BuildDeck_AddCard(&gTest_aRecords[a & 3], b); return seen; }
+//# hook_follows_address
+static void (*was)(TestRecord *, s32); static int depth(const TestRecord *r) { int n = 0; for (; r; r = r->next) n += r->b & 7; return n; } static int seen;
+static void mine(TestRecord *r, s32 n) { TestRecord *on = r; if (r->next) on = r->next; seen = depth(on); u16 *list = on->list; list[n & 3] = (u16)(list[1] + 9); if (on == r) r->next = NULL; else r->next = on->next; was(on, n); }
+#define INIT if (!hh->hook(hh, (void *)BuildDeck_AddCard, (void *)mine, (void **)&was)) return 0
+static s32 t(s32 a, s32 b) { BuildDeck_AddCard(&gTest_aRecords[a & 3], b); return seen; }
+//# hook_answers_address
+static TestRecord *(*was)(s32); static TestRecord *mine(s32 i) { TestRecord *r = was(i); if (r->b & 1) r = was((i + 1) & 3); r->c++; return r; }
+#define INIT hh->hook(hh, (void *)ModelEffect_GetCoefficient, (void *)mine, (void **)&was)
+static s32 t(s32 a, s32 b) { TestRecord *r = ModelEffect_GetCoefficient(a & 3); return r->c * 3 + r->list[b & 3]; }
+//# hook_by_helper ! a function that is not named here
+static void (*was)(TestRecord *, s32); static int seen; static void mine(TestRecord *r, s32 n) { seen = r->b; r->d ^= n; was(r, n); }
+static int put(void *of, void *by, void **kept) { return hh->hook(hh, of, by, kept); }
+#define INIT put((void *)BuildDeck_AddCard, (void *)mine, (void **)&was)
+static s32 t(s32 a, s32 b) { BuildDeck_AddCard(&gTest_aRecords[a & 3], b); return seen; }

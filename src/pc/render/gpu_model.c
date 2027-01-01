@@ -274,7 +274,7 @@ static int mesh_same(const GpuModelMesh *m)
 
 /* Where a shared vertex's or normal's result lies, to the vector taken for it:
  * the drivers pick results up by their place (Model_PrepareSharedPrimitiveCaches). */
-#define PLACES 16384u
+#define PLACES 65536u /* a mesh's vectors are 65,535 at the most */
 static struct { uint32_t address, stamp; int index; } places[2][PLACES];
 static uint32_t place_stamp;
 
@@ -289,7 +289,7 @@ static void places_clear(void)
 /* The slot of a place, found or (`make`) free; NULL for none. */
 static int *place(int normal, uint32_t address, int make)
 {
-    unsigned at = (address * 2654435761u) >> 18, tries;
+    unsigned at = (address * 2654435761u) >> 16, tries;
     for (tries = 0; tries < PLACES; tries++, at = (at + 1) & (PLACES - 1)) {
         if (places[normal][at].stamp != place_stamp) {
             if (!make) return NULL;

@@ -4138,6 +4138,10 @@ class Converter:
         symbol = named(replacement)
         if symbol is not None and symbol.own and len(symbol.type.args) != len(types) - 1:
             raise Gap(node, f"{function.name} takes {len(types) - 1} arguments in the game and its replacement {len(symbol.type.args)}")
+        if symbol is not None and symbol.own:
+            for param, type_ in zip(symbol.params, symbol.type.args):
+                if type_.k == "ptr" and not self.pointers.of_symbol(param)[1].find().target.space.has("game", "bytes"):
+                    raise Gap(node, f"a mistake of mod_to_lua: {param.name}, which the game gives to {symbol.name}, would be read as a table of the script's")
         self.uses_game = True
         call = E(f"{self.need('hook')}(\"{function.name}\", {with_.s})")
         nothing = bare_null(args[2])
@@ -6058,7 +6062,8 @@ def main(arguments_=None):
             sys.exit(f"mod_to_lua: {problem}")
         sys.exit(f"mod_to_lua: clang does not take the mod's C as it is; build it first (build_mod.py)\n{problem}")
     if converter.init is None:
-        sys.exit("mod_to_lua: no MemoriesModInit in the mod's .c files")
+        sys.exit("mod_to_lua: no MemoriesModInit in the mod's .c files. Where it is in an object that came without its C (.o), that object cannot be converted:"
+                 " the script has to be written anew from what the mod does")
     for one in left_out:
         converter.report.note(None, one)
     try:

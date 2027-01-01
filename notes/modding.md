@@ -199,6 +199,7 @@ checked as well, when it starts.
 | 34 | the release after v0.3.0 | monster effects `battle_immunity` and `piercing`, and a face-up effect's `conditions` ([monster effects](monster-effects.md)) |
 | 36 | the release after v0.3.0 | for a code mod, the [link between two devices](#the-link-between-two-devices-api-36); nothing in mod.json |
 | 37 | the release after v0.3.0 | `text_capture(host, 2)`: text only, the keys that are not text stay the game's; and the [duel seams](#the-duels-seams-taking-over-how-a-duel-is-shown-api-37), the places a mod can take over how a duel is shown, with what they use (`Cards_ArtFile`, `CardLayout_Spec`, `FusionHelper_Step`) |
+| 38 | the release after v0.3.1-preview.4 | a model entry's `glb`, with its `size`, `turn`, `follow`, `light` and `clips`: a 3D model of any size ([Models of any size](#models-of-any-size-glb)) |
 | 39 | the release after v0.3.0 | `ai_levels`, [how strong each duelist plays](#how-strong-each-duelist-plays), and `on_for`, a mod that is on for those with a key it reads |
 
 The FM Editor writes `min_api` on save as the lowest one of these that has
@@ -867,16 +868,51 @@ bigger model:          [ model data, up to 512 ][ the other stages, 180 ]
 ```
 
 The battle parses the model data in an arena of its slot's own past the
-console's RAM, and draws the model into the RAM that model data takes for a
-record (`src/pc/cards/battle_models.h`): 106 KiB of GPU packets a frame
-for that slot alone, against any opponent, besides the frame's shared 137
-KiB. The disc's models take 29 KiB of packets for most, 62 KiB for the
-biggest, about 40 bytes a polygon, so a bigger model has room for about 2,600
-polygons, some 1.7 times the biggest disc model's and 3.7 times most. Its limits
-are the game's own besides: 58 animated parts, 60 units, 65,535 normals.
-Before it first loads the game checks it against all of them; one that does
-not fit fights as its `base`, and the log (`MEMORIES_TRACE=mods`) says which
-limit it passed. The palettes are a record's.
+console's RAM, and draws the model into a room of its slot's own as well
+(`src/pc/cards/battle_models.h`), against any opponent, besides the frame's
+shared 137 KiB.
+
+**A bigger model may have 13,000 shaded triangles**, or as many other polygons
+as take no more than 520,000 bytes of GPU packets a frame:
+
+| polygon | bytes | the most of them alone |
+|---|---:|---:|
+| flat triangle | 32 | 16,250 |
+| shaded triangle | 40 | 13,000 |
+| flat quad | 40 | 13,000 |
+| shaded quad | 52 | 10,000 |
+
+(8 more for one with a texture window.) The limit is the same on every machine
+and with every setting, so a model that loads for you loads for everyone. Up to
+v0.3.1-preview.4 it was 107,519 bytes, about 2,600 polygons. The disc's models
+take 29 KiB for most and 62 KiB for the biggest. Its limits are the game's own
+besides: 58 animated parts, 60 units, 65,535 normals, and 1 MiB of model data,
+in which triangles that share their corners take the least room. A model past any
+of them fights as its `base`; the Mods window says why beside the mod the first
+time the model is wanted, and so does the log (`MEMORIES_TRACE=mods`). The
+palettes are a record's.
+
+What it costs, on a server's processor with other work beside it, in the battle's
+own time a frame (a battle has 33 ms for each):
+
+| polygons | Internal 1x | 2x, 3D models on the GPU off | 2x, on |
+|---:|---:|---:|---:|
+| 822 (Dark Magician) | 8 ms | 4 | 2 |
+| 5,000 | 12 | 9 | 5 |
+| 13,000 | 24 | 21 | 7 |
+| two of 13,000 | 30 | 42 | 13 |
+
+Those are medians. A fight's slowest frames come as its monsters fade in, each polygon
+drawn twice: on the same server, busier, the worst of a whole fight at 2x were 30 ms with
+the 822 polygons, 129 with 13,000 and 155 with two of them, on (44, 124 and 197, off).
+
+So a model of many polygons is for players whose picture draws it by the GPU; at 1x,
+and with that off, a weak machine will show it slowly.
+
+The two rooms are the first 2 MiB of the mods' packet area (`host->packet_area`),
+set aside when a mod with a bigger model is loaded: other mods then share 6 MiB
+of it, not 8, until the game is started again, also when that model is refused
+later or its mod is turned off.
 
 #### Texture pages of its own
 
@@ -917,7 +953,10 @@ palettes changed (a megabyte).
 3D Monsters stands a bigger model's `base` on the field: the field's ten
 monsters share the frame's packets, and a bigger model there is a follow-up.
 A save state taken with a bigger model in a battle slot carries its arena
-(3 MiB more for the two slots, written once a bigger model is added).
+(3 MiB more for the two slots, written once a bigger model is added), and one taken in
+a battle the room that such a model draws into, whatever its polygons: 2 MiB with one in
+slot 0, 1 MiB with one in slot 1 alone. It loads in a later version of the
+game as any state does.
 
 ### Attack code: C, not MIPS
 
@@ -2396,6 +2435,99 @@ The [FM Editor](../tools/pc/fm_editor/README.md) (`python tools/pc/fm_editor`)
 reads these tables and the cards out of the player's own game files and
 writes a mod folder whose `mod.json` holds only what was changed.
 
+### Models of any size (.glb)
+
+A monster made in Blender, or for any other game, with its own skeleton, animations and images, as large as the player's machine can draw:
+
+```json
+"min_api": 38,
+"models": [
+    { "name": "dragon", "glb": "models/dragon.glb", "base": "Baby Dragon" }
+],
+"cards": [
+    { "copy": "Baby Dragon", "name": "Marsh Dragon", "model": "dragon" }
+]
+```
+
+That is all of it. The card fights as that dragon in the 3D battle, stands on the field with 3D Monsters, turns in the Library, and a script loads it by its
+name. `examples/mods/own-monster` is a whole one, with the program that makes its file.
+
+**The body and its skin.** The game goes on with a monster of its own, the *body*: the `base`'s from the disc, or the mod's, if the entry has a `file` too (a
+[record](#the-record) or a [bigger model](#bigger-models)). The body is what is loaded, moved and saved. The .glb is drawn in its place by the graphics
+processor, where that can be done. So:
+
+- the attack's beams and sounds, the camera and the length of every step of the fight are the body's: choose a `base` that attacks as yours should;
+- a save state and a replay are the same whether the player sees the .glb or the body, and no larger;
+- **where it cannot be shown the player sees the body**: at Internal resolution 1x, with Video > 3D models on the GPU off, with the original console look,
+  without OpenGL 3 (or OpenGL ES 3), or when there is no memory for it. Game > Mods says so beside the mod, and why. A `file` with a simpler model of your own
+  makes that yours as well. Video's settings may be changed in the middle of a fight.
+
+**Animations** are found by their names, in Blender the actions'. Write them small or large, and with what you like after the word (`Attack_01`):
+
+| the monster | clip | without it |
+|---|---|---|
+| appears: before each 3D battle, and now and then in the Library | `appear`, `enter`, `entrance` or `spawn` | rests |
+| rests | `rest`, `idle` or `stand` | the only clip there is; else it stands still |
+| attacks, put down with the card's first Guardian Star | `attack1` or `attack` | rests |
+| attacks, with the second | `attack2` or `attack` | rests |
+| is struck, and stands | `hit`, `hurt` or `damage` | rests |
+| guards | `guard`, `block` or `defend` | `hit` |
+| falls | `defeat`, `fall`, `death` or `die` | rests |
+| has won, and now and then in the Library | `win`, `victory`, `cheer` or `taunt` | rests |
+
+All of the disc's monsters have a step for each of these, so each is seen: the entrance is the first thing that a 3D battle shows of your monster, for some two seconds.
+
+`"clips": {"rest": "Walk", "attack": "Bite", "defeat": "Collapse"}` in the entry names others (`appear`, `rest`, `attack1`, `attack2`,
+`attack` for both, `hit`, `guard`, `defeat`, `win`; and `row9`, which no monster of the disc has), in any language. The rest goes round at its own speed. Every other clip is made as long as
+the body's step, so that the blow lands when the game says so: a clip much longer than that looks hurried, which its `base` decides (most attacks take one to three seconds). From one to the next the bones take six frames.
+
+**Size and place.** It is made as large as the body, whatever the file's units: as high as what is seen of the body at rest, and no broader, unless it would be
+less than half as high then. Its lowest point at rest is where the body's lowest is, so over a body that hovers it hovers too, and the file's middle is under the body's. In front is Blender's front view (towards -Y).
+
+| key | |
+|---|---|
+| `size` | percent of that size; 150 is half as large again |
+| `turn` | degrees to turn it by, when it was made looking another way |
+| `follow` | `false`: it stays where it stands. Else it goes where the body's attack carries it over the floor, so make your clips in place |
+| `light` | `false`: the colours as they are in the file, for light that is painted on |
+
+**From Blender**, step by step:
+
+1. One armature, its meshes bound to it (Object > Parent > Armature Deform); a horn or a sword may hang on a bone as an object of its own. Look
+   from the front (numpad 1): the monster should look at you. Its middle and its feet at the origin are not needed, but keep it near.
+2. An action for each clip, named as in the table: `Rest`, `Attack1`, `Attack2`, `Hit`, `Guard`, `Defeat`. Animate it in place. Begin and end the
+   attack near the pose of the rest; let `Defeat` end lying, as the monster fades out there.
+3. In the Action Editor press *Stash* or *Push Down* for every action but the last: an action that is neither the active one nor stashed is not exported.
+4. Materials: the Principled BSDF with an image in *Base Color*. Images have to be PNG: open a JPEG in the Image Editor and save it as a PNG (Image > Save As), and use that.
+   For cut-out hair or wings connect the image's *Alpha* as well. Switch *Backface Culling* off for what is seen from both sides.
+5. File > Export > glTF 2.0: *Format* **glTF Binary (.glb)**; Transform **+Y Up** on; Data > Mesh > **Apply Modifiers** on (a mirror or a subdivision is
+   not in the file without it); Material > *Images* **Automatic**; *Compression* **off**; Animation on, *Animation mode* **Actions**. The rest as it comes.
+6. Put the file into your mod's folder, write the `models` entry, start the game and open Game > Mods: the mod's page has the count of triangles. The log
+   has which clip was found for what. In 3D battles and in the Library you see it at once; nothing has to be built.
+
+Any size will do, metres or centimetres; `size` in the entry makes it larger or smaller than the body.
+
+**The editors and the one-click builder.** There is nothing to build: a .glb is read as it is, so the [one-click builder](#one-click-build-a-mod-with-nothing-installed)
+is for the C of a code mod only, and leaves the file and the entry alone. Neither the in-game editor nor the FM editor has a page for `models` yet: write the
+entry into mod.json by hand. Both keep it, and a card's `model`, when they save the mod, and the FM editor says that such a mod needs API 38.
+
+**What is taken** of the file is what a [scene](#3d-models) takes (search for "What is taken" there: PNG images only, no compression), and besides:
+armatures, up to four bones for each vertex, and objects that hang on a bone or are moved by a clip, 1,024 of both together; clips of place, rotation and
+scale, stepped, linear or curved. Shape keys are left out. The log names what is, with the bones and which clip is for what.
+
+**How much it may have** is for you to judge: 50,000 triangles, 200,000, more. The game counts them for the player in Game > Mods and refuses none for being
+many; the reader's limits are the scene's, against broken files. On one phone, a Samsung Galaxy A22 (a slow one, of 2021), a 3D battle kept the game's 30 frames
+a second at Internal 2x with 14,000, 50,000 and 200,000 triangles: over 33 seconds 0, 1 and 2 frames came late, and none with the disc's monster. At Internal
+4x some 40 came late, with the .glb and without it. What it costs is the graphics processor's: the rest of the game has the same work
+for 200 triangles and for 200,000. Memory is some 40 bytes a vertex and 4 a pixel of its images, in the game and again in the graphics memory; the monsters that were
+shown last are kept, up to 2 GB of them (448 MB in a 32-bit game) and a sixth of the machine's memory (a twelfth on a phone, where the graphics memory is the same), and
+one that does not fit shows its body until it is loaded again.
+
+**Reading it takes time**, on the game's own thread, as its model is loaded: before a 3D battle that is hardly seen, but on the field with 3D Monsters, or as a script loads it, the game
+stands still for so long. On a busy server 200,000 triangles took 0.45 to 0.7 seconds, with four images of 2048 x 2048 0.9 to 1.2, with sixteen 1.8. Once read it stays while there is room.
+
+What a texture pack or a bank of your own (`texture_pages`) paints is the body's. An attack that makes parts of the body glow, or turns it to stone, leaves the .glb as it is.
+
 ## Card Types: names and new monster types
 
 `card_types` is the type registry. It works like Guardian Stars: it gives a
@@ -3128,7 +3260,7 @@ next frame. A mod that draws a lot can ask for room of its own instead:
 
 * **`packet_area(host, bytes)`** (check `host->api >= 22`): `bytes` of this
   frame's share of the mods' packet area, 8 MiB past guest RAM that all mods
-  share (1 MiB, and none on Android and macOS, in the games up to
+  share (6 while a mod with a bigger battle model is on; 1 MiB, and none on Android and macOS, in the games up to
   v0.3.1-preview.4). NULL when it is used up this frame, or where there is no
   room for one: then draw into the game's buffer as before. Either way the
   Mods window says so beside the mod, once until it is turned off. The packets
@@ -4102,6 +4234,9 @@ recorded. The log (`MEMORIES_LOG=mods`) has the hash of each that is loaded.
 A name whose model cannot be had (broken, changed since the start, or [bigger than a record](#bigger-models), which only a battle draws) is `nil` and why; the battle and a card's
 number take its base then.
 
+A [`.glb` model](#models-of-any-size-glb) of a mod's `models` is loaded by its name as any other, and everything here is for it too: the places, the
+bounds and the parts it tells are its body's.
+
 **A scene of your own.** A `.glb` file in the mod's folder, as Blender exports one (File > Export > glTF 2.0, format *glTF Binary*), takes the place
 of the duel's field:
 
@@ -4124,12 +4259,13 @@ of 16,000, 65,000 and 108,000 triangles took 13.3 to 13.4 ms a frame against 13.
   front in Blender (towards -Y) is on the player's side. The cards stand within 1.5 metres to each side and 2 up and down the field.
 - **What is taken.** Meshes with the place, turn and size of their objects; vertex colours; of a material its base colour (a colour, a PNG image, or both), its
   alpha (opaque, cut out, or blended), whether both sides are seen ("Backface Culling" off), "unlit", and how the image is repeated, moved and smoothed.
-- **What is left out**, and named by `load` and in the log: animations, armatures (the mesh stands as it was modelled), shape keys, lines and points, and
+- **What is left out**, and named by `load` and in the log: animations, armatures (the mesh stands as it was modelled; a [monster](#models-of-any-size-glb) has both), shape keys, lines and points, and
   all other textures (normal, metal, roughness, light), and triangle strips and fans, which Blender does not write.
 - **What is refused**, with the reason: images that are not PNG (a JPEG has to be saved as a PNG in Blender, Image > Save As), files outside the .glb,
   compression (Draco: leave *Compression* off).
-- **How much.** 200,000 triangles, 600,000 vertices and 64 MB (an object counts as often as it is shown); 64 images of 2048 x 2048 at most, 64 MB of them,
-  4 bytes a pixel (a larger one, up to 4096, is halved). A script has 8 files at once, all the mods 16.
+- **How much.** As much as a machine can hold: the reader's own limits, against a broken file, are 4,000,000 triangles, 8,000,000 vertices and 256 MB (an
+  object counts as often as it is shown); 64 images of 2048 x 2048 at most, 256 MB of them, 4 bytes a pixel (a larger one, up to 4096, is halved). A script
+  has 8 files at once, all the mods 16. What a phone can draw is the numbers above, and less with more on the screen.
 - **Loading** reads the images there and then: some tens of milliseconds, more on a phone. Do it once, not each frame.
 
 | | |
@@ -4162,7 +4298,7 @@ player sees the game's own field, with nothing for the script to do; one that wa
 
 **Save states.** A file's number is always the same, so it may be in a `local`, as above, or in `yfm.state`. Loading a state takes no file away from the script.
 One that the script had when the state was made and does not have now, let go since or in a new run, is read again. A file that the state did not have stays until the script needs its place: once the script has 8, or
-the mods' 192 MB are full, the one drawn longest ago makes room, but never one that was drawn or loaded since that load. So a script that keeps a number of its own
+the memory for the mods' files is full (1 GB, 384 MB in a 32-bit game), the one drawn longest ago makes room, but never one that was drawn or loaded since that load. So a script that keeps a number of its own
 beside `yfm.state` asks `has`, or calls `load` again, which costs nothing for a file that is there.
 
 **From C.** `ModelService_LoadScene(owner, bytes, size, why, sizeof(why))`, `ModelService_ScenePose(&pose)`, `ModelService_DrawScene(owner, scene, &pose)`,
@@ -4318,7 +4454,7 @@ offsets are in `src/game`. The same script runs on every system. This is **exper
   game's and may change. The events have no such risk: use one where there is one.
 - A function that the game calls from its VBlank stays the original there, and so does one called from inside its own hook.
 - `call` gives `GsSortPoly` and the three `Graphics_Submit...Packet` a place of their own for what they make (the mods' packet
-  area, 8 MiB a frame for all mods), so a script does not fill the 140,000 bytes the game has for its frame. With no room left
+  area, 8 MiB a frame for all mods, 6 with a bigger battle model), so a script does not fill the 140,000 bytes the game has for its frame. With no room left
   it gives `nil` and why. The functions that draw whole things, `Model_DrawSlot`, `Duel_RenderFieldCard3D` and the
   `DisplayObject_Render...`, do write there, and nobody looks at the end: a few more cards are fine, a hundred stop the game.
 - Those four, `LoadImage`, `StoreImage` and `DrawSync` are an error in `overlay()`, which may run twice for a frame, or not at

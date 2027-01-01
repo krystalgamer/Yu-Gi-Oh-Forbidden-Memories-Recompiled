@@ -23,7 +23,8 @@
  * marks a frame style's atk_label/dfd_label picture on a style that keeps
  * retail's frame (no "image", or "full_bleed": false), and a "digits" strip
  * on one: a game of API 24 or older draws either only on a full-bleed frame
- * and leaves retail's caption and digits. */
+ * and leaves retail's caption and digits. API 38 adds a model's "glb", a
+ * monster of any size that the GPU shows over its body ("Models of any size"). */
 /* API 3: before hooks may alter arguments/result, or set handled to replace
  * the operation (including cancellation). Highest priority runs first;
  * equal priorities follow registration/load order. After hooks observe the
