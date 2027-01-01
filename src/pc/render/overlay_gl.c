@@ -98,8 +98,15 @@ static unsigned pass;
 static GLuint white;
 static Quad *quads;
 static int quad_count, quad_room;
-/* Textures deleted when the quads that may name them have been replaced. */
-static GLuint *dead;
+/* Textures let go of: when the quads that may name them have been replaced
+ * the last of them are kept for a picture of the same size (text that is
+ * another every frame), the others deleted. */
+typedef struct { GLuint name; int w, h; } Spare;
+#define SPARES 32
+#define SPARE_BYTES (4 * 1024 * 1024)
+static Spare spares[SPARES];
+static int spare_count;
+static Spare *dead;
 static int dead_count, dead_room;
 static uint32_t *upload;
 static size_t upload_room;
@@ -109,16 +116,49 @@ static Texture **bucket_of(const uint32_t *pixels)
     return &buckets[((uint32_t)((uintptr_t)pixels >> 4) * 2654435761u) >> 22];
 }
 
-static void bury(GLuint name)
+static void bury(const Texture *texture)
 {
     if (dead_count == dead_room) {
         int room = dead_room ? dead_room * 2 : 64;
-        GLuint *more = realloc(dead, (size_t)room * sizeof(*more));
+        Spare *more = realloc(dead, (size_t)room * sizeof(*more));
         if (!more) return; /* a texture left over; nothing shown is wrong */
         dead = more;
         dead_room = room;
     }
-    dead[dead_count++] = name;
+    dead[dead_count].name = texture->name;
+    dead[dead_count].w = texture->w;
+    dead[dead_count++].h = texture->h;
+}
+
+/* A new pass: no quad names the dead any more. */
+static void spare_dead(void)
+{
+    int bytes = 0, kept = 0;
+    Spare keep[SPARES];
+    for (int from = 0; from < 2; from++) { /* the latest first, then those there were */
+        for (int i = (from ? spare_count : dead_count) - 1; i >= 0; i--) {
+            const Spare *one = from ? &spares[i] : &dead[i];
+            if (kept < SPARES && one->w <= 1024 && one->h <= 1024 && bytes + one->w * one->h * 4 <= SPARE_BYTES) {
+                bytes += one->w * one->h * 4;
+                keep[kept++] = *one;
+            } else {
+                glDeleteTextures(1, &one->name);
+            }
+        }
+    }
+    dead_count = spare_count = 0;
+    while (kept) spares[spare_count++] = keep[--kept]; /* the latest last */
+}
+
+static GLuint spare_take(int w, int h)
+{
+    for (int i = spare_count - 1; i >= 0; i--) {
+        GLuint name = spares[i].name;
+        if (spares[i].w != w || spares[i].h != h) continue;
+        memmove(&spares[i], &spares[i + 1], (size_t)(--spare_count - i) * sizeof(spares[0]));
+        return name;
+    }
+    return 0;
 }
 
 static void texture_drop(Texture **at)
@@ -126,7 +166,7 @@ static void texture_drop(Texture **at)
     Texture *texture = *at;
     *at = texture->next;
     texture_bytes -= (size_t)texture->w * (size_t)texture->h * 4;
-    bury(texture->name);
+    bury(texture);
     free(texture);
 }
 
@@ -207,6 +247,7 @@ static GLuint new_texture(GLint filter)
 static GLuint texture_for(const uint32_t *pixels, int w, int h, uint32_t hash)
 {
     Texture **at, *texture;
+    int fresh;
     for (texture = *bucket_of(pixels); texture; texture = texture->next) {
         if (texture->pixels != pixels || texture->w != w || texture->h != h || texture->hash != hash) continue;
         texture->used = pass;
@@ -243,8 +284,11 @@ static GLuint texture_for(const uint32_t *pixels, int w, int h, uint32_t hash)
     texture->h = h;
     texture->hash = hash;
     texture->used = pass;
-    texture->name = new_texture(GL_LINEAR);
-    if (!texture_fill(pixels, w, h, 1)) {
+    texture->name = spare_take(w, h);
+    fresh = !texture->name;
+    if (fresh) texture->name = new_texture(GL_LINEAR);
+    else glBindTexture(GL_TEXTURE_2D, texture->name);
+    if (!texture_fill(pixels, w, h, fresh)) {
         glDeleteTextures(1, &texture->name);
         free(texture);
         refused = 1;
@@ -274,8 +318,7 @@ static Quad *quad_add(const int clip[4])
 static void sink_begin(void)
 {
     if (profile != OVERLAY_GL_COMPATIBILITY) og_ActiveTexture(GL_TEXTURE0);
-    if (dead_count) glDeleteTextures(dead_count, dead);
-    dead_count = 0;
+    spare_dead();
     quad_count = 0;
     vertices_stale = 1;
     pass++;
@@ -671,7 +714,8 @@ void OverlayGl_Stop(void)
 {
     for (unsigned i = 0; i < BUCKETS; i++)
         for (Texture *texture = buckets[i]; texture; texture = texture->next) glDeleteTextures(1, &texture->name);
-    if (dead_count) glDeleteTextures(dead_count, dead);
+    for (int i = 0; i < dead_count; i++) glDeleteTextures(1, &dead[i].name);
+    for (int i = 0; i < spare_count; i++) glDeleteTextures(1, &spares[i].name);
     if (white) glDeleteTextures(1, &white);
     if (program) og_DeleteProgram(program);
     if (vertex_array) og_DeleteVertexArrays(1, &vertex_array);
@@ -691,6 +735,6 @@ void OverlayGl_Lost(void)
     }
     texture_bytes = 0;
     white = program = vertex_array = vertex_buffer = 0;
-    quad_count = dead_count = refused = 0;
+    quad_count = dead_count = spare_count = refused = 0;
     vertices_stale = 1;
 }

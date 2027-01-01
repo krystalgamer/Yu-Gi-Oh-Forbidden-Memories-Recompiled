@@ -4915,7 +4915,8 @@ to a sink as the mods make them, which keeps the pictures as textures and the
 calls as quads; the window draws the quads with each frame. A mod may paint
 its buffer again between two calls, or free it. Text's pictures go after 60
 passes without being drawn and past 16 MB, and a line wider than 1,024 pixels
-is in pieces. Desktop OpenGL uses the fixed
+is in pieces. Textures let go of (32, 4 MB) serve for the next picture of
+their size. Desktop OpenGL uses the fixed
 pipeline; macOS's core profile and OpenGL ES 3 one small program, whose
 vertices are sent once for each pass that changed. On ES the sink is set
 when the renderer's context is there (`es_open`) and again after a reset; its

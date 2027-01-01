@@ -1508,13 +1508,15 @@ void Mods_SetOverlaySink(const ModsOverlaySink *sink)
 
 /* Text is drawn once into pictures of its own, for a sink that takes only
  * pictures: the menu's text is the CPU's, a whole string at a time. What is
- * clear round it is cut off, and a line wider than STAMP_WIDE, which every
+ * clear round it is cut off, up to sizes that come again (STAMP_STEP), so
+ * that the sink can use a texture let go of for the next, and a line wider than STAMP_WIDE, which every
  * OpenGL has textures for, is in pieces, of which only those in the clip are
  * made. Text that is another every frame (a clock) makes new ones all the
  * time: they go after STAMP_PASSES without being drawn, and the least lately
  * drawn when they are past STAMP_BYTES. */
 #define STAMPS 512
 #define STAMP_WIDE 1024
+#define STAMP_STEP(size) (((size) + 31) & ~31)
 #define STAMP_PASSES 60u
 #define STAMP_BYTES ((size_t)16 << 20)
 typedef struct {
@@ -1580,14 +1582,14 @@ static int stamp_cut(TextStamp *stamp, const uint32_t *paper, int w, int h)
         y1 = y + 1;
     }
     if (x0 >= x1) return 1;
-    if (!(stamp->pixels = malloc((size_t)(x1 - x0) * (size_t)(y1 - y0) * sizeof(*paper)))) return 0;
+    stamp->width = STAMP_STEP(x1 - x0);
+    stamp->height = STAMP_STEP(y1 - y0);
+    if (!(stamp->pixels = calloc((size_t)stamp->width * (size_t)stamp->height, sizeof(*paper)))) return 0;
     stamp->x = x0;
     stamp->y = y0;
-    stamp->width = x1 - x0;
-    stamp->height = y1 - y0;
     for (int y = y0; y < y1; y++)
         memcpy(stamp->pixels + (size_t)(y - y0) * (size_t)stamp->width, paper + (size_t)y * (size_t)w + x0,
-               (size_t)stamp->width * sizeof(*paper));
+               (size_t)(x1 - x0) * sizeof(*paper));
     stamp->hash = pixels_hash(stamp->pixels, (size_t)stamp->width * (size_t)stamp->height);
     stamp_bytes += (size_t)stamp->width * (size_t)stamp->height * sizeof(*paper);
     return 1;
