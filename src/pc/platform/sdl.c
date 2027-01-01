@@ -1247,11 +1247,13 @@ static void phases_shown(void)
         phases.max[PHASE_EVENTS], phases.max[PHASE_COPY], phases.max[PHASE_COMPOSE], phases.max[PHASE_SWAP], images,
         image_us, image_max);
     if (phases.total[PHASE_QUADS]) {
-        int quads, draws;
+        int quads, draws, covered;
         size_t bytes;
-        OverlayGl_ReadStats(&quads, &draws, &bytes);
-        LOG(LOG_FRAMES, "mods' overlays by the GPU per shown frame: %u us (max %u); the last: %d quads in %d draws, %u KB of pictures",
-            (unsigned)(phases.total[PHASE_QUADS] / 120), phases.max[PHASE_QUADS], quads, draws, (unsigned)(bytes / 1024));
+        OverlayGl_ReadStats(&quads, &draws, &covered, &bytes);
+        LOG(LOG_FRAMES, "mods' overlays by the GPU per shown frame: %u us (max %u); the last: %d quads in %d draws, "
+            "%d.%02d times the window, %u KB of pictures",
+            (unsigned)(phases.total[PHASE_QUADS] / 120), phases.max[PHASE_QUADS], quads, draws, covered / 100, covered % 100,
+            (unsigned)(bytes / 1024));
     }
     memset(&phases, 0, sizeof(phases));
 }

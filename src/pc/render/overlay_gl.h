@@ -33,8 +33,10 @@ int OverlayGl_Any(void);
  * pipeline blending is left on with the premultiplied function and the
  * color white; elsewhere blending is left on and no program bound. */
 void OverlayGl_Draw(int win_w, int win_h, int output_w, int output_h);
-/* What the last OverlayGl_Draw drew, and what the pictures kept take. */
-void OverlayGl_ReadStats(int *quads, int *draws, size_t *bytes);
+/* What the last OverlayGl_Draw drew, how many times over that covers the
+ * window (in hundredths: every frame blends all of it, where the canvas is
+ * blended once however much went into it), and what the pictures kept take. */
+void OverlayGl_ReadStats(int *quads, int *draws, int *covered, size_t *bytes);
 /* The program, the textures and the quads forgotten, their context gone. */
 void OverlayGl_Lost(void);
 

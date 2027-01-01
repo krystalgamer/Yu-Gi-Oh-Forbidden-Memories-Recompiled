@@ -4940,8 +4940,10 @@ the session.
 - `MEMORIES_OVERLAY_CPU=1` keeps the canvas, to compare.
   `MEMORIES_TEST_OVERLAY_GL=program`, `=sample` or `=picture` fails that step.
   `MEMORIES_TRACE=window` says which of the two draws; `frames` has, every
-  120 frames, the time of the quads beside `compose`, and how many quads and
-  draws the last frame had. One draw takes the quads that follow each other
+  120 frames, the CPU's time for the quads beside `compose`, and of the last
+  frame the quads, the draws and how many times over they cover the window:
+  that much is blended every frame, of an overlay that stands still too, which
+  the canvas had blended once. One draw takes the quads that follow each other
   with one picture and one clip.
 - Tests: `tools/pc/test_overlay_gl.py --gles` (the three ways in contexts of
   their own, without the game: the same picture, nothing left bound) and

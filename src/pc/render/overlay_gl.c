@@ -512,10 +512,26 @@ static int clips(const Quad *quad, int win_w, int win_h)
 
 int OverlayGl_Any(void) { return quad_count != 0; }
 
-static int draws_last;
+static int draws_last, window_last[2];
 
-void OverlayGl_ReadStats(int *quads_drawn, int *draws, size_t *bytes)
+static int inside(int from, int size, int least, int most)
 {
+    int to = from + size < most ? from + size : most;
+    if (from < least) from = least;
+    return to > from ? to - from : 0;
+}
+
+void OverlayGl_ReadStats(int *quads_drawn, int *draws, int *covered, size_t *bytes)
+{
+    const int w = window_last[0], h = window_last[1];
+    long long area = 0;
+    for (int i = 0; i < quad_count; i++) {
+        const Quad *quad = &quads[i];
+        const int *clip = quad->clip;
+        area += (long long)inside(quad->x, quad->w, clip[0] > 0 ? clip[0] : 0, clip[2] < w ? clip[2] : w) *
+                inside(quad->y, quad->h, clip[1] > 0 ? clip[1] : 0, clip[3] < h ? clip[3] : h);
+    }
+    *covered = w > 0 && h > 0 ? (int)(area * 100 / ((long long)w * h)) : 0;
     *quads_drawn = quad_count;
     *draws = draws_last;
     *bytes = texture_bytes;
@@ -525,6 +541,8 @@ void OverlayGl_Draw(int win_w, int win_h, int output_w, int output_h)
 {
     int scissor = 0;
     draws_last = 0;
+    window_last[0] = win_w;
+    window_last[1] = win_h;
     if (!draw_begin(win_w, win_h, output_w, output_h)) {
         draw_end();
         return;
