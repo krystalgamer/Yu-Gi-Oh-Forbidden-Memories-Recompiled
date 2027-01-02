@@ -24,24 +24,18 @@ static int told(void) { return Mods_Setting("reader", "on_for_others", 0); }
 static void packed(const char *folder, const char *text, char hex[65])
 {
     char file[256], path[1300];
-    snprintf(file, sizeof(file), "modpacks/Pack/%s", folder);
-    make_dir(file);
     snprintf(file, sizeof(file), "modpacks/Pack/%s/mod.json", folder);
     write_text(file, text);
     snprintf(path, sizeof(path), "%s/%s", root, file);
     assert(Mods_Sha256File(path, hex));
 }
 
-/* A pack of the reader and two more, in a user directory whose player has the reader on. */
-static int pack(const char *way)
+#define NO_LEVELS "{\"id\":\"levels\",\"name\":\"levels\"}"
+static void pack_files(int locked, const char *second)
 {
-    const int locked = !strcmp(way, "pack_locked"), bare = !strcmp(way, "pack_bare"), again = !strcmp(way, "pack_again");
-    char reader[65], levels[65], other[65], json[2048], path[1024], error[200];
-    int enabled[MODS_MAX] = {0}, i;
-    make_dir("modpacks");
-    make_dir("modpacks/Pack");
+    char reader[65], levels[65], other[65], json[2048];
     packed("one", READER, reader);
-    packed("two", bare ? "{\"id\":\"levels\",\"name\":\"levels\"}" : "{\"id\":\"levels\",\"name\":\"levels\",\"ai_levels\":{\"Simon\":\"easy\"}}", levels);
+    packed("two", second, levels);
     packed("three", "{\"id\":\"other\",\"name\":\"other\"}", other);
     snprintf(json, sizeof(json),
              "{\"name\":\"Pack\",\"locked\":%s,\"mods\":[{\"id\":\"reader\",\"folder\":\"one\",\"settings\":{\"others\":1}},"
@@ -49,6 +43,20 @@ static int pack(const char *way)
              "\"files\":{\"one/mod.json\":\"%s\",\"two/mod.json\":\"%s\",\"three/mod.json\":\"%s\"}}",
              locked ? "true" : "false", reader, levels, other);
     write_text("modpacks/Pack/modpack.json", json);
+}
+
+/* A pack of the reader and two more, in a user directory whose player has the reader on. */
+static int pack(const char *way)
+{
+    const int locked = !strcmp(way, "pack_locked"), bare = !strcmp(way, "pack_bare"), again = !strcmp(way, "pack_again");
+    char path[1024], error[200];
+    int enabled[MODS_MAX] = {0}, i;
+    make_dir("modpacks");
+    make_dir("modpacks/Pack");
+    make_dir("modpacks/Pack/one");
+    make_dir("modpacks/Pack/two");
+    make_dir("modpacks/Pack/three");
+    pack_files(locked, bare ? NO_LEVELS : "{\"id\":\"levels\",\"name\":\"levels\",\"ai_levels\":{\"Simon\":\"easy\"}}");
     write_text("modpacks/selected.txt", "Pack");
     assert(!setenv("MEMORIES_USER_DIR", root, 1));
     snprintf(path, sizeof(path), "%s/none", root);
@@ -76,6 +84,15 @@ static int pack(const char *way)
     enabled[find("levels")] = 0;
     assert(Mods_Apply(enabled, error, sizeof(error)) && Mods_Enabled(find("reader")) && told() == !bare);
     if (locked) return 0;
+    /* The next start with that one off: its key still says what the pack is for. */
+    assert(Settings_Save());
+    Settings_Load();
+    Mods_Load();
+    assert(Mods_Enabled(find("reader")) && !Mods_Enabled(find("levels")) && told() == !bare);
+    /* Its key taken out while the game runs: the reader is for everybody then, and stays on. */
+    pack_files(0, NO_LEVELS);
+    Mods_Load();
+    assert(Mods_Enabled(find("reader")) && !told());
     Mods_SetEnabled(find("reader"), 0);
     Settings_Load();   /* the one just set is not saved */
     Settings_SetStoredNamed("mod.reader", 0);

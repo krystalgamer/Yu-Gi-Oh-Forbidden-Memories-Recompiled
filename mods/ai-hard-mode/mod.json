@@ -201,7 +201,7 @@
       "min": 0,
       "max": 600,
       "step": 10,
-      "description": "Frames the opponent thinks at most, then it plays the best found so far. 0: as long as it takes. A mod's levels have 120, two seconds. With a part of each frame it takes more."
+      "description": "Frames the opponent thinks at most, then it plays the best found so far. 0: as long as it takes. A mod's levels have 120, two seconds. With a part of each frame it takes more: many frames and a small part can be a minute or two of waiting."
     },
     {
       "key": "think_share",
