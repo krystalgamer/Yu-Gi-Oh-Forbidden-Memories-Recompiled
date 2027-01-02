@@ -352,21 +352,23 @@ static void fusion(int record, int number)
     assert(gDuel_aCardRecords[record].card_id == result && pixels[record] == id_of(number));
 }
 
-/* The move keeps the card in the console's scratchpad, 1 KB at an address of its own. */
-static void map_scratchpad(void)
+/* The move keeps the card in the console's scratchpad, 1 KB at an address of its own. In a Windows process something else can lie
+ * there already (the game's own programs are linked so that it is free): 0 then, and the moves are left out. */
+static int map_scratchpad(void)
 {
     void *at = SCRATCH_ADDR(0);
 #ifdef _WIN32
-    assert(VirtualAlloc(at, 0x1000, 0x3000 /* reserve and commit */, 4 /* read and write */) == at);
+    return VirtualAlloc(at, 0x1000, 0x3000 /* reserve and commit */, 4 /* read and write */) == at;
 #else
     assert(mmap(at, 0x1000, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS | MAP_FIXED, -1, 0) == at);
+    return 1;
 #endif
 }
 
 int main(void)
 {
     int number;
-    map_scratchpad();
+    const int scratchpad = map_scratchpad();
     /* What a caller gives for a card that is held: the number itself wherever the game can have one. */
     for (number = -1; number < COMBINED_DECK_SIZE; number++) {
         assert(DUEL_HELD_DECK_NUMBER(4, number) == number);
@@ -378,9 +380,13 @@ int main(void)
     battle(5, 21, 0, 9, 47);
     battle(11, 21, 39, 9, 47);
     battle(11, 8, 52, 24, 11);
-    move(17, 12, 23);
-    move(17, 51, 23);
-    move(2, 51, 8);
+    if (scratchpad) {
+        move(17, 12, 23);
+        move(17, 51, 23);
+        move(2, 51, 8);
+    } else {
+        printf("the scratchpad's address is taken in this process: the moves are left out\n");
+    }
     ritual(22, 12);
     ritual(22, 60);
     ritual(7, 60);
