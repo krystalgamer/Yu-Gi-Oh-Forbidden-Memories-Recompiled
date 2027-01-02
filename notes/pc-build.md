@@ -2439,6 +2439,10 @@ rate, VBlank rate and sequencer rate, and the spread of the time between
 two `VSync(0)` returns (`frame interval`); every 600 VBlanks how late they
 came against when they were due (`VBlank lateness`).
 
+`the scripts took N us of the last frame` comes for a frame in which the mods' Lua alone (hooks, events, callbacks and
+`yfm.work`) took over 8 ms, and `spike at frame` for one whose game or present took over 20: a stall with the second and
+without the first is not a script's.
+
 Where a frame's time goes, from the same channel (Debug > Trace > Frames
 turns it on while the game runs; on Android the lines go to `adb logcat -s
 memories`), every 120 frames: `game ... present ...` (libetc.c: the game's

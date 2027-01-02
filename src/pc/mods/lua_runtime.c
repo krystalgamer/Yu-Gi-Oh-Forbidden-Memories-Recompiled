@@ -348,10 +348,20 @@ static int finish(MemoriesLua *lua, int ran, const char *what, const char *why)
     return ran;
 }
 
+unsigned long long (*MemoriesLua_Clock)(void);
+static unsigned script_time;
+static int script_inside; /* a script's call may reach another script's: that time is the outer one's */
+unsigned MemoriesLua_TakeTime(void)
+{
+    const unsigned taken = script_time;
+    script_time = 0;
+    return taken;
+}
+
 /* function(...) with `arguments` arguments, `results` results, `budget`
  * instructions at most: 1 when it ran, 0 when it failed (the reason in
  * `why`). The function and its arguments are at the top of the stack. */
-static int protect(MemoriesLua *lua, int arguments, int results, long budget, char *why, size_t why_size)
+static int protect_untimed(MemoriesLua *lua, int arguments, int results, long budget, char *why, size_t why_size)
 {
     jmp_buf jump, *const outer = lua->panic_jump; /* a call inside a call: a replaced function's original ran another */
     const long outer_total = lua->budget_total, outer_left = lua->budget_left;
@@ -401,6 +411,19 @@ static int protect(MemoriesLua *lua, int arguments, int results, long budget, ch
         return 0;
     }
     return 1;
+}
+
+/* The same, timed. */
+static int protect(MemoriesLua *lua, int arguments, int results, long budget, char *why, size_t why_size)
+{
+    unsigned long long (*const clock_now)(void) = script_inside ? NULL : MemoriesLua_Clock;
+    const unsigned long long began = clock_now ? clock_now() : 0;
+    int ran;
+    script_inside++;
+    ran = protect_untimed(lua, arguments, results, budget, why, why_size);
+    script_inside--;
+    if (clock_now) script_time += (unsigned)(clock_now() - began);
+    return ran;
 }
 
 /* The callbacks' names. The state holds them from its start, so looking one up
@@ -689,6 +712,7 @@ void MemoriesLua_EndWorks(MemoriesLua *lua)
     /* Loaded from a frame that a call of the script's drew: that call is gone, with its stack. */
     lua->slice = lua->running = NULL;
     lua->panic_jump = NULL;
+    script_inside = 0;
     if (lua->disabled || !count) return;
     while (lua->work_count) drop_work(lua, lua->work_count - 1);
     if (lua->host.log && !MemoriesLua_Defines(lua, "reset"))

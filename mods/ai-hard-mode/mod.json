@@ -194,6 +194,27 @@
       "description": "Higher values favor using fewer cards in hand plays."
     },
     {
+      "key": "think_frames",
+      "label": "Longest thought",
+      "type": "int",
+      "default": 0,
+      "min": 0,
+      "max": 600,
+      "step": 10,
+      "description": "Frames the opponent thinks at most, then it plays the best found so far. 0: as long as it takes. A mod's levels have 120, two seconds."
+    },
+    {
+      "key": "think_share",
+      "label": "Thinking in a frame",
+      "type": "int",
+      "default": 100,
+      "min": 10,
+      "max": 100,
+      "step": 10,
+      "suffix": "%",
+      "description": "How much of what scripts may do in a frame it uses. Less makes each frame shorter and the thought longer, with the same answer."
+    },
+    {
       "key": "trace",
       "label": "Log AI decisions",
       "type": "bool",

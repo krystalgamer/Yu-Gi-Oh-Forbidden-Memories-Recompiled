@@ -1374,6 +1374,21 @@ static uint64_t callback_start(void)
     return (uint64_t)now.tv_sec * 1000000u + (uint64_t)now.tv_nsec / 1000u + 1u;
 }
 
+/* A frame that the scripts alone made long: which of the two, the game or them, held it. */
+static unsigned long long script_clock(void)
+{
+    struct timespec now;
+    clock_gettime(CLOCK_MONOTONIC, &now);
+    return (unsigned long long)now.tv_sec * 1000000u + (unsigned long long)now.tv_nsec / 1000u;
+}
+#define SCRIPT_FRAME_LONG 8000
+static void scripts_timed(void)
+{
+    const unsigned took = MemoriesLua_TakeTime();
+    MemoriesLua_Clock = Log_Enabled(LOG_FRAMES) ? script_clock : NULL;
+    if (took > SCRIPT_FRAME_LONG) LOG(LOG_FRAMES, "the scripts took %u us of the last frame", took);
+}
+
 static void callback_end(int which, uint64_t started)
 {
     static const char *const names[CALLBACKS] = {"frame", "overlay", "overlay (listed only)"};
@@ -7570,6 +7585,7 @@ void Mods_DrawFrame(void)
     picture_only_asked = 0;
     if (shut_down) return;
     no_frame = 1;
+    scripts_timed();
     started = callback_start();
     if (Mods_ModelsReturned) Mods_ModelsReturned(-1); /* one left open in a game function's hook */
     for (i = 0; i < mod_count; i++) {
