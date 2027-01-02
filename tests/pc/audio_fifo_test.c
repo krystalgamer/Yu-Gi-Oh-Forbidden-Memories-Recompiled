@@ -306,16 +306,24 @@ static void *busy_device(void *unused)
     return NULL;
 }
 
+/* Three tries: where the system takes the processor from the switch right after its flip, the second call is already there when it looks,
+ * and it waits for that one, rightly. A switch that waits for calls that began later does so each time. */
 static int busy_check(void)
 {
-    pthread_t thread;
-    if (pthread_create(&thread, NULL, busy_device, NULL)) return 1;
-    while (!__atomic_load_n(&busy_calls, __ATOMIC_SEQ_CST)) nap_us(50);
-    AudioFifoGate_Switch(&busy_gate, 0);
-    __atomic_store_n(&busy_switched, 1, __ATOMIC_SEQ_CST);
-    pthread_join(thread, NULL);
-    if (busy_late) fprintf(stderr, "audio_fifo_test: a switch waited for a call that began after it\n");
-    return busy_late;
+    int tries;
+    for (tries = 0; tries < 3; tries++) {
+        pthread_t thread;
+        memset(&busy_gate, 0, sizeof(busy_gate));
+        busy_calls = 0, busy_switched = 0, busy_late = 0;
+        if (pthread_create(&thread, NULL, busy_device, NULL)) return 1;
+        while (!__atomic_load_n(&busy_calls, __ATOMIC_SEQ_CST)) nap_us(50);
+        AudioFifoGate_Switch(&busy_gate, 0);
+        __atomic_store_n(&busy_switched, 1, __ATOMIC_SEQ_CST);
+        pthread_join(thread, NULL);
+        if (!busy_late) return 0;
+    }
+    fprintf(stderr, "audio_fifo_test: a switch waited for a call that began after it\n");
+    return 1;
 }
 
 static void *device(void *unused)
