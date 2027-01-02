@@ -1336,18 +1336,18 @@ static inline uint32_t blend_pixel(const MenuCanvas *canvas, uint32_t under, uin
            by_255((color & 255) * alpha + (under & 255) * inverse);
 }
 
-/* n pixels of `line` under `from`'s (or `color` everywhere, when `from` is
- * NULL), opaque colors, at `alpha`, over opaque ones: as blend_pixel has
- * each. Four pixels at a time where there is SSE2, the same sums. */
-static void blend_opaque(uint32_t *line, int n, const uint32_t *from, uint32_t color, unsigned alpha)
+/* n pixels of `line` under `from`'s, opaque colors, at `alpha`, over opaque
+ * ones: as blend_pixel has each. Four pixels at a time where there is SSE2,
+ * the same sums; the plain loops are such that Clang makes NEON of them. */
+static void blend_opaque(uint32_t *restrict line, int n, const uint32_t *restrict from, unsigned alpha)
 {
     const unsigned inverse = 255 - alpha;
     int i = 0;
 #ifdef __SSE2__
-    const __m128i zero = _mm_setzero_si128(), one = _mm_set1_epi16(1), constant = _mm_set1_epi32((int)color);
+    const __m128i zero = _mm_setzero_si128(), one = _mm_set1_epi16(1);
     const __m128i times = _mm_set1_epi16((short)alpha), under_times = _mm_set1_epi16((short)inverse);
     for (; i + 4 <= n; i += 4) {
-        __m128i src = from ? _mm_loadu_si128((const __m128i *)(from + i)) : constant;
+        __m128i src = _mm_loadu_si128((const __m128i *)(from + i));
         __m128i under = _mm_loadu_si128((const __m128i *)(line + i));
         __m128i low = _mm_add_epi16(_mm_mullo_epi16(_mm_unpacklo_epi8(src, zero), times),
                                     _mm_mullo_epi16(_mm_unpacklo_epi8(under, zero), under_times));
@@ -1359,7 +1359,7 @@ static void blend_opaque(uint32_t *line, int n, const uint32_t *from, uint32_t c
     }
 #endif
     for (; i < n; i++) {
-        uint32_t src = from ? from[i] : color, under = line[i];
+        uint32_t src = from[i], under = line[i];
         line[i] = (alpha + by_255((under >> 24) * inverse)) << 24 |
                   by_255((src >> 16 & 255) * alpha + (under >> 16 & 255) * inverse) << 16 |
                   by_255((src >> 8 & 255) * alpha + (under >> 8 & 255) * inverse) << 8 |
@@ -1368,17 +1368,17 @@ static void blend_opaque(uint32_t *line, int n, const uint32_t *from, uint32_t c
 }
 
 /* The same over pixels that all have the alpha `had`, neither 0 nor 255. */
-static void blend_even(uint32_t *line, int n, const uint32_t *from, uint32_t color, unsigned alpha, unsigned had)
+static void blend_even(uint32_t *restrict line, int n, const uint32_t *restrict from, unsigned alpha, unsigned had)
 {
     const unsigned weight = alpha * 255, total = weight + had * (255 - alpha);
     const unsigned share = mix_share(weight, total), out = by_255(total + 127);
     int i = 0;
 #ifdef __SSE2__
-    const __m128i zero = _mm_setzero_si128(), constant = _mm_set1_epi32((int)color), half = _mm_set1_epi32(MIX_WHOLE / 2);
+    const __m128i zero = _mm_setzero_si128(), half = _mm_set1_epi32(MIX_WHOLE / 2);
     const __m128i shares = _mm_set1_epi32((int)((MIX_WHOLE - share) << 16 | share)); /* under's above, the color's below */
     const __m128i colors = _mm_set1_epi32(0xFFFFFF), alphas = _mm_set1_epi32((int)(out << 24));
     for (; i + 4 <= n; i += 4) {
-        const __m128i src = from ? _mm_loadu_si128((const __m128i *)(from + i)) : constant;
+        const __m128i src = _mm_loadu_si128((const __m128i *)(from + i));
         const __m128i under = _mm_loadu_si128((const __m128i *)(line + i));
         const __m128i low = _mm_unpacklo_epi8(src, under), high = _mm_unpackhi_epi8(src, under);
 #define MIXED(pairs) _mm_srli_epi32(_mm_add_epi32(_mm_madd_epi16(pairs, shares), half), MIX_BITS)
@@ -1388,23 +1388,22 @@ static void blend_even(uint32_t *line, int n, const uint32_t *from, uint32_t col
         _mm_storeu_si128((__m128i *)(line + i), _mm_or_si128(_mm_and_si128(_mm_packus_epi16(first, second), colors), alphas));
     }
 #endif
-    for (; i < n; i++) line[i] = mix(from ? from[i] : color, line[i], share, out);
+    for (; i < n; i++) line[i] = mix(from[i], line[i], share, out);
 }
 
-/* The same over whatever is there, as blend_pixel has each. What is under a
+/* The same over whatever is there, as blend_pixel has each, `color`
+ * everywhere when `from` is NULL. What is under a
  * fill or a picture is mostly the same kind for many pixels on end, so it is
  * looked at SPAN_BLOCK at a time, each kind with a plain loop of its own. */
 #define SPAN_BLOCK 32
 static void blend_span(const MenuCanvas *canvas, uint32_t *line, int n, const uint32_t *from, uint32_t color, unsigned alpha)
 {
-    if (!canvas->alpha) {
-        blend_opaque(line, n, from, color, alpha);
-        return;
-    }
-    if (!alpha) return;
+    uint32_t flat[SPAN_BLOCK];
+    if (!alpha && canvas->alpha) return;
+    for (int k = 0; !from && k < SPAN_BLOCK; k++) flat[k] = color;
     for (int i = 0; i < n; i += SPAN_BLOCK) {
         const int count = n - i < SPAN_BLOCK ? n - i : SPAN_BLOCK;
-        const uint32_t *src = from ? from + i : NULL;
+        const uint32_t *src = from ? from + i : flat;
         uint32_t *at = line + i, all = 0xFFFFFFFFu, any = 0;
         for (int k = 0; k < count; k++) {
             all &= at[k];
@@ -1412,14 +1411,14 @@ static void blend_span(const MenuCanvas *canvas, uint32_t *line, int n, const ui
         }
         all >>= 24;
         any >>= 24;
-        if (all == 255) {
-            blend_opaque(at, count, src, color, alpha);
+        if (all == 255 || !canvas->alpha) {
+            blend_opaque(at, count, src, alpha);
         } else if (!any) {
-            for (int k = 0; k < count; k++) at[k] = alpha << 24 | ((src ? src[k] : color) & 0xFFFFFFu);
+            for (int k = 0; k < count; k++) at[k] = alpha << 24 | (src[k] & 0xFFFFFFu);
         } else if (all == any) { /* the same bits in all of them */
-            blend_even(at, count, src, color, alpha, all);
+            blend_even(at, count, src, alpha, all);
         } else {
-            for (int k = 0; k < count; k++) at[k] = blend_pixel(canvas, at[k], src ? src[k] : color, alpha);
+            for (int k = 0; k < count; k++) at[k] = blend_pixel(canvas, at[k], src[k], alpha);
         }
     }
 }
