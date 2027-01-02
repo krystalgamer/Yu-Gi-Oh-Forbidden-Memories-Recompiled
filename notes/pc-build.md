@@ -4950,8 +4950,9 @@ the session.
   ways differ by a level or two of rounding (`mods_overlay_test.c` holds the
   canvas against the same calls drawn onto the picture). What is under a fill
   or a picture is looked at 32 pixels at a time (`blend_span`): clear, opaque,
-  or one alpha all over each have a plain loop; only where it differs from pixel
-  to pixel is there a division for each.
+  or one alpha all over each have a plain loop of 16-bit products; only where it
+  differs from pixel to pixel is there a division for each. Over half clear that
+  takes 1.3 times as long as the old sums, over clear 0.7 times.
 - `MEMORIES_OVERLAY_CPU=1` keeps the canvas, to compare.
   `MEMORIES_TEST_OVERLAY_GL=program`, `=sample` or `=picture` fails that step.
   `MEMORIES_TEST_ES_STATE=1` composes with no context current and says when

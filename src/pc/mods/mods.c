@@ -1115,23 +1115,25 @@ static int box_scale(int scale)
 static inline unsigned by_255(unsigned x) { return (x + 1 + (x >> 8)) >> 8; }
 
 /* Two straight colors put together by weights (each its alpha times its
- * part, 255 * 255 in all at most): the first's share of MIX_WHOLE, which
- * leaves the second some of it always, so that both fit 15 bits; and the
- * mix, whose alpha is the weights'. */
-#define MIX_BITS 15
-#define MIX_WHOLE (1u << MIX_BITS)
+ * part, 255 * 255 in all at most): the first's share of MIX_WHOLE, in 16
+ * bits; and the mix, whose alpha is the weights'. Each product is kept to
+ * 1/256 of a level, which is what a 16-bit multiply of a vector gives. */
+#define MIX_WHOLE 65536u
 static inline unsigned mix_share(unsigned weight, unsigned total)
 {
     const unsigned share = (weight * MIX_WHOLE + total / 2) / total;
     return share < MIX_WHOLE ? share : MIX_WHOLE - 1;
 }
 
+static inline unsigned mix_level(unsigned a, unsigned b, unsigned share)
+{
+    return ((a * share >> 8) + (b * (MIX_WHOLE - share) >> 8) + 128) >> 8;
+}
+
 static inline uint32_t mix(uint32_t a, uint32_t b, unsigned share, unsigned out)
 {
-    const unsigned rest = MIX_WHOLE - share, half = MIX_WHOLE / 2;
-    return out << 24 | ((a >> 16 & 255) * share + (b >> 16 & 255) * rest + half) >> MIX_BITS << 16 |
-           ((a >> 8 & 255) * share + (b >> 8 & 255) * rest + half) >> MIX_BITS << 8 |
-           ((a & 255) * share + (b & 255) * rest + half) >> MIX_BITS;
+    return out << 24 | mix_level(a >> 16 & 255, b >> 16 & 255, share) << 16 |
+           mix_level(a >> 8 & 255, b >> 8 & 255, share) << 8 | mix_level(a & 255, b & 255, share);
 }
 
 static inline uint32_t weighed(uint32_t a, unsigned wa, uint32_t b, unsigned wb)
@@ -1374,51 +1376,114 @@ static void blend_even(uint32_t *restrict line, int n, const uint32_t *restrict 
     const unsigned share = mix_share(weight, total), out = by_255(total + 127);
     int i = 0;
 #ifdef __SSE2__
-    const __m128i zero = _mm_setzero_si128(), half = _mm_set1_epi32(MIX_WHOLE / 2);
-    const __m128i shares = _mm_set1_epi32((int)((MIX_WHOLE - share) << 16 | share)); /* under's above, the color's below */
+    const __m128i zero = _mm_setzero_si128(), half = _mm_set1_epi16(128);
+    const __m128i shares = _mm_set1_epi16((short)share), rests = _mm_set1_epi16((short)(MIX_WHOLE - share));
     const __m128i colors = _mm_set1_epi32(0xFFFFFF), alphas = _mm_set1_epi32((int)(out << 24));
     for (; i + 4 <= n; i += 4) {
         const __m128i src = _mm_loadu_si128((const __m128i *)(from + i));
         const __m128i under = _mm_loadu_si128((const __m128i *)(line + i));
-        const __m128i low = _mm_unpacklo_epi8(src, under), high = _mm_unpackhi_epi8(src, under);
-#define MIXED(pairs) _mm_srli_epi32(_mm_add_epi32(_mm_madd_epi16(pairs, shares), half), MIX_BITS)
-        const __m128i first = _mm_packs_epi32(MIXED(_mm_unpacklo_epi8(low, zero)), MIXED(_mm_unpackhi_epi8(low, zero)));
-        const __m128i second = _mm_packs_epi32(MIXED(_mm_unpacklo_epi8(high, zero)), MIXED(_mm_unpackhi_epi8(high, zero)));
-#undef MIXED
-        _mm_storeu_si128((__m128i *)(line + i), _mm_or_si128(_mm_and_si128(_mm_packus_epi16(first, second), colors), alphas));
+        /* each level times 256, so that the products' upper halves are mix_level's */
+        const __m128i low = _mm_add_epi16(_mm_mulhi_epu16(_mm_unpacklo_epi8(zero, src), shares),
+                                          _mm_mulhi_epu16(_mm_unpacklo_epi8(zero, under), rests));
+        const __m128i high = _mm_add_epi16(_mm_mulhi_epu16(_mm_unpackhi_epi8(zero, src), shares),
+                                           _mm_mulhi_epu16(_mm_unpackhi_epi8(zero, under), rests));
+        const __m128i both = _mm_packus_epi16(_mm_srli_epi16(_mm_add_epi16(low, half), 8), _mm_srli_epi16(_mm_add_epi16(high, half), 8));
+        _mm_storeu_si128((__m128i *)(line + i), _mm_or_si128(_mm_and_si128(both, colors), alphas));
     }
 #endif
     for (; i < n; i++) line[i] = mix(from[i], line[i], share, out);
 }
 
 /* The same over whatever is there, as blend_pixel has each, `color`
- * everywhere when `from` is NULL. What is under a
- * fill or a picture is mostly the same kind for many pixels on end, so it is
- * looked at SPAN_BLOCK at a time, each kind with a plain loop of its own. */
+ * everywhere when `from` is NULL. What is under a fill or a picture is mostly
+ * the same kind for many pixels on end, so it is looked at SPAN_BLOCK at a
+ * time, and blocks of one kind are done together, SPAN_MOST at most, with a
+ * plain loop for each kind. */
+#define SPAN_MOST 512
 #define SPAN_BLOCK 32
+
+/* The bits all of n pixels have, and those any has. */
+static void span_bits(const uint32_t *line, int n, uint32_t *all, uint32_t *any)
+{
+    int i = 0;
+    *all = 0xFFFFFFFFu;
+    *any = 0;
+#ifdef __SSE2__
+    if (n >= 4) {
+        __m128i both = _mm_set1_epi32(-1), either = _mm_setzero_si128();
+        for (; i + 4 <= n; i += 4) {
+            const __m128i four = _mm_loadu_si128((const __m128i *)(line + i));
+            both = _mm_and_si128(both, four);
+            either = _mm_or_si128(either, four);
+        }
+        both = _mm_and_si128(both, _mm_shuffle_epi32(both, 0x4E));
+        either = _mm_or_si128(either, _mm_shuffle_epi32(either, 0x4E));
+        *all = (uint32_t)_mm_cvtsi128_si32(_mm_and_si128(both, _mm_shuffle_epi32(both, 0xB1)));
+        *any = (uint32_t)_mm_cvtsi128_si32(_mm_or_si128(either, _mm_shuffle_epi32(either, 0xB1)));
+    }
+#endif
+    for (; i < n; i++) {
+        *all &= line[i];
+        *any |= line[i];
+    }
+}
+
+/* The same over clear ones: nothing to mix. */
+static void blend_clear(uint32_t *restrict line, int n, const uint32_t *restrict from, unsigned alpha)
+{
+    int i = 0;
+#ifdef __SSE2__
+    const __m128i colors = _mm_set1_epi32(0xFFFFFF), alphas = _mm_set1_epi32((int)(alpha << 24));
+    for (; i + 4 <= n; i += 4)
+        _mm_storeu_si128((__m128i *)(line + i),
+                         _mm_or_si128(_mm_and_si128(_mm_loadu_si128((const __m128i *)(from + i)), colors), alphas));
+#endif
+    for (; i < n; i++) line[i] = alpha << 24 | (from[i] & 0xFFFFFFu);
+}
+
 static void blend_span(const MenuCanvas *canvas, uint32_t *line, int n, const uint32_t *from, uint32_t color, unsigned alpha)
 {
-    uint32_t flat[SPAN_BLOCK];
+    static uint32_t flat[SPAN_MOST]; /* the last fill's color: the next row's most likely */
+    uint32_t next_all = 0, next_any = 0;
+    int looked = 0; /* next_ are the bits of the block at i */
     if (!alpha && canvas->alpha) return;
-    for (int k = 0; !from && k < SPAN_BLOCK; k++) flat[k] = color;
-    for (int i = 0; i < n; i += SPAN_BLOCK) {
-        const int count = n - i < SPAN_BLOCK ? n - i : SPAN_BLOCK;
+    if (!from && (flat[0] != color || flat[SPAN_MOST - 1] != color))
+        for (int k = 0; k < SPAN_MOST; k++) flat[k] = color;
+    for (int i = 0, end; i < n; i = end) {
         const uint32_t *src = from ? from + i : flat;
-        uint32_t *at = line + i, all = 0xFFFFFFFFu, any = 0;
-        for (int k = 0; k < count; k++) {
-            all &= at[k];
-            any |= at[k];
+        uint32_t *at = line + i, all, any;
+        end = i + SPAN_BLOCK < n ? i + SPAN_BLOCK : n;
+        if (!canvas->alpha) { /* the picture itself is under it */
+            end = i + SPAN_MOST < n ? i + SPAN_MOST : n;
+            blend_opaque(at, end - i, src, alpha);
+            continue;
+        }
+        if (looked) {
+            all = next_all;
+            any = next_any;
+        } else {
+            span_bits(at, end - i, &all, &any);
         }
         all >>= 24;
         any >>= 24;
-        if (all == 255 || !canvas->alpha) {
-            blend_opaque(at, count, src, alpha);
-        } else if (!any) {
-            for (int k = 0; k < count; k++) at[k] = alpha << 24 | (src[k] & 0xFFFFFFu);
-        } else if (all == any) { /* the same bits in all of them */
-            blend_even(at, count, src, alpha, all);
+        looked = 0;
+        while (all == any && end < n && end - i <= SPAN_MOST - SPAN_BLOCK) {
+            const int count = n - end < SPAN_BLOCK ? n - end : SPAN_BLOCK;
+            span_bits(line + end, count, &next_all, &next_any);
+            if (next_all >> 24 != all || next_any >> 24 != any) {
+                looked = 1;
+                break;
+            }
+            end += count;
+        }
+        if (all != any) { /* each its own */
+            for (int k = 0; k < end - i; k++) at[k] = blend_pixel(canvas, at[k], src[k], alpha);
+        } else if (all == 255) {
+            blend_opaque(at, end - i, src, alpha);
+        } else if (!all) {
+            blend_clear(at, end - i, src, alpha);
         } else {
-            for (int k = 0; k < count; k++) at[k] = blend_pixel(canvas, at[k], src[k], alpha);
+            blend_even(at, end - i, src, alpha, all);
         }
     }
 }
