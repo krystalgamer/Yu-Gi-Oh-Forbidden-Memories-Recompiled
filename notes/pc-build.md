@@ -5681,6 +5681,35 @@ Eternal Rest (a magic card) and Super War-lion (none) in the Library, and
 Blue-eyes and Mushroom Man in Build Deck's trunk and deck. Trade shares the
 viewer and was not reached.
 
+### Card texts longer than their view
+
+`src/pc/cards/card_text.c` ([for modders](more-cards.md#longer-texts)).
+
+- **The lines.** `Text_ExpandSelectedCardInfo` gives the text box the card's
+  text; the port puts `CardText_Page` between. A text of up to eight lines is
+  passed on as it is. Of a longer one it gives a copy of the lines on view,
+  counted as the box breaks them, with the color code in force before them. A
+  text with any other code (the disc's German limbs of Exodia) is left alone.
+- **Turning.** The box is made again in place, as View > Card passwords does
+  (`CardText_Remake`, which that uses). The viewer's buttons are read in
+  `CardBrowse_Poll`, the Library's in step 5 of `Library_UpdateCardView`.
+- **Dragging** (`src/pc/platform/text_drag.c`). While the text takes buttons it
+  says where its box is and how many lines there are each way. A press of the
+  left button there, or of a finger that no touch button has, is the drag's
+  until it is lifted: every 12 rows of the picture it moves are one short press
+  of Up or Down among the wheel's bits, so a recording holds presses. It stops
+  at the text's ends, so it never turns a list under the viewer. The first
+  finger on the screen only, as SDL makes a mouse of that one.
+- **The arrows** are two sprites of the game's own sheet (the picture a
+  dialogue waits with, tpage 0xB, without the button under it), the box's
+  `prompt_object` and `aux_object`. The first line on view and how many there
+  are is in their `field_2C`, so a save state has it and the port keeps nothing.
+- **A box with fewer entries** than its lines have letters (the duel's 160) is
+  made again with a line less until the last letter finds its place.
+- Checked: `pc_card_text`, `pc_text_drag`, and `tests/pc/card_text_scroll_e2e.py` in the running
+  game, where texts that fit are also held against a build of master, picture
+  by picture.
+
 ### Precise geometry (PGXP)
 
 Precise geometry (PGXP) has a Video menu option, *Off*/*Textures*/*Textures

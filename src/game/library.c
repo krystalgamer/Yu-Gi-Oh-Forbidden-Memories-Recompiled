@@ -7,6 +7,7 @@
 #include "../psyq/libgpu.h"
 #include "pc/cards/cards.h"
 #include "pc/cards/card_layout_art.h"
+#include "pc/cards/card_text.h"
 #endif
 
 #ifdef MEMORIES_PC
@@ -1295,6 +1296,7 @@ void Library_UpdateCardView(LibraryState *state)
             Library_ShowVariant(state, (gInput_awPadPressed[0] & PAD_BUTTON_R3) ? 1 : -1)) {
             return;
         }
+        CardText_Scroll(&gText_aChannels[0], (u16)state->motion.selected_card_id, gInput_awPadPressed[0], gInput_awPadRepeat[0]);
 #endif
         if (gInput_awPadPressed[0] & LIBRARY_CARD_VIEW_CANCEL_BUTTON) {
             rec->primary_object->flags |= DISPLAY_OBJECT_FLAG_CLIP_TEST;

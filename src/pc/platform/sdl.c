@@ -49,6 +49,7 @@
 #include "pc/guest/state.h"
 #include "save_icon.h"
 #include "touch_pad.h"
+#include "text_drag.h"
 #include "touch_pad_art.h"
 #include <SDL3/SDL.h>
 /* Android: SDL reaches Java (JNI) for events and joysticks, message boxes,
@@ -187,6 +188,8 @@ static uint64_t pointer_asked;
 /* The card the button went down on (card_click), 0 for none: every press starts it again, whoever takes it. */
 static int card_pressed;
 static void card_click(int down, int window_x, int window_y);
+static int text_drag(int down, int window_x, int window_y);
+static void text_drag_move(int window_y, int held);
 /* The wheel for a mod that points with the mouse (mod API 24, Mods_SetPointer):
  * the notches since it was last read, kept while a mod has taken the wheel,
  * which then makes no D-pad press. */
@@ -2859,8 +2862,10 @@ static void pump(void)
             if (on_pad) continue;
         }
         if (event.type == SDL_EVENT_MOUSE_MOTION && event.motion.which == SDL_TOUCH_MOUSEID &&
-            (touch_mouse_on_pad || TouchPad_Covers((int)event.motion.x, (int)event.motion.y)))
+            (touch_mouse_on_pad || (!TextDrag_On() && TouchPad_Covers((int)event.motion.x, (int)event.motion.y))))
             continue;
+        if (event.type == SDL_EVENT_MOUSE_MOTION && TextDrag_On())
+            text_drag_move(menu_event.y, (event.motion.state & SDL_BUTTON_LMASK) != 0);
         /* A mouse edits the touch layout too; the menu bar stays the menu's. */
         if (TouchPad_Editing() && SDL_GetWindowFromEvent(&event) == window) {
             if (event.type == SDL_EVENT_MOUSE_BUTTON_DOWN && event.button.button == SDL_BUTTON_LEFT &&
@@ -3013,6 +3018,7 @@ static void pump(void)
                 menu_dirty = 1;
             }
             if(!controls_window)ControlsRuntime_ResetKeys(); mouse_bits=wheel_now=0;wheel_frames=0;
+            TextDrag_Lift();
             /* host->mouse's buttons too: a release away from the window is never seen */
             mouse_held = 0;
             mouse_dx = mouse_dy = 0;
@@ -3050,7 +3056,8 @@ static void pump(void)
                                  ? (uint16_t)(mouse_bits | mouse_buttons[menu_event.button])
                                  : (uint16_t)(mouse_bits & ~mouse_buttons[menu_event.button]);
             }
-            if (event.button.button == SDL_BUTTON_LEFT && SDL_GetWindowFromEvent(&event) == window)
+            if (event.button.button == SDL_BUTTON_LEFT && SDL_GetWindowFromEvent(&event) == window &&
+                !text_drag(event.type == SDL_EVENT_MOUSE_BUTTON_DOWN, menu_event.x, menu_event.y))
                 card_click(event.type == SDL_EVENT_MOUSE_BUTTON_DOWN, menu_event.x, menu_event.y);
             break;
         case SDL_EVENT_MOUSE_WHEEL:
@@ -3627,6 +3634,34 @@ static int picture_place(int window_x, int window_y, int *x, int *y)
     return 1;
 }
 
+/* Whether a click or a touch at a place of the window is the game's picture's, and where in it: none of the port's is up
+ * over it, no mod has the mouse, and the screen is not a recording's. */
+static int picture_press(int window_x, int window_y, int *x, int *y)
+{
+    return !Menu_IsOpen() && !Menu_NoticeShown() && !Panel_Shown() && !DeckMenu_Active() && !TouchPad_Editing() &&
+           !mouse_relative && !text_taken && !Recorder_PlayingReplay() &&
+           (!pointer_asked || SDL_GetTicks() - pointer_asked > 1000) &&
+           (!menu_visible || window_y >= Menu_Height()) && /* the bar may lie over the picture */
+           picture_place(window_x, window_y, x, y);
+}
+
+/* A long card text dragged (text_drag.h): 1 when this press or its lift is the drag's. */
+static int text_drag(int down, int window_x, int window_y)
+{
+    int x, y, was = TextDrag_On();
+    if (down) return picture_press(window_x, window_y, &x, &y) && TextDrag_Press(x, y);
+    TextDrag_Lift();
+    return was;
+}
+
+static void text_drag_move(int window_y, int held)
+{
+    int x, y;
+    if (!held) TextDrag_Lift();   /* let go where the window does not hear of it */
+    window_y = window_y < layout.dst.y ? layout.dst.y : window_y >= layout.dst.y + layout.dst.h ? layout.dst.y + layout.dst.h - 1 : window_y;
+    if (held && picture_place(layout.dst.x, window_y, &x, &y)) TextDrag_Move(y);
+}
+
 /* Game > Edit a card by clicking it: the left button (or a finger) down and up on the big card of the card
  * viewer or the Library, or on a card of the hand in a duel, opens the in-game editor on it. What the menu, a panel, the touch controls or a mod that has
  * the mouse took never comes here (pump), and the button must have gone down here too: a menu, a notice or a panel that
@@ -3638,11 +3673,7 @@ static void card_click(int down, int window_x, int window_y)
     const int pressed = card_pressed;
     int x, y, on = 0;
     card_pressed = 0;
-    if (Settings_Get(SET_CARD_CLICK_EDIT) && !Menu_IsOpen() && !Menu_NoticeShown() && !Panel_Shown() &&
-        !DeckMenu_Active() && !TouchPad_Editing() && !mouse_relative && !text_taken && !Recorder_PlayingReplay() &&
-        (!pointer_asked || SDL_GetTicks() - pointer_asked > 1000) &&
-        (!menu_visible || window_y >= Menu_Height()) && /* the bar may lie over the picture */
-        picture_place(window_x, window_y, &x, &y)) {
+    if (Settings_Get(SET_CARD_CLICK_EDIT) && picture_press(window_x, window_y, &x, &y)) {
         on = Cards_OnScreenAt(x, y);
         if (!on) {
             int ui = DuelUi_ElementAt(x, y);
@@ -4426,6 +4457,8 @@ int Platform_PadConnected(int port) { return port == 0 || Gamepad_Connected(port
  * touch controls. "300:shot" saves the composed window (menu included)
  * like Shift+F12.
  * "300:text:abc" types that text, for a field.
+ * "300:press:x:y", "310:drag:x:y" and "320:lift:x:y" hold the left button over a
+ * place and move it; "tpress", "tdrag" and "tlift" as SDL makes a mouse of a finger.
  * "300:away" and "400:back": the app in the background and in front again, as a phone's.
  * "500:rel:40:-5" moves the mouse by 40,-5 over the middle of the picture,
  * as a mod that steers with it sees motion (mod API 23), and "mdown",
@@ -4541,6 +4574,31 @@ static void run_event_script(unsigned frame)
             event.button.windowID = SDL_GetWindowID(window);
             SDL_PushEvent(&event);
             script = name + n;
+        } else if (strcmp(kind + (*kind == 't'), "press") == 0 || strcmp(kind + (*kind == 't'), "drag") == 0 ||
+                   strcmp(kind + (*kind == 't'), "lift") == 0) {
+            const SDL_MouseID which = *kind == 't' ? SDL_TOUCH_MOUSEID : 0;
+            const char what = kind[*kind == 't'];
+            x = (int)strtol(script + 1, &end, 10);
+            y = (int)strtol(end + 1, &end, 10);
+            script = end;
+            if (what == 'd') {
+                event.type = SDL_EVENT_MOUSE_MOTION;
+                event.motion.which = which;
+                event.motion.state = SDL_BUTTON_LMASK;
+                event.motion.x = (float)x;
+                event.motion.y = (float)y;
+                event.motion.windowID = SDL_GetWindowID(window);
+            } else {
+                event.type = what == 'p' ? SDL_EVENT_MOUSE_BUTTON_DOWN : SDL_EVENT_MOUSE_BUTTON_UP;
+                event.button.which = which;
+                event.button.down = what == 'p';
+                event.button.button = SDL_BUTTON_LEFT;
+                event.button.clicks = 1;
+                event.button.x = (float)x;
+                event.button.y = (float)y;
+                event.button.windowID = SDL_GetWindowID(window);
+            }
+            SDL_PushEvent(&event);
         } else if (strcmp(kind, "away") == 0 || strcmp(kind, "back") == 0) {
             event.type = strcmp(kind, "away") == 0 ? SDL_EVENT_DID_ENTER_BACKGROUND : SDL_EVENT_DID_ENTER_FOREGROUND;
             SDL_PushEvent(&event); /* app_event hears of it here */
@@ -4679,6 +4737,7 @@ void HERE(Platform_Frame)(unsigned frame)
         show_cursor();
     }
     wheel_now = wheel_frames > 0 && wheel_frames-- ? wheel_bits : 0;
+    wheel_now |= (uint16_t)TextDrag_Bits();   /* a card's text dragged: the same taps */
     scripted_bits = Platform_ScriptedBits(frame);
     scripted_bits2 = Platform_ScriptedBits2(frame);
 }

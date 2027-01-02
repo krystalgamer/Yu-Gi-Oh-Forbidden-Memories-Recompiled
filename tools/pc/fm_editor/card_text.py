@@ -9,9 +9,9 @@ Layout, in two steps as in the port and the game:
 * the text box (TextBox_WrapLineIfNeeded, TextBox_BuildStep): every glyph
   8 pixels across, 21 to the box's 168 pixels; a glyph that would start
   past them goes to the next row, in the middle of a word. The card text
-  starts 80 pixels down the 192-pixel box, 12 pixels a row, so nine rows
-  are drawn (checked in the game: the ninth is over the panel's frame) and
-  the box stops before the tenth, which the card view never shows.
+  starts 80 pixels down the 192-pixel box, 12 pixels a row, so eight rows
+  are clear of the panel's frame; the player turns to the ones after them
+  (src/pc/cards/card_text.c).
 
 Drawing: the retail 8x12 font off the player's disc (font_art.c: the boot
 package, WA sector 0x1690, raw VRAM words from 0x280, 0; the text colors
@@ -36,8 +36,7 @@ from . import pngio, ttf
 
 LINE_LETTERS = 20          # cards.c TEXT_LINE_LETTERS
 COLUMNS = 21               # the box: 0xA8 pixels, 8 a glyph
-CLEAR_ROWS = 8             # rows the panel shows clear of its frame
-SHOWN_ROWS = 9             # the ninth is drawn over the frame; the box stops before the tenth
+SHOWN_ROWS = 8             # rows the panel shows at a time
 CELL_W, CELL_H = 8, 12
 
 BOOT_SECTOR = 0x1690
@@ -58,7 +57,7 @@ ALIASES = {"\u2019": "'", "\u2018": "'", "\u201d": '"', "\u201c": '"', "\u2212":
 
 PANEL = (16, 24, 48)       # the card view's panel, about (it is a stone texture)
 FRAME = (92, 84, 70)       # its frame
-HIDDEN = (40, 40, 40)      # rows the game never shows
+FURTHER = (40, 40, 40)     # rows the player turns to
 MARK = (230, 40, 40)
 GUTTER, GUTTER_COLOR = 3, (200, 200, 200)   # texels right of the box, for the marks
 
@@ -141,8 +140,8 @@ class Layout:
     lines: int = 0                                  # the port's own count (its "runs to N lines" note)
 
     @property
-    def hidden(self) -> int:
-        """Rows the card view never shows."""
+    def further(self) -> int:
+        """Rows past the ones the card view opens with."""
         return max(0, self.rows - SHOWN_ROWS)
 
 
@@ -647,7 +646,7 @@ class Renderer:
         w, h = box + GUTTER * f, rows * CELL_H * f
         rgb = bytearray(w * h * 3)
         for row in range(rows):
-            color = PANEL if row < CLEAR_ROWS else FRAME if row < SHOWN_ROWS else HIDDEN
+            color = PANEL if row < SHOWN_ROWS else FURTHER
             line = bytes(color) * box + bytes(GUTTER_COLOR) * (w - box)
             for y in range(row * CELL_H * f, (row + 1) * CELL_H * f):
                 rgb[y * w * 3:(y + 1) * w * 3] = line

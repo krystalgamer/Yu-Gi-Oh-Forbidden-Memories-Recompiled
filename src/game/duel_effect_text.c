@@ -22,6 +22,7 @@
 #include "pc/text/text.h"
 #include "pc/text/number_width.h"
 #include "pc/cards/stars.h"
+#include "pc/cards/card_text.h"
 #include "pc/cards/card_text_colors.h"
 #include "pc/cards/duel_ui.h"
 #include "pc/cards/type_icons.h"
@@ -2889,6 +2890,10 @@ void Text_ExpandSelectedCardInfo(DuelEffectChannel *object)
 #ifdef MEMORIES_PC
         text.string = (u8 *)Text_Resolve(id, text.string);   /* a translation's (text.h) */
     store:
+        if ((op & 0x60) == 0x40) {
+            /* More than the view has room for: the lines on view (card_text.h). */
+            text.string = CardText_Page(object, text.string);
+        }
 #endif
         object->streams[object->stream_index] = text.string;
 #ifdef MEMORIES_PC

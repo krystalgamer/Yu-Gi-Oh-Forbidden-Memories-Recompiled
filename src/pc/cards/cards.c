@@ -610,7 +610,7 @@ static unsigned char *encode_description(const char *mod, const char *text, int 
         }
     }
     glyphs[n] = 0xFF;
-    if (lines > TEXT_LINES) NOTE(mod, "card %d: its text runs to %d lines; the card view shows %d", id, lines, TEXT_LINES);
+    if (lines > TEXT_LINES) LOG(LOG_MODS, "cards: %s: card %d's text has %d lines; the card view shows %d at a time", mod, id, lines, TEXT_LINES);
     return glyphs;
 }
 

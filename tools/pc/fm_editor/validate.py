@@ -170,9 +170,6 @@ def _check_card(project: Project, cid: int, out: list):
         add("warning", "the card has no name")
     elif len(card.name) > 32:
         add("warning", f"a long name ({len(card.name)} letters): its plate squeezes it")
-    lines = text_lines(card.description)
-    if lines > 8:
-        add("warning", f"its text runs to {lines} lines; the card view shows 8")
     if any(ord(c) < 32 and c != "\n" for c in card.name + card.description):
         add("error", "a control character in its name or text")
     _check_password(project, cid, add)
