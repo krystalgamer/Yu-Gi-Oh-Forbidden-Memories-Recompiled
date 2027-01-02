@@ -125,7 +125,6 @@ static inline int is_monster_zone(int rec)
 int Cards_Valid(int card) { return card > 0 && card < 1024; }
 int Cards_AiId(int id) { return id; }
 int Cards_EffectId(int id) { return id; }
-int Cards_Type(int id) { return (int)(((unsigned)gDuel_adwCardStats[id - 1] >> 26) & 0x1F); }
 
 int Cards_MonsterEffects(int card, const MonsterEffect **effects)
 {
