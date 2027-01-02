@@ -35,6 +35,7 @@
 #include "soft_gpu.h"
 #include "gpu_model.h"
 #include "gpu_scene.h"
+#include "whole_quad.h"
 #include "texture_pack.h"
 #include "pc/cards/card_layout.h"
 #include "pc/cards/art.h"
@@ -606,8 +607,21 @@ static const char *fragment_source =
     "uniform usampler2D place_map;\n"
     "uniform sampler2D pack;\n"
     "uniform usampler2D glyphs;\n"
+    /* MODEL_PACK: a model that texture packs' images lie on, whose polygons have an image each, side by side in one. */
+    "#if defined(MODEL) && !defined(MODEL_PACK)\n"
+    "#define UNLESS_PLAIN_MODEL(x) false\n"
+    "#else\n"
+    "#define UNLESS_PLAIN_MODEL(x) (x)\n"
+    "#endif\n"
+    "#ifdef MODEL_PACK\n"
+    "flat in ivec4 pack_entry;\n"
+    "flat in ivec3 pack_size;\n"
+    "flat in ivec2 pack_at;\n"
+    "#else\n"
     "uniform ivec4 pack_entry;\n" /* entry index + 1, crop left, crop width, rows */
     "uniform ivec3 pack_size;\n"  /* image width, height, texels per word */
+    "#define pack_at ivec2(0)\n"
+    "#endif\n"
     "uniform ivec4 bank_sprite;\n" /* u, v, width, height; width 0 is a normal pack */
     "uniform vec4 burn_box[16];\n" /* a card burning away (soft_gpu.h): its rectangle in the pixels of the picture, per entry (mode.w bits 10-13) */
     "uniform vec2 burn_par[16];\n" /* how far it has burnt (0 to 1) and the number of the card */
@@ -719,7 +733,7 @@ static const char *fragment_source =
     "        int y;\n"
     "        vec3 t;\n"
     "        bool replaced = false;\n"
-    "        if (UNLESS_MODEL((flags & 8) != 0)) {\n"
+    "        if (UNLESS_PLAIN_MODEL((flags & 8) != 0)) {\n"
     /* The pack's image, where it paints this texel (texture_pack.c, sample). */
     "            int per = pack_size.z;\n"
     "            int vx = (page.x + u / per) & 1023, vy = (page.y + v) & 511;\n"
@@ -755,7 +769,7 @@ static const char *fragment_source =
     "                                for (int i = 0; i < ptaps.x; i++) {\n"
     "                                    vec2 o = ((vec2(float(i), float(j)) + 0.5) / vec2(ptaps) - 0.5) * foot_p;\n"
     "                                    vec2 at_p = clamp(centre + o, lo, hi - 0.001);\n"
-    "                                    vec4 q = texelFetch(pack, clamp(ivec2(floor(at_p)), ivec2(0), pack_size.xy - 1), 0);\n"
+    "                                    vec4 q = texelFetch(pack, pack_at + clamp(ivec2(floor(at_p)), ivec2(0), pack_size.xy - 1), 0);\n"
     "                                    acc += vec4(q.rgb * q.a, q.a);\n"
     "                                }\n"
     "                            }\n"
@@ -763,7 +777,7 @@ static const char *fragment_source =
     "                        } else {\n"
     "                            int px = int(floor((float(texel_x) + fract(ub)) * float(pack_size.x) / float(pack_entry.z)));\n"
     "                            int py = int(floor((float(row) + fract(vb)) * float(pack_size.y) / float(pack_entry.w)));\n"
-    "                            p = texelFetch(pack, ivec2(clamp(px, 0, pack_size.x - 1), clamp(py, 0, pack_size.y - 1)), 0);\n"
+    "                            p = texelFetch(pack, pack_at + ivec2(clamp(px, 0, pack_size.x - 1), clamp(py, 0, pack_size.y - 1)), 0);\n"
     "                        }\n"
     /* A partly clear pixel (a letter's smoothed edge) is mixed over what
      * lies beneath as much as it covers (texture_pack.c, sample). */
@@ -931,6 +945,7 @@ static char *es_source(const char *source)
                                  "precision highp int;\n"
                                  "precision highp sampler2D;\n"
                                  "precision highp usampler2D;\n"
+                                 "precision highp isampler2D;\n"
                                  "precision highp usampler2DArray;\n";
     static const char desktop[] = "#version 130\n";
     const char *body = source + sizeof(desktop) - 2, *from; /* at the first line's end */
@@ -1897,6 +1912,9 @@ typedef struct Run {
     int wide; /* the widescreen target it is drawn into, -1 the picture */
     int model; /* a model the GPU draws (gl_models.inc): its mesh + 1, 0 not one. Then it has no vertices here: */
     int model_row, model_bank;       /* its pose's row, and the bank it samples */
+    unsigned model_stamp;            /* PackedMesh.stamp as it was gathered */
+    int model_pack;                  /* and the packs' images on its polygons (`pack` is the picture's program's): 0 none, -1 a sheet
+                                      * of them all, else one, the place + 1 in its mesh's list */
     size_t model_first, model_count; /* its part of model_order */
     int fetch; /* drawn with fetch_program (set by fetch_join, read only in a flush it joined) */
     int join;  /* a JOIN_: a layer of a stretch put together (gl_join.inc) */
@@ -2857,9 +2875,112 @@ static const char *plain_extension(const char *more);
 #include "gl_models.inc"
 #include "gl_scene.inc"
 
+static void commands(const uint32_t *words, size_t count);
+
+/* Words drawn beside the batch's own, with corners of their own; the batch goes on where it was. */
+static void commands_apart(const uint32_t *words, size_t count, const PgxpVertex *corner, size_t corners)
+{
+    const uint32_t *was_words = batch_words;
+    const PgxpVertex *was_precise = batch_precise;
+    const size_t was_count = batch_precise_count, was_next = batch_precise_next, was_edges = batch_edge_count;
+    batch_words = words;
+    batch_precise = corner;
+    batch_precise_count = corners;
+    batch_precise_next = batch_edge_count = 0;
+    commands(words, count);
+    batch_words = was_words;
+    batch_edge_count = was_edges;
+    batch_precise = was_precise;
+    batch_precise_count = was_count;
+    batch_precise_next = was_next;
+}
+
+/* One of the parts, `side` across and down, that a quad of the big card has if it is not drawn whole (whole_parts): its words
+ * and corners, all of them where the quad has them. */
+static void whole_part(const uint32_t *quad, const PgxpVertex from[4], int side, int column, int row, uint32_t part[WHOLE_QUAD_WORDS],
+                       PgxpVertex corner[4])
+{
+    int k, c;
+    part[0] = quad[0];
+    for (k = 0; k < 4; k++) {
+        const int s = column + (k & 1), t = row + (k >> 1);
+        const int share[4] = {(side - s) * (side - t), s * (side - t), (side - s) * t, s * t};
+        float x = 0, y = 0, w = 0;
+        int u = 0, v = 0;
+        for (c = 0; c < 4; c++) {
+            const float depth = from[c].w * (float)share[c];
+            x += from[c].x * depth;
+            y += from[c].y * depth;
+            w += depth;
+            u += (int)(quad[2 + c * 2] & 0xff) * share[c];
+            v += (int)(quad[2 + c * 2] >> 8 & 0xff) * share[c];
+        }
+        corner[k].index = 1 + 2 * (uint32_t)k;
+        corner[k].x = x / w;
+        corner[k].y = y / w;
+        corner[k].w = w / (float)(side * side);
+        part[1 + k * 2] = (uint32_t)(uint16_t)(int16_t)floorf(corner[k].x) | (uint32_t)(uint16_t)(int16_t)floorf(corner[k].y) << 16;
+        part[2 + k * 2] = (uint32_t)(u / (side * side)) | (uint32_t)(v / (side * side)) << 8 | (quad[2 + k * 2] & 0xffff0000u);
+    }
+}
+
+/* The texture pack's image under some of a primitive's texels, as polygon() asks for it. */
+static int part_entry(const uint32_t *part)
+{
+    int u0 = 255, v0 = 255, u1 = 0, v1 = 0, k;
+    for (k = 0; k < 4; k++) {
+        const int u = (int)(part[2 + k * 2] & 0xff), v = (int)(part[2 + k * 2] >> 8 & 0xff);
+        if (u < u0) u0 = u;
+        if (v < v0) v0 = v;
+        if (u > u1) u1 = u;
+        if (v > v1) v1 = v;
+    }
+    return state.bank ? TexturePack_BankEntryForRegion(state.bank, state.page_x, state.page_y, state.depth, state.clut_x,
+                                                       state.clut_y, u0, v0, u1, v1)
+                      : TexturePack_EntryFor(state.page_x, state.page_y, state.depth, state.clut_x, state.clut_y,
+                                             (int)(part[2] & 0xff), (int)(part[2] >> 8 & 0xff));
+}
+
+/* A quad of the big card, before its pieces (whole_quad.h). 0: it is drawn whole, as the polygon it is. A polygon has one
+ * image of a texture pack, though; where the pieces have several, or some of them one and others none, it is drawn in as
+ * many parts as the game made, in perspective like the whole. */
+static int whole_parts(const uint32_t *quad, size_t pieces)
+{
+    uint32_t part[WHOLE_QUAD_WORDS];
+    PgxpVertex corner[4], from[4];
+    int side = 1, i, entry;
+    while ((size_t)(side * side) < pieces) side *= 2;
+    for (i = 0; i < 4; i++) {
+        Vertex v;
+        find_precise(&v, quad + 1 + i * 2);
+        if (!v.precise) return 0;
+        from[i].index = 0;
+        from[i].x = v.fx - (float)state.offset_x;
+        from[i].y = v.fy - (float)state.offset_y;
+        from[i].w = 1.0f / v.q;
+    }
+    batch_precise_next = 0; /* they are asked for again */
+    state.clut_x = ((quad[2] >> 16) & 0x3f) * 16;
+    state.clut_y = (quad[2] >> 22) & 0x1ff;
+    set_page(quad[4] >> 16, 1);
+    if (!state.bank && !TexturePack_EntryMap()) return 0; /* no pack */
+    entry = part_entry(quad);
+    for (i = 0; i < side * side; i++) {
+        whole_part(quad, from, side, i % side, i / side, part, corner);
+        if (part_entry(part) != entry) break;
+    }
+    if (i == side * side) return 0;
+    for (i = 0; i < side * side; i++) {
+        whole_part(quad, from, side, i % side, i / side, part, corner);
+        commands_apart(part, WHOLE_QUAD_WORDS, corner, 4);
+    }
+    return 1;
+}
+
 static void edge_draw(const PgxpEdge *edge);
 static void commands(const uint32_t *words, size_t count)
 {
+    size_t whole = 0, past = 0; /* a quad's word, and the one after its pieces */
     const size_t edges = words == batch_words ? batch_edge_count : 0; /* none beside a marker's polygons */
     size_t at = 0, edge = 0;
     while (at < count) {
@@ -2887,6 +3008,16 @@ static void commands(const uint32_t *words, size_t count)
         } else if (command == 0x00 && GpuModel_DataWords(word)) {
             used = count - at >= 1 + GpuModel_DataWords(word) ? 1 + GpuModel_DataWords(word) : 0;
             if (used == 1 + GPU_MODEL_MARK_WORDS && scale >= 2) model_draw(words + at + 1);
+        } else if (command == 0x00 && WholeQuad_DataWords(word)) {
+            const size_t data = WholeQuad_DataWords(word);
+            if (count - at < 1 + data || data < WHOLE_QUAD_WORDS) {
+                used = 0;
+            } else if (scale < 2 || whole_parts(words + at + 1, data / WHOLE_QUAD_WORDS - 1)) {
+                used = 1 + data;
+            } else {
+                whole = at + 1; /* the next words, a polygon like any other */
+                past = at + 1 + data;
+            }
         } else if (command == 0x00 && GpuScene_DataWords(word)) {
             used = count - at >= 1 + GPU_SCENE_MARK_WORDS ? 1 + GPU_SCENE_MARK_WORDS : 0;
             if (used && scale >= 2) scene_marker(words + at + 1);
@@ -2967,7 +3098,7 @@ static void commands(const uint32_t *words, size_t count)
             state.offset_y = ((int32_t)(word << 10)) >> 21;
         }
         if (!used) break;
-        at += used;
+        at = whole && at == whole ? past : at + used;
     }
     for (; edge < edges; edge++) edge_draw(&batch_edges[edge]);
 }
@@ -2976,11 +3107,9 @@ static void commands(const uint32_t *words, size_t count)
  * corners where they are, and the state as it was for what comes after it. */
 static void edge_draw(const PgxpEdge *edge)
 {
-    const uint32_t *words = edge->packet + 1, *was_words = batch_words;
-    const PgxpVertex *was_precise = batch_precise;
-    const size_t count = edge->packet[0] >> 24, was_count = batch_precise_count, was_next = batch_precise_next;
+    const uint32_t *words = edge->packet + 1;
+    const size_t count = edge->packet[0] >> 24;
     const uint32_t at = words[0] >> 24 == 0xe2, op = words[at] >> 24;
-    const size_t was_edges = batch_edge_count;
     const struct DrawState was = state;
     PgxpVertex corner[4];
     uint32_t k;
@@ -2991,17 +3120,8 @@ static void edge_draw(const PgxpEdge *edge)
         corner[k].y = edge->xyw[k][1];
         corner[k].w = edge->xyw[k][2];
     }
-    batch_words = words;
-    batch_precise = corner;
-    batch_precise_count = k;
-    batch_precise_next = batch_edge_count = 0;
-    commands(words, count);
+    commands_apart(words, count, corner, k);
     state = was;
-    batch_words = was_words;
-    batch_edge_count = was_edges;
-    batch_precise = was_precise;
-    batch_precise_count = was_count;
-    batch_precise_next = was_next;
 }
 
 static void gp0(const uint32_t *words, size_t count)
@@ -5330,7 +5450,7 @@ int GlPicture_Replay(void)
     part(PART_END);
     /* Whether the next frames' models can be markers; those of this record are drawn. Made with the first picture, model or
      * none: a phone links the programs for a second, once after each install, and that is not to come in the middle of a duel. */
-    GpuModel_SetPicture(scale >= 2 && Settings_Get(SET_GPU_MODELS) && models_ready());
+    GpuModel_SetPicture(scale >= 2 && Settings_Get(SET_GPU_MODELS) && models_ready_between());
     GpuModel_Replayed();
     models_sweep();
     scene_replayed();

@@ -6487,15 +6487,20 @@ static int choice_made(int index)
            (Settings_GetNamed(key, INT_MIN) != INT_MIN || Settings_GetNamed(key, INT_MAX) != INT_MAX);
 }
 
+/* The key that the mod reads in the others' manifests, "" none. */
+static const char *on_for(int index) { return Json_String(Json_Member(Json_Root(mods[index].manifest), "on_for"), ""); }
+
 /* A mod whose manifest says `"on_for": "<key>"` is there to read that key of the other mods' manifests: it is on where one of
  * them has it, unless the player chose. That is no choice of the player's, so it is not stored, and its `on_for_others` setting
- * says so for this run, as one of the replay's (Settings_OverrideNamed): a recording holds it, and a play has it from there. */
+ * says so for this run, as one of the replay's (Settings_OverrideNamed): a recording holds it, and a play has it from there.
+ * A modpack has all its mods on, which is no choice of the player's either: one with a mod that has the key says what it is for. */
 static void turn_on_for_others(int *enabled)
 {
     int i, j;
+    const int pack = modpack_launched[0] != '\0';
     if (replay_held) return;
     for (i = 0; i < mod_count; i++) {
-        const char *wanted = Json_String(Json_Member(Json_Root(mods[i].manifest), "on_for"), "");
+        const char *wanted = on_for(i);
         char mark[256];
         int others = 0, was;
         if (!*wanted || !setting_key(mark, sizeof(mark), mods[i].id, MODS_ON_FOR_OTHERS)) continue;
@@ -6503,17 +6508,17 @@ static void turn_on_for_others(int *enabled)
         if (Settings_GetStoredNamed(mark, 0)) continue;
         was = Settings_GetNamed(mark, 0);
         for (j = 0; j < mod_count && !others; j++) {
-            const JsonValue *value = j != i && enabled[j] && !mods[j].broken ? Json_Member(Mods_LiveManifest(j), wanted) : NULL;
+            const JsonValue *value = j != i && (enabled[j] || pack) && !mods[j].broken ? Json_Member(Mods_LiveManifest(j), wanted) : NULL;
             others = value && Json_Count(value) > 0;
         }
-        if ((enabled[i] && !was) || mods[i].refused || mods[i].broken || choice_made(i)) others = -1;   /* not ours to say */
+        if ((pack ? !enabled[i] : enabled[i] && !was) || mods[i].refused || mods[i].broken || choice_made(i)) others = -1;   /* not ours to say */
         if (others > 0) {
             if (!Settings_OverrideNamed(mark, 1)) continue;   /* it could not be told from the player's choice */
             enabled[i] = mods[i].enabled = 1;
             say("%s is on for the mods with \"%s\"", mods[i].id, wanted);
         } else if (was) {
             Settings_RemoveNamed(mark);
-            if (!others) enabled[i] = mods[i].enabled = 0;
+            if (!others && !pack) enabled[i] = mods[i].enabled = 0;
         }
     }
 }
@@ -6578,10 +6583,15 @@ void Mods_Load(void)
             /* A locked pack's mods are all on, at every launch; an unlocked
              * one's at its first launch, written down (a mod.<id> 0 from the
              * normal settings would else turn it off at the second), and
-             * after that as the player left them, on by default. */
+             * after that as the player left them, on by default. One with
+             * "on_for" has nothing written down: that would be the player's
+             * own word, and it is the pack's (turn_on_for_others). */
             if (modpack_locked || (first && modpack_first)) {
                 want = 1;
-                if (setting_key(key, sizeof(key), mods[i].id, NULL)) Settings_SetStoredNamed(key, 1);
+                if (setting_key(key, sizeof(key), mods[i].id, NULL)) {
+                    if (*on_for(i)) Settings_RemoveNamed(key);
+                    else Settings_SetStoredNamed(key, 1);
+                }
             } else if (setting_key(key, sizeof(key), mods[i].id, NULL))
                 want = Settings_GetNamed(key, 1);
         } else if (setting_key(key, sizeof(key), mods[i].id, NULL)) want = Settings_GetNamed(key, want);

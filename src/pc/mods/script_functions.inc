@@ -162,6 +162,7 @@
 {"Cards_Password", "ii"},
 {"Cards_PasswordPrice", "ii"},
 {"Cards_Refreshes", "i"},
+{"Cards_Type", "ii"},
 {"Cards_Valid", "ii"},
 {"Checkerboard_DrawBackground", "vpp"},
 {"Color_HslToBgr555Pixel", "iiii"},

@@ -1179,6 +1179,13 @@ static int yfm_left(lua_State *L)
     return 1;
 }
 
+/* yfm.worked(): what a script goes by that gives its work an end, as its parts are smaller while others work too. */
+static int yfm_worked(lua_State *L)
+{
+    lua_pushinteger(L, (lua_Integer)MemoriesLua_Worked(*(MemoriesLua **)lua_getextraspace(L)));
+    return 1;
+}
+
 /* yfm.work(fn[, done]): fn runs over the next frames, a part in each, and what it returns goes to done. What it gives ends
  * it. */
 static int work_off(lua_State *L)
@@ -1229,7 +1236,7 @@ static int yfm_hide(lua_State *L)
 static const luaL_Reg hud_functions[] = {{"hide", yfm_hide}, {NULL, NULL}};
 
 static const luaL_Reg yfm_functions[] = {
-    {"left", yfm_left},
+    {"left", yfm_left}, {"worked", yfm_worked},
     {"limit", yfm_limit},
     {"menu_open", yfm_menu_open},
     {"share", yfm_share},

@@ -9,6 +9,8 @@ disc), with AI Hard Mode never turned on by anyone but the mod:
   ways      the mod's own duelist picked on the Free Duel grid, and the campaign's first duel from NEW GAME
   example   the README's worked example as it is written there: nothing wrong is said of it, and its first two play
   spells    a deck of a spell whose effect the mod replaced with damage: played with the option, set without it
+  share     a thought that is cut looks as far and chooses the same with half of each frame, and beside another mod's endless work
+  types     a deck of a spell that destroys a type: one that the mod added, which is not Dragon
 
     python3 tests/pc/ai_levels_runtime.py [--executable PATH] [--out DIR] [--only NAME]"""
 from __future__ import annotations
@@ -45,12 +47,22 @@ SPELLS = {
 LINE = re.compile(r"ai-hard-mode: opponent=(\d+) phase=(hand|field) result=(\d+) card=(\d+) .*?nodes=\d+(?: level=(.*))?$", re.M)
 
 
-def start(executable: Path, out: Path, manifest: dict, settings: dict | None = None) -> Game:
+THOUGHT = re.compile(r"ai-hard-mode: opponent=\d+ phase=hand result=\d+ card=(\d+) target=(\d+) .*?score=(-?\d+) nodes=(\d+)")
+BUSY = {"id": "busy", "name": "Busy", "min_api": 39, "game": "slus_01411", "script": "main.lua"}
+
+
+def start(executable: Path, out: Path, manifest: dict, settings: dict | None = None, busy: bool = False) -> Game:
     shutil.rmtree(out, ignore_errors=True)
     folder = out / "mods" / MOD
     folder.mkdir(parents=True)
     (folder / "mod.json").write_text(json.dumps(manifest, indent=1), encoding="utf-8")
     shutil.copytree(ROOT / "mods" / HARD, out / "mods" / HARD)
+    if busy:
+        (out / "mods/busy").mkdir()
+        (out / "mods/busy/mod.json").write_text(json.dumps(BUSY), encoding="utf-8")
+        (out / "mods/busy/main.lua").write_text("local n = 0\nfunction reset() yfm.work(function() while true do n = n + 1 end end) end\nreset()\n",
+                                                encoding="utf-8")
+        settings = {"mod.busy": 1, **(settings or {})}
     return Game(executable, out=out, mods_dir=out / "mods", env={"MEMORIES_TRACE": "mods"},
                 settings={f"mod.{MOD}": 1, **(settings or {})})
 
@@ -177,7 +189,39 @@ def spells(executable: Path, out: Path) -> None:
     wanted("the replaced spell is played, and only when it is weighed", lost["weighed"] >= 700 and lost["left set"] == 0)
 
 
-CASES = {"levels": levels, "player": player, "tower": tower, "ways": ways, "example": example, "spells": spells}
+def share(executable: Path, out: Path) -> None:
+    manifest = {**MANIFEST, "ai_levels": {"Simon Muran": {"level": "expert", "think_frames": 20, "trace": True}}}
+    first = {}
+    for name, part, busy in (("whole", 100, False), ("half", 50, False), ("busy", 100, True), ("half and busy", 50, True)):
+        with start(executable, out / name.replace(" ", "-"), manifest, {f"mod.{HARD}.think_share": part}, busy) as game:
+            duel(game, SIMON, 1)
+            first[name] = tuple(map(int, THOUGHT.search(game.log_path.read_text(encoding="utf-8", errors="replace")).groups()))
+        print(f"    {name}: card {first[name][0]}, target {first[name][1]}, score {first[name][2]}, {first[name][3]} looked at")
+    whole = first.pop("whole")
+    for name, made in first.items():
+        wanted(f"{name}: the same choice, and no fewer looked at", made[:3] == whole[:3] and made[3] >= whole[3] * 97 // 100)
+
+
+def types(executable: Path, out: Path) -> None:
+    left = {}
+    for name in ("Dragon", "Cyberse"):
+        manifest = {
+            "id": MOD, "name": "Ladder", "min_api": 39, "card_types": {"types": [{"id": 30, "name": "Cyberse"}]},
+            "cards": [{"replace": "Sparks", "card_effects_mode": "replace", "card_effects": [{"do": "destroy", "target": "opponent", "type": name}]},
+                      *({"replace": int(card), "type": "Cyberse"} for card in FILLER.split(","))],
+            "decks": {"Simon Muran": {"fixed": True, "Sparks": 40}},
+            "ai_levels": {"Simon Muran": {"level": "expert", "trace": True}},
+        }
+        with start(executable, out / name, manifest) as game:
+            made = duel(game, SIMON, 2)
+            player, simon = game.duel()
+            left[name] = (sum(card is not None for card in player["monsters"]), sum(card is not None for card in simon["spells"]))
+            print(f"    {name}: {made}, the player has {left[name][0]} monsters, Simon Muran {left[name][1]} cards set")
+    wanted("a spell against Dragons stays set before a field of Cyberse", left["Dragon"] == (2, 2))
+    wanted("one against Cyberse is played", left["Cyberse"][0] == 0 and left["Cyberse"][1] == 0)
+
+
+CASES = {"levels": levels, "player": player, "tower": tower, "ways": ways, "example": example, "spells": spells, "share": share, "types": types}
 
 
 def main() -> None:
