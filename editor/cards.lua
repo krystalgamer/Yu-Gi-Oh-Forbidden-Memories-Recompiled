@@ -246,9 +246,10 @@ return function(app)
     local function draw_text(x, y, width, height, window, card)
         local lines = #Text.lines(card.description or "")
         local said = string.format("Text: %d of %d lines", lines, Text.LINES)
-        if lines > Text.LINES then said = said .. ", the card shows " .. Text.LINES end
+        if lines > Text.LINES then said = string.format("Text: %d lines, the card shows %d at a time", lines, Text.LINES) end
         draw_writing(x, y, width, height, window, "description", card.description or "", function(text) return Text.lines(text) end, said,
-                     lines .. " of " .. Text.LINES, lines > Text.LINES and app.colors.text or app.colors.muted)
+                     lines > Text.LINES and lines .. " lines" or lines .. " of " .. Text.LINES,
+                     lines > Text.LINES and app.colors.text or app.colors.muted)
     end
 
     -- The modder's notes on it, broken by the field's width: while writing, the button stands beside it.

@@ -126,6 +126,13 @@ void Duelists_SetAvailable(int duelist, int shown);
  * place of its campaign flag rather than beside it: Duelists_HasUnlock says
  * whether one did, so the screen knows to leave that flag alone.
  */
+/* Game > Cheats > Unlock all Free Duel CPU duelists (pc/debug/cheats.h) opens
+ * those with conditions too: it sets this flag of the save, and with it set a
+ * duelist's conditions are passed over. Not a "tower_only" one's. An entry's
+ * "cheat_unlock" (true or false) says otherwise for either. The flag is Duel
+ * Master K's place among the disc's own (0x6E0 + id), who is always there:
+ * nothing else sets it or asks for it, and it is saved as the others are. */
+#define DUELISTS_CHEAT_FLAG (0x6E0 + 39)
 int Duelists_Unlocked(const void *state, int duelist);
 int Duelists_HasUnlock(int duelist);
 /* The same conditions given one by one, for whatever else unlocks by them

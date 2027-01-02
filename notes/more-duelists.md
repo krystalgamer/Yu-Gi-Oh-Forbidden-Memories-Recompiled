@@ -325,7 +325,21 @@ left out).
 { "id": "ghost", "copy": "Simon Muran", "name": "Ghost Simon", "tower_only": true }
 ```
 
-**Nothing is stored.** Each condition is read from the save's own records,
+**Game > Cheats > Unlock all Free Duel CPU duelists** opens the duelists that
+mods add as it opens the story's: whatever their `unlock` asks, and a
+replacement's too. One with `tower_only` stays the tower's. `cheat_unlock` on
+the duelist says otherwise for either (`"min_api": 38`):
+
+```json
+{ "id": "secret", "copy": "Heishin", "unlock": { "beat": "Seto" }, "cheat_unlock": false },
+{ "id": "ghost", "copy": "Simon Muran", "tower_only": true, "cheat_unlock": true }
+```
+
+The cheat is kept in the save (flag `0x707`), so a mod added later has its
+duelists opened as well. A save where the cheat was used in an older version
+needs it once more.
+
+**Nothing else is stored.** Each condition is read from the save's own records,
 trunk and flags (and its climb of the tower) every time the Free Duel screen
 is built. So an unlock follows
 whichever save is loaded, needs no file of its own, and a win in the duel you
