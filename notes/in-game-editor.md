@@ -474,7 +474,8 @@ What it does, and what it writes:
   are kept, and of several entries for one opponent the one that counts is left. On the Decks screen the list shows everybody's level
   while the pane is open, and the next opponent is one press away. It counts from the AI's next decision, with no restart: a Save
   is told to AI Hard Mode, and the first level of all turns that mod on, unless the player turned it off in Game > Mods. An own
-  duelist without an `"id"`, or one the game refuses, has no button; one taken out here takes its entry along.
+  duelist without an `"id"`, or one the game refuses, has no button; one taken out here takes its entry along, and one
+  given another name keeps its level: an entry written under the shown name goes under the id, or the stock name it replaces.
 - It shows the mod's `"duelists"` list as the game reads it (`src/pc/free_duel/duelists.c` `read_one_duelist`,
   `Duelists_Name`): the entries in order, each with the identity the game knows it by (its `"id"`, or its place
   for one without), the name it shows (its own, else its base's), and whether it copies or replaces a stock

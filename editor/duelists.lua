@@ -327,7 +327,9 @@ return function(app)
                 local at = row_at(list, selected)
                 local row = at and list[at]
                 if row and named_at(list, row.identity) == at and not row.locked then
-                    local renamed, why = app.project:set_duelist_name(row.identity, action.text ~= "" and action.text or nil)
+                    local renamed, why = app.levels.renaming(app.project, function()
+                        return app.project:set_duelist_name(row.identity, action.text ~= "" and action.text or nil)
+                    end)
                     if renamed then
                         name_why = nil
                     else

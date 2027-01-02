@@ -6068,8 +6068,43 @@ check("48e. decks and duelists: how strong the AI plays for an opponent", functi
         now = saves("one gone")
         assert(now.b == nil and now.a == "original" and now.Nobody == "hard", touch .. ": only its own entry goes")
     end
-    -- One that is not an object is shown to be edited in the file, and is not touched.
+    -- A level under the name that a duelist has goes along with a new name: an own one's under its id, one in the place of the
+    -- disc's under the disc's name.
     ui.touch = 0
+    start({mods = {{name = "Old", folder = "old"}},
+           manifests = {old = {id = "mod", name = "Old", ai_levels = setmetatable({["Dark Simon"] = "hard", ["Tea"] = {level = "easy", blind_risk = 5}, Jono = 33,
+               ["DARK simon"] = "easy"}, {__order = {"Dark Simon", "Tea", "Jono", "DARK simon"}}), duelists = setmetatable({
+               {id = "a", copy = "Simon Muran", name = "Dark Simon"}, {id = "t", replace = "Teana", name = "Tea"}}, {__list = true})}}})
+    press("Old")
+    while not has("Duelists") do press("More") end
+    press("Duelists")
+    press("a  Dark Simon")
+    assert(has("AI: hard..."), "by its name")
+    press("Dark Simon")
+    type("2")
+    assert(has("AI: hard..."), "and with the new one")
+    press("t  Tea")
+    press("Tea")
+    type("Jono")
+    press("Save")
+    local now = saved[#saved].members.ai_levels
+    assert(now.a == "hard" and now["Dark Simon"] == nil and now["DARK simon"] == nil, "under its id")
+    assert(now.Teana.level == "easy" and now.Teana.blind_risk == 5 and now.Tea == nil and now.Jono == 33, "under the disc's name, and Jono's")
+    -- Of several entries for one opponent the last that is read counts; a level set here leaves that one alone.
+    start({mods = {{name = "Old", folder = "old"}},
+           manifests = {old = {id = "mod", name = "Old", ai_levels = setmetatable({["1"] = "easy", ["Simon Muran"] = "normal", ["simon muran"] = 12},
+               {__order = {"simon muran", "1", "Simon Muran"}})}}})
+    press("Old")
+    while not has("Decks") do press("More") end
+    press("Decks")
+    press("Simon Muran")
+    assert(has("AI: 12..."), "the last that is read")
+    press("AI: 12...")
+    press("Expert")
+    press("Save")
+    now = saved[#saved].members.ai_levels
+    assert(now["simon muran"] == "expert" and now["1"] == nil and now["Simon Muran"] == nil, "one entry")
+    -- One that is not an object is shown to be edited in the file, and is not touched.
     start({mods = {{name = "Old", folder = "old"}}, manifests = {old = {id = "mod", name = "Old", ai_levels = "hard"}}})
     press("Old")
     while not has("Decks") do press("More") end

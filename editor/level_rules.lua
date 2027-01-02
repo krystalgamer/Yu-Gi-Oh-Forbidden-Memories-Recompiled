@@ -86,6 +86,12 @@ function Levels.text(project, opponent)
     return tostring(level):lower()
 end
 
+-- The name a new entry of an opponent's has: the disc's, or an own duelist's id, which a new name of it does not touch.
+local function name_for(project, opponent)
+    local name = type(opponent) == "number" and project:stock_name(opponent) or opponent:match(":(.*)$") or opponent
+    return Levels.owner(project, name) == opponent and name or tostring(opponent) -- another may have that name
+end
+
 -- Sets an opponent's level: a word, a number, or nil for none. Its single settings stay. False when it cannot be.
 function Levels.set(project, opponent, level)
     if Levels.lock(project) then return false end
@@ -100,9 +106,7 @@ function Levels.set(project, opponent, level)
         out = with(out, name, value)
     end
     if #names == 0 and level ~= nil then
-        local name = type(opponent) == "number" and project:stock_name(opponent) or opponent:match(":(.*)$") or opponent
-        if Levels.owner(project, name) ~= opponent then name = tostring(opponent) end -- another has that name
-        out = with(out, name, level)
+        out = with(out, name_for(project, opponent), level)
     end
     project:set_member("ai_levels", next(out) ~= nil and out or nil)
     return true
@@ -119,6 +123,28 @@ function Levels.taking(project, opponent, take)
     end
     if #names > 0 then project:set_member("ai_levels", next(out) ~= nil and out or nil) end
     return taken
+end
+
+-- Does what gives a duelist another name. An entry written under the one it had goes on as the same opponent's.
+function Levels.renaming(project, rename)
+    local before = {}
+    for name, value in pairs(table_of(project)) do
+        local who = value ~= false and Levels.owner(project, name)
+        if who and not before[who] then before[who] = Levels.names(project, who) end
+    end
+    local done, why = rename()
+    if not done then return done, why end
+    local now, moved = table_of(project), false
+    local out = now
+    for who, names in pairs(before) do
+        local counted = names[#names]
+        if Levels.owner(project, counted) ~= who then
+            for _, name in ipairs(names) do out = with(out, name, nil) end -- one is left, as in Levels.set
+            out, moved = with(out, name_for(project, who), now[counted]), true
+        end
+    end
+    if moved then project:set_member("ai_levels", out) end
+    return done
 end
 
 return Levels
