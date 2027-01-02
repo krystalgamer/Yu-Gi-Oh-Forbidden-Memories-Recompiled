@@ -90,6 +90,7 @@ void SD_SEPlayFull(u32 id) { (void)id; }
 void SD_BGMPlay(u32 id) { (void)id; }
 void ViewState_ApplyOrbit(void) {}
 void Fade_StartIn(void) {}
+void Fade_StartInKeepOverlay(void) {}
 void Duel_ApplyCardObjectFlags(DisplayObject *object) { (void)object; }
 void Duel_UpdateDrawCardSlide(DisplayObject *object) { (void)object; }
 void *DisplayObject_FindAllocatedByTag(s32 value) { (void)value; return NULL; }
