@@ -5866,7 +5866,9 @@ perspective and draws the six. Always, at Internal 2x and up; no setting.
 - With Precise geometry on *Textures and positions* the corners stand where they
   exactly are, else on the console's pixels. The texture is in perspective at
   every level, "Off" too: the pieces were there for that. The card's edges are straight,
-  where each piece's corner used to be rounded. A pixel of the card can show the texel beside
+  where each piece's corner used to be rounded. But its back is several quads, and with Precise geometry on *Off* or
+  *Textures* their corners are still at whole pixels: a few dark pinholes stay along its lower seam
+  as it turns, fewer than with the pieces. A pixel of the card can show the texel beside
   the one it did, on a card that lies still too: a piece's texel coordinates
   were rounded down at each cut.
 - A texture pack's image under some of a quad's pieces and not under others: a
@@ -5882,7 +5884,7 @@ The new globals make Android and macOS on arm64 refuse states saved by an older
 build, as every build that adds some does.
 
 Tests: `pc_whole_quad` (made up quads through the port's `DivideFT4`: memory, GTE,
-list and VRAM with and without), and with a disc `tools/pc/test_whole_quads.py`.
+list and VRAM with and without, a packet between two pieces), and with a disc `tools/pc/test_whole_quads.py`.
 
 ### Deterministic PC checks
 

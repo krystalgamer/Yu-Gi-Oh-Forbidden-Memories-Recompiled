@@ -6,7 +6,9 @@ pieces the game cuts it in (MEMORIES_WHOLE_QUADS=0) and whole (notes/pc-build.md
 the same at every picture, and so are the game's memory, the GTE and the software GPU's state in a save state every STATE_EVERY
 pictures. The picture may differ on the card alone, and there by which of two neighbouring texels a pixel shows: next to nothing
 of either picture may be unlike all that the other has within a pixel of the console's (STRANGE of a million; STILL while the
-card lies still). The log must say that quads were drawn whole, and that no piece was looked at for its depth.
+card lies still). The log must say that quads were drawn whole, and that the picture had fewer triangles for it: the 128 of a quad's
+pieces less the two of the quad, or the pieces were drawn as well (FEWER: how much of that is asked for, as the log counts the
+quads by the game's lists and the triangles by the pictures).
 
 Scene `pack`: a texture pack made here from what the Password screen draws, in tmp/, whose images lie under some of a quad's
 pieces and not under others. Whole, the picture must have each image where the pieces have it. (It has more of them: a piece
@@ -28,11 +30,13 @@ from yfm_control import Game
 
 ROOT = Path(__file__).resolve().parents[2]
 OUT = ROOT / "tmp/pc/whole-quads-test"
-UNSTEADY = slice(0x1E1000, 0x1E2000)  # of the memory: other from run to run with nothing changed
+# Of the memory: other from run to run with nothing changed. The first two are words of the sound driver's.
+UNSTEADY = (slice(0x1E0384, 0x1E0388), slice(0x1E0404, 0x1E0438), slice(0x1E1000, 0x1E2000))
 KEPT = ("memory", "bss:game", "data:game", "gte", "soft_gpu", "libgpu", "libgte")  # not the sound's, which goes by the clock
 STATE_EVERY = 10
 STRANGE, STILL = 20000, 300
 LEVELS = 24
+FEWER = 0.7
 CARD = 290  # the console's columns the Password screen's card stays in
 PAINT = (255, 0, 255)
 
@@ -46,7 +50,8 @@ def parts(state):
         if name in KEPT:
             held = bytearray(state[at + 20:at + 20 + size])
             if name == "memory":
-                held[UNSTEADY] = bytes(UNSTEADY.stop - UNSTEADY.start)
+                for some in UNSTEADY:
+                    held[some] = bytes(some.stop - some.start)
             found[name] = hashlib.sha256(held).hexdigest()
         at += 20 + size
     return found
@@ -77,6 +82,7 @@ def play(arguments, scene, way, settings, env, mods=None):
             look(50, 2, "open")
             game.press("circle", after=0)
             look(25, 2, "shut")
+            game.step(130)  # the log's last 120 pictures are told
         else:
             game.goto("password")
             game.step(300)
@@ -84,7 +90,7 @@ def play(arguments, scene, way, settings, env, mods=None):
             game.poke("gPassword_abDigits", bytes(map(int, "89631139")))
             game.press("cross", after=0)
             look(30, 1, "turn")
-            game.step(120)
+            game.step(130)
     return looked, (out / "game.log").read_text(errors="replace")
 
 
@@ -152,9 +158,13 @@ def compare(arguments, scene, settings, env, mods=None):
     lost = sum(map(int, re.findall(r"(\d+) whose pieces had changed", whole_log)))
     if not quads or lost or not differ:
         problems.append(f"{quads} quads were drawn whole, {lost} not found again, {differ} pictures differ: not what was to be tried")
+    triangles = [120 * sum(map(float, re.findall(r"draw calls, ([\d.]+) triangles", log))) for log in (cut_log, whole_log)]
+    saved, wanted = triangles[0] - triangles[1], quads * (128 - 2)
+    if scene != "pack" and saved < FEWER * wanted:  # a pack's quads are drawn in parts
+        problems.append(f"the picture had {saved:.0f} triangles fewer, not some {wanted}: the pieces were drawn too")
     if "whole quads over" in cut_log:
         problems.append("quads were drawn whole though that was off")
-    print(f"{scene}: {len(cut)} pictures, {len(states)} states, {quads} quads whole; {differ} pictures differ, the unlike pixels of a million "
+    print(f"{scene}: {len(cut)} pictures, {len(states)} states, {quads} quads whole, {saved:.0f} triangles fewer; {differ} pictures differ, the unlike pixels of a million "
           f"{worst['still']} still, {worst['moving']} moving: {'; '.join(problems[:4]) or 'ok'}", flush=True)
     return not problems
 

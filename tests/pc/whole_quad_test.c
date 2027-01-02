@@ -1,6 +1,7 @@
 /* The big card's quads whole in the picture (src/pc/render/whole_quad.c): made up quads cut by the port's DivideFT4, with and
  * without it. The game's memory, the work area and the GTE are the same word for word; the list copied out has the same words
- * but for the marker and the quad before the pieces; and VRAM is the same, whatever is written into the texture afterwards.
+ * but for the marker and the quad before the pieces; and VRAM is the same, whatever is written into the texture afterwards. A
+ * packet put between two pieces, which then are no longer one quad, is drawn where it lies.
  *
  * Packets link by 24-bit addresses, so all lies where the console has it, and the program is a 32-bit one (CMakeLists.txt). */
 #include "types.h"
@@ -183,6 +184,52 @@ static void drawn(int way, size_t count, const int write[4])
     memcpy(after[way], SoftGpu_Vram(), sizeof(noise));
 }
 
+/* A move, a fill or a tile of somebody else's between two pieces of the quad at `place`: not one word of a piece is another,
+ * only where one leads. The quad is its pieces again, with the packet in its place, and VRAM is what it is without all this. */
+static void between_pieces(const WholeQuadPlace *place, size_t whole, const u8 *end, const int write[4])
+{
+    const size_t pieces = (place->end - place->at - 1) / WHOLE_QUAD_WORDS - 1;
+    const uint32_t at = addresses[1][place->at + 1 + WHOLE_QUAD_WORDS * (1 + any((u32)pieces - 1))] - 4;
+    u32 *piece = (u32 *)(RAM + (at & 0x1fffff)), *packet = (u32 *)(((uintptr_t)end + 15) & ~(uintptr_t)15);
+    const u32 tag = *piece;
+    const unsigned quads = 1 + (WholeQuad_At(1) != NULL) + (WholeQuad_At(2) != NULL) + (WholeQuad_At(3) != NULL) + (WholeQuad_At(4) != NULL);
+    size_t plain, count;
+    EXPECT(tag >> 24 == WHOLE_QUAD_WORDS && pieces >= 4);
+    switch (any(3)) {
+    case 0: /* into the texture that the pieces after it read */
+        packet[0] = 4u << 24;
+        packet[1] = 0x80000000u;
+        packet[2] = (u32)between(0, 300) | (u32)between(0, 200) << 16;
+        packet[3] = (u32)between(384, 700) | (u32)between(0, 400) << 16;
+        packet[4] = (u32)between(16, 200) | (u32)between(16, 100) << 16;
+        break;
+    case 1:
+        packet[0] = 3u << 24;
+        packet[1] = 0x02000000u | any(0x1000000);
+        packet[2] = (u32)between(24, 44) * 16 | (u32)between(0, 400) << 16;
+        packet[3] = (u32)between(1, 12) * 16 | (u32)between(16, 100) << 16;
+        break;
+    default: /* over the pieces before it */
+        packet[0] = 3u << 24;
+        packet[1] = 0x60000000u | any(0x1000000);
+        packet[2] = (u32)between(0, 200) | (u32)between(0, 150) << 16;
+        packet[3] = (u32)between(20, 120) | (u32)between(20, 90) << 16;
+    }
+    packet[0] |= tag & LINK;
+    *piece = (tag & ~LINK) | ((u32)(uintptr_t)packet & LINK);
+    plain = collect(0, 0);
+    count = collect(1, 1);
+    EXPECT(count == whole - 1 - WHOLE_QUAD_WORDS + (packet[0] >> 24));
+    EXPECT(stripped(plain, count) == (int)quads - 1);
+    if (!failures) {
+        drawn(0, plain, write);
+        drawn(1, count, write);
+        EXPECT(!memcmp(after[0], after[1], sizeof(noise)));
+    }
+    *piece = tag;
+    EXPECT(collect(1, 1) == whole);
+}
+
 static void make(int one_turned)
 {
     int k, i;
@@ -276,6 +323,7 @@ int main(void)
             EXPECT(collect(1, 1) == count[1] - 1 - WHOLE_QUAD_WORDS);
             *word ^= 0x10;
             EXPECT(collect(1, 1) == count[1]);
+            between_pieces(WholeQuad_At(any((u32)found)), count[1], end[1], write);
         }
         WholeQuad_NextFrame();
         EXPECT(collect(1, 1) == count[0]);
