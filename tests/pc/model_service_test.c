@@ -427,7 +427,9 @@ void Model_UpdateSlotControl(s32 index)
 #define A 0
 #define B 1
 static GsOT scene;
-static u32 scene_tags[1 << 14];
+/* Beside the packets, as all of the game's memory is at addresses of its own: links hold 24 bits of an address, and an array wherever
+ * the system puts the program has the packets' 24 bits about once in a hundred runs. */
+#define scene_tags ((u32 *)(PACKETS + 0x50000))
 
 static void new_frame(void)
 {
