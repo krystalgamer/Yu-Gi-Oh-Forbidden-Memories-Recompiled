@@ -6,6 +6,7 @@
 #include "pc/cards/cards.h"
 #include "pc/cards/tables.h"
 #include "pc/platform/settings.h"
+#include "pc/free_duel/duelists.h"
 #include "game/duel_scene.h"
 #include "game/main_modes.h"
 #include "pc/tower/tower.h"
@@ -80,6 +81,8 @@ int Cheats_UnlockAllFreeDuelists(void)
          opponent < FREE_DUEL_STORY_OPPONENT_INDEX_END; opponent++) {
         Library_UpdateCardUsedFlag(FREE_DUEL_UNLOCK_FLAG_BASE + opponent);
     }
+    /* And those with conditions of a mod's (duelists.h). */
+    Library_UpdateCardUsedFlag(DUELISTS_CHEAT_FLAG);
     fprintf(stderr, "memories-pc: all CPU duelists unlocked; reopen Free Duel to refresh the roster, then save to keep them\n");
     return 1;
 }

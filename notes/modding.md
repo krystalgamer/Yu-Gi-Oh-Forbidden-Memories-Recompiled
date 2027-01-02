@@ -197,7 +197,7 @@ checked as well, when it starts.
 | 34 | the release after v0.3.0 | monster effects `battle_immunity` and `piercing`, and a face-up effect's `conditions` ([monster effects](monster-effects.md)) |
 | 36 | the release after v0.3.0 | for a code mod, the [link between two devices](#the-link-between-two-devices-api-36); nothing in mod.json |
 | 37 | the release after v0.3.0 | `text_capture(host, 2)`: text only, the keys that are not text stay the game's; and the [duel seams](#the-duels-seams-taking-over-how-a-duel-is-shown-api-37), the places a mod can take over how a duel is shown, with what they use (`Cards_ArtFile`, `CardLayout_Spec`, `FusionHelper_Step`) |
-| 38 | the release after v0.3.1-preview.4 | a model entry's `glb`, with its `size`, `turn`, `follow`, `light` and `clips`: a 3D model of any size ([Models of any size](#models-of-any-size-glb)) |
+| 38 | the release after v0.3.1-preview.4 | a model entry's `glb`, with its `size`, `turn`, `follow`, `light` and `clips`: a 3D model of any size ([Models of any size](#models-of-any-size-glb)); a duelist's `cheat_unlock` ([More duelists](more-duelists.md)) |
 
 The FM Editor writes `min_api` on save as the lowest one of these that has
 everything the mod uses, never lowering one written higher, and its Mod

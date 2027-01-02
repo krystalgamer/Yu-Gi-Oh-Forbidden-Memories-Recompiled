@@ -247,6 +247,8 @@ def features(manifest: dict, project=None) -> list:
     # --- API 38 -------------------------------------------------------------
     if any("glb" in entry for entry in _entries(manifest.get("models"))):
         add(38, "a 3D model of any size (\"glb\")")
+    if any("cheat_unlock" in entry for entry in _entries(manifest.get("duelists")) + _roster_files(project)):
+        add(38, "whether the unlock cheat opens a duelist (\"cheat_unlock\")")
     # --- API 23 (also the code mods' mouse, overlay pictures and clip) -----
     menu = manifest.get("menu")
     if isinstance(menu, dict) and "slide" in menu:
