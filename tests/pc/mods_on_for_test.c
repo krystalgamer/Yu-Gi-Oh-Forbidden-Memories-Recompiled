@@ -90,7 +90,8 @@ static int pack(const char *way)
     Mods_Load();
     assert(Mods_Enabled(find("reader")) && !Mods_Enabled(find("levels")) && told() == !bare);
     /* Its key taken out while the game runs: the reader is for everybody then, and stays on. */
-    pack_files(0, NO_LEVELS);
+    write_text("modpacks/Pack/two/mod.json", NO_LEVELS);
+    if (!Mods_RereadCards(find("levels"), error, sizeof(error))) fprintf(stderr, "%s\n", error), abort();
     Mods_Load();
     assert(Mods_Enabled(find("reader")) && !told());
     Mods_SetEnabled(find("reader"), 0);
