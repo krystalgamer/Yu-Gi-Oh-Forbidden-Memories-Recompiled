@@ -4914,9 +4914,13 @@ hands the calls of a pass (fills, pictures, text drawn once into a picture)
 to a sink as the mods make them, which keeps the pictures as textures and the
 calls as quads; the window draws the quads with each frame. A mod may paint
 its buffer again between two calls, or free it. Text's pictures go after 60
-passes without being drawn and past 16 MB, and a line wider than 1,024 pixels
-is in pieces. Textures let go of (32, 4 MB) serve for the next picture of
-their size. Desktop OpenGL uses the fixed
+passes without being drawn, and past 16 MB the oldest of those that the last
+pass did not draw: what is on the screen stays, however much it is. A line
+wider than 1,024 pixels is in pieces, cut out of one drawing of it. Textures
+let go of (32, 4 MB) serve for the next picture of their size. Measured where
+text changes every frame (32-bit, Mesa on the CPU, whose textures count): 190 MB
+against the canvas's 152 in a 640x506 window, 227 against 169 at 2400x1080 with
+eight long lines, 331 against 210 for a long list at 3840x2160. Desktop OpenGL uses the fixed
 pipeline; macOS's core profile and OpenGL ES 3 one small program, whose
 vertices are sent once for each pass that changed. On ES the sink is set
 when the renderer's context is there (`es_open`) and again after a reset; its
@@ -4944,7 +4948,10 @@ the session.
   fill at half showed a quarter of its color on the CPU's way, half on desktop
   OpenGL. Now `blend_pixel` counts what is under by its own alpha, and the two
   ways differ by a level or two of rounding (`mods_overlay_test.c` holds the
-  canvas against the same calls drawn onto the picture).
+  canvas against the same calls drawn onto the picture). What is under a fill
+  or a picture is looked at 32 pixels at a time (`blend_span`): clear, opaque,
+  or one alpha all over each have a plain loop; only where it differs from pixel
+  to pixel is there a division for each.
 - `MEMORIES_OVERLAY_CPU=1` keeps the canvas, to compare.
   `MEMORIES_TEST_OVERLAY_GL=program`, `=sample` or `=picture` fails that step.
   `MEMORIES_TEST_ES_STATE=1` composes with no context current and says when

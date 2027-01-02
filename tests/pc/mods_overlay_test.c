@@ -51,8 +51,10 @@ static void install(const char *from, const char *to)
  * inside the width it reports and five of the scale either side of the
  * middle. Like a font, the same wherever it is drawn: the holes are placed
  * from the text's own corner, not the canvas's. */
+static int texts_drawn;
 static void text(MenuCanvas *canvas, int x, int middle, const char *s, uint32_t rgb, int scale)
 {
+    texts_drawn++;
     for (int i = 0; s[i]; i++) {
         for (int row = middle - 5 * scale; row < middle + 5 * scale; row++) {
             for (int column = x + i * 6 * scale; column < x + (i * 6 + 4) * scale; column++) {
@@ -525,6 +527,43 @@ int main(int argc, char **argv)
             Mods_DrawOverlay(&whole, 1, text, width, &x, &y, &w, &h);
         }
         assert(forgotten > 200);
+#ifdef MEMORIES_TEST_OVERLAY_CACHE
+        /* A page of more text than is kept of what is no longer shown (16 MB: each of these is some 2 MB) and one line
+         * in it that changes: the page is made once, then only the line; and a line in several pieces is drawn once. */
+        {
+            extern unsigned Mods_TestStampsMade(void);
+            unsigned made = 0;
+            for (step = 0; step < 30; step++) {
+                scene->count = 13;
+                for (i = 0; i < 13; i++) {
+                    scene->items[i].kind = ITEM_TEXT;
+                    scene->items[i].alpha = 255;
+                    scene->items[i].scale = i ? 60 : 1;
+                    scene->items[i].x = scene->items[i].clipped = 0;
+                    scene->items[i].y = 60;
+                    scene->items[i].rgb = 0xFFFFFF;
+                    snprintf(scene->items[i].text, sizeof(scene->items[i].text), i ? "%cPAGE" : "%c", i ? 'A' + i : '0' + step);
+                }
+                Mods_DrawOverlay(&whole, 1, text, width, &x, &y, &w, &h);
+                if (step) assert(Mods_TestStampsMade() - made == 1);
+                made = Mods_TestStampsMade();
+            }
+            texts_drawn = 0;
+            for (i = 0; i < 2; i++) { /* on a canvas wide enough for two of its pieces */
+                static uint32_t paper[2000 * 20];
+                MenuCanvas broad = {paper, 2000, 2000, 20, 1};
+                scene->count = 1;
+                scene->items[0].scale = 60;
+                snprintf(scene->items[0].text, sizeof(scene->items[0].text), "BROAD");
+                Mods_SetOverlaySink(&sink);
+                memset(&sunk, 0, sizeof(sunk));
+                Mods_DrawOverlay(&broad, 1, text, width, &x, &y, &w, &h);
+                assert(sunk.count == 3); /* its two pieces and the kept picture */
+            }
+            assert(texts_drawn == 1);
+            puts("mods overlay: a page past the limit is made once, a broad line drawn once");
+        }
+#endif
         Mods_SetOverlaySink(NULL);
         puts("mods overlay: a sink takes the calls in order; pictures the host made keep their hash");
         *scene = before;
