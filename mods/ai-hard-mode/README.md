@@ -20,7 +20,7 @@ and then turns this one on for them.
 | Duelists without a level | Automatic (default): the settings below if you turned AI Hard Mode on, the original AI if it is only on because of a mod's levels. The duelists that mods add are no exception, as they were before version 2.1. The other two choices say it outright. |
 | Plan hand plays | Score single cards, field upgrades, fusion chains and useful spell plays. Off uses the original hand script. |
 | Weigh monster effects | Count a monster's own effects when planning. Damage is worth 4 a Life Point, and a lethal amount wins the plan; a heal is worth the loss it prevents on the next turn, and one that makes the AI survive a lethal turn is worth the duel; a kill is worth the monster, plus what its draw step keeps costing; a boost is worth the attacks it turns; a draw-step effect counts every turn the monster survives; a flip counts at half, since it may never be attacked; a losing attack is still made when the attacker's "when destroyed" effect wins the duel; an attack that takes lethal "combat" damage first is never made. A face-down player card never gives the AI its effects, and a count it cannot know is worth half. Off plans as if no monster had effects. |
-| Weigh replaced spells and traps | A spell or trap whose effect a mod replaced (`"card_effects_mode": "replace"` and no `"ai_effect"`) is worth what the effects in its list are: damage and healing for either side, destruction and boosts by type, attribute and `for_each`, a disc card's effect, a change of field. A spell worth something is played, before the attacks if it makes them better; one that costs the AI more than it gives stays set. A trap is only ever set, before one that is worth less. With an effect in the list that is not one of these the card is left set, as with the option off. |
+| Weigh replaced spells and traps | A spell or trap whose effect a mod replaced (`"card_effects_mode": "replace"` and no `"ai_effect"`) is worth what the effects in its list are: damage and healing for either side, destruction and boosts by type (a mod's own among them), attribute and `for_each`, a disc card's effect, a change of field; what it costs the AI counts too, as its own monsters under a Dark Hole. A spell worth something is played, before the attacks if it makes them better; one that costs the AI more than it gives stays set. A trap is only ever set, before one that is worth less. With an effect in the list that is not one of these the card is left set, as with the option off. |
 | Search fusion chains | Include fusion and equip chains in planned hand plays. Requires Plan hand plays. |
 | Choose guardian stars | Compare both stars for new monster plays, including when using the original hand script. Each star is scored by the plan it leads to: holding in the safer stance, or winning a fight (what that removes and deals) and staying in attack through the opponent's turn. A star that only helps an attack the monster will not make does not decide, so a monster that will defend takes the star that holds. |
 | Plan attack sequences | Search attack orders, preserving stronger attackers when an economical attacker suffices. An attack costs what the attacker risks left in attack position through the opponent's turn (against what it can see and one more 1800 ATK monster), so a wall does not trade its defense for a few points; a direct attack for 0 is never made. Avoids futile 0-damage attacks into battle-immune monsters, counts piercing damage against defense targets, and chains attackers when needed to break N-hit battle immunity (`first_attacked`, `destroyed_after_2_attacks`, `destroyed_after_3_attacks`). Check winning sequences before fixed wall-card defense. |
@@ -37,8 +37,8 @@ and then turns this one on for them.
 | Face-down attack risk | A heuristic willingness setting, not a random-roll percentage. Zero avoids blind attacks. A face-down monster in attack position is attacked only by a monster with at least 3,000 ATK less 20 per point (2,000 by default), and the attack costs what the attacker risks left in attack position. Only what the player sees counts: the card's position, never its hidden stats. |
 | Attack face-down defenders | On (default): a face-down monster in defense can be attacked by weaker monsters too, since a failed attack costs the difference in LP, not the attacker. The attack is weighed as the removal of an 1800 DEF card, as likely as the attacker's ATK covers twice that (scaled by the risk setting), less the LP it may lose and what it risks left in attack position; the attacker needs no more than 1,000 ATK below the attack-position threshold, so a lower risk setting still means fewer such attacks. Off: a face-down defender is treated like a face-down monster in attack position. |
 | Material preservation | Penalty per hand card spent; higher values prefer shorter combinations. |
-| Longest thought | The frames the opponent thinks at most; then it plays the best it has found. 0 (default): as long as it takes. A mod's levels have 120, two seconds at 60 frames a second. |
-| Thinking in a frame | How much of a frame's work for scripts it uses, 100% by default. Less makes each frame shorter on a slow phone and the thought longer; the answer is the same, unless the longest thought cuts it. |
+| Longest thought | The frames the opponent thinks at most; then it plays the best it has found. 0 (default): as long as it takes. A mod's levels have 120, two seconds at 60 frames a second. They are counted as whole frames of work: where it only has a part of each, by the next setting or because another mod's script has long work too, it thinks for more of them and gets as far. |
+| Thinking in a frame | How much of a frame's work for scripts it uses, 100% by default. Less makes each frame shorter on a slow phone and the thought longer, at 50% about twice as long; the answer is the same. |
 | Log AI decisions | Logs opponent, phase, selection, utility score and main search-node count on the `mods` channel. |
 
 Hand planning and field planning are independent. With a field subsystem
@@ -156,6 +156,21 @@ A duelist that no mod gives a level plays with the player's settings where the p
 or one that a mod adds, and with the disc's AI where it is only on for a mod's levels.
 
 A name or a word that is wrong is in the Mods window beside the mod that wrote it, and the rest still counts.
+
+### In a modpack
+
+A pack has all its mods on, and that is the pack's doing and not the player's: in one with both AI Hard Mode and a mod with
+`ai_levels`, the levels decide who plays with it, as outside a pack, and every other duelist keeps the disc's AI. Put AI Hard
+Mode in the pack too: a pack is read alone, and without it its levels do nothing.
+
+- **To have it play for every duelist,** set **Duelists without a level** to **The settings below** before you export the pack.
+  Its `modpack.json` then has `"settings": {"others": 1}` for `ai-hard-mode`, which you can also write there by hand. Or give
+  them all a level: `"ai_levels": {"all": "normal", "Heishin": "expert"}` in one of its mods.
+- A pack with AI Hard Mode and no mod with `ai_levels` plays with it for everybody, as it always has.
+- The other settings go into the pack as they are at the export, and one that is not at its default counts for every duelist.
+  Leave at their defaults those that the levels are to decide.
+- In a pack that is not locked the player may turn AI Hard Mode off, or off and on again, which is then their own word: on for
+  everybody.
 
 ### Worked example: a ladder of five, in the Free Duel and as a tower
 

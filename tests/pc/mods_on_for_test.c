@@ -1,6 +1,7 @@
 /* A mod that reads a key of the other mods' manifests ("on_for", mods.c turn_on_for_others): on where one of them has it, unless
  * the player chose, with nothing of that stored; told from the player's choice by its "on_for_others" setting, which a recording
  * holds; and what its script reads and says (yfm.manifests, yfm.note).
+ * In a modpack every mod is on, which is the pack's doing: the same as if the others had turned it on, unless none has the key.
  *   mods_on_for_test CASE   each a start of its own */
 #define main original_mods_test
 #include "mods_test.c"
@@ -19,6 +20,70 @@ static void mod(const char *id, const char *rest)
 static int stored(const char *key) { return Settings_GetStoredNamed(key, -1); }
 static int told(void) { return Mods_Setting("reader", "on_for_others", 0); }
 
+#define READER "{\"id\":\"reader\",\"name\":\"reader\",\"on_for\":\"ai_levels\",\"settings\":[{\"key\":\"others\",\"default\":0,\"max\":2}]}"
+static void packed(const char *folder, const char *text, char hex[65])
+{
+    char file[256], path[1300];
+    snprintf(file, sizeof(file), "modpacks/Pack/%s", folder);
+    make_dir(file);
+    snprintf(file, sizeof(file), "modpacks/Pack/%s/mod.json", folder);
+    write_text(file, text);
+    snprintf(path, sizeof(path), "%s/%s", root, file);
+    assert(Mods_Sha256File(path, hex));
+}
+
+/* A pack of the reader and two more, in a user directory whose player has the reader on. */
+static int pack(const char *way)
+{
+    const int locked = !strcmp(way, "pack_locked"), bare = !strcmp(way, "pack_bare"), again = !strcmp(way, "pack_again");
+    char reader[65], levels[65], other[65], json[2048], path[1024], error[200];
+    int enabled[MODS_MAX] = {0}, i;
+    make_dir("modpacks");
+    make_dir("modpacks/Pack");
+    packed("one", READER, reader);
+    packed("two", bare ? "{\"id\":\"levels\",\"name\":\"levels\"}" : "{\"id\":\"levels\",\"name\":\"levels\",\"ai_levels\":{\"Simon\":\"easy\"}}", levels);
+    packed("three", "{\"id\":\"other\",\"name\":\"other\"}", other);
+    snprintf(json, sizeof(json),
+             "{\"name\":\"Pack\",\"locked\":%s,\"mods\":[{\"id\":\"reader\",\"folder\":\"one\",\"settings\":{\"others\":1}},"
+             "{\"id\":\"levels\",\"folder\":\"two\"},{\"id\":\"other\",\"folder\":\"three\"}],"
+             "\"files\":{\"one/mod.json\":\"%s\",\"two/mod.json\":\"%s\",\"three/mod.json\":\"%s\"}}",
+             locked ? "true" : "false", reader, levels, other);
+    write_text("modpacks/Pack/modpack.json", json);
+    write_text("modpacks/selected.txt", "Pack");
+    assert(!setenv("MEMORIES_USER_DIR", root, 1));
+    snprintf(path, sizeof(path), "%s/none", root);
+    assert(!setenv("MEMORIES_PROGRAM_DIR", path, 1));
+    snprintf(path, sizeof(path), "%s/settings", root);
+    assert(!setenv("MEMORIES_SETTINGS", path, 1));
+    unsetenv("MEMORIES_MODS_DIR");
+    /* A later launch of the pack reads what its first one saved, here with what the player chose since. */
+    if (again) write_text("modpacks/Pack/.settings-applied", "");
+    write_text("settings", "mod.reader=1\nmod.other=0\n");
+    Settings_Load();
+    Mods_Load();
+    assert(!strcmp(Mods_ModpackLaunched(), "Pack") && Mods_Count() == 3 && Mods_Enabled(find("reader")) && Mods_Enabled(find("levels")));
+    if (again) {
+        assert(!told() && stored("mod.reader") == 1);   /* the player turned it off and on again: theirs */
+        return 0;
+    }
+    assert(Mods_Enabled(find("other")) && stored("mod.other") == 1 && stored("mod.reader") == -1);
+    assert(told() == !bare && Mods_Setting("reader", "others", 0) == 1);   /* and the pack's own word for everybody */
+    /* One more start on what was saved, and what the player says from then on. */
+    Settings_Load();
+    Mods_Load();
+    assert(Mods_Enabled(find("reader")) && told() == !bare && stored("mod.reader") == -1);
+    for (i = 0; i < Mods_Count(); i++) enabled[i] = Mods_Enabled(i);
+    enabled[find("levels")] = 0;
+    assert(Mods_Apply(enabled, error, sizeof(error)) && Mods_Enabled(find("reader")) && told() == !bare);
+    if (locked) return 0;
+    Mods_SetEnabled(find("reader"), 0);
+    Settings_Load();   /* the one just set is not saved */
+    Settings_SetStoredNamed("mod.reader", 0);
+    Mods_Load();
+    assert(!Mods_Enabled(find("reader")) && !told());
+    return 0;
+}
+
 int main(int argc, char **argv)
 {
     const char *const way = argc > 1 ? argv[1] : "";
@@ -26,8 +91,13 @@ int main(int argc, char **argv)
               variable = !strcmp(way, "variable"), replay = !strcmp(way, "replay"), file = !strcmp(way, "file");
     char path[1024], line[4096], error[200];
     int reader, enabled[MODS_MAX] = {0}, i;
-    assert(asked + nobody + off + own + variable + replay + file == 1);
+    assert(asked + nobody + off + own + variable + replay + file == !!strncmp(way, "pack", 4));
     assert(scratch_dir(root, sizeof(root), "memories-on-for"));
+    if (!strncmp(way, "pack", 4)) {
+        pack(way);
+        printf("mods on for others (%s): ok\n", way);
+        return 0;
+    }
     make_dir("mods");
     mod("reader", "\"on_for\":\"ai_levels\",\"script\":\"main.lua\",\"settings\":[{\"key\":\"power\",\"default\":3,\"min\":0,\"max\":9}]");
     write_text("mods/reader/main.lua",
