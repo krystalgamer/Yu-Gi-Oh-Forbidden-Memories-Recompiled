@@ -278,6 +278,46 @@ static void own_mix(int16_t *out, size_t count)
     own_mixes++;
 }
 
+/* A device that asks again as soon as it was answered: its first call goes on until the switch has flipped the gate, and its second
+ * begins at once and goes on until the switch has come back, which it has to, as only the first was under way. */
+static AudioFifoGate busy_gate;
+static unsigned busy_calls;
+static int busy_switched, busy_late;
+
+static void busy_mix(int16_t *out, size_t count)
+{
+    const uint32_t state = __atomic_load_n(&busy_gate.state, __ATOMIC_SEQ_CST);
+    unsigned waits = 0;
+    memset(out, 0, count * 2 * sizeof(*out));
+    if (__atomic_add_fetch(&busy_calls, 1, __ATOMIC_SEQ_CST) == 1) {
+        while (__atomic_load_n(&busy_gate.state, __ATOMIC_SEQ_CST) == state) nap_us(50);
+        return;
+    }
+    while (!__atomic_load_n(&busy_switched, __ATOMIC_SEQ_CST) && waits++ < 5000) nap_us(1000);
+    if (!__atomic_load_n(&busy_switched, __ATOMIC_SEQ_CST)) busy_late = 1;
+}
+
+static void *busy_device(void *unused)
+{
+    static int16_t out[64 * 2];
+    (void)unused;
+    AudioFifoGate_Call(&busy_gate, &fifo, out, 64, busy_mix);
+    AudioFifoGate_Call(&busy_gate, &fifo, out, 64, busy_mix);
+    return NULL;
+}
+
+static int busy_check(void)
+{
+    pthread_t thread;
+    if (pthread_create(&thread, NULL, busy_device, NULL)) return 1;
+    while (!__atomic_load_n(&busy_calls, __ATOMIC_SEQ_CST)) nap_us(50);
+    AudioFifoGate_Switch(&busy_gate, 0);
+    __atomic_store_n(&busy_switched, 1, __ATOMIC_SEQ_CST);
+    pthread_join(thread, NULL);
+    if (busy_late) fprintf(stderr, "audio_fifo_test: a switch waited for a call that began after it\n");
+    return busy_late;
+}
+
 static void *device(void *unused)
 {
     static int16_t out[2048 * 2];
@@ -839,6 +879,7 @@ int main(void)
         return 1;
     }
     if (order_check()) return 1;
+    if (busy_check()) return 1;
     if (churn_check()) return 1;
     if (fade_check()) return 1;
     if (join_check()) return 1;
