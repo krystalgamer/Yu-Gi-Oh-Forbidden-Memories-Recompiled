@@ -5649,11 +5649,14 @@ starchips show theirs.
   (`CardPassword_Text`). HD text and a mod's fonts draw it like the rest,
   and the card's own text is where it was: dumps with the option on and off
   differ only in the digits' rectangle.
-- **When:** the hooks are the handler tables, not the matched functions.
-  Under `MEMORIES_PC`, `gDuelEffect_apfnStateHandler`'s card viewer is
-  `CardPassword_UpdateViewer` and `gMain_apfnModeRunner`'s Library
-  `CardPassword_RunLibraryMenu`; each runs the game's function, then looks
-  at its state. The viewer shows the digits once `0x20` (face up) is set in
+- **When:** at the end of the game's two functions. Under `MEMORIES_PC`
+  `DuelEffect_UpdateCardViewerState` and `Main_RunLibraryMenu` run the matched
+  code and then `CardPassword_AfterViewer` and `CardPassword_AfterLibrary`,
+  which look at its state. Not through the handler tables: a translated build
+  (Android arm64, macOS) keeps a table that is pinned to a retail address as the
+  retail image has it, so a port function written there never ran on those.
+  Until this was found neither the passwords nor the longer texts were seen on
+  a phone. `tools/project/check_g32.py` now refuses such a table. The viewer shows the digits once `0x20` (face up) is set in
   its flags and neither `0x40` (slides) nor `0x10` (closing); the Library
   on its card page's resting step 5 (not the 3D model, step 4, nor the way
   back, 6). Either way only once the game's box has all its text and every
@@ -5704,6 +5707,7 @@ viewer and was not reached.
   dialogue waits with, tpage 0xB, without the button under it), the box's
   `prompt_object` and `aux_object`. The first line on view and how many there
   are is in their `field_2C`, so a save state has it and the port keeps nothing.
+- `MEMORIES_TRACE=duel_effects` logs the lines on view each time they change.
 - **A box with fewer entries** than its lines have letters (the duel's 160) is
   made again with a line less until the last letter finds its place.
 - Checked: `pc_card_text`, `pc_text_drag`, and `tests/pc/card_text_scroll_e2e.py` in the running

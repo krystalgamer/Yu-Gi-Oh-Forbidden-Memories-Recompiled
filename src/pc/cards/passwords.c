@@ -132,11 +132,12 @@ static void sync(DuelEffectChannel *box, int card, int show)
     }
 }
 
-void CardPassword_UpdateViewer(void)
+void CardPassword_UpdateViewer(void) { DuelEffect_UpdateCardViewerState(); }
+void CardPassword_RunLibraryMenu(void) { Main_RunLibraryMenu(); }
+
+void CardPassword_AfterViewer(void)
 {
-    u8 flags;
-    DuelEffect_UpdateCardViewerState();
-    flags = gDuel_bEffectHandlerFlags;
+    const u8 flags = gDuel_bEffectHandlerFlags;
     if (gDuel_pCardViewerTextBox) CardText_Update(gDuel_pCardViewerTextBox, (s16)gDuel_wViewerCardID);
     /* Past the opening (the description box is there, gDuel_pCardViewerTextBox), with
      * 0x20 once the face has turned up; 0x40 the slides, 0x10 the closing
@@ -147,11 +148,10 @@ void CardPassword_UpdateViewer(void)
     }
 }
 
-void CardPassword_RunLibraryMenu(void)
+void CardPassword_AfterLibrary(void)
 {
     const u8 *state = (const u8 *)&gLibrary_State;
     DuelEffectChannel *box = &gText_aChannels[0];
-    Main_RunLibraryMenu();
     if ((state[0] & 0xF) == 2) CardText_Update(box, *(const u16 *)(state + 6));
     /* The card page (Library_UpdateCardView), with its description box on channel
      * 0, at rest at step 5: after the card has turned and the grid has

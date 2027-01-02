@@ -1,6 +1,7 @@
 /* A card's text that is longer than its view (card_text.h). */
 #include "card_text.h"
 #include "cards.h"
+#include "pc/debug/log.h"
 #include "pc/guest/low_memory.h"
 #include "pc/platform/text_drag.h"
 #include "pc/text/language.h"
@@ -162,6 +163,7 @@ static void set_arrows(DuelEffectChannel *box, int top, int shown, int rows)
         ((DisplayObject *)box->aux_object)->field_20.h.rotation_z = HALF_TURN;
     }
     place_arrows(box);
+    LOG(LOG_DUEL_EFFECTS, "card text: lines %d to %d of %d on view (channel %d)", top + 1, top + shown, rows, box->channel_index);
 }
 
 /* Whether every letter found an entry: the last one that did is the last one there was. */

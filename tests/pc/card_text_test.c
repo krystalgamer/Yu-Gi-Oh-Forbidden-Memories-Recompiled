@@ -13,6 +13,7 @@
 #include "game/input.h"
 #include "pc/cards/card_text.h"
 #include "pc/cards/cards.h"
+#include "pc/debug/log.h"
 #include "pc/text/language.h"
 
 static int failures;
@@ -38,6 +39,8 @@ static DisplayObject slots[8];
 static int arrows, sounds, room = 255, made, colors[900];
 static u8 *own, *disc;
 
+int Log_Wanted(LogChannel channel) { (void)channel; return 0; }
+void Log_Printf(LogChannel channel, const char *format, ...) { (void)channel; (void)format; }
 int Cards_Valid(int id) { return id == CARD; }
 int Cards_BaseId(int id) { return id; }
 const unsigned char *Cards_DescriptionText(int id) { (void)id; return own; }
