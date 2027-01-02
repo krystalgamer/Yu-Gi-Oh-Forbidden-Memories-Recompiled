@@ -844,12 +844,13 @@ function P.spell(b, o, r, c)
         for i = 0, 4 do if b.enemy[i].id < 0 then score = score + 500 end end
         return score, target, first
     end
+    -- The disc's cards know a mod's types (below 0, `own_type`) as Dragon only: so Dragon Capture Jar takes them too.
     if id == 337 or id == 336 or id == 661 or type >= 0 then
         for i = 0, 4 do
             local e = b.enemy[i]
             if e.id ~= 0 then
                 if id == 337 or id == 336 or
-                    (e.id > 0 and (e.type == type or (id == 661 and e.attack >= 1500))) then
+                    (e.id > 0 and (e.type == type or (type == 0 and e.type < 0) or (id == 661 and e.attack >= 1500))) then
                     score = score + (e.id < 0 and 1400 or value(e) + 600)
                 end
             end

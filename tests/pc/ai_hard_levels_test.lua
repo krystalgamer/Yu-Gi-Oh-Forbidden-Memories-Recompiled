@@ -391,11 +391,11 @@ do
     list = {effect(MAGIC, OWN, {card = 331}), effect(DAMAGE, FOE, {amount = 100})}
     b = board() b.terrain, b.own[0] = 3, card(7, 3, 1000, 1000)
     assert(not hand(b, 20)) b.own[0].type = 2 assert(hand(b, 20))
-    -- A type that a mod added, 30 here, is none of the disc's: not for a list of either, not for a card of the disc's against Dragons.
+    -- A type that a mod added, 30 here, is none of the disc's for a list of either; the disc's own card against Dragons takes it for one.
     local OWN_TYPE = 30 - 256
     b = board() b.enemy[0] = card(7, OWN_TYPE, 3000, 2500)
     list = {effect(DESTROY, FOE, {type = 0})} assert(not hand(b, 20), "no Dragon there")
-    list = {effect(MAGIC, OWN, {card = 329})} assert(not hand(b, 20), "nor for Dragon Capture Jar")
+    list = {effect(MAGIC, OWN, {card = 329})} assert(hand(b, 20), "Dragon Capture Jar takes it")
     list = {effect(DESTROY, FOE, {type = OWN_TYPE})} assert(hand(b, 20), "one of the mod's type")
     b.enemy[0].type = 0 assert(not hand(b, 20), "a Dragon is none")
     list = {effect(DESTROY, FOE, {type = 0})} assert(hand(b, 20))
