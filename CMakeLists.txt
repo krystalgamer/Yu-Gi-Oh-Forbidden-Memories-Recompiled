@@ -2417,7 +2417,7 @@ if(BUILD_TESTING)
     foreach(target memories_cards_order_test memories_cards_refresh_test memories_cards_stars_test memories_card_types_test
                    memories_card_variants_test memories_disc_test memories_lua_model_test memories_lua_mods_test memories_modpack_test
                    memories_mods_folder_test memories_mods_manager_test memories_mods_map_live_test memories_mods_refused_test
-                   memories_mods_replay_test memories_mods_signature_test memories_mods_test memories_mods_window_no_code_test
+                   memories_mods_on_for_test memories_mods_replay_test memories_mods_signature_test memories_mods_test memories_mods_window_no_code_test
                    memories_mods_window_test memories_state_overlay_test)
         if(TARGET ${target})
             target_sources(${target} PRIVATE tests/pc/skins_none.c)
