@@ -449,7 +449,10 @@ class DuelistsTab(Tab):
             lines.append("Own rank scoring: " + (duelist_rules.ranks_text(e) or "none the game reads"))
         if e.extra.get("tower_only") is True:
             lines.append("The tower's alone: in Free Duel once a won floor lets it out (the Tower tab)")
-        rest = [key for key in e.extra if key not in ("unlock", "ai", "ranks", "tower_only")]
+        if isinstance(e.extra.get("cheat_unlock"), bool):
+            lines.append("Game > Cheats > Unlock all opens it" if e.extra["cheat_unlock"] else
+                         "Game > Cheats > Unlock all leaves it locked")
+        rest = [key for key in e.extra if key not in ("unlock", "ai", "ranks", "tower_only", "cheat_unlock")]
         if rest:
             lines.append("Kept as written: " + ", ".join(rest))
         return "\n".join(lines)

@@ -297,7 +297,7 @@ typedef struct {
     uint32_t state;     /* atomic: bit 0, calls play the FIFO; the rest counts the switches, so that
                          * one word says both and a call cannot take the flip from one and the count
                          * from another */
-    int in_call;        /* atomic: a thread is inside AudioFifoGate_Call */
+    uint32_t in_call;   /* atomic: up by one as a call begins and as it ends, so odd inside AudioFifoGate_Call */
     int fifo_played;    /* calling thread only: the last call played the FIFO */
     uint32_t seen;      /* calling thread only: the switch count of the last call */
     int16_t heard[2];   /* calling thread only: the last frame given to the device */
@@ -310,7 +310,7 @@ static inline void AudioFifoGate_Call(AudioFifoGate *gate, AudioFifo *fifo, int1
 {
     uint32_t state, switches;
     int fifo_on;
-    __atomic_store_n(&gate->in_call, 1, __ATOMIC_SEQ_CST);
+    __atomic_add_fetch(&gate->in_call, 1, __ATOMIC_SEQ_CST);
     state = __atomic_load_n(&gate->state, __ATOMIC_SEQ_CST);
     fifo_on = (int)(state & 1u);
     switches = state >> 1;
@@ -334,17 +334,19 @@ static inline void AudioFifoGate_Call(AudioFifoGate *gate, AudioFifo *fifo, int1
         gate->heard[0] = out[(count - 1) * 2];
         gate->heard[1] = out[(count - 1) * 2 + 1];
     }
-    __atomic_store_n(&gate->in_call, 0, __ATOMIC_SEQ_CST);
+    __atomic_add_fetch(&gate->in_call, 1, __ATOMIC_SEQ_CST);
 }
 
 static inline void AudioFifoGate_Switch(AudioFifoGate *gate, int on)
 {
     struct timespec nap = {0, 200000};
-    uint32_t old = __atomic_load_n(&gate->state, __ATOMIC_SEQ_CST);
+    uint32_t call, old = __atomic_load_n(&gate->state, __ATOMIC_SEQ_CST);
     /* The count up by one and the flip, in one store. */
     while (!__atomic_compare_exchange_n(&gate->state, &old, (((old >> 1) + 1u) << 1) | (on != 0), 0,
                                         __ATOMIC_SEQ_CST, __ATOMIC_SEQ_CST)) {
     }
-    while (__atomic_load_n(&gate->in_call, __ATOMIC_SEQ_CST)) nanosleep(&nap, NULL);
+    /* The call under way, if there is one, and no later one: a device that asks again at once is hardly ever seen outside a call. */
+    call = __atomic_load_n(&gate->in_call, __ATOMIC_SEQ_CST);
+    while ((call & 1u) && __atomic_load_n(&gate->in_call, __ATOMIC_SEQ_CST) == call) nanosleep(&nap, NULL);
 }
 #endif

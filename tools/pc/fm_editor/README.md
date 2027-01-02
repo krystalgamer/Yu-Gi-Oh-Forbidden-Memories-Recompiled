@@ -1836,12 +1836,10 @@ into the mod. `card_text.py` does the work:
 ` where it stands, a longer word left whole), then the
   text box (`TextBox_WrapLineIfNeeded`): 8 pixels a glyph and 21 to the
   box, so a word past 21 letters is cut where the box ends, and the rest of
-  its line takes a row of its own. The card view shows 8 rows clear of its
-  panel's frame, draws a 9th over the frame, and stops before a 10th (seen
-  in the game with a test text, in Build Deck's card view, whose box has
-  255 glyph sprites; the duel's viewer has 160, so a long text may stop
-  sooner there). The preview marks each: the 9th row on the
-  frame's color, the rows the game never shows dimmed on grey, a red tick
+  its line takes a row of its own. The card view shows 8 rows
+  at a time, and the player turns to the rest with Up and Down (the duel's
+  viewer has room for 160 letters, so it may show fewer rows of a dense
+  text). The preview dims the rows past the eighth on grey, and draws a red tick
   right of a row the box cut mid-word, and a red box for a character with
   no retail letter (the port sets those from a font); an accented letter is
   drawn plain (the port draws its mark on).

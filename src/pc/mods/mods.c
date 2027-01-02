@@ -930,9 +930,12 @@ static struct {
     /* The pass this one makes again (Mods_RedrawOverlayIn): a picture at the
      * same place in it, the same pixels and size, keeps its hash. */
     const OverlayList *hashes;
+    const ModsOverlaySink *sink; /* where the calls go as they are made, or NULL */
 } overlay;
 
 static void stretch_age(void);
+static void stamps_begin(void);
+static void sink_text(const int box[4], int x, int middle, const char *text, uint32_t rgb, int scale, unsigned alpha);
 
 /* The clip taken away: the whole canvas again. */
 static void overlay_unclip(void)
@@ -1109,6 +1112,39 @@ static int box_scale(int scale)
     return scale & MENU_TEXT_PX_FLAG ? ((scale & 0xFFFF) + 12) / 13 : scale;
 }
 
+/* x / 255 for x up to 255 * 255 + 127, without the division: the overlay is
+ * blended pixel by pixel on the CPU at the window's size, so this is its
+ * inner loop. */
+static inline unsigned by_255(unsigned x) { return (x + 1 + (x >> 8)) >> 8; }
+
+/* Two straight colors put together by weights (each its alpha times its
+ * part, 255 * 255 in all at most): the first's share of MIX_WHOLE, in 16
+ * bits; and the mix, whose alpha is the weights'. Each product is kept to
+ * 1/256 of a level, which is what a 16-bit multiply of a vector gives. */
+#define MIX_WHOLE 65536u
+static inline unsigned mix_share(unsigned weight, unsigned total)
+{
+    const unsigned share = (weight * MIX_WHOLE + total / 2) / total;
+    return share < MIX_WHOLE ? share : MIX_WHOLE - 1;
+}
+
+static inline unsigned mix_level(unsigned a, unsigned b, unsigned share)
+{
+    return ((a * share >> 8) + (b * (MIX_WHOLE - share) >> 8) + 128) >> 8;
+}
+
+static inline uint32_t mix(uint32_t a, uint32_t b, unsigned share, unsigned out)
+{
+    return out << 24 | mix_level(a >> 16 & 255, b >> 16 & 255, share) << 16 |
+           mix_level(a >> 8 & 255, b >> 8 & 255, share) << 8 | mix_level(a & 255, b & 255, share);
+}
+
+static inline uint32_t weighed(uint32_t a, unsigned wa, uint32_t b, unsigned wb)
+{
+    const unsigned total = wa + wb;
+    return total ? mix(a, b, mix_share(wa, total), by_255(total + 127)) : 0;
+}
+
 /* Text at `alpha` (255 as draw_text draws it) into the view: drawn as ever,
  * then, below 255, mixed with what was under it, pixel by pixel, over the
  * box it can take. x and middle are the view's. */
@@ -1141,6 +1177,10 @@ static void raster_text(int x, int middle, const char *text, uint32_t rgb, int s
             uint32_t now = line[column], old = was[column];
             unsigned r, g, b;
             if (now == old) continue;
+            if (canvas->alpha && (now & old) >> 24 != 255) {
+                line[column] = weighed(now, (now >> 24) * alpha, old, (old >> 24) * (255 - alpha));
+                continue;
+            }
             r = ((now >> 16 & 255) * alpha + (old >> 16 & 255) * (255 - alpha)) / 255;
             g = ((now >> 8 & 255) * alpha + (old >> 8 & 255) * (255 - alpha)) / 255;
             b = ((now & 255) * alpha + (old & 255) * (255 - alpha)) / 255;
@@ -1168,6 +1208,7 @@ static void overlay_text(int x, int middle, const char *text, uint32_t rgb, int 
         call->alpha = alpha;
         list_text(call, text);
     }
+    if (overlay.sink && alpha && box[0] < box[2]) sink_text(box, x, middle, text, rgb, scale, alpha);
     for (int r = 0; r < region_total(); r++) {
         if (region_enter(r, box)) raster_text(x - overlay.ox, middle - overlay.oy, text, rgb, scale, alpha);
     }
@@ -1281,24 +1322,37 @@ int Mods_LinkPoll(void)
     return Link_State(the_link) != LINK_CLOSED;
 }
 
-/* x / 255 for x up to 255 * 255, without the division: the overlay is
- * blended pixel by pixel on the CPU at the window's size, so this is its
- * inner loop. */
-static inline unsigned by_255(unsigned x) { return (x + 1 + (x >> 8)) >> 8; }
+/* One pixel of `color` at `alpha` over `under`. The window's canvas is clear
+ * where nothing is drawn and its colors are straight (MenuCanvas.alpha: the
+ * window weighs them by their alpha as it lays the canvas over the
+ * picture), so what is under counts by its own alpha; over a canvas that
+ * holds the picture itself it counts whole. */
+static inline uint32_t blend_pixel(const MenuCanvas *canvas, uint32_t under, uint32_t color, unsigned alpha)
+{
+    const unsigned inverse = 255 - alpha, had = under >> 24;
+    if (canvas->alpha && had != 255) {
+        if (!alpha) return under;
+        if (!had) return alpha << 24 | (color & 0xFFFFFFu);
+        return weighed(color, alpha * 255, under, had * inverse);
+    }
+    return (alpha + by_255(had * inverse)) << 24 |
+           by_255((color >> 16 & 255) * alpha + (under >> 16 & 255) * inverse) << 16 |
+           by_255((color >> 8 & 255) * alpha + (under >> 8 & 255) * inverse) << 8 |
+           by_255((color & 255) * alpha + (under & 255) * inverse);
+}
 
-/* n pixels of `line` under `from`'s (or `color` everywhere, when `from` is
- * NULL), opaque colors, at `alpha`: each byte (src * alpha + under * (255 -
- * alpha)) / 255, the alpha byte so alpha + under's * (255 - alpha) / 255.
- * Four pixels at a time where there is SSE2, the same sums. */
-static void blend_span(uint32_t *line, int n, const uint32_t *from, uint32_t color, unsigned alpha)
+/* n pixels of `line` under `from`'s, opaque colors, at `alpha`, over opaque
+ * ones: as blend_pixel has each. Four pixels at a time where there is SSE2,
+ * the same sums; the plain loops are such that Clang makes NEON of them. */
+static void blend_opaque(uint32_t *restrict line, int n, const uint32_t *restrict from, unsigned alpha)
 {
     const unsigned inverse = 255 - alpha;
     int i = 0;
 #ifdef __SSE2__
-    const __m128i zero = _mm_setzero_si128(), one = _mm_set1_epi16(1), constant = _mm_set1_epi32((int)color);
+    const __m128i zero = _mm_setzero_si128(), one = _mm_set1_epi16(1);
     const __m128i times = _mm_set1_epi16((short)alpha), under_times = _mm_set1_epi16((short)inverse);
     for (; i + 4 <= n; i += 4) {
-        __m128i src = from ? _mm_loadu_si128((const __m128i *)(from + i)) : constant;
+        __m128i src = _mm_loadu_si128((const __m128i *)(from + i));
         __m128i under = _mm_loadu_si128((const __m128i *)(line + i));
         __m128i low = _mm_add_epi16(_mm_mullo_epi16(_mm_unpacklo_epi8(src, zero), times),
                                     _mm_mullo_epi16(_mm_unpacklo_epi8(under, zero), under_times));
@@ -1310,11 +1364,130 @@ static void blend_span(uint32_t *line, int n, const uint32_t *from, uint32_t col
     }
 #endif
     for (; i < n; i++) {
-        uint32_t src = from ? from[i] : color, under = line[i];
+        uint32_t src = from[i], under = line[i];
         line[i] = (alpha + by_255((under >> 24) * inverse)) << 24 |
                   by_255((src >> 16 & 255) * alpha + (under >> 16 & 255) * inverse) << 16 |
                   by_255((src >> 8 & 255) * alpha + (under >> 8 & 255) * inverse) << 8 |
                   by_255((src & 255) * alpha + (under & 255) * inverse);
+    }
+}
+
+/* The same over pixels that all have the alpha `had`, neither 0 nor 255. */
+static void blend_even(uint32_t *restrict line, int n, const uint32_t *restrict from, unsigned alpha, unsigned had)
+{
+    const unsigned weight = alpha * 255, total = weight + had * (255 - alpha);
+    const unsigned share = mix_share(weight, total), out = by_255(total + 127);
+    int i = 0;
+#ifdef __SSE2__
+    const __m128i zero = _mm_setzero_si128(), half = _mm_set1_epi16(128);
+    const __m128i shares = _mm_set1_epi16((short)share), rests = _mm_set1_epi16((short)(MIX_WHOLE - share));
+    const __m128i colors = _mm_set1_epi32(0xFFFFFF), alphas = _mm_set1_epi32((int)(out << 24));
+    for (; i + 4 <= n; i += 4) {
+        const __m128i src = _mm_loadu_si128((const __m128i *)(from + i));
+        const __m128i under = _mm_loadu_si128((const __m128i *)(line + i));
+        /* each level times 256, so that the products' upper halves are mix_level's */
+        const __m128i low = _mm_add_epi16(_mm_mulhi_epu16(_mm_unpacklo_epi8(zero, src), shares),
+                                          _mm_mulhi_epu16(_mm_unpacklo_epi8(zero, under), rests));
+        const __m128i high = _mm_add_epi16(_mm_mulhi_epu16(_mm_unpackhi_epi8(zero, src), shares),
+                                           _mm_mulhi_epu16(_mm_unpackhi_epi8(zero, under), rests));
+        const __m128i both = _mm_packus_epi16(_mm_srli_epi16(_mm_add_epi16(low, half), 8), _mm_srli_epi16(_mm_add_epi16(high, half), 8));
+        _mm_storeu_si128((__m128i *)(line + i), _mm_or_si128(_mm_and_si128(both, colors), alphas));
+    }
+#endif
+    for (; i < n; i++) line[i] = mix(from[i], line[i], share, out);
+}
+
+/* The same over whatever is there, as blend_pixel has each, `color`
+ * everywhere when `from` is NULL. What is under a fill or a picture is mostly
+ * the same kind for many pixels on end, so it is looked at SPAN_BLOCK at a
+ * time, and blocks of one kind are done together, SPAN_MOST at most, with a
+ * plain loop for each kind. */
+#define SPAN_MOST 512
+#define SPAN_BLOCK 32
+
+/* The bits all of n pixels have, and those any has. */
+static void span_bits(const uint32_t *line, int n, uint32_t *all, uint32_t *any)
+{
+    int i = 0;
+    *all = 0xFFFFFFFFu;
+    *any = 0;
+#ifdef __SSE2__
+    if (n >= 4) {
+        __m128i both = _mm_set1_epi32(-1), either = _mm_setzero_si128();
+        for (; i + 4 <= n; i += 4) {
+            const __m128i four = _mm_loadu_si128((const __m128i *)(line + i));
+            both = _mm_and_si128(both, four);
+            either = _mm_or_si128(either, four);
+        }
+        both = _mm_and_si128(both, _mm_shuffle_epi32(both, 0x4E));
+        either = _mm_or_si128(either, _mm_shuffle_epi32(either, 0x4E));
+        *all = (uint32_t)_mm_cvtsi128_si32(_mm_and_si128(both, _mm_shuffle_epi32(both, 0xB1)));
+        *any = (uint32_t)_mm_cvtsi128_si32(_mm_or_si128(either, _mm_shuffle_epi32(either, 0xB1)));
+    }
+#endif
+    for (; i < n; i++) {
+        *all &= line[i];
+        *any |= line[i];
+    }
+}
+
+/* The same over clear ones: nothing to mix. */
+static void blend_clear(uint32_t *restrict line, int n, const uint32_t *restrict from, unsigned alpha)
+{
+    int i = 0;
+#ifdef __SSE2__
+    const __m128i colors = _mm_set1_epi32(0xFFFFFF), alphas = _mm_set1_epi32((int)(alpha << 24));
+    for (; i + 4 <= n; i += 4)
+        _mm_storeu_si128((__m128i *)(line + i),
+                         _mm_or_si128(_mm_and_si128(_mm_loadu_si128((const __m128i *)(from + i)), colors), alphas));
+#endif
+    for (; i < n; i++) line[i] = alpha << 24 | (from[i] & 0xFFFFFFu);
+}
+
+static void blend_span(const MenuCanvas *canvas, uint32_t *line, int n, const uint32_t *from, uint32_t color, unsigned alpha)
+{
+    static uint32_t flat[SPAN_MOST]; /* the last fill's color: the next row's most likely */
+    uint32_t next_all = 0, next_any = 0;
+    int looked = 0; /* next_ are the bits of the block at i */
+    if (!alpha && canvas->alpha) return;
+    if (!from && (flat[0] != color || flat[SPAN_MOST - 1] != color))
+        for (int k = 0; k < SPAN_MOST; k++) flat[k] = color;
+    for (int i = 0, end; i < n; i = end) {
+        const uint32_t *src = from ? from + i : flat;
+        uint32_t *at = line + i, all, any;
+        end = i + SPAN_BLOCK < n ? i + SPAN_BLOCK : n;
+        if (!canvas->alpha) { /* the picture itself is under it */
+            end = i + SPAN_MOST < n ? i + SPAN_MOST : n;
+            blend_opaque(at, end - i, src, alpha);
+            continue;
+        }
+        if (looked) {
+            all = next_all;
+            any = next_any;
+        } else {
+            span_bits(at, end - i, &all, &any);
+        }
+        all >>= 24;
+        any >>= 24;
+        looked = 0;
+        while (all == any && end < n && end - i <= SPAN_MOST - SPAN_BLOCK) {
+            const int count = n - end < SPAN_BLOCK ? n - end : SPAN_BLOCK;
+            span_bits(line + end, count, &next_all, &next_any);
+            if (next_all >> 24 != all || next_any >> 24 != any) {
+                looked = 1;
+                break;
+            }
+            end += count;
+        }
+        if (all != any) { /* each its own */
+            for (int k = 0; k < end - i; k++) at[k] = blend_pixel(canvas, at[k], src[k], alpha);
+        } else if (all == 255) {
+            blend_opaque(at, end - i, src, alpha);
+        } else if (!all) {
+            blend_clear(at, end - i, src, alpha);
+        } else {
+            blend_even(at, end - i, src, alpha, all);
+        }
     }
 }
 
@@ -1335,7 +1508,7 @@ static void raster_fill(int x, int y, int w, int h, uint32_t rgb, unsigned alpha
         }
     } else if (alpha && col1 > col0) { /* none leaves every pixel as it was */
         for (int row = row0; row < row1; row++)
-            blend_span(canvas->pixels + (size_t)row * (size_t)canvas->stride + col0, col1 - col0, NULL,
+            blend_span(canvas, canvas->pixels + (size_t)row * (size_t)canvas->stride + col0, col1 - col0, NULL,
                        0xFF000000u | (rgb & 0xFFFFFFu), alpha);
     }
 }
@@ -1355,6 +1528,7 @@ static void host_fill(const MemoriesModHost *host, int x, int y, int w, int h, u
         call->rgb = rgb & 0xFFFFFFu;
         call->alpha = alpha;
     }
+    if (overlay.sink && box[0] < box[2]) overlay.sink->fill(overlay.clip, x, y, w, h, rgb & 0xFFFFFFu, alpha);
     for (int r = 0; r < region_total(); r++) {
         if (region_enter(r, box)) raster_fill(x - overlay.ox, y - overlay.oy, w, h, rgb, alpha);
     }
@@ -1409,10 +1583,12 @@ static void callback_end(int which, uint64_t started)
 /* A pass over the canvas: every applied mod's overlay callback, in load
  * order, drawing (raster) through the regions given (all of the canvas
  * when NULL) or only listing its calls, into `list` when there is one. 0
- * when there is nothing to draw on. */
+ * when there is nothing to draw on. With a sink (not with raster or a list)
+ * the calls are its own as they are made: a mod may paint other pixels into
+ * the same buffer, or free it, before its callback is over. */
 static int overlay_pass(MenuCanvas *canvas, int scale, void (*text)(MenuCanvas *, int, int, const char *, uint32_t, int),
                         int (*width)(const char *, int), int raster, const int *regions, int count,
-                        OverlayList *list, const OverlayList *hashes)
+                        OverlayList *list, const OverlayList *hashes, const ModsOverlaySink *sink)
 {
     const int was = no_frame;
     uint64_t started;
@@ -1427,6 +1603,7 @@ static int overlay_pass(MenuCanvas *canvas, int scale, void (*text)(MenuCanvas *
     overlay.region_count = count;
     overlay.list = list;
     overlay.hashes = hashes;
+    overlay.sink = sink;
     if (list) {
         list->count = 0;
         list->used = 0;
@@ -1439,6 +1616,10 @@ static int overlay_pass(MenuCanvas *canvas, int scale, void (*text)(MenuCanvas *
      * forcing a scrolling menu to resample every new size on every frame. */
     if (raster) stretch_age();
     script_pictures_bury();
+    if (sink) {
+        stamps_begin();
+        sink->begin();
+    }
     started = callback_start();
     no_frame = 1;
     for (int i = 0; i < mod_count; i++) {
@@ -1449,6 +1630,8 @@ static int overlay_pass(MenuCanvas *canvas, int scale, void (*text)(MenuCanvas *
     }
     no_frame = was;
     callback_end(raster ? CALLBACK_OVERLAY : CALLBACK_LISTED, started);
+    if (sink) sink->end();
+    overlay.sink = NULL;
     overlay.canvas = overlay.whole = NULL;
     overlay.list = NULL;
     overlay.hashes = NULL;
@@ -1469,94 +1652,179 @@ void Mods_SetOverlaySink(const ModsOverlaySink *sink)
 }
 
 /* Text is drawn once into pictures of its own, for a sink that takes only
- * pictures: the menu's text is the CPU's, a whole string at a time. */
-#define STAMPS 512
-typedef struct {
+ * pictures: the menu's text is the CPU's, a whole string at a time. What is
+ * clear round it is cut off, up to sizes that come again (STAMP_STEP), so
+ * that the sink can use a texture let go of for the next, and a line wider than STAMP_WIDE, which every
+ * OpenGL has textures for, is in pieces, of which only those in the clip are
+ * made. Text that is another every frame (a clock) makes new ones all the
+ * time: they go after STAMP_PASSES without being drawn, and the least lately
+ * drawn when they are past STAMP_BYTES, but never what the last pass drew,
+ * which this one most likely draws again, however much that is. */
+#define STAMP_BUCKETS 1024u
+#define STAMP_WIDE 1024
+#define STAMP_STEP(size) (((size) + 31) & ~31)
+#define STAMP_PASSES 60u
+#define STAMP_BYTES ((size_t)16 << 20)
+typedef struct TextStamp {
+    struct TextStamp *next;
     char *text;
-    uint32_t rgb, hash, *pixels;
-    int scale, width, height;
+    uint32_t text_hash, rgb, hash, *pixels;
+    int scale, piece;
+    int x, y, width, height; /* where its pixels are in the text's box; no width: nothing shows */
     unsigned used;
 } TextStamp;
-static TextStamp stamps[STAMPS];
+static TextStamp *stamps[STAMP_BUCKETS];
 static unsigned stamp_pass;
+static size_t stamp_bytes;
+static uint32_t stamps_made;
+#ifdef MEMORIES_TEST_OVERLAY_CACHE
+unsigned Mods_TestStampsMade(void) { return stamps_made; }
+#endif
+static uint32_t *stamp_paper; /* where a line is drawn before it is cut */
+static size_t stamp_paper_room;
 
-static void stamp_drop(TextStamp *stamp)
+static void stamp_drop(TextStamp **at)
 {
+    TextStamp *stamp = *at;
+    *at = stamp->next;
     if (overlay_sink && stamp->pixels) overlay_sink->forget(stamp->pixels);
+    stamp_bytes -= (size_t)stamp->width * (size_t)stamp->height * sizeof(*stamp->pixels);
     free(stamp->text);
     free(stamp->pixels);
-    memset(stamp, 0, sizeof(*stamp));
+    free(stamp);
 }
 
-static const TextStamp *stamp_for(const char *text, uint32_t rgb, int scale,
-                                  void (*draw)(MenuCanvas *, int, int, const char *, uint32_t, int),
-                                  int (*width)(const char *, int))
+static void stamps_begin(void)
 {
-    TextStamp *slot = NULL;
-    MenuCanvas canvas;
-    int i;
-    for (i = 0; i < STAMPS; i++) {
-        TextStamp *stamp = &stamps[i];
-        if (stamp->pixels && stamp->rgb == rgb && stamp->scale == scale && !strcmp(stamp->text, text)) {
-            stamp->used = stamp_pass;
-            return stamp;
-        }
-        if (!stamp->pixels) {
-            if (!slot || slot->pixels) slot = stamp;
-        } else if (!slot || (slot->pixels && stamp->used - slot->used > 0x80000000u)) {
-            slot = stamp;
-        }
-    }
-    if (slot->pixels) stamp_drop(slot);
-    /* the box overlay_text gives a call: all a glyph can reach */
-    slot->width = width(text, scale) + 12 * box_scale(scale);
-    slot->height = 28 * box_scale(scale);
-    slot->text = malloc(strlen(text) + 1);
-    slot->pixels = calloc((size_t)slot->width * (size_t)slot->height, sizeof(*slot->pixels));
-    if (!slot->text || !slot->pixels) {
-        free(slot->text);
-        free(slot->pixels);
-        memset(slot, 0, sizeof(*slot));
-        return NULL;
-    }
-    strcpy(slot->text, text);
-    slot->rgb = rgb;
-    slot->scale = scale;
-    slot->used = stamp_pass;
-    memset(&canvas, 0, sizeof(canvas));
-    canvas.pixels = slot->pixels;
-    canvas.stride = canvas.width = slot->width;
-    canvas.height = slot->height;
-    canvas.alpha = 1;
-    draw(&canvas, 4 * box_scale(scale), 14 * box_scale(scale), text, rgb, scale);
-    slot->hash = pixels_hash(slot->pixels, (size_t)slot->width * (size_t)slot->height);
-    return slot;
-}
-
-/* The pass just listed, to the sink. */
-static void overlay_to_sink(void (*draw)(MenuCanvas *, int, int, const char *, uint32_t, int),
-                            int (*width)(const char *, int))
-{
+    TextStamp **oldest;
     stamp_pass++;
-    overlay_sink->begin();
-    for (int i = 0; i < drawn.count; i++) {
-        const OverlayCall *call = &drawn.calls[i];
-        if (call->box[0] >= call->box[2]) continue;
-        if (call->kind == CALL_FILL) {
-            overlay_sink->fill(call->clip, call->x, call->y, call->w, call->h, call->rgb, call->alpha);
-        } else if (call->kind == CALL_IMAGE) {
-            overlay_sink->image(call->clip, call->pixels, call->pw, call->ph, call->hash, call->x, call->y, call->w,
-                                call->h, call->alpha);
-        } else if (call->alpha) {
-            const TextStamp *stamp = stamp_for(drawn.chars + call->text, call->rgb, call->w, draw, width);
-            if (stamp)
-                overlay_sink->image(call->clip, stamp->pixels, stamp->width, stamp->height, stamp->hash,
-                                    call->x - 4 * box_scale(call->w), call->y - 14 * box_scale(call->w), stamp->width,
-                                    stamp->height,
-                                    call->alpha);
+    for (unsigned i = 0; i < STAMP_BUCKETS; i++) {
+        for (TextStamp **at = &stamps[i]; *at;) {
+            if (stamp_pass - (*at)->used > STAMP_PASSES) stamp_drop(at);
+            else at = &(*at)->next;
         }
     }
-    overlay_sink->end();
+    while (stamp_bytes > STAMP_BYTES) {
+        oldest = NULL;
+        for (unsigned i = 0; i < STAMP_BUCKETS; i++) {
+            for (TextStamp **at = &stamps[i]; *at; at = &(*at)->next) {
+                const unsigned age = stamp_pass - (*at)->used;
+                if (age > 1 && (!oldest || age > stamp_pass - (*oldest)->used)) oldest = at;
+            }
+        }
+        if (!oldest) break; /* all of it is on the screen */
+        stamp_drop(oldest);
+    }
+}
+
+/* w x h of `paper` (rows `stride` apart) without its clear edges, into the stamp: 0 without memory. */
+static int stamp_cut(TextStamp *stamp, const uint32_t *paper, int stride, int w, int h)
+{
+    int x0 = w, x1 = 0, y0 = h, y1 = 0;
+    for (int y = 0; y < h; y++) {
+        const uint32_t *row = paper + (size_t)y * (size_t)stride;
+        int left = 0, right = w;
+        while (left < w && !row[left]) left++;
+        if (left == w) continue;
+        while (!row[right - 1]) right--;
+        if (left < x0) x0 = left;
+        if (right > x1) x1 = right;
+        if (y < y0) y0 = y;
+        y1 = y + 1;
+    }
+    if (x0 >= x1) return 1;
+    if (!(stamp->pixels = calloc((size_t)STAMP_STEP(x1 - x0) * (size_t)STAMP_STEP(y1 - y0), sizeof(*paper)))) return 0;
+    stamp->width = STAMP_STEP(x1 - x0);
+    stamp->height = STAMP_STEP(y1 - y0);
+    stamp->x = x0;
+    stamp->y = y0;
+    for (int y = y0; y < y1; y++)
+        memcpy(stamp->pixels + (size_t)(y - y0) * (size_t)stamp->width, paper + (size_t)y * (size_t)stride + x0,
+               (size_t)(x1 - x0) * sizeof(*paper));
+    stamp->hash = ++stamps_made; /* another for every picture, where a hash of it would say no more */
+    stamp_bytes += (size_t)stamp->width * (size_t)stamp->height * sizeof(*paper);
+    return 1;
+}
+
+/* What a text's pieces are known by. */
+typedef struct {
+    const char *text;
+    uint32_t hash, rgb;
+    int scale;
+} StampKey;
+
+static TextStamp *stamp_find(const StampKey *key, int piece)
+{
+    TextStamp *stamp = stamps[(key->hash + (uint32_t)piece) % STAMP_BUCKETS];
+    while (stamp && (stamp->text_hash != key->hash || stamp->rgb != key->rgb || stamp->scale != key->scale ||
+                     stamp->piece != piece || strcmp(stamp->text, key->text)))
+        stamp = stamp->next;
+    return stamp;
+}
+
+/* The pieces first to last, those there are not yet: the line is drawn once, as much of it as they are, and they are cut
+ * out of that. Its box is `wide` x `high` in all. Without memory some stay unmade, and are not drawn. */
+static void stamps_make(const StampKey *key, int first, int last, int wide, int high)
+{
+    MenuCanvas canvas;
+    const int from = first * STAMP_WIDE, to = (last + 1) * STAMP_WIDE < wide ? (last + 1) * STAMP_WIDE : wide;
+    const size_t count = (size_t)(to - from) * (size_t)high;
+    if (count > stamp_paper_room) {
+        uint32_t *more = realloc(stamp_paper, count * sizeof(*more));
+        if (!more) return;
+        stamp_paper = more;
+        stamp_paper_room = count;
+    }
+    memset(stamp_paper, 0, count * sizeof(*stamp_paper));
+    memset(&canvas, 0, sizeof(canvas));
+    canvas.pixels = stamp_paper;
+    canvas.stride = canvas.width = to - from;
+    canvas.height = high;
+    canvas.alpha = 1;
+    overlay.text(&canvas, 4 * box_scale(key->scale) - from, 14 * box_scale(key->scale), key->text, key->rgb, key->scale);
+    for (int piece = first; piece <= last; piece++) {
+        const int at = piece * STAMP_WIDE - from;
+        TextStamp *stamp, **bucket = &stamps[(key->hash + (uint32_t)piece) % STAMP_BUCKETS];
+        if (stamp_find(key, piece) || !(stamp = calloc(1, sizeof(*stamp)))) continue;
+        stamp->text = malloc(strlen(key->text) + 1);
+        if (!stamp->text || !stamp_cut(stamp, stamp_paper + at, to - from, to - from - at < STAMP_WIDE ? to - from - at : STAMP_WIDE, high)) {
+            free(stamp->text);
+            free(stamp);
+            continue;
+        }
+        strcpy(stamp->text, key->text);
+        stamp->text_hash = key->hash;
+        stamp->rgb = key->rgb;
+        stamp->scale = key->scale;
+        stamp->piece = piece;
+        stamp->used = stamp_pass;
+        stamp->next = *bucket;
+        *bucket = stamp;
+    }
+}
+
+/* draw_text's call to the sink. The text's box is the one overlay_text gives
+ * a call: all a glyph can reach. `box` is what of it is in the clip. */
+static void sink_text(const int box[4], int x, int middle, const char *text, uint32_t rgb, int scale, unsigned alpha)
+{
+    const int room = box_scale(scale), left = x - 4 * room, top = middle - 14 * room;
+    const int first = (box[0] - left) / STAMP_WIDE, last = (box[2] - 1 - left) / STAMP_WIDE;
+    const StampKey key = {text, hash_bytes(2166136261u, text, strlen(text)), rgb & 0xFFFFFFu, scale};
+    int from = last + 1, to = first - 1;
+    for (int piece = first; piece <= last; piece++) {
+        if (stamp_find(&key, piece)) continue;
+        if (from > piece) from = piece;
+        to = piece;
+    }
+    if (from <= to) stamps_make(&key, from, to, overlay.width(text, scale) + 12 * room, 28 * room);
+    for (int piece = first; piece <= last; piece++) {
+        TextStamp *stamp = stamp_find(&key, piece);
+        if (!stamp) continue;
+        stamp->used = stamp_pass;
+        if (stamp->width)
+            overlay.sink->image(overlay.clip, stamp->pixels, stamp->width, stamp->height, stamp->hash,
+                                left + piece * STAMP_WIDE + stamp->x, top + stamp->y, stamp->width, stamp->height, alpha);
+    }
 }
 
 void Mods_DrawOverlay(MenuCanvas *canvas, int scale, void (*text)(MenuCanvas *, int, int, const char *, uint32_t, int),
@@ -1565,11 +1833,10 @@ void Mods_DrawOverlay(MenuCanvas *canvas, int scale, void (*text)(MenuCanvas *, 
     *x = *y = *w = *h = 0;
     if (!listing_off) drawn_valid = 0;
     if (overlay_sink && !listing_off) {
-        if (overlay_pass(canvas, scale, text, width, 0, NULL, 0, &drawn, NULL) && drawn.whole)
-            overlay_to_sink(text, width);
+        overlay_pass(canvas, scale, text, width, 0, NULL, 0, NULL, NULL, overlay_sink);
         return;
     }
-    if (!overlay_pass(canvas, scale, text, width, 1, NULL, 0, listing_off ? NULL : &drawn, NULL)) return;
+    if (!overlay_pass(canvas, scale, text, width, 1, NULL, 0, listing_off ? NULL : &drawn, NULL, NULL)) return;
     if (!listing_off) drawn_valid = drawn.whole;
     if (overlay.x0 < overlay.x1) {
         *x = overlay.x0; *y = overlay.y0; *w = overlay.x1 - overlay.x0; *h = overlay.y1 - overlay.y0;
@@ -1718,7 +1985,7 @@ int Mods_OverlayChanges(MenuCanvas *canvas, int scale, void (*text)(MenuCanvas *
     for (i = 0; i < mod_count; i++) {
         if (mods[i].active && mods[i].initialized && mods[i].hooks.overlay && mods[i].hooks.api < 23) return -1;
     }
-    if (!overlay_pass(canvas, scale, text, width, 0, NULL, 0, &listed, NULL) || !listed.whole) return -1;
+    if (!overlay_pass(canvas, scale, text, width, 0, NULL, 0, &listed, NULL, NULL) || !listed.whole) return -1;
     overlay_diff(&drawn, &listed, &damage);
     while (damage.count > max) { /* the last two together, which may meet others */
         int last[4];
@@ -1744,7 +2011,7 @@ int Mods_RedrawOverlayIn(MenuCanvas *canvas, int scale, void (*text)(MenuCanvas 
         return 0;
     listed_valid = 0;
     drawn_valid = 0; /* until the pass is known to be the one listed */
-    if (!overlay_pass(canvas, scale, text, width, 1, rects, count, &check, &listed)) return 0;
+    if (!overlay_pass(canvas, scale, text, width, 1, rects, count, &check, &listed, NULL)) return 0;
     if (!check.whole || !lists_same(&check, &listed)) return 0;
     /* the canvas is now what `check` draws: it is the list to compare with */
     kept = drawn;
@@ -2427,28 +2694,20 @@ static void host_free_image(const MemoriesModHost *host, uint32_t *pixels)
 }
 
 /* Pixels covered whole, blended by `alpha` alone: copied at 255. */
-static void whole_span(uint32_t *line, const uint32_t *from, int n, unsigned alpha)
+static void whole_span(const MenuCanvas *canvas, uint32_t *line, const uint32_t *from, int n, unsigned alpha)
 {
     if (alpha == 255) memcpy(line, from, (size_t)n * sizeof(*line));
-    else blend_span(line, n, from, 0, alpha);
+    else blend_span(canvas, line, n, from, 0, alpha);
 }
 
 /* Pixels of a stretch with coverage, one at a time, each blended by its
  * coverage times `alpha`. */
-static void cover_span(uint32_t *line, const uint32_t *from, const float *cover, int n, unsigned alpha)
+static void cover_span(const MenuCanvas *canvas, uint32_t *line, const uint32_t *from, const float *cover, int n, unsigned alpha)
 {
     for (int column = 0; column < n; column++) {
         float a = cover[column];
-        unsigned blend, inverse, under, color = from[column], out;
         if (a < 0.5f) continue;
-        blend = (unsigned)(a * alpha / 255 + 0.5f);
-        inverse = 255 - blend;
-        under = line[column];
-        out = blend + (under >> 24) * inverse / 255;
-        line[column] = (out > 255 ? 255 : out) << 24 |
-                       ((color >> 16 & 255) * blend + (under >> 16 & 255) * inverse) / 255 << 16 |
-                       ((color >> 8 & 255) * blend + (under >> 8 & 255) * inverse) / 255 << 8 |
-                       ((color & 255) * blend + (under & 255) * inverse) / 255;
+        line[column] = blend_pixel(canvas, line[column], from[column], (unsigned)(a * alpha / 255 + 0.5f));
     }
 }
 
@@ -2469,11 +2728,11 @@ static void draw_stretch(MenuCanvas *canvas, const Stretch *stretch, int x, int 
         int at = col0 - x, stop = col1 - x;
         const int *run, *end;
         if (!cover) { /* covered whole: blended by alpha alone */
-            whole_span(line + at, from + at, stop - at, alpha);
+            whole_span(canvas, line + at, from + at, stop - at, alpha);
             continue;
         }
         if (!stretch->runs) {
-            cover_span(line + at, from + at, cover + at, stop - at, alpha);
+            cover_span(canvas, line + at, from + at, cover + at, stop - at, alpha);
             continue;
         }
         run = stretch->runs + 2 * stretch->row_runs[row - y];
@@ -2483,11 +2742,11 @@ static void draw_stretch(MenuCanvas *canvas, const Stretch *stretch, int x, int 
             while (run < end && run[1] <= at) run += 2;
             next = run < end && run[0] < stop ? run[0] : stop;
             if (at < next) { /* up to the next run */
-                cover_span(line + at, from + at, cover + at, next - at, alpha);
+                cover_span(canvas, line + at, from + at, cover + at, next - at, alpha);
                 at = next;
             } else { /* inside a run */
                 next = run[1] < stop ? run[1] : stop;
-                whole_span(line + at, from + at, next - at, alpha);
+                whole_span(canvas, line + at, from + at, next - at, alpha);
                 at = next;
             }
         }
@@ -2523,14 +2782,9 @@ static void raster_image(const uint32_t *pixels, int w, int h, int x, int y, int
                 c[2] += (q[i] & 255) * qa;
             }
             if (a < 0.5f) continue;
-            {
-                unsigned blend = (unsigned)(a * alpha / 255 + 0.5f), inverse = 255 - blend, under = line[column];
-                unsigned r = ((unsigned)(c[0] / a) * blend + (under >> 16 & 255) * inverse) / 255;
-                unsigned g = ((unsigned)(c[1] / a) * blend + (under >> 8 & 255) * inverse) / 255;
-                unsigned b = ((unsigned)(c[2] / a) * blend + (under & 255) * inverse) / 255;
-                unsigned out = blend + (under >> 24) * inverse / 255;
-                line[column] = (out > 255 ? 255 : out) << 24 | r << 16 | g << 8 | b;
-            }
+            line[column] = blend_pixel(canvas, line[column],
+                                       (unsigned)(c[0] / a) << 16 | (unsigned)(c[1] / a) << 8 | (unsigned)(c[2] / a),
+                                       (unsigned)(a * alpha / 255 + 0.5f));
         }
     }
 }
@@ -2550,16 +2804,9 @@ static void draw_unscaled(MenuCanvas *canvas, const uint32_t *pixels, int w, int
             if (a == 255) {
                 int start = column++;
                 while (column < col1 && from[column - x] >> 24 == 255) column++;
-                whole_span(line + start, from + start - x, column - start, alpha);
+                whole_span(canvas, line + start, from + start - x, column - start, alpha);
             } else {
-                if (a) {
-                    uint32_t color = from[column - x], under = line[column];
-                    unsigned blend = (a * alpha + 127) / 255, inverse = 255 - blend;
-                    line[column] = (blend + by_255((under >> 24) * inverse)) << 24 |
-                        by_255((color >> 16 & 255) * blend + (under >> 16 & 255) * inverse) << 16 |
-                        by_255((color >> 8 & 255) * blend + (under >> 8 & 255) * inverse) << 8 |
-                        by_255((color & 255) * blend + (under & 255) * inverse);
-                }
+                if (a) line[column] = blend_pixel(canvas, line[column], from[column - x], (a * alpha + 127) / 255);
                 column++;
             }
         }
@@ -2600,6 +2847,7 @@ static void host_draw_image(const MemoriesModHost *host, const uint32_t *pixels,
         call->ph = h;
         call->hash = hash;
     }
+    if (overlay.sink) overlay.sink->image(overlay.clip, pixels, w, h, hash, x, y, dw, dh, alpha);
     overlay_touch(box);
     if (!region_total()) return;
     /* A cached stretch is needed only if a damaged rectangle meets it.
@@ -7125,7 +7373,7 @@ static int script_picture_new(void *context, int w, int h, const unsigned char *
         snprintf(why, why_size, "that picture is %d by %d, and stays so", script_pictures[i].w, script_pictures[i].h);
         return 0;
     }
-    /* What the overlays list is drawn once they are back, and they may run twice for one frame. */
+    /* The overlays may run twice for one frame. */
     if (picture && overlay.whole) {
         snprintf(why, why_size, "a picture gets its new pixels in frame() or an event, not in overlay()");
         return 0;
@@ -7136,8 +7384,8 @@ static int script_picture_new(void *context, int w, int h, const unsigned char *
     script_pictures[i].hashed = 0;
     return i + 1;
 }
-/* Let go of in the overlay callback, a picture may be on the list of what is drawn once the callbacks are back
- * (overlay_to_sink): it is freed as the next pass begins. */
+/* Let go of in the overlay callback, a picture may be on the list that the next pass is compared with: it is freed as
+ * that one begins. */
 typedef struct BuriedPicture {
     struct BuriedPicture *next;
     uint32_t *pixels;

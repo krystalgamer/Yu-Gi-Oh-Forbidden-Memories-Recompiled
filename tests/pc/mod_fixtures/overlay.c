@@ -33,6 +33,18 @@ static void overlay(void)
     if (scene.kept_changed) host->image_changed(host, scene.kept);
     scene.kept_changed = 0;
     if (scene.kept) host->draw_image(host, scene.kept, 4, 4, 0, 0, 4, 4, 255);
+    if (scene.repaint) {
+        uint32_t *buffer = host->alloc_image(host, 8, 8);
+        for (int turn = 0; buffer && turn < 2; turn++) {
+            for (int i = 0; i < 64; i++) buffer[i] = turn ? 0xFF10C020u : 0xFFC02010u;
+            host->image_changed(host, buffer);
+            host->draw_image(host, buffer, 8, 8, 100 + 20 * turn, 100, 8, 8, 255);
+        }
+        if (buffer) {
+            for (int i = 0; i < 64; i++) buffer[i] = 0xFFFFFFFFu;
+            host->free_image(host, buffer);
+        }
+    }
 }
 
 static void prefetch(const char *relative) { host->prefetch_image(host, relative); }

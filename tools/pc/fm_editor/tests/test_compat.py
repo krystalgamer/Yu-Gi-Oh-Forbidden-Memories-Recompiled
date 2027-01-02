@@ -114,6 +114,10 @@ class FeatureTest(unittest.TestCase):
         self.assertEqual(self.needs({"duelists": [{"id": "g", "copy": 1, "unlock": {"beat": 2}}]}), 0)
         self.assertIn("newer than v0.3.0", compat.release_text(14))
 
+    def test_api_38_cheat_unlock(self):
+        for value in (True, False):
+            self.assertEqual(self.needs({"duelists": [{"id": "g", "copy": 1, "cheat_unlock": value}]}), 38)
+
     def test_api_15_card_types(self):
         value = {"card_types": {"types": [{"id": 0, "name": "Wyrm"}, {"id": 24, "name": "Cyberse"}]}}
         self.assertEqual(self.needs(value), 15)

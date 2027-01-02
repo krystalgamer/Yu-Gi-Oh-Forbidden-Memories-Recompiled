@@ -51,8 +51,10 @@ static void install(const char *from, const char *to)
  * inside the width it reports and five of the scale either side of the
  * middle. Like a font, the same wherever it is drawn: the holes are placed
  * from the text's own corner, not the canvas's. */
+static int texts_drawn;
 static void text(MenuCanvas *canvas, int x, int middle, const char *s, uint32_t rgb, int scale)
 {
+    texts_drawn++;
     for (int i = 0; s[i]; i++) {
         for (int row = middle - 5 * scale; row < middle + 5 * scale; row++) {
             for (int column = x + i * 6 * scale; column < x + (i * 6 + 4) * scale; column++) {
@@ -153,6 +155,30 @@ static void change(OverlayScene *scene)
     }
 }
 
+/* A sink that draws: pictures at their own size, opaque where they are not clear, as the text's are here. */
+static uint32_t sink_paper[W * H];
+static int widest;
+static void paint_begin(void) { memset(sink_paper, 0, sizeof(sink_paper)); widest = 0; }
+static void paint_end(void) {}
+static void paint_fill(const int clip[4], int x, int y, int w, int h, uint32_t rgb, unsigned alpha)
+{
+    (void)clip; (void)x; (void)y; (void)w; (void)h; (void)rgb; (void)alpha;
+}
+static void paint_image(const int clip[4], const uint32_t *pixels, int w, int h, uint32_t hash, int x, int y, int dw,
+                        int dh, unsigned alpha)
+{
+    (void)hash;
+    assert(dw == w && dh == h && alpha == 255);
+    if (w > widest) widest = w;
+    for (int row = 0; row < h; row++) {
+        for (int column = 0; column < w; column++) {
+            int px = x + column, py = y + row;
+            if (px < clip[0] || px >= clip[2] || py < clip[1] || py >= clip[3] || !(pixels[row * w + column] >> 24)) continue;
+            sink_paper[py * W + px] = pixels[row * w + column];
+        }
+    }
+}
+
 /* What a sink was handed. */
 static struct {
     int begins, ends, count;
@@ -181,7 +207,9 @@ static void sink_image(const int clip[4], const uint32_t *pixels, int w, int h, 
 }
 
 static void sink_end(void) { sunk.ends++; }
-static void sink_forget(const uint32_t *pixels) { (void)pixels; }
+static size_t forgotten;
+static void sink_forget(const uint32_t *pixels) { (void)pixels; forgotten++; }
+static const ModsOverlaySink painter = {paint_begin, paint_fill, paint_image, paint_end, sink_forget};
 static const ModsOverlaySink sink = {sink_begin, sink_fill, sink_image, sink_end, sink_forget};
 
 static void compare(const uint32_t *a, const uint32_t *b, int step)
@@ -320,7 +348,7 @@ int main(int argc, char **argv)
             for (unsigned ai = 0; ai < sizeof(alphas) / sizeof(alphas[0]); ai++) {
                 unsigned alpha = alphas[ai];
                 scene->items[0].alpha = (int)alpha;
-                for (i = 0; i < W * H; i++) window[i] = fresh[i] = 0x80506070u;
+                for (i = 0; i < W * H; i++) window[i] = fresh[i] = 0xFF506070u;
                 for (int row = 5; row < 15; row++) {
                     float fy = (row - 5 + 0.5f) * SCENE_PICTURE_SIZE / dh - 0.5f;
                     int y0 = fy < 0 ? 0 : (int)fy, y1 = y0 + 1 < SCENE_PICTURE_SIZE ? y0 + 1 : y0;
@@ -341,7 +369,7 @@ int main(int argc, char **argv)
                         }
                         if (a < 0.5f || !alpha) continue;
                         unsigned blend = (unsigned)(a * alpha / 255 + 0.5f), inverse = 255 - blend;
-                        fresh[row * W + column] = (blend + 128 * inverse / 255) << 24 |
+                        fresh[row * W + column] = 0xFF000000u |
                             (((unsigned)(c[0] / a) * blend + 0x50 * inverse) / 255) << 16 |
                             (((unsigned)(c[1] / a) * blend + 0x60 * inverse) / 255) << 8 |
                             (((unsigned)(c[2] / a) * blend + 0x70 * inverse) / 255);
@@ -351,6 +379,39 @@ int main(int argc, char **argv)
                 compare(window, fresh, (int)ai);
             }
         }
+    }
+
+    /* The window's canvas, clear at first and laid over the picture by its
+     * own alpha, shows what the same calls drawn straight onto the picture
+     * do, half clear ones over half clear ones too. */
+    {
+        static uint32_t picture_under[W * H];
+        MenuCanvas onto = {fresh, W, W, H, 0};
+        int most = 0;
+        for (step = 0; step < 300; step++) {
+            for (scene->count = 0; scene->count < 8; scene->count++) item(scene, scene->count);
+            for (i = 0; i < SCENE_PICTURES; i++) picture(scene->pictures[i]);
+            for (i = 0; i < W * H; i++) fresh[i] = picture_under[i] = 0xFF000000u | (uint32_t)((i % W) << 16 | (i / W) << 8 | (i * 7 & 255));
+            memset(window, 0, sizeof(window));
+            Mods_DrawOverlay(&canvas, 1, text, width, &x, &y, &w, &h);
+            Mods_DrawOverlay(&onto, 1, text, width, &x, &y, &w, &h);
+            for (i = 0; i < W * H; i++) {
+                unsigned a = window[i] >> 24;
+                for (int shift = 0; shift < 24; shift += 8) {
+                    int shown = (int)(((window[i] >> shift & 255) * a + (picture_under[i] >> shift & 255) * (255 - a) + 127) / 255);
+                    int apart = abs(shown - (int)(fresh[i] >> shift & 255));
+                    if (apart > most) most = apart;
+                    if (apart > 4) { /* eight layers, each rounded down on the picture */
+                        fprintf(stderr, "pass %d: pixel %d,%d is %08x on the canvas, %d of byte %d shown, %08x on the picture\n", step,
+                                i % W, i / W, window[i], shown, shift / 8, fresh[i]);
+                        exit(1);
+                    }
+                }
+            }
+        }
+        printf("mods overlay: a clear canvas over the picture is the picture drawn on, %d off at most\n", most);
+        memset(window, 0, sizeof(window));
+        Mods_DrawOverlay(&canvas, 1, text, width, &x, &y, &w, &h);
     }
 
 #ifdef MEMORIES_TEST_OVERLAY_CACHE
@@ -425,6 +486,84 @@ int main(int argc, char **argv)
         memset(&sunk, 0, sizeof(sunk));
         Mods_DrawOverlay(&whole, 1, text, width, &x, &y, &w, &h);
         assert(sunk.hash[3] != kept_hash);
+        /* Its pictures as they were when drawn, whatever becomes of the buffer after, and text wherever it is, a line
+         * wider than any texture too, in pieces: what the canvas has. */
+        memset(scene->kept, 0xFF, 16 * sizeof(uint32_t)); /* opaque: the painter does not mix */
+        scene->kept_changed = 1;
+        for (step = 0; step < 60; step++) {
+            scene->count = 2;
+            for (i = 0; i < 2; i++) {
+                scene->items[i].kind = ITEM_TEXT;
+                scene->items[i].alpha = 255;
+                scene->items[i].scale = i ? 1 + below(3) : 60;
+                scene->items[i].x = i ? below(W) - 20 : -below(2600);
+                scene->items[i].y = below(H);
+                scene->items[i].rgb = (uint32_t)below(0x1000000);
+                scene->items[i].clipped = below(2);
+                scene->items[i].clip[0] = scene->items[i].clip[1] = 10;
+                scene->items[i].clip[2] = 20 + below(150);
+                scene->items[i].clip[3] = 20 + below(100);
+                snprintf(scene->items[i].text, sizeof(scene->items[i].text), "%s%d", i ? "S" : "WIDE", step);
+            }
+            scene->repaint = step & 1;
+            Mods_SetOverlaySink(&painter);
+            Mods_DrawOverlay(&whole, 1, text, width, &x, &y, &w, &h);
+            assert(widest <= 1024);
+            Mods_SetOverlaySink(NULL);
+            memset(fresh, 0, sizeof(fresh));
+            Mods_DrawOverlay(&whole, 1, text, width, &x, &y, &w, &h);
+            compare(sink_paper, fresh, step);
+        }
+        scene->repaint = 0;
+        puts("mods overlay: a sink gets each picture as it was when drawn, and text of any width in pieces");
+        /* Text that is another every frame does not stay. */
+        forgotten = 0;
+        Mods_SetOverlaySink(&painter);
+        scene->count = 1;
+        scene->items[0].x = 0;
+        scene->items[0].scale = 60;
+        for (step = 0; step < 300; step++) {
+            snprintf(scene->items[0].text, sizeof(scene->items[0].text), "%d", step);
+            Mods_DrawOverlay(&whole, 1, text, width, &x, &y, &w, &h);
+        }
+        assert(forgotten > 200);
+#ifdef MEMORIES_TEST_OVERLAY_CACHE
+        /* A page of more text than is kept of what is no longer shown (16 MB: each of these is some 2 MB) and one line
+         * in it that changes: the page is made once, then only the line; and a line in several pieces is drawn once. */
+        {
+            extern unsigned Mods_TestStampsMade(void);
+            unsigned made = 0;
+            for (step = 0; step < 30; step++) {
+                scene->count = 13;
+                for (i = 0; i < 13; i++) {
+                    scene->items[i].kind = ITEM_TEXT;
+                    scene->items[i].alpha = 255;
+                    scene->items[i].scale = i ? 60 : 1;
+                    scene->items[i].x = scene->items[i].clipped = 0;
+                    scene->items[i].y = 60;
+                    scene->items[i].rgb = 0xFFFFFF;
+                    snprintf(scene->items[i].text, sizeof(scene->items[i].text), i ? "%cPAGE" : "%c", i ? 'A' + i : '0' + step);
+                }
+                Mods_DrawOverlay(&whole, 1, text, width, &x, &y, &w, &h);
+                if (step) assert(Mods_TestStampsMade() - made == 1);
+                made = Mods_TestStampsMade();
+            }
+            texts_drawn = 0;
+            for (i = 0; i < 2; i++) { /* on a canvas wide enough for two of its pieces */
+                static uint32_t paper[2000 * 20];
+                MenuCanvas broad = {paper, 2000, 2000, 20, 1};
+                scene->count = 1;
+                scene->items[0].scale = 60;
+                snprintf(scene->items[0].text, sizeof(scene->items[0].text), "BROAD");
+                Mods_SetOverlaySink(&sink);
+                memset(&sunk, 0, sizeof(sunk));
+                Mods_DrawOverlay(&broad, 1, text, width, &x, &y, &w, &h);
+                assert(sunk.count == 3); /* its two pieces and the kept picture */
+            }
+            assert(texts_drawn == 1);
+            puts("mods overlay: a page past the limit is made once, a broad line drawn once");
+        }
+#endif
         Mods_SetOverlaySink(NULL);
         puts("mods overlay: a sink takes the calls in order; pictures the host made keep their hash");
         *scene = before;
