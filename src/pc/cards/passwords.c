@@ -1,9 +1,9 @@
 /* View > Card passwords (passwords.h). */
 #include "passwords.h"
+#include "card_text.h"
 #include "cards.h"
 #include "stars.h"
 #include "pc/platform/settings.h"
-#include "pc/debug/log.h"
 #include "pc/text/glyphs.h"
 #include "types.h"
 #include "ygo_types.h"
@@ -19,8 +19,6 @@
 #include <stdio.h>
 #include <stdint.h>
 #include <string.h>
-
-extern unsigned Memories_PresentedFrames(void);
 
 /* --- the line --------------------------------------------------------- */
 
@@ -110,31 +108,6 @@ static int description(const DuelEffectChannel *box)
            (box->status.f.initial_string_id == LAYOUT_MONSTER || box->status.f.initial_string_id == LAYOUT_OTHER || box->status.f.initial_string_id == CARD_PASSWORD_TEXT_ID);
 }
 
-/* The box made again in place, on its channel, where it is and as it was
- * set up, from string `id`, built at once as the viewer builds it. Its
- * fields read the card from gDuel_wSelectedCardID. Returns 0 if the text
- * filled the channel's slice of the entries (DuelEffect_AppendEntry leaves
- * the rest out), which would cut the end of the card's text. */
-static int remake(DuelEffectChannel *box, int id, int card)
-{
-    s16 x = box->rect_x, y = box->rect_y, w = box->rect_width, h = box->rect_height, selected = gDuel_wSelectedCardID;
-    u8 delay = box->glyph_delay, step = box->color_index, depth = box->depth_offset, index = box->channel_index;
-    DuelEffectChannel *made;
-    int used;
-    TextBox_Destroy(box);
-    gDuel_wSelectedCardID = (s16)card;
-    made = TextBox_Create(index, id, x, y, w, h);
-    made->glyph_delay = delay;
-    made->color_index = step;
-    made->depth_offset = depth;
-    TextBox_BuildBlocking(made);
-    gDuel_wSelectedCardID = selected;
-    used = (int)(made->entry_write_cursor - &gDuelEffect_aEntries[made->entry_range_start]);
-    LOG(LOG_DUEL_EFFECTS, "card password: card %d's box made from string %04x on channel %d (%d of %d entries) at frame %u",
-        card, id, index, used, made->entry_range_count, Memories_PresentedFrames());
-    return used < made->entry_range_count - 1;
-}
-
 /* Once a frame on either screen, for the description box of the card on
  * view: with the password while `show`, else as the game has it. Nothing
  * is kept here that a loaded state could contradict: which it is, is the
@@ -151,19 +124,21 @@ static void sync(DuelEffectChannel *box, int card, int show)
         (box->status.f.initial_string_id == CARD_PASSWORD_TEXT_ID ||
          ((box->status.f.flags & TEXT_BOX_FLAG_DONE) && !DuelEffect_HasActiveEntry(box))) &&
         card != unfit && compose(card)) {
-        if (remake(box, CARD_PASSWORD_TEXT_ID, card)) return;
+        if (CardText_Remake(box, CARD_PASSWORD_TEXT_ID, card)) return;
         unfit = card;
-        remake(box, layout_of(card), card);
+        CardText_Remake(box, layout_of(card), card);
     } else if (box->status.f.initial_string_id == CARD_PASSWORD_TEXT_ID) {
-        remake(box, layout_of(card), card);
+        CardText_Remake(box, layout_of(card), card);
     }
 }
 
-void CardPassword_UpdateViewer(void)
+void CardPassword_UpdateViewer(void) { DuelEffect_UpdateCardViewerState(); }
+void CardPassword_RunLibraryMenu(void) { Main_RunLibraryMenu(); }
+
+void CardPassword_AfterViewer(void)
 {
-    u8 flags;
-    DuelEffect_UpdateCardViewerState();
-    flags = gDuel_bEffectHandlerFlags;
+    const u8 flags = gDuel_bEffectHandlerFlags;
+    if (gDuel_pCardViewerTextBox) CardText_Update(gDuel_pCardViewerTextBox, (s16)gDuel_wViewerCardID);
     /* Past the opening (the description box is there, gDuel_pCardViewerTextBox), with
      * 0x20 once the face has turned up; 0x40 the slides, 0x10 the closing
      * (DuelEffect_UpdateCardViewerState). */
@@ -173,15 +148,17 @@ void CardPassword_UpdateViewer(void)
     }
 }
 
-void CardPassword_RunLibraryMenu(void)
+void CardPassword_AfterLibrary(void)
 {
     const u8 *state = (const u8 *)&gLibrary_State;
     DuelEffectChannel *box = &gText_aChannels[0];
-    Main_RunLibraryMenu();
+    /* The card on view: the entry's own, or another version of it that L3 and R3 brought (Library_ShowVariant). */
+    const int card = (u16)gDuel_wSelectedCardID;
+    if ((state[0] & 0xF) != 2) return;
+    CardText_Update(box, card);
     /* The card page (Library_UpdateCardView), with its description box on channel
      * 0, at rest at step 5: after the card has turned and the grid has
      * gone, until Circle (6, the way back) or the 3D model (4). */
-    if ((state[0] & 0xF) == 2 && (Settings_Get(SET_CARD_PASSWORDS) || box->status.f.initial_string_id == CARD_PASSWORD_TEXT_ID)) {
-        sync(box, *(const u16 *)(state + 6), Settings_Get(SET_CARD_PASSWORDS) && (state[1] & 0x1F) == 5);
-    }
+    if (Settings_Get(SET_CARD_PASSWORDS) || box->status.f.initial_string_id == CARD_PASSWORD_TEXT_ID)
+        sync(box, card, Settings_Get(SET_CARD_PASSWORDS) && (state[1] & 0x1F) == 5);
 }

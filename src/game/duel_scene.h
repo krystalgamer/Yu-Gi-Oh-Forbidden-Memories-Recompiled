@@ -1297,6 +1297,19 @@ extern DuelCardThumbnailBlock gDuel_aCardThumbnailBlocks[];
 /* Returns the initialized live record; the slot/deck words keep their
  * existing full-width tagged-index conventions. */
 DuelCardRecord *Duel_SetupCardRecord(s32, s32);
+/* On side 1 a number below DECK_SIZE is counted from side 1's own deck, as a
+   draw counts (deck_draw_cursor): it gets DECK_SIZE added. Every other caller
+   has the card's place in both decks (deck_index), and a mod can have put a
+   card of side 0's deck on side 1: this says that the number is such a place.
+   In the game as it is no such card exists, and the number goes as it came. */
+#ifdef MEMORIES_PC
+#define DUEL_DECK_NUMBER_OF_BOTH 0x100
+#define DUEL_HELD_DECK_NUMBER(record, number) \
+    ((record) >= DUEL_CARD_SIDE_RECORD_COUNT && (number) >= 0 && (number) < DECK_SIZE \
+         ? (number) | DUEL_DECK_NUMBER_OF_BOTH : (number))
+#else
+#define DUEL_HELD_DECK_NUMBER(record, number) (number)
+#endif
 
 /* gDuel_aCardThumbnailBlocks[0].image.clut, bound by the linker as the block array
  * plus 0x500; block n's CLUT row starts n * DUEL_CARD_DATA_BLOCK_SIZE bytes on.

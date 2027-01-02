@@ -4,6 +4,7 @@
 #include "soft_gpu.h"
 #include "gl_mesh.h"
 #include "gpu_model.h"
+#include "whole_quad.h"
 #include "gpu_scene.h"
 #include "texture_dump.h"
 #include <stddef.h>
@@ -250,6 +251,10 @@ static Patch patches[HELD_AREAS];
 static uint16_t *patch_buffer;
 static size_t patch_used;
 static int patch_count, copy_kept;
+/* Whether VRAM may have words that the recorder's record does not give its
+ * copy (soft_gpu.h, SoftGpu_CopyApart): set by all that writes them, and
+ * where the two do the same thing differently. */
+static volatile int copy_apart = 1;
 /* How far past the texels a primitive's coordinates span the recorder may
  * read its copy (SoftGpu_SetCopyReach): texel_rect takes it in. */
 static int copy_reach;
@@ -574,6 +579,7 @@ static size_t polygon(const uint32_t *words, size_t count);
 static size_t lines(const uint32_t *words, size_t count);
 static size_t rectangle(const uint32_t *words, size_t count);
 static size_t model_settled(const uint32_t *words, size_t count);
+static size_t whole_settled(const uint32_t *words, size_t count);
 
 /* Whether held work can be missing from the recorder's copy of VRAM.
  * copy_kept first: only a recorder that named itself to SoftGpu_CopyTaken
@@ -665,7 +671,7 @@ static void settle_area(HeldArea *a, int why)
         target = vram;
         dither_shift = 0;
         wide_picture = NULL;
-        (!command ? model_settled : command < 0x40 ? polygon : command < 0x60 ? lines : rectangle)(words, e->count);
+        (!command ? WholeQuad_DataWords(words[0]) ? whole_settled : model_settled : command < 0x40 ? polygon : command < 0x60 ? lines : rectangle)(words, e->count);
     }
     if (patch_at == a->count) make_patch(a); /* nothing came after the take */
     replaying = 0;
@@ -1150,6 +1156,7 @@ static HeldArea *held_area(void)
             memcpy(area->before + (size_t)j * w, row, (size_t)w * 2);
             for (int i = 0; i < w; i++) row[i] = POISON;
         }
+        copy_apart = 1;
     }
     if (area->x != x || area->y != y || area->w != w || area->h != h) clean_tags[slot] = NULL;
     area->x = x;
@@ -1166,7 +1173,8 @@ static HeldArea *held_area(void)
  * and before it rasters: 1 when it is held (it is not rastered now), 0 when
  * it is to be rastered now, what it follows having been rastered first.
  * `model`: NULL, or a marker's pose (gpu_model.h), which reads its bank and
- * nothing else, or for bank 0 what its mesh says it reads of VRAM.
+ * nothing else, or for bank 0 what its mesh says it reads of VRAM, and with
+ * words after the marker's the pack's shadow of the same (model_shadows).
  * `uv`: NULL, or the texture coordinates it spans (texture_rects) in the
  * state's page and palette; a textured polygon passes NULL and its
  * vertices instead (`v`, `vertices`), whose span (polygon_uv) is taken only
@@ -1178,7 +1186,8 @@ static int hold_as(const uint32_t *words, size_t count, const int *uv, const Ver
 {
     int x = gpu.clip_x1, y = gpu.clip_y1, w = gpu.clip_x2 - gpu.clip_x1 + 1, h = gpu.clip_y2 - gpu.clip_y1 + 1;
     int textured = uv != NULL || v != NULL, rects[MODEL_RECTS][4], n = -1, now = -1, i, slot = -1, span[4];
-    int bank = model ? model->bank : textured && texture_source != vram ? texture_bank : 0, shadow = textured && shadow_on == 1;
+    int bank = model ? model->bank : textured && texture_source != vram ? texture_bank : 0;
+    int shadow = model ? count > 1 + GPU_MODEL_MARK_WORDS : textured && shadow_on == 1; /* a model's: model_shadows */
     int source = bank ? bank : shadow ? 0 : -1, kept[2][4], kept_n = 0; /* the frozen copy it reads (frozen_sync) */
     HeldArea *area;
     if (replaying || target != vram || (!holding() && !held_any)) return 0;
@@ -1236,7 +1245,7 @@ static int hold_as(const uint32_t *words, size_t count, const int *uv, const Ver
     if (now < 0 && count && count <= HELD_WORDS_MAX) {
         hold_clock();
         if (model && bank) frozen_sync_model(source);
-        else if (source >= 0) frozen_sync(source, (const int (*)[4])kept, kept_n);
+        else if (source >= 0) frozen_sync(source, model ? (const int (*)[4])rects : (const int (*)[4])kept, model ? n : kept_n);
         area = held_area();
         if (area && area->word_count + count > HELD_WORDS_MAX) {
             settle_area(area, SOFT_GPU_WHY_ALL);
@@ -1358,6 +1367,7 @@ void SoftGpu_CopyTaken(const SoftGpuRecorder *taker)
      * The buffer is made at the first take, when nothing can be held yet
      * (copy_on() was false): without it, no copy is kept, and nothing held. */
     copy_kept = taker && taker == recorder && patch_room();
+    copy_apart = 0;
     for (int a = 0; a < HELD_AREAS; a++) {
         if (!held[a].on) continue;
         held[a].copied = held[a].count;
@@ -1365,6 +1375,8 @@ void SoftGpu_CopyTaken(const SoftGpuRecorder *taker)
     }
     if (took) release_clock();
 }
+
+int SoftGpu_CopyApart(void) { return copy_apart || mod_vram_users || !copy_on(); }
 
 void SoftGpu_SetCopyReach(int texels)
 {
@@ -1395,6 +1407,7 @@ void SoftGpu_SetModVramUsers(int users)
         settle_all(SOFT_GPU_WHY_ALL);
         forget_given_up();
     }
+    if (users != mod_vram_users) copy_apart = 1; /* what one that is gone wrote stays */
     mod_vram_users = users;
 }
 
@@ -1799,9 +1812,16 @@ int SoftGpu_WideFrame(int x, int y, int w, int h, const uint16_t **pixels, int *
     return 0;
 }
 
+/* Whether a transfer's rectangle runs past VRAM's edge: here it wraps, the recorder cuts it. */
+static int past_edge(int x, int y, int w, int h)
+{
+    return (x & (SOFT_GPU_WIDTH - 1)) + w > SOFT_GPU_WIDTH || (y & (SOFT_GPU_HEIGHT - 1)) + h > SOFT_GPU_HEIGHT;
+}
+
 static void load_words(int x, int y, int w, int h, const uint16_t *pixels)
 {
     int i, j;
+    if (gpu.mask_set || gpu.mask_check || past_edge(x, y, w, h)) copy_apart = 1; /* the recorder knows no mask bits */
     if (gpu.mask_check) SoftGpu_Settle(x, y, w, h); /* the mask bits it keeps */
     {
         const Write load = {pixels, 0, 0, 0, 0, 0};
@@ -1854,6 +1874,9 @@ static void move_words(int sx, int sy, int dx, int dy, int w, int h)
         SoftGpu_Settle(sx, sy, w, h);
         const Write move = {NULL, sx, sy, 1, 0, 0};
         before_write(dx, dy, w, h, SOFT_GPU_WHY_WRITE, &move); /* and writes nothing either */
+        /* The recorder's goes through another texture, here a word may be read after it was written. */
+        if (gpu.mask_set || gpu.mask_check || past_edge(sx, sy, w, h) || past_edge(dx, dy, w, h) || rects_meet(sx, sy, w, h, dx, dy, w, h))
+            copy_apart = 1;
     }
     if (gpu.mask_check) SoftGpu_Settle(dx, dy, w, h); /* the mask bits it keeps */
     if (TextureDump_Tags) TextureDump_Moved(sx, sy, dx, dy, w, h);
@@ -1894,6 +1917,7 @@ static void fill_words(int x, int y, int w, int h, uint32_t rgb24)
 {
     int i, j;
     uint16_t color = pack(rgb24);
+    if (past_edge(x, y, w, h)) copy_apart = 1;
     before_fill(x, y, w, h, color);
     if (TextureDump_Tags) TextureDump_Cleared(x, y, w, h);
     for (j = 0; j < h; j++) {
@@ -1912,12 +1936,21 @@ static void fill_words(int x, int y, int w, int h, uint32_t rgb24)
  * one: a tick in between would record its own transfer after this one but
  * make it first (and, with this one a fill, could settle or drop a held
  * area out of the order the record replays). Otherwise as ever: a tick
- * there changes the order both ways at once. */
+ * there changes the order both ways at once, and then the copy may not be
+ * what VRAM is (copy_apart). */
+static volatile int writing; /* transfers and batches begun and not over */
 static int transfer_clock(void)
 {
     int held = holding() || held_any;
     if (held) hold_clock();
+    if (writing++) copy_apart = 1;
     return held;
+}
+
+static void transfer_over(int held)
+{
+    writing--;
+    if (held) release_clock();
 }
 
 void SoftGpu_Load(int x, int y, int w, int h, const uint16_t *pixels)
@@ -1928,7 +1961,7 @@ void SoftGpu_Load(int x, int y, int w, int h, const uint16_t *pixels)
     int held = transfer_clock();
     if (recorder && scale > 1) recorder->load(x, y, w, h, pixels);
     load_words(x, y, w, h, pixels);
-    if (held) release_clock();
+    transfer_over(held);
 }
 
 void SoftGpu_Move(int sx, int sy, int dx, int dy, int w, int h)
@@ -1936,7 +1969,7 @@ void SoftGpu_Move(int sx, int sy, int dx, int dy, int w, int h)
     int held = transfer_clock();
     if (recorder && scale > 1) recorder->move(sx, sy, dx, dy, w, h);
     move_words(sx, sy, dx, dy, w, h);
-    if (held) release_clock();
+    transfer_over(held);
 }
 
 void SoftGpu_Capture(int sx, int sy, int dx, int dy, int w, int h)
@@ -1951,7 +1984,7 @@ void SoftGpu_Fill(int x, int y, int w, int h, uint32_t rgb24)
     int held = transfer_clock();
     if (recorder && scale > 1) recorder->fill(x, y, w, h, rgb24);
     fill_words(x, y, w, h, rgb24);
-    if (held) release_clock();
+    transfer_over(held);
 }
 
 /* What a primitive's texels are read with, and what plot draws it with:
@@ -2066,6 +2099,7 @@ static inline __attribute__((always_inline)) Plotter plotter(void)
     p.blend = gpu.blend;
     p.fade = fade;
     p.target = target;
+    if (target == vram) copy_apart = 1; /* a primitive is rastered: the recorder draws them into its picture alone */
     /* A held primitive's tags were found clear as it came (soft_gpu.c's
      * deferred raster): anything tagged since came after it. */
     p.tags = TextureDump_Tags && target == vram && !replaying ? TextureDump_Tags : NULL;
@@ -3022,12 +3056,36 @@ static void model_leaves(const uint32_t *data)
     fade = 0;
 }
 
+/* A marker, and after it, of a model that a texture pack's image lies on, which of its polygons sample the pack's shadow as
+ * it comes, a bit each: that is asked for every polygon as it would be with the polygons, for the pack to read the
+ * images that are wanted. */
+static const uint32_t *model_shadows(const uint32_t *marker, const GpuModelPose *pose, size_t *count)
+{
+    static uint32_t *made;
+    static size_t room;
+    const size_t first = marker[2], polygons = marker[3], words = *count + (polygons + 31) / 32;
+    size_t i;
+    int any = 0;
+    if (!TextureDump_Prepare || !grow((void **)&made, &room, words, sizeof(*made))) return marker;
+    memcpy(made, marker, *count * sizeof(*made));
+    memset(made + *count, 0, (words - *count) * sizeof(*made));
+    for (i = 0; i < polygons; i++) {
+        const GpuModelTexel t = GpuModel_FirstTexel(pose, &pose->mesh->polygons[pose->order[first + i] & 0x3fff]);
+        if (TextureDump_Prepare(t.page_x, t.page_y, t.depth, t.clut_x, t.clut_y, t.u, t.v) == 1) {
+            made[*count + i / 32] |= 1u << (i & 31);
+            any = 1;
+        }
+    }
+    if (any) *count = words;
+    return made;
+}
+
 /* A held marker of a model the GPU draws (gpu_model.h), rastered now: its
  * polygons, as the held entries they would have been. */
 static size_t model_settled(const uint32_t *words, size_t count)
 {
-    const uint32_t *list;
-    size_t at, total = GpuModel_Expand(words + 1, GPU_MODEL_ROOM_SETTLE, &list);
+    const uint32_t *list, *shadows = count > 1 + GPU_MODEL_MARK_WORDS ? words + 1 + GPU_MODEL_MARK_WORDS : NULL;
+    size_t at, polygons = 0, total = GpuModel_Expand(words + 1, GPU_MODEL_ROOM_SETTLE, &list);
     for (at = 0; at < total;) {
         size_t used = 1;
         if (list[at] >> 24 == 0xe2) {
@@ -3036,6 +3094,8 @@ static size_t model_settled(const uint32_t *words, size_t count)
             gpu.window_x = (list[at] >> 10) & 0x1f;
             gpu.window_y = (list[at] >> 15) & 0x1f;
         } else {
+            replay_shadow = shadows && shadows[polygons / 32] >> (polygons & 31) & 1u;
+            polygons++;
             used = polygon(list + at, total - at);
         }
         if (!used) break;
@@ -3050,11 +3110,12 @@ static size_t model(const uint32_t *words, size_t count)
 {
     const size_t used = 1 + GpuModel_DataWords(words[0]);
     const GpuModelPose *pose;
-    const uint32_t *list;
-    size_t total;
+    const uint32_t *list, *held_as = words;
+    size_t total, held_count = used;
     if (count < used) return 0;
     if (used != 1 + GPU_MODEL_MARK_WORDS || !(pose = GpuModel_Pose(words + 1))) return used; /* gone since */
-    if (!GpuModel_Painted(pose) && (picture_only_screen() || hold_as(words, used, NULL, NULL, 0, 0, pose))) {
+    if (GpuModel_Painted(pose)) held_as = model_shadows(words, pose, &held_count);
+    if (picture_only_screen() || hold_as(held_as, held_count, NULL, NULL, 0, 0, pose)) {
         WideTarget *wt;
         model_leaves(words + 1);
         if ((wt = wide_target()) != NULL) wt->drawn++;
@@ -3062,6 +3123,61 @@ static size_t model(const uint32_t *words, size_t count)
     }
     total = GpuModel_Expand(words + 1, GPU_MODEL_ROOM_NOW, &list);
     execute(list, total);
+    return used;
+}
+
+/* A held quad of the big card (whole_quad.h), rastered now: the pieces the game cut it in. */
+static size_t whole_settled(const uint32_t *words, size_t count)
+{
+    size_t at;
+    for (at = 1 + WHOLE_QUAD_WORDS; at < count; at += WHOLE_QUAD_WORDS) polygon(words + at, count - at);
+    return count;
+}
+
+/* The marker as it comes: the quad and its pieces are held as one primitive where the pieces would be, else the pieces are
+ * drawn now. The recorder has it already, and draws the quad. */
+static size_t whole_quad(const uint32_t *words, size_t count)
+{
+    const size_t used = 1 + WholeQuad_DataWords(words[0]);
+    const uint32_t *quad = words + 1;
+    int span[4] = {255, 255, 0, 0}, shadow = -1;
+    size_t at;
+    if (count < used) return 0;
+    if ((holding() || held_any) && !picture && !wide_picture && target == vram && !TextureDump_Enabled) {
+        gpu.clut_x = ((quad[2] >> 16) & 0x3f) * 16;
+        gpu.clut_y = (quad[2] >> 22) & 0x1ff;
+        set_page(quad[4] >> 16, 1);
+        fade = 0;
+        /* What each piece does as it comes (polygon), and all the texels they read. */
+        for (at = 1 + WHOLE_QUAD_WORDS; at < used; at += WHOLE_QUAD_WORDS) {
+            const uint32_t *piece = words + at;
+            Vertex v[4];
+            int uv[4], i, painted;
+            memset(v, 0, sizeof(v));
+            for (i = 0; i < 4; i++) {
+                set_position(&v[i], piece[1 + i * 2]);
+                v[i].u = piece[2 + i * 2] & 0xff;
+                v[i].v = piece[2 + i * 2] >> 8 & 0xff;
+            }
+            painted = TextureDump_Prepare && texture_source == vram &&
+                      TextureDump_Prepare(gpu.page_x, gpu.page_y, gpu.depth, gpu.clut_x, gpu.clut_y, v[0].u, v[0].v) == 1;
+            if (shadow < 0) shadow = painted;
+            if (painted != shadow) break; /* a texture pack's image on some of them alone */
+            polygon_uv(v, 4, uv);
+            for (i = 0; i < 2; i++) {
+                if (uv[i] < span[i]) span[i] = uv[i];
+                if (uv[i + 2] > span[i + 2]) span[i + 2] = uv[i + 2];
+            }
+        }
+        shadow_on = shadow == 1;
+        if (at == used && !panel_page() && !picture_only_screen() && !picture_only_clut(gpu.clut_x, gpu.clut_y) &&
+            hold(words, used, span, NULL, 0, 0)) {
+            WideTarget *wt = wide_target();
+            if (wt) wt->drawn++;
+            return used;
+        }
+    }
+    execute(words + 1 + WHOLE_QUAD_WORDS, used - 1 - WHOLE_QUAD_WORDS);
     return used;
 }
 
@@ -3078,6 +3194,7 @@ size_t SoftGpu_Gp0(const uint32_t *words, size_t count)
     /* The deferred raster's queues (`hold`), and the record with the batch
      * (as a transfer's, transfer_clock). */
     if (clock_held) hold_clock();
+    if (writing++) copy_apart = 1; /* from a tick in the middle of a transfer (transfer_clock) */
     if (recorder && scale > 1) {
         if (precise_count && recorder->precise) recorder->precise(precise, precise_count);
         if (edge_count && copy_kept && recorder->edges) recorder->edges(edges, edge_count);
@@ -3088,7 +3205,7 @@ size_t SoftGpu_Gp0(const uint32_t *words, size_t count)
     in_batch++;
     at = execute(words, count);
     in_batch--;
-    if (clock_held) release_clock();
+    transfer_over(clock_held);
     return at;
 }
 
@@ -3104,6 +3221,8 @@ static size_t execute(const uint32_t *words, size_t count)
             used = count - at >= 1 + GlMesh_DataWords(word) ? 1 + GlMesh_DataWords(word) : 0;
         } else if (command == 0x00 && GpuModel_DataWords(word)) {
             used = model(words + at, count - at);
+        } else if (command == 0x00 && WholeQuad_DataWords(word)) {
+            used = whole_quad(words + at, count - at);
         } else if (command == 0x00 && GpuScene_DataWords(word)) {
             /* A mod's own scene (gpu_scene.h): the OpenGL picture's only. VRAM has what it has without one. */
             used = count - at >= 1 + GPU_SCENE_MARK_WORDS ? 1 + GPU_SCENE_MARK_WORDS : 0;

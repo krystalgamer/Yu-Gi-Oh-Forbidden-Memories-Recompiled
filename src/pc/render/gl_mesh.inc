@@ -195,6 +195,7 @@ static void mesh_sweep(void)
 /* One packet's triangles into the picture (target < 0) or a widescreen target,
  * under the state as the replay has it. `words` are the marker's data. */
 static void target_begin(int target);
+static void known_written(int x, int y, int w, int h);
 static void scene_go_on_mesh(int target, int origin_x, int origin_y);
 static int scene_test(const Run *run);
 static void scene_tested(const Run *run);
@@ -255,6 +256,7 @@ static void mesh_draw(const uint32_t *words, size_t count, int target)
     if (!texture) return;
     if (target < 0) {
         target_begin(target);
+        known_written(state.clip_x1, state.clip_y1, state.clip_x2 - state.clip_x1 + 1, state.clip_y2 - state.clip_y1 + 1);
         glViewport(0, 0, SOFT_GPU_WIDTH * scale, SOFT_GPU_HEIGHT * scale);
     } else {
         target_begin(target);

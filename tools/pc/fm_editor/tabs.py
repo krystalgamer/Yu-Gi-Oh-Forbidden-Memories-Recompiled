@@ -925,8 +925,8 @@ class CardsTab(Tab):
     def count_lines(self):
         text = self.text.get("1.0", "end-1c")
         lines = validate.text_lines(text)
-        self.lines.configure(text=f"{lines} of 8 lines (20 letters a line, as the game wraps it)",
-                             style="Error.TLabel" if lines > 8 else "Hint.TLabel")
+        self.lines.configure(text=f"{lines} of 8 lines (20 letters a line, as the game wraps it)" if lines <= 8 else
+                             f"{lines} lines of 20 letters: the card shows 8 at a time, and Up and Down turn to the rest")
         if self.app.text_preview is not None:
             self.app.text_preview.later()
         self.card_view.later()

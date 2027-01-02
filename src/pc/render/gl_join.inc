@@ -71,6 +71,18 @@ static void mirror_take(const uint16_t *words)
     mirror_change++;
 }
 
+/* The texture is what they are already: nothing went up. */
+static void mirror_keep(const uint16_t *words)
+{
+    if (!mirror_good) {
+        mirror_take(words);
+    } else if (mirror_wanted > 0) {
+        mirror_wanted--;
+    } else {
+        mirror_good = 0;
+    }
+}
+
 /* Of the texels a palette can give, whether some are opaque (1) and some semi-transparent (2); both when it is not known. */
 static int palette_has(const GlVertex *v)
 {

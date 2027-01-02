@@ -8,6 +8,8 @@
 #include "psyq/libgte.h"
 #include "psyq/libgpu.h"
 #include "psyq/libgs.h"
+#include "pc/compat/pgxp.h"
+#include "pc/render/whole_quad.h"
 
 void InitGeom(void)
 {
@@ -742,6 +744,49 @@ static uint32_t *divide_ft4(uint32_t *packet, DividePolygon4 *work, uint32_t dep
     return packet;
 }
 
+/* Where the four corners are for the picture, which draws the quad whole (whole_quad.h): x, y and depth. With Video >
+ * Precise geometry on Textures and positions, where they exactly are, else at the console's pixels. 0 when one has no such
+ * place (clamped, or nearer than the console divides by). */
+static int whole_corners(const DividePolygon4 *work, float corner[4][3])
+{
+    int64_t row[3][4];
+    int i, k;
+    for (i = 0; i < 3; i++) {
+        for (k = 0; k < 3; k++) {
+            const int n = i * 3 + k;
+            const uint32_t pair = Memories_GteReadControl((unsigned)n / 2);
+            row[i][k] = (int16_t)(n & 1 ? pair >> 16 : pair);
+        }
+        row[i][3] = (int64_t)(int32_t)Memories_GteReadControl(5u + (unsigned)i) * 4096;
+    }
+    for (i = 0; i < 4; i++) {
+        const DivideVertex *r = &work->r[i];
+        int64_t at[3];
+        double to[3];
+        for (k = 0; k < 3; k++) at[k] = row[k][3] + row[k][0] * r->v.vx + row[k][1] * r->v.vy + row[k][2] * r->v.vz;
+        if (!Pgxp_Place(at[0], at[1], at[2], 4096, Memories_GteReadControl(26) & 0xffffu, (int32_t)Memories_GteReadControl(24),
+                        (int32_t)Memories_GteReadControl(25), r->sz, r->sx, r->sy, to))
+            return 0;
+        corner[i][0] = Pgxp_Positions ? (float)to[0] : (float)r->sx;
+        corner[i][1] = Pgxp_Positions ? (float)to[1] : (float)r->sy;
+        corner[i][2] = (float)to[2];
+    }
+    return 1;
+}
+
+/* The quad as a packet of its own would have it: emit_ft4's words. */
+static void whole_words(const DividePolygon4 *work, uint32_t quad[WHOLE_QUAD_WORDS])
+{
+    int i;
+    quad[0] = work->rgbc;
+    for (i = 0; i < 4; i++) {
+        const DivideVertex *r = &work->r[i];
+        quad[1 + i * 2] = (uint16_t)r->sx | ((uint32_t)(uint16_t)r->sy << 16);
+        quad[2 + i * 2] = (uint32_t)r->uv[0] | (uint32_t)r->uv[1] << 8 |
+                          (i == 0 ? (uint32_t)work->clut << 16 : i == 1 ? (uint32_t)work->tpage << 16 : 0);
+    }
+}
+
 POLY_FT4 *DivideFT4(SVECTOR *v0, SVECTOR *v1, SVECTOR *v2, SVECTOR *v3, u32 *uv0, u32 *uv1, u32 *uv2, u32 *uv3,
                     CVECTOR *color, POLY_FT4 *first, u32 *ot, DIVPOLYGON4 *divp)
 {
@@ -771,6 +816,20 @@ POLY_FT4 *DivideFT4(SVECTOR *v0, SVECTOR *v1, SVECTOR *v2, SVECTOR *v3, u32 *uv0
     work->rgbc = *rgbc;
     work->clut = (uint16_t)(*uv0 >> 16);
     work->tpage = (uint16_t)(*uv1 >> 16);
+    {
+        float corner[4][3];
+        if (WholeQuad_Active && whole_corners(work, corner)) {
+            const uint32_t headed = *ot;
+            const int tracked = Pgxp_Active;
+            uint32_t quad[WHOLE_QUAD_WORDS], *end;
+            Pgxp_Active = 0; /* nobody asks where a piece's corners are */
+            end = divide_ft4(packet, work, 0, &work->level[0]);
+            Pgxp_Active = tracked;
+            whole_words(work, quad);
+            if (WholeQuad_Add(packet, end, 1u << (2 * work->ndiv), quad, corner) || !tracked) return (POLY_FT4 *)end;
+            *ot = headed; /* drawn as pieces after all: the same again, tracked */
+        }
+    }
     return (POLY_FT4 *)divide_ft4(packet, work, 0, &work->level[0]);
 }
 

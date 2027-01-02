@@ -3178,6 +3178,19 @@ called `CardLayout_HandGet` drew a card as a spell). Its pointer version,
 `void CardLayout_HandPlace(int card_id, int element, int *out)` (five ints:
 visible, x, y, width, height), is the one to call.
 
+**A card on the other side.** A mod may put a card of the player's deck on
+the rival's side, or take one of the rival's over. It stays that card when the
+game sets it up again: after a 3D battle, in a move, a fusion or a ritual, in
+the rival's hand. A call of the mod's own to `Duel_SetupCardRecord(record,
+number)` or `Duel_SetupFieldCardFromDeck(record, number)` has to say which deck
+it means. On the rival's side (records 15 to 29) a plain number below 40 is
+counted from the rival's deck, as the game's draw counts: their
+`deck_draw_cursor` is their next card. A card's place in both decks
+(`deck_index`: 0 to 39 the player's, 40 to 79 the rival's) is given with
+`DUEL_HELD_DECK_NUMBER(record, number)`, and from a script as `number | 0x100`.
+Without it a player's card there turns into one of the rival's. Versions up to
+0.3.1-preview.4 do not know the mark: they would read past the decks.
+
 How it works: every game unit is compiled with
 `-fpatchable-function-entry=8,6`, which leaves six bytes of `nop` before
 each function and two at its entry. A hook turns the six into an indirect
@@ -3204,7 +3217,10 @@ same with no mod hooking anything (the smoke screenshots are unchanged).
   Touch controls), it is drawn under them too, so a full-screen panel
   never hides where to tap; then the port's HUD (frame rate, fusion
   helper, rank meter) and the menu bar are over it as well. With no touch
-  controls nothing else changes. The pad's buttons stay see-through, and
+  controls nothing else changes, but where the GPU draws the overlays
+  with desktop OpenGL (Linux, Windows): there they are under the port's HUD
+  and menu bar always, and `host->hide_hud` takes the HUD's parts away.
+  The pad's buttons stay see-through, and
   a mod has no way yet to ask where they are (see "Touch pad's free span"
   in [PC build](pc-build.md)).
   When the signature changes, the window draws the overlay again only

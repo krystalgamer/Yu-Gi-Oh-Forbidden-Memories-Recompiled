@@ -1,5 +1,5 @@
 -- A card's text in the lines the game shows it in: broken as src/pc/cards/cards.c encode_description breaks it, at spaces
--- before a line passes twenty letters, and at each "\n". The card view shows eight of them.
+-- before a line passes twenty letters, and at each "\n". The card view shows eight of them at a time.
 local Text = {LETTERS = 20, LINES = 8}
 
 -- The letters a word takes: an icon's code is two wide, a color's none, a glyph's one.
