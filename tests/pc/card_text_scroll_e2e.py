@@ -247,9 +247,18 @@ def main():
     game.goto("library")
     game.step(200)
     game.press("cross", hold=4, after=400)
-    turn_through(game, "library", 14, 8, out)
+    text = turn_through(game, "library", 14, 8, out)
     game.press("circle", hold=4, after=200)
     game.shot(out / "library-closed.png")
+    # Again, and Down as soon as the page takes buttons, its text half typed.
+    game.press("cross", hold=4, after=0)
+    game.wait_until(lambda g: g.u8("gLibrary_State", 1) & 0x1F == 5, 1200, what="the card page")
+    typed = view(game)
+    press(game, "down")
+    rows = view(game)
+    check("library: Down while the text is typed turns it, all of it there",
+          len(typed) < 8 and len(rows) == 8 and all(row[0] == 15 for row in rows) and
+          rows[0][1] == {text.seen[1]}, (typed, rows))
     game.quit()
 
     drag(options.exe, out, out / "mods")

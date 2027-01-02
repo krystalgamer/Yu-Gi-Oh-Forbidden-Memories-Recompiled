@@ -203,16 +203,15 @@ int CardText_Remake(DuelEffectChannel *box, int id, int card)
     return make(box, id, card, arrow_top(kept), arrow_rows(kept), text_rows(box, card));
 }
 
-static int at_rest(const DuelEffectChannel *box, int card)
+static int is_shown(const DuelEffectChannel *box, int card)
 {
-    return box && (box->status.f.flags & DUEL_EFFECT_CHANNEL_FLAG_ACTIVE) && (box->status.f.flags & TEXT_BOX_FLAG_DONE) &&
-           is_card_text(box) && Cards_Valid(card);
+    return box && (box->status.f.flags & DUEL_EFFECT_CHANNEL_FLAG_ACTIVE) && is_card_text(box) && Cards_Valid(card);
 }
 
 void CardText_Update(DuelEffectChannel *box, int card)
 {
     int top, shown, rows;
-    if (!at_rest(box, card)) return;
+    if (!is_shown(box, card) || !(box->status.f.flags & TEXT_BOX_FLAG_DONE)) return;
     place_arrows(box);
     if (an_arrow(box) && all_in(box)) return;
     if ((rows = text_rows(box, card)) < 0) return;
@@ -226,11 +225,16 @@ void CardText_Update(DuelEffectChannel *box, int card)
 
 int CardText_Scroll(DuelEffectChannel *box, int card, unsigned pressed, unsigned repeat)
 {
-    int top, shown, rows, to;
-    if (!at_rest(box, card) || !an_arrow(box) || DuelEffect_HasActiveEntry(box)) return 0;
+    int top = 0, shown = ROWS, rows, to;
+    if (!is_shown(box, card)) return 0;
     rows = text_rows(box, card);
-    to = top = arrow_top(an_arrow(box));
-    shown = arrow_rows(an_arrow(box));
+    if (an_arrow(box)) {
+        top = arrow_top(an_arrow(box));
+        shown = arrow_rows(an_arrow(box));
+    } else if (rows <= ROWS) {
+        return 0;   /* it fits */
+    }   /* else the Library is typing it still: turning it makes the box with all its letters in */
+    to = top;
     /* A finger or the mouse may drag it, by these same buttons. */
     TextDrag_Area(box->rect_x, box->rect_y, box->rect_width, box->rect_height, box->line_advance_y, top, rows - shown - top);
     if (repeat & PAD_DIRECTION_DOWN) to = top + 1;

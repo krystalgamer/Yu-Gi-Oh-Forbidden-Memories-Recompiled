@@ -19,7 +19,7 @@ u8 *CardText_Page(const struct DuelEffectChannel *box, u8 *text);
 /* Once a frame, for the box of `card` on view: the arrows, once all its letters are in. */
 void CardText_Update(struct DuelEffectChannel *box, int card);
 
-/* The buttons, while the card is at rest. 1 when the box took one: the list under a viewer does not. */
+/* The buttons, while the card is at rest; a text that is still being typed is there at once when it is turned. 1 when the box took one: the list under a viewer does not. */
 int CardText_Scroll(struct DuelEffectChannel *box, int card, unsigned pressed, unsigned repeat);
 
 /* The box made again in place, on its channel, where it is, as it was set up and with the lines it shows, from string `id`,

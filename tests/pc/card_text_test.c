@@ -55,7 +55,6 @@ void TextDrag_Area(int x, int y, int w, int h, int line, int up, int down)
     below = down;
 }
 void SD_SEPlayFull(u32 id) { (void)id; sounds++; }
-int DuelEffect_HasActiveEntry(DuelEffectChannel *box) { (void)box; return 0; }
 /* One that is let go is the next one's. */
 s32 DisplayObject_FindFreeSlot(void)
 {
@@ -241,6 +240,22 @@ int main(void)
     SHOWS(box, "BCDEFGHI");
     box = open_card(1);
     SHOWS(box, "ABCDEFGH");
+
+    /* The Library types it: a press before the end turns it and has all of it there. A text that fits is typed on. */
+    TextBox_Destroy(&gText_aChannels[0]);
+    gDuel_wSelectedCardID = 99;
+    box = TextBox_Create(0, 3, 148, 14, 168, 192);
+    box->depth_offset = 21;
+    made = 0;
+    CardText_Update(box, CARD);
+    CHECK(!made && !box->prompt_object, "no arrow while it is typed");
+    CHECK(!press(box, PAD_DIRECTION_UP) && !made, "nothing to turn back");
+    CHECK(press(box, PAD_DIRECTION_DOWN) && made == 1 && (box->status.f.flags & TEXT_BOX_FLAG_DONE), "typed at once");
+    SHOWS(box, "BCDEFGHI");
+    own = lines("ABCDEFGH", 20);
+    TextBox_Destroy(box);
+    box = TextBox_Create(0, 3, 148, 14, 168, 192);
+    CHECK(!press(box, PAD_DIRECTION_DOWN) && made == 1, "one that fits is left to type");
 
     /* Eight lines in a box with fewer letters: as many lines as are whole. */
     room = 160;

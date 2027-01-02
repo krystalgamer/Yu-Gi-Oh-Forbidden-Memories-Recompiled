@@ -325,7 +325,8 @@ It is so wherever a card's text is shown: in the duel, Build Deck, the chest,
 Trade and the Library, with HD text and in every language, and a save state has
 the lines on view. Where Game > Browse cards with Up/Down is on, Up and Down
 turn the text first, and a new press at its end goes on to the next card. A
-text that fits has no arrow and takes no button. There is nothing to set in
+text that fits has no arrow and takes no button. The Library types a card's text letter by
+letter; turning a long one before its end puts all of it there at once. There is nothing to set in
 `mod.json`, and no limit to the lines.
 
 The duel's view has room for 160 letters and icons, the card's kind and stars
