@@ -23,10 +23,10 @@ int main(int argc, char **argv)
 {
     const char *const way = argc > 1 ? argv[1] : "";
     const int asked = !strcmp(way, "asked"), nobody = !strcmp(way, "nobody"), off = !strcmp(way, "off"), own = !strcmp(way, "own"),
-              variable = !strcmp(way, "variable"), replay = !strcmp(way, "replay"), file = !strcmp(way, "file");
+              variable = !strcmp(way, "variable"), replay = !strcmp(way, "replay"), file = !strcmp(way, "file"), live = !strcmp(way, "live");
     char path[1024], line[4096], error[200];
     int reader, enabled[MODS_MAX] = {0}, i;
-    assert(asked + nobody + off + own + variable + replay + file == 1);
+    assert(asked + nobody + off + own + variable + replay + file + live == 1);
     assert(scratch_dir(root, sizeof(root), "memories-on-for"));
     make_dir("mods");
     mod("reader", "\"on_for\":\"ai_levels\",\"script\":\"main.lua\",\"settings\":[{\"key\":\"power\",\"default\":3,\"min\":0,\"max\":9}]");
@@ -56,7 +56,8 @@ int main(int argc, char **argv)
     assert(!setenv("MEMORIES_USER_DIR", root, 1));
     snprintf(path, sizeof(path), "%s/settings", root);
     assert(!setenv("MEMORIES_SETTINGS", path, 1));
-    write_text("settings", nobody ? "mod.alpha=0\nmod.zeta=0\n" : off ? "mod.reader=0\n" : own ? "mod.reader=1\n" :
+    if (live) write_text("mods/alpha/mod.json", "{\"id\":\"alpha\",\"name\":\"alpha\",\"enabled\":true}");
+    write_text("settings", nobody || live ? (live ? "mod.zeta=0\n" : "mod.alpha=0\nmod.zeta=0\n") : off ? "mod.reader=0\n" : own ? "mod.reader=1\n" :
                file ? "mod.reader=1\nmod.reader.on_for_others=1\n" : "");   /* what tools/pc/replay.py makes of a recording */
     if (variable) assert(!setenv("MEMORIES_MOD_READER", "0", 1));
     Settings_Load();
@@ -69,6 +70,22 @@ int main(int argc, char **argv)
     reader = find("reader");
     for (i = 0; i < Mods_Count(); i++) assert(!Mods_Failed(i) && !strstr(Mods_Status(i), "unknown key"));
     assert(!Mods_LookOnly(find("zeta")) && Mods_RequiresRestart(find("zeta")) && !Mods_RequiresRestart(find("empty")));
+    if (live) {   /* the editor's Save puts the first level of all in a mod that is on, and takes it out again */
+        static const char *const texts[] = {"{\"id\":\"alpha\",\"name\":\"alpha\",\"enabled\":true,\"ai_levels\":{\"all\":\"hard\"}}",
+                                            "{\"id\":\"alpha\",\"name\":\"alpha\",\"enabled\":true}"};
+        assert(!Mods_Active(reader) && !told());
+        for (i = 0; i < 2; i++) {
+            write_text("mods/alpha/mod.json", texts[i]);
+            if (!Mods_RereadCards(find("alpha"), error, sizeof(error))) fprintf(stderr, "%s\n", error), abort();
+            Mods_OnForRefresh();
+            assert(Mods_Active(reader) == !i && Mods_Enabled(reader) == !i && told() == !i && stored("mod.reader") == -1);
+            if (i) break;
+            Mods_DrawFrame();
+            assert(strstr(Mods_Status(reader), "read alpha empty"));
+        }
+        printf("mods on for others (live): ok\n");
+        return 0;
+    }
     if (nobody || off || variable) {
         assert(!Mods_Enabled(reader) && !Mods_Active(reader) && !told());
         assert(stored("mod.reader") == (off ? 0 : -1));

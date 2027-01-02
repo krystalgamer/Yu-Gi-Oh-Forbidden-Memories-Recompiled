@@ -77,7 +77,8 @@ there, in Free Duel, the campaign and the tower alike, and every other duelist k
 
 A duelist is named as in `decks` and `drops`: one of the disc's by its name (`"Seto 2nd"`) or number, one of the mod's own by
 its id (`duelists/dark-simon.json` is `"dark-simon"`), another mod's by its identity (`"shadow-duelists:dark-simon"`), and
-`"all"` for each one that is not named. After a change the game has to restart.
+`"all"` for each one that is not named. After a change to the file the game has to restart; the in-game editor (**Game > Editor...**,
+Decks, **AI strength...**) writes the same entries, and they count at once.
 
 ### The words, and the numbers between them
 

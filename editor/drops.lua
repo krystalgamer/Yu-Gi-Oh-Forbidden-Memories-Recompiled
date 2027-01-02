@@ -8,6 +8,7 @@ return function(app, kind)
     local typed = {}   -- the weight field as it is being typed
     local announced = false -- the Decks tab names the duelist on the screen only the first time
     local facing = false    -- the pane of the opponent's face, on the Decks screen
+    local strong = false    -- and the one of how strong its AI plays
     local screen = {}
 
     local POOLS = decks and {{key = "deck", title = "Deck"}} or
@@ -18,7 +19,7 @@ return function(app, kind)
         -- disc's; every opponent has a row here, unlike the Duelists tab.
         local first = app.start_opponent()
         opponent, pool, chosen, adding, typed = first or 1, POOLS[1].key, nil, false, {}
-        search, found, facing = "", {}, false
+        search, found, facing, strong = "", {}, false, false
         for i, each in ipairs(app.project:opponent_list()) do
             if each == opponent then w:scroll_to("opponents", i) end
         end
@@ -30,7 +31,7 @@ return function(app, kind)
 
     -- Escape leaves the search, then the screen.
     function screen.back()
-        if facing then facing = false return true end
+        if facing or strong then facing, strong = false, false return true end
         if not adding then return false end
         adding = false
         return true
@@ -68,11 +69,13 @@ return function(app, kind)
     -- The lines of the right side, each a function drawing itself at y: while a finger's keyboard covers the lower
     -- half, the line being typed in comes first, as cards.lua does.
     local function face_button(x, y, room)
-        if app.project.duelist_lock then return 0 end
+        local level = app.level_pane.button("strength", x + room, y, opponent)
+        if app.project.duelist_lock then return level end
+        room = room - level - 12 * ui.unit
         local text = app.project:face(opponent) and "Face... *" or "Face..."
         local wide = ui.text_width(text) + 24 * ui.unit
         w:button("face", x + room - wide, y, wide, text)
-        return wide
+        return wide + 12 * ui.unit + level
     end
 
     local function draw_lines(x, y, room, height, gap)
@@ -81,6 +84,7 @@ return function(app, kind)
                 title = app.project:opponent_name(opponent), path = app.project:face(opponent), as = "face", wide = 1, high = 1,
                 none = type(opponent) == "number" and "The disc's own" or "Its base's"})
         end
+        if strong then return app.level_pane.draw(x, y, room, height, gap, opponent) end
         local u = ui.unit
         local focused = w:focused()
         local lines = {}
@@ -112,18 +116,17 @@ return function(app, kind)
                     w:label(x, y, room - face_button(x, y, room) - gap, "a fixed deck: edit it in mod.json", app.colors.muted)
                 end)
             elseif not lock then
-                line({}, function()
-                    local left = room - face_button(x, y, room) - gap
-                    if why then
-                        w:label(x, y, left, "The fixed deck is not used: " .. why .. "; the deck below is.",
-                                app.colors.muted)
-                    elseif app.project:deck_warning(opponent) then
-                        w:label(x, y, left, "The game keeps the old deck under 14 cards.", app.colors.muted)
-                    end
-                end)
+                -- What the game makes of the deck has a line of its own, when there is something to say.
+                local said = why and "The fixed deck is not used: " .. why .. "; the deck below is." or
+                    app.project:deck_warning(opponent) and "The game keeps the old deck under 14 cards." or nil
+                if said then line({}, function() w:label(x, y, room, said, app.colors.muted) end) end
+                line({}, function() face_button(x, y, room) end)
             end
         end
-        if lock then line({}, function() w:label(x, y, room, lock, app.colors.muted) end) end
+        if lock then
+            line({}, function() w:label(x, y, room, lock, app.colors.muted) end)
+            if decks then line({}, function() face_button(x, y, room) end) end
+        end
         if adding then
             line({search = true}, function()
                 local tag = ui.text_width("Search") + 8 * u
@@ -198,6 +201,7 @@ return function(app, kind)
         for i, each in ipairs(list) do if each == opponent then at = i end end
         if not at then opponent, chosen, adding, typed, at = 1, nil, false, {}, 1 end -- the one it was is gone
         w:list("opponents", gap, top, left - gap, height - top - gap, #list, function(i)
+            if strong then return app.project:opponent_name(list[i]), app.levels.text(app.project, list[i]) end
             return app.project:opponent_name(list[i]), app.project:opponent_changed(list[i]) and "changed" or nil
         end, at)
         draw_lines(left + 2 * gap, top, width - left - 3 * gap, height, gap)
@@ -207,6 +211,11 @@ return function(app, kind)
         local key, id = action.id, action.id
         local project, whose = app.project, opponent
         if facing and app.pane.act(key, "face-" .. opponent, function(path) return project:set_face(whose, path) end) then return end
+        if strong then -- another opponent may be chosen with it open: a ladder is set from one to the next
+            local taken, done = app.level_pane.act(action, whose)
+            if done then strong = false end
+            if taken then return end
+        end
         if key == "opponents" and action.row then
             opponent, chosen, typed, facing = app.project:opponent_list()[action.row] or opponent, nil, {}, false
         elseif key == "drops" and action.row then
@@ -256,6 +265,7 @@ return function(app, kind)
         elseif key == "face" then
             facing = true
             ui.folder() -- the PNGs are read again: one may have been painted over since
+        elseif key == "strength" then strong = true
         elseif key == "pane_done" then facing = false
         elseif key == "found" or key == "drops" then
             return

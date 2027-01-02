@@ -410,6 +410,8 @@ const struct JsonValue *Mods_LiveManifest(int mod);
 /* Replace mod `index`'s map-table patches in patches[] with those of Mods_LiveManifest(index)'s "data": 1, or 0 with
  * nothing changed (no memory, too many patches). */
 int Mods_ReapplyMapPatches(int index);
+/* After one was taken: the mods that are on for a key of the others ("on_for") go on or off as the keys now are. */
+void Mods_OnForRefresh(void);
 struct JsonDocument *Mods_CardsDocument(int mod, int *no_memory); /* NULL, and *no_memory if that is why */
 void Mods_CardsRelease(void);
 long Mods_FusionsSize(int mod); /* bytes in the file, 0 for none */

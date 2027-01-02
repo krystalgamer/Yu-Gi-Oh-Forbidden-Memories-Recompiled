@@ -6488,7 +6488,7 @@ static void turn_on_for_others(int *enabled)
         if (Settings_GetStoredNamed(mark, 0)) continue;
         was = Settings_GetNamed(mark, 0);
         for (j = 0; j < mod_count && !others; j++) {
-            const JsonValue *value = j != i && enabled[j] && !mods[j].broken ? Json_Member(Json_Root(mods[j].manifest), wanted) : NULL;
+            const JsonValue *value = j != i && enabled[j] && !mods[j].broken ? Json_Member(Mods_LiveManifest(j), wanted) : NULL;
             others = value && Json_Count(value) > 0;
         }
         if ((enabled[i] && !was) || mods[i].refused || mods[i].broken || choice_made(i)) others = -1;   /* not ours to say */
@@ -6500,6 +6500,23 @@ static void turn_on_for_others(int *enabled)
             Settings_RemoveNamed(mark);
             if (!others) enabled[i] = mods[i].enabled = 0;
         }
+    }
+}
+
+void Mods_OnForRefresh(void)
+{
+    int enabled[MODS_MAX], i;
+    char error[256];
+    if (shut_down || replay_held) return;
+    for (i = 0; i < mod_count; i++) enabled[i] = mods[i].active;
+    turn_on_for_others(enabled);
+    for (i = 0; i < mod_count; i++) {
+        if (enabled[i] == mods[i].active || mods[i].restart) continue;
+        if (enabled[i] && !Mods_Compatible(i, enabled, error, sizeof(error))) {
+            note(&mods[i], "%s", error);
+            continue;
+        }
+        activate(i, enabled[i]);
     }
 }
 
@@ -7290,7 +7307,7 @@ static void script_manifests(void *context, const char *key, void (*each)(const 
     (void)context;
     for (i = 0; i < loaded_count; i++) {
         const Mod *mod = &mods[loaded[i]];
-        const JsonValue *value = mod->active ? Json_Member(Json_Root(mod->manifest), key) : NULL;
+        const JsonValue *value = mod->active ? Json_Member(Mods_LiveManifest(loaded[i]), key) : NULL;
         if (value) each(mod->id, value, to);
     }
 }
@@ -7680,7 +7697,7 @@ static int map_patch(const JsonValue *entry)
 }
 
 /* FNV over a manifest root's members in order, leaving out the live keys ("drops", "decks", "ui", "packs",
- * "pack_shop", "passwords", "tower") and map-table patches in "data": Mods_RereadCards lets those change, because a Save rewrites them.
+ * "pack_shop", "passwords", "tower", "ai_levels") and map-table patches in "data": Mods_RereadCards lets those change, because a Save rewrites them.
  * cards.c entry_shape_hash hashes member by member the same way. */
 static unsigned hash_without_live(const JsonValue *root)
 {
@@ -7692,7 +7709,7 @@ static unsigned hash_without_live(const JsonValue *root)
         unsigned mh;
         if (!strcmp(name, "drops") || !strcmp(name, "decks") || !strcmp(name, "ui") ||
             !strcmp(name, "packs") || !strcmp(name, "pack_shop") || !strcmp(name, "passwords") ||
-            !strcmp(name, "tower") || !strcmp(name, "guardian_stars")) continue;
+            !strcmp(name, "tower") || !strcmp(name, "guardian_stars") || !strcmp(name, "ai_levels")) continue;
         if (!strcmp(name, "duelists") && Json_TypeOf(member) == JSON_ARRAY) {
             /* A face may change, and an entry that is only one come and go (Duelists_PortraitsRefresh); the
              * others keep their place in the list, by which one without an id is known. */
@@ -7800,7 +7817,7 @@ int Mods_RereadCards(int index, char *why, size_t why_size)
     hash = hash_without_live(root);
     new_hash = hash_without_live(new_root);
     if (hash != new_hash) {
-        snprintf(why, why_size, "more than cards, passwords, drops, decks, faces, stars, packs, the tower, the map and the duel's screen changed");
+        snprintf(why, why_size, "more than cards, passwords, drops, decks, faces, stars, packs, the AI's levels, the tower, the map and the duel's screen changed");
         Json_Free(temp.manifest);
         return 0;
     }

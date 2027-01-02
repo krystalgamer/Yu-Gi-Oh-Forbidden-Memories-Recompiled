@@ -211,6 +211,7 @@ int Mods_Enabled(int mod) { (void)mod; return 0; }
 int Mods_Active(int index) { (void)index; return 0; }
 int Mods_RereadCards(int index, char *why, size_t size) { (void)index; snprintf(why, size, "test"); return 0; }
 int Mods_ReapplyMapPatches(int index) { (void)index; return 1; }
+void Mods_OnForRefresh(void) {}
 void Map_Refresh(void) {}
 void Mods_RereadUndo(int index) { (void)index; }
 int Cards_RefreshCheck(char *why, size_t size) { snprintf(why, size, "test"); return 0; }

@@ -12,7 +12,7 @@ local function new(manifests, settings)
     game = g
     g.memory["gDuel_bSide0ControllerSelector:0"], g.memory["gDuel_bSide0ControllerSelector:1"], g.memory["gDuel_bActiveSide:0"] = -1, 1, 1
     g.memory["gAiScript_State:4"] = 5000
-    local calls = {Cards_CardEffectsReplace = function() return 0 end}
+    local calls = {Cards_CardEffectsReplace = function() return 0 end, Cards_Refreshes = function() return g.refreshes or 0 end}
     yfm = {
         setting = function(key, fallback) return g.settings[key] or fallback end,
         manifests = function(key) assert(key == "ai_levels") return manifests or {} end,
@@ -100,6 +100,15 @@ do
     end
     same(P.strength(0).deck_window, 5, "the weakest sees") same(P.strength(100).deck_window, 20, "the strongest sees")
     same(P.strength(0).fusion_search, 0, "the weakest fuses") same(P.strength(100).hidden_cards, 2, "the strongest looks")
+    -- The in-game editor says the same of the words (editor/level_rules.lua).
+    local words = 0
+    for _, each in ipairs(dofile("editor/level_rules.lua").WORDS) do
+        local s = P.strength(each.number)
+        same(each.number, P.WORDS[each.word], each.word)
+        same(each.text, s.deck_window .. " cards, " .. (s.fusion_search == 0 and "no fusions" or "fuses " .. s.fusion_materials), each.word)
+        words = words + 1
+    end
+    same(words, 5, "the editor's words")
     -- The words are on that scale, in this order.
     local last = -1
     for _, word in ipairs{"beginner", "easy", "normal", "hard", "expert"} do assert(P.WORDS[word] > last) last = P.WORDS[word] end
@@ -188,6 +197,14 @@ do
     assert(counted(function() same(P.options().material_cost, 5, "one not come to yet") end) < 20000)
     for _ = 1, 80 do assert(counted(frame) < 50000) end
     same(#g.notes, 1200, "what is wrong in each")
+end
+-- A Save of the editor's counts at once: the manifests are read again when the game says it took one.
+do
+    local P, g = new{mod("a", {Teana = "easy"})}
+    g.opponent = 2 same(P.options().materials, 2, "as the game started")
+    yfm.manifests = function() return {mod("a", {Teana = "expert"})} end
+    frame() same(P.options().materials, 2, "nothing was saved")
+    g.refreshes = 1 frame() same(P.options().materials, 5, "saved")
 end
 -- A game with no such function, as a test's, has no levels.
 do

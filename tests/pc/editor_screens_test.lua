@@ -6005,6 +6005,79 @@ check("48c. packs of a file written by hand: an id twice, and a picture that is 
     assert(packs[1].image == nil and packs[2].image == "images/a.png", "and saved there")
 end)
 
+check("48e. decks and duelists: how strong the AI plays for an opponent", function()
+    for _, touch in ipairs({0, 44}) do
+        ui.touch = touch
+        local levels = setmetatable({Nobody = "hard", Teana = setmetatable({deck_window = 9, level = "easy"}, {__order = {"deck_window", "level"}}),
+            a = 40, all = "beginner"}, {__order = {"Nobody", "Teana", "a", "all"}})
+        start({mods = {{name = "Old", folder = "old"}},
+               manifests = {old = {id = "mod", name = "Old", ai_levels = levels, duelists = setmetatable({
+                   {id = "a", copy = "Simon Muran", name = "Dark Simon"}, {id = "b", copy = "Teana", name = "Dark Teana"}}, {__list = true})}}})
+        local function tab(name) while not has(name) do press("More") end press(name) end
+        local function saves(what)
+            press("Save")
+            assert(not project_unsaved(), touch .. ": saved, " .. what)
+            return saved[#saved].members.ai_levels
+        end
+        press("Old")
+        tab("Decks")
+        press("Simon Muran")
+        press("AI strength...")
+        assert(has("Not said by this mod") and has("all: beginner"), touch .. ": none of its own, and what stands for all")
+        press("Hard")
+        assert(not has("AI strength...") and has("hard"), touch .. ": the list of opponents says it")
+        -- With it open the next opponent is a press away. Single settings stay, and are named.
+        press("Teana")
+        assert(has("Kept as they are: deck_window"), touch .. ": what the screen does not edit")
+        press("Expert")
+        press("Dark Simon")
+        for _, t in ipairs(texts) do -- its number on the right, not the one in the list of opponents
+            if t.text == "40" and t.x > 400 then
+                event({type = "down", x = t.x, y = t.middle, button = 1})
+                event({type = "up", x = t.x, y = t.middle, button = 1})
+                break
+            end
+        end
+        show()
+        type("7")
+        if touch > 0 then key("enter") end -- the keyboard gone, the rest is there again
+        local now = saves("the three")
+        assert(now["Simon Muran"] == "hard" and now.Teana.level == "expert" and now.Teana.deck_window == 9 and now.a == 7, touch .. ": written")
+        assert(now.Nobody == "hard" and now.all == "beginner" and levels.a == 40, touch .. ": the rest as it was")
+        press("Original")
+        assert(saves("the disc's").a == "original", touch .. ": the disc's AI")
+        press("Teana")
+        press("Not said by this mod")
+        now = saves("none")
+        assert(now.Teana.level == nil and now.Teana.deck_window == 9, touch .. ": its settings are left")
+        press("Simon Muran")
+        press("Not said by this mod")
+        assert(saves("none")["Simon Muran"] == nil, touch .. ": and an entry of a word goes")
+        press("Done")
+        assert(has("AI strength..."), touch .. ": left")
+        -- The Duelists tab: the mod's own, and an entry that goes with its duelist.
+        tab("Duelists")
+        press("b  Dark Teana")
+        press("AI strength...")
+        press("Normal")
+        press("Done")
+        assert(has("AI: normal..."), touch .. ": on its row")
+        now = saves("an added one")
+        assert(now.b == "normal" and now.a == "original", touch .. ": by its id")
+        press("Remove")
+        now = saves("one gone")
+        assert(now.b == nil and now.a == "original" and now.Nobody == "hard", touch .. ": only its own entry goes")
+    end
+    -- One that is not an object is shown to be edited in the file, and is not touched.
+    ui.touch = 0
+    start({mods = {{name = "Old", folder = "old"}}, manifests = {old = {id = "mod", name = "Old", ai_levels = "hard"}}})
+    press("Old")
+    while not has("Decks") do press("More") end
+    press("Decks")
+    press("AI strength...")
+    assert(has("Edit \"ai_levels\" in mod.json: it is not an object") and not has("Hard"), "locked")
+end)
+
 check("48d. decks: an opponent's face, chosen, changed, taken out", function()
     for _, touch in ipairs({0, 44}) do
         ui.touch = touch

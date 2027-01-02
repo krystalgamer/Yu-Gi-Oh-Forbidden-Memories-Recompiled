@@ -867,7 +867,7 @@ if(BUILD_TESTING)
     if(WIN32)
         target_link_libraries(memories_mods_on_for_test PRIVATE memories_pc_fs)
     endif()
-    foreach(case asked nobody off own variable replay file)
+    foreach(case asked nobody off own variable replay file live)
         add_test(NAME pc_mods_on_for_${case} COMMAND memories_mods_on_for_test ${case})
     endforeach()
     # A script mod's sandbox, budgets, files and random sequence (src/pc/mods/lua_runtime.c), against a stand-in host.

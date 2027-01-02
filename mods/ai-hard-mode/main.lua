@@ -1343,7 +1343,7 @@ local function read_level(value, say)
 end
 
 -- What the mods say of each duelist, by its number, and of `all`: lists in load order. Gathered once, as the manifests are what
--- they are until the game restarts, and when the cards and the duelists are there, which they are not yet as the script starts.
+-- they are until the game restarts or the editor saves one, and when the cards and the duelists are there, which they are not yet as the script starts.
 -- Each is made into a level when it is needed or a few a frame, for a roster of hundreds.
 local entries, unread
 local function gather()
@@ -1380,8 +1380,10 @@ local function read(one)
     end
     return one.level
 end
-local at = 1
+local at, edition = 1, nil
 function frame() -- before the first duel: what is wrong is in the Mods window by then
+    local now = game.call("Cards_Refreshes") -- another number once the editor's Save counts
+    if now ~= edition then entries, edition = nil, now end
     if not entries then gather() at = 1 end
     for _ = 1, 8 do
         if not unread[at] then return end

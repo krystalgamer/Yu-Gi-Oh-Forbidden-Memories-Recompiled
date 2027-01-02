@@ -9,17 +9,20 @@ return function(app)
     local add_base = 1               -- the stock duelist picked
     local add_why = nil              -- why the entry was not added
     local name_why = nil             -- why the name was not taken
+    local strong = nil               -- the opponent whose AI's strength is open
     local screen = {}
 
     local select_on_screen -- the duelist the game shows, chosen by shown() once the rows exist
 
     function screen.shown()
         selected, adding, add_search, add_id, add_name, add_base, add_why, name_why = nil, false, "", "", "", 1, nil, nil
+        strong = nil
         select_on_screen()
     end
 
     -- Escape leaves the add panel, then the screen.
     function screen.back()
+        if strong then strong = nil return true end
         if not adding then return false end
         adding = false
         return true
@@ -58,6 +61,14 @@ return function(app)
     local function renumbers(list, at)
         for i = at + 1, #list do if list[i].positional or list[i].refused then return true end end
         return false
+    end
+
+    -- The opponent an entry makes or changes, as the Decks screen lists it, or nil.
+    local function opponent_of(row)
+        if not row or row.refused or row.locked then return nil end
+        local key = app.project:mod_id() .. ":" .. tostring(row.identity)
+        if row.kind == "copy" then return app.project:added_row(key) and key or nil end
+        return app.project:replacement(row.base) == row and row.base or nil
     end
 
     -- The stock duelists the search finds: their ids.
@@ -144,6 +155,7 @@ return function(app)
                     app.colors.muted)
             y = body
         end
+        if strong then return app.level_pane.draw(x, short and y or top + gap // 2, room, height, gap, strong) end
         if adding then return draw_add(x, y, room, height, gap, short) end
         local list = rows()
         local at = row_at(list, selected)
@@ -188,6 +200,8 @@ return function(app)
                          row.kind == "replace" and "replaces" or "copies", base), app.colors.text)
                 ry = ry + w.row
                 -- Its name: edited only where the row is the one the game reads (not a refused duplicate).
+                local opponent = opponent_of(row)
+                if opponent then right_room = right_room - app.level_pane.button("strength", right_x + right_room, ry, opponent) - gap end
                 if named_at(list, row.identity) == at and not row.locked then
                     local own = row.own_name and row.name or ""
                     w:field("duelist_name", right_x, ry, right_room, own,
@@ -195,6 +209,7 @@ return function(app)
                 else
                     w:label(right_x, ry, right_room, "Name: " .. tostring(row.name or ""), app.colors.muted)
                 end
+                right_room = width - right_x - gap
                 ry = ry + w.row
                 -- The deck line and the kept line: only while they fit.
                 local deck
@@ -230,7 +245,9 @@ return function(app)
             w:label(x, y, room, app.project:duelists_note() or "", app.colors.muted)
             y = y + w.row
         elseif row then
-            w:label(x, y, room, "Identity: " .. tostring(row.identity), app.colors.text)
+            local opponent = opponent_of(row)
+            local used = opponent and app.level_pane.button("strength", x + room, y, opponent) + gap or 0
+            w:label(x, y, room - used, "Identity: " .. tostring(row.identity), app.colors.text)
             y = y + w.row
             local base = row.base and string.format("%d  %s", row.base, tostring(row.stock_name)) or "-"
             w:label(x, y, room, (row.kind == "replace" and "Replaces " or "Copies ") .. base, app.colors.text)
@@ -295,6 +312,11 @@ return function(app)
 
     function screen.act(action)
         local key, kind = action.id, action.kind
+        if strong then
+            local _, done = app.level_pane.act(action, strong)
+            if done then strong = nil end
+            return
+        end
         local list = rows()
         if key == "duelists" and action.row then
             selected = list[action.row] and list[action.row].key
@@ -318,9 +340,14 @@ return function(app)
             local at = row_at(list, selected)
             local row = at and list[at]
             if row then
-                local removed, why = app.project:remove_duelist(row.identity)
+                local removed, why = app.levels.taking(app.project, opponent_of(row), function()
+                    return app.project:remove_duelist(row.identity)
+                end)
                 if removed then selected, name_why = nil, nil else name_why = why end
             end
+        elseif key == "strength" and selected then
+            local at = row_at(list, selected)
+            strong = at and opponent_of(list[at])
         elseif key == "add" then
             -- A fresh panel: what was typed for a last try is not carried into this one.
             adding, add_why, add_search, add_id, add_name = true, nil, "", "", ""
