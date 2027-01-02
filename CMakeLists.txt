@@ -130,6 +130,7 @@ add_library(memories_pc_core STATIC
     src/pc/memory.c
     src/pc/mod_packets.c
     src/pc/render/packets.c
+    src/pc/render/whole_quad.c
     src/pc/render/soft_gpu.c
     src/pc/render/gpu_model.c
     src/pc/render/texture_dump.c
@@ -1874,6 +1875,18 @@ if(BUILD_TESTING)
         target_link_options(memories_fog_edges_test PRIVATE -m32 -no-pie)
         add_test(NAME pc_fog_edges COMMAND memories_fog_edges_test)
         set_tests_properties(pc_fog_edges PROPERTIES SKIP_RETURN_CODE 77)
+        # The big card's quads whole in the picture (src/pc/render/whole_quad.c), cut by the port's own DivideFT4.
+        add_executable(memories_whole_quad_test tests/pc/whole_quad_test.c src/pc/render/whole_quad.c src/pc/render/packets.c src/pc/memory.c
+            src/pc/mod_packets.c src/pc/render/soft_gpu.c src/pc/sdk/libgte.c src/pc/compat/gte.c src/pc/compat/pgxp.c
+            src/pc/compat/pgxp_edges.c)
+        target_include_directories(memories_whole_quad_test PRIVATE src)
+        target_compile_definitions(memories_whole_quad_test PRIVATE MEMORIES_PC _LANGUAGE_C LANGUAGE_C)
+        set_target_properties(memories_whole_quad_test PROPERTIES C_EXTENSIONS ON)
+        target_compile_options(memories_whole_quad_test PRIVATE -m32 -g -O1 -fno-pie)
+        target_link_options(memories_whole_quad_test PRIVATE -m32 -no-pie -Wl,--unresolved-symbols=ignore-in-object-files)
+        target_link_libraries(memories_whole_quad_test PRIVATE m)
+        add_test(NAME pc_whole_quad COMMAND memories_whole_quad_test)
+        set_tests_properties(pc_whole_quad PROPERTIES SKIP_RETURN_CODE 77)
         # A mod's own scenes (src/pc/render/gpu_scene.c): the markers in a frame's tables.
         add_executable(memories_gpu_scene_test tests/pc/gpu_scene_test.c src/pc/render/gpu_scene.c)
         target_include_directories(memories_gpu_scene_test PRIVATE src)
