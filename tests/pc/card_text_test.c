@@ -90,6 +90,7 @@ DuelEffectChannel *TextBox_Create(s32 index, s32 id, s32 x, s32 y, s32 w, s32 h)
 {
     DuelEffectChannel *box = &gText_aChannels[index];
     memset(box, 0, sizeof(*box));
+    memset(colors, 0xFF, sizeof(colors));
     box->channel_index = (u8)index;
     box->rect_x = (s16)x, box->rect_y = (s16)y, box->rect_width = (s16)w, box->rect_height = (s16)h;
     box->status.f.initial_string_id = (u16)id;
@@ -117,9 +118,9 @@ static void letter(DuelEffectChannel *box, int code, int across, int color)
 void TextBox_BuildBlocking(DuelEffectChannel *box)
 {
     const u8 *text;
-    int i, color = 0;
+    int i, color = box->color_index;
     made++;
-    for (i = 0; i < 5; i++) letter(box, 200, 8, 0);   /* the card's kind */
+    for (i = 0; i < 5; i++) letter(box, 200, 8, color);   /* the card's kind */
     box->pen_x = 0;
     box->pen_y = TOP;
     text = CardText_Page(box, own ? own : disc);
@@ -133,6 +134,7 @@ void TextBox_BuildBlocking(DuelEffectChannel *box)
         } else if (*text >= 0xF1) letter(box, 0x200 + text[1], 8, color), text += 2;
         else letter(box, *text, 8, color), text++;
     }
+    box->color_index = (u8)color;   /* as the game leaves it */
     box->status.f.flags |= TEXT_BOX_FLAG_DONE;
 }
 
@@ -291,7 +293,18 @@ int main(void)
     SHOWS(box, "FGHIJKLM");
     CHECK(!press(box, PAD_DIRECTION_DOWN), "the end");
     for (i = 0; gDuelEffect_aEntries[i].local_y < TOP;) i++;
-    CHECK(colors[i] == 5, "the color begun on the line above");
+    CHECK(colors[i] == 5, "the color begun on the line above: %d", colors[i]);
+    CHECK(colors[0] == 0, "the box begins in its own color, not in the text's last: %d", colors[0]);
+
+    /* A page keeps one line of the last one, both ways. */
+    own = lines("ABCDEFGHIJKLMNOPQRSTUVWX", 5);
+    box = open_card(0);
+    CHECK(press(box, PAD_BUTTON_R1), "a page on");
+    SHOWS(box, "HIJKLMNO");
+    CHECK(press(box, PAD_BUTTON_R1), "another");
+    SHOWS(box, "OPQRSTUV");
+    CHECK(press(box, PAD_BUTTON_L1), "one back");
+    SHOWS(box, "HIJKLMNO");
 
     /* One with a code of its own is the disc's: as it is. */
     own = NULL;

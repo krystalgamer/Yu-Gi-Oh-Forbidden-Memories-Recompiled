@@ -135,6 +135,43 @@ def close_card(game):
     game.press("circle", hold=4, after=90)
 
 
+def variants(exe, out):
+    """The Library's page with another version of the card (R3) that has a text of its own, the password shown too: that
+    text is turned, or stays where it fits, whatever the entry's own card has."""
+    small = "abcdefghijklmnopq"
+    cards = [{"replace": LONG, "description": lines(14, 15)}, {"replace": FITS, "description": lines(7, 12)}]
+    cards += [{"copy": card, "id": f"other{card}", "description": "\n".join(small[i] * 15 for i in range(count)),
+               "variant_permille": 1, "variant_label": "Other"} for card, count in ((LONG, 7), (FITS, 12))]
+    folder = out / "mods-variants/long-texts"
+    folder.mkdir(parents=True)
+    (folder / "mod.json").write_text(json.dumps({"id": "long-texts", "name": "Variants", "cards": cards}), encoding="utf-8")
+    game = start(exe, out / "variants", folder.parent, {"card_passwords": 1}, {"MEMORIES_DEBUG_CHEST": "3"})
+    duel(game, [LONG, FULL, FITS, DISC, 6])
+    for card in (LONG, FITS):   # seen: the Library's flags
+        flag = 0x120 + card
+        at = 0x801D0618 + (flag >> 3)
+        game.poke(at, bytes([game.u8(at) | 0x80 >> (flag & 7)]))
+    game.goto("library")
+    game.step(200)
+    for moves, name, count in ((0, "a short one of a long card", 7), (FITS - LONG, "a long one of a short card", 12)):
+        for _ in range(moves):
+            game.press("right", hold=4, after=30)
+        game.press("cross", hold=4, after=400)
+        base = view(game)
+        game.press("r3", hold=4, after=300)
+        text = Text()
+        first = text.read(game)
+        check(f"library, {name}: its own text", first == list(range(min(count, 8))) and
+              not any(row[1] & other[1] for row in view(game) for other in base), (first, base))
+        press(game, "down")
+        check(f"library, {name}: Down", text.read(game) == (first if count <= 8 else list(range(1, 9))), text.read(game))
+        press(game, "r1")
+        check(f"library, {name}: to its end", text.read(game) == (first if count <= 8 else list(range(4, 12))), text.read(game))
+        game.shot(out / f"library-other-{count}.png")
+        game.press("circle", hold=4, after=260)
+    game.quit()
+
+
 def drag(exe, out, mods):
     """The held mouse, and a finger with the touch buttons shown and a wide picture, drag the duel's text three lines on
     and one back, in a window (offscreen), and it is recorded as presses."""
@@ -261,6 +298,7 @@ def main():
           rows[0][1] == {text.seen[1]}, (typed, rows))
     game.quit()
 
+    variants(options.exe, out)
     drag(options.exe, out, out / "mods")
     if options.baseline:
         mine, theirs = (fits_walk(exe, out / name, out / "mods") for exe, name in

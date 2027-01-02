@@ -38,6 +38,10 @@ text, with no compiler and no retail input, and rejects:
            arm64, macOS) reads the retail image's words there and never the
            port's. Call the port from the game's function instead. (A table
            that src/pc/game/ defines is the port's own storage everywhere.)
+           So are two whole definitions, one for the port and one for the
+           console, and a structure or a single pointer. This reads text: an
+           entry that is a macro with a value of the port's, or comes from an
+           `#include` in the braces, is not seen.
 
 Accepted exceptions:
 
@@ -1194,23 +1198,31 @@ def guest_names(root: Path = ROOT) -> set:
             and re.fullmatch(r"[0-9A-Fa-f]{8}", line.split()[1])}
 
 
-TABLE = re.compile(r"\b([A-Za-z_]\w*)\s*(?:\[[^\]\n]*\]\s*)+(?:\)\s*\([^)]*\)\s*)?=\s*\{")
+# A definition at the left margin: its name, sizes, the rest of a function pointer's declarator, a PSX_SECTION, and `=`.
+TABLE = re.compile(r"^[A-Za-z_][\w \t*(]*?\b([A-Za-z_]\w*)\s*(?:\[[^\]]*\]\s*)*(?:\)\s*\([^)]*\)\s*)?"
+                   r"(?:[A-Z]\w*\s*\([^)]*\)\s*)?=", re.M)
 
 
 def port_entries(text: str, pinned) -> list:
     """(line, name) of each pinned table whose initializer asks for MEMORIES_PC."""
     found = []
+    console = host_only_lines(text)
     text = strip_comments(text)
+    halves: dict = {}   # name -> the line of its definition for the port, and of the console's
     for match in TABLE.finditer(text):
         if match.group(1) not in pinned:
             continue
-        depth, end = 1, match.end()
-        while depth and end < len(text):
+        depth, end = 0, match.end()
+        while end < len(text) and (depth or text[end] != ";"):
             depth += {"{": 1, "}": -1}.get(text[end], 0)
             end += 1
+        line = text.count("\n", 0, match.start()) + 1
+        if text[match.end():end].lstrip().startswith("{"):   # a table, not a word a region sets
+            halves.setdefault(match.group(1), {})[line in console] = line
         if re.search(r"^[ \t]*#[ \t]*(?:if|ifdef|ifndef|elif)\b.*\bMEMORIES_PC\b", text[match.end():end], re.M):
-            found.append((text.count("\n", 0, match.start()) + 1, match.group(1)))
-    return found
+            found.append((line, match.group(1)))
+    found += [(lines[False], name) for name, lines in halves.items() if len(lines) == 2]
+    return sorted(found)
 
 
 def port_tables(root: Path, pinned) -> list:
@@ -1378,6 +1390,12 @@ TABLE_CASES = (
     ("\nvoid (*G32 gT[])(void) = {\n    a, { b },\n#if defined(MEMORIES_PC)\n    port,\n#endif\n};\n", [2], {"gT"}),
     ("H gT[1] = { a }; /* #ifdef MEMORIES_PC */\n#ifdef MEMORIES_PC\nint x;\n#endif\n", [], {"gT"}),
     ("u8 gT[] = {\n#ifdef VERSION_JAPAN\n    1,\n#endif\n};\n", [], {"gT"}),
+    ("#ifdef MEMORIES_PC\nH gT[1] = { port };\n#else\nH gT[1] = { a };\n#endif\n", [2], {"gT"}),
+    ("#ifndef MEMORIES_PC\nH gT[1] = { a };\n#endif\n", [], {"gT"}),
+    ("H G32 gT[\n    2] PSX_SECTION(\".data\") = {\n    a,\n#ifdef MEMORIES_PC\n    port,\n#endif\n};\n", [1], {"gT"}),
+    ("struct Handlers gT = {\n#ifdef MEMORIES_PC\n    port,\n#endif\n};\n", [1], {"gT"}),
+    ("H gT =\n#ifdef MEMORIES_PC\n    port;\n#else\n    a;\n#endif\n", [1], {"gT"}),
+    ("void f(void)\n{\n    gT =\n#ifdef MEMORIES_PC\n    1;\n#endif\n}\n", [], {"gT"}),
 )
 # The macros the cases see, as run() reads them from src/port_ptr.h.
 CASE_MACROS = "#define G32\n#define TRANSLATED_G32 G32\n#define NATIVE_G32\n" \

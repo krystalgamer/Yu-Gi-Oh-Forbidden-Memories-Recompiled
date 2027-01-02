@@ -1296,7 +1296,8 @@ void Library_UpdateCardView(LibraryState *state)
             Library_ShowVariant(state, (gInput_awPadPressed[0] & PAD_BUTTON_R3) ? 1 : -1)) {
             return;
         }
-        CardText_Scroll(&gText_aChannels[0], (u16)state->motion.selected_card_id, gInput_awPadPressed[0], gInput_awPadRepeat[0]);
+        /* The card on view, which may be another version than the entry's own. */
+        CardText_Scroll(&gText_aChannels[0], gLibrary_shownCard, gInput_awPadPressed[0], gInput_awPadRepeat[0]);
 #endif
         if (gInput_awPadPressed[0] & LIBRARY_CARD_VIEW_CANCEL_BUTTON) {
             rec->primary_object->flags |= DISPLAY_OBJECT_FLAG_CLIP_TEST;

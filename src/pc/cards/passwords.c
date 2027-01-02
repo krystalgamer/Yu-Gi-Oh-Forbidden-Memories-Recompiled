@@ -152,11 +152,13 @@ void CardPassword_AfterLibrary(void)
 {
     const u8 *state = (const u8 *)&gLibrary_State;
     DuelEffectChannel *box = &gText_aChannels[0];
-    if ((state[0] & 0xF) == 2) CardText_Update(box, *(const u16 *)(state + 6));
+    /* The card on view: the entry's own, or another version of it that L3 and R3 brought (Library_ShowVariant). */
+    const int card = (u16)gDuel_wSelectedCardID;
+    if ((state[0] & 0xF) != 2) return;
+    CardText_Update(box, card);
     /* The card page (Library_UpdateCardView), with its description box on channel
      * 0, at rest at step 5: after the card has turned and the grid has
      * gone, until Circle (6, the way back) or the 3D model (4). */
-    if ((state[0] & 0xF) == 2 && (Settings_Get(SET_CARD_PASSWORDS) || box->status.f.initial_string_id == CARD_PASSWORD_TEXT_ID)) {
-        sync(box, *(const u16 *)(state + 6), Settings_Get(SET_CARD_PASSWORDS) && (state[1] & 0x1F) == 5);
-    }
+    if (Settings_Get(SET_CARD_PASSWORDS) || box->status.f.initial_string_id == CARD_PASSWORD_TEXT_ID)
+        sync(box, card, Settings_Get(SET_CARD_PASSWORDS) && (state[1] & 0x1F) == 5);
 }

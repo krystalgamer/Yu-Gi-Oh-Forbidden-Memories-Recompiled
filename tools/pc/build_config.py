@@ -237,6 +237,7 @@ NOT_LENT_TO_MODS = {"Pgxp_Positions", "Pgxp_StoredTo", "Pgxp_StoredAt", "Pgxp_Co
                     # ...and its strip's layout and art (replay_strip.h, box_art.h).
                     "ReplayStrip_Layout", "ReplayStrip_Hash", "BoxArt_Ready", "BoxArt_Part", "BoxArt_Ramp", "BoxArt_Reset",
                     # A card's text longer than its view (card_text.h): how its box is made again may still change.
+                    "CardPassword_AfterViewer", "CardPassword_AfterLibrary",
                     "CardText_Page", "CardText_Update", "CardText_Scroll", "CardText_Remake",
                     "TextDrag_Area", "TextDrag_Press", "TextDrag_On", "TextDrag_Move", "TextDrag_Lift", "TextDrag_Bits"}
 MODULE_CONFIG = {"overworld": "overworld_before_coup"}
