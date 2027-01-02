@@ -990,7 +990,9 @@ local function conclude(original)
         if card ~= 0 and read("gDuel_abBattleOutcome", "s8", side) >= 0 then
             local index = read(card, "u8", INDEX)
             local at, zone = record(index), index % 15 - 4
-            call("Duel_SetupFieldCardFromDeck", index, read(card, "u8", INDEX + 1))
+            local number = read(card, "u8", INDEX + 1)
+            -- a player's card on the opponent's side (a mod's doing): DUEL_HELD_DECK_NUMBER (duel_scene.h)
+            call("Duel_SetupFieldCardFromDeck", index, index >= 15 and number < 40 and number | 0x100 or number)
             local kept = read("gDuel_awSavedRecordFlags", "u16", side * 2) & (DEFENDING | STAR_2) | (side == 0 and USED or 0)
             write(at, "u16", FLAGS, read(at, "u16", FLAGS) | kept)
             write(at, "s16", MODIFIER, read("gDuel_awSavedStatModifiers", "s16", side * 2))

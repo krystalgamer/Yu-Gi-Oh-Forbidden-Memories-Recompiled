@@ -159,7 +159,7 @@ MODULES += MODEL_MODULES
 # (tools/pc/check_mod_abi.py). Mods_VramUsersChanged: the 32-bit table
 # leaves every Mods_ name out, the arm64 one only these; a mod that set it
 # would keep the software GPU from hearing of its VRAM binding.
-# SoftGpu_CopyTaken, SoftGpu_CopyPatches and SoftGpu_SetCopyReach: the OpenGL
+# SoftGpu_CopyTaken, SoftGpu_CopyApart, SoftGpu_CopyPatches and SoftGpu_SetCopyReach: the OpenGL
 # picture's copy of VRAM; a mod that called them would lose the deferred
 # raster's patches.
 # Settings_Override and Settings_DropOverrides: a replay's hold on the settings
@@ -177,10 +177,11 @@ MODULES += MODEL_MODULES
 NOT_LENT_TO_MODS = {"Pgxp_Positions", "Pgxp_StoredTo", "Pgxp_StoredAt", "Pgxp_Copied", "Pgxp_StateLoaded", "Pgxp_Edge", "Pgxp_Edges",
                     "Pgxp_EdgeAt", "Pgxp_DropEdges", "Pgxp_MoveEdges", "Pgxp_EdgesFlat", "Pgxp_EdgesLast", "Pgxp_EdgesBegin",
                     "Pgxp_EdgesNode", "Pgxp_EdgeBefore", "Pgxp_EdgesOnto", "Pgxp_EdgesEnd", "Model_FogLeftOut", "Model_FogBlock", "Memories_SetAsideModPackets", "Memories_ModPacketsAside",
-                    "BattleModels_RoomFrom", "Memories_GteHold", "Memories_GpuNode", "SoftGpu_SetEdges",
+                    "BattleModels_RoomFrom", "Memories_GteHold", "Memories_GpuNode", "Memories_GpuWhole", "WholeQuad_Active",
+                    "WholeQuad_Add", "WholeQuad_Begin", "WholeQuad_Node", "WholeQuad_At", "WholeQuad_NextFrame", "WholeQuad_Stats", "SoftGpu_SetEdges",
                     "SoftGpu_VramRaw", "SoftGpu_SettleObserver", "SoftGpu_SetDeferred", "SoftGpu_Deferred",
                     "SoftGpu_SetModVramUsers", "SoftGpu_HoldClock", "SoftGpu_InTick", "SoftGpu_Clock",
-                    "SoftGpu_DeferredStats", "SoftGpu_UndoSaves", "SoftGpu_CopyTaken", "SoftGpu_CopyPatches", "SoftGpu_SetCopyReach",
+                    "SoftGpu_DeferredStats", "SoftGpu_UndoSaves", "SoftGpu_CopyTaken", "SoftGpu_CopyApart", "SoftGpu_CopyPatches", "SoftGpu_SetCopyReach",
                     "SoftGpu_BankWritten", "SoftGpu_BankStamp", "SoftGpu_CopyKept", "SoftGpu_HoldsModels",
                     "SoftGpu_FadeRegions",
                     "OverlayGl_SinkIn", "OverlayGl_Refused", "OverlayGl_Any", "OverlayGl_Stop", "OverlayGl_ReadStats",
@@ -257,6 +258,7 @@ COMMON_FILES = [
     "render/soft_gpu.c",
     "render/gpu_model.c",
     "render/gpu_scene.c",
+    "render/whole_quad.c",
     "models/skins.c",
     "models/glb.c",
     "render/texture_dump.c",

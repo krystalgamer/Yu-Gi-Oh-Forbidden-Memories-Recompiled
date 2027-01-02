@@ -4,7 +4,7 @@
  *
  * A list has what a frame can have: triangles, quads, rectangles and lines, flat and shaded, plain and textured with 4, 8 and 16 bits,
  * opaque and blended in the four modes, as small as a texel and larger than the area; windows, other areas and offsets; between them palettes loaded,
- * moves and fills. The palettes are all semi-transparent, all opaque, mixed, or with one opaque entry. */
+ * moves and fills, some of them again. The palettes are all semi-transparent, all opaque, mixed, or with one opaque entry. */
 #include <unistd.h>
 #define FUZZ_WORDS 1000000
 #define FUZZ_POINTS 200000
@@ -116,10 +116,30 @@ static void fuzz_area(int x, int y, int w, int h)
     fuzz_word(0xe4000000 | (uint32_t)(x + w - 1) | (uint32_t)(y + h - 1) << 10);
 }
 
+/* A fill or a move of the frame's so far, again: it may change nothing now, and then it is left out (vram_fill, known_moves). */
+#define FUZZ_AGAIN 16
+static size_t fuzz_again[FUZZ_AGAIN], fuzz_again_count;
+static void fuzz_remember(size_t from)
+{
+    const uint32_t command = fuzz_words[from] >> 24;
+    if (command != 0x02 && command != 0x80) return;
+    fuzz_again[fuzz_again_count++ % FUZZ_AGAIN] = from;
+}
+
+static void fuzz_repeat(void)
+{
+    const size_t kept = fuzz_again_count < FUZZ_AGAIN ? fuzz_again_count : FUZZ_AGAIN;
+    size_t from, words;
+    if (!kept) return;
+    from = fuzz_again[fuzz_next() % kept];
+    for (words = fuzz_words[from] >> 24 == 0x02 ? 3 : 4; words; words--) fuzz_word(fuzz_words[from++]);
+}
+
 /* VRAM and up to three lists, a frame's, of a number. */
 static void fuzz_make(unsigned number)
 {
     int i, k;
+    size_t began;
     fuzz_seed = number * 2654435761u + 12345u;
     if (!fuzz_seed) fuzz_seed = 1;
     for (i = 0; i < 8; i++) fuzz_next();
@@ -133,12 +153,13 @@ static void fuzz_make(unsigned number)
             else if (sort == 2) *word = 0;
         }
     }
-    fuzz_count = fuzz_point_count = 0;
+    fuzz_count = fuzz_point_count = fuzz_again_count = 0;
     fuzz_lists = fuzz_from(1, FUZZ_LISTS);
     for (k = 0; k < fuzz_lists; k++) {
         const int sort = fuzz_from(0, 7), many = sort == 0 ? fuzz_from(8, 40) : sort == 1 ? fuzz_from(1000, 2500) : fuzz_from(40, 500);
         int x = 0, y = fuzz_from(0, 1) * 256, w = 320, h = 240;
         for (i = fuzz_from(0, 3); i > 0; i--) { /* a frame begins with fills, of its area or of anything */
+            began = fuzz_count;
             fuzz_word(0x02000000 | (fuzz_next() & 0xffffff));
             if (fuzz_from(0, 1)) {
                 fuzz_pair(x, y);
@@ -147,6 +168,7 @@ static void fuzz_make(unsigned number)
                 fuzz_word(fuzz_next() & 0x01ff03ff);
                 fuzz_pair(fuzz_from(1, 1023), fuzz_from(1, 511));
             }
+            fuzz_remember(began);
         }
         if (fuzz_one_in(4)) {
             x = fuzz_from(0, 600);
@@ -165,7 +187,11 @@ static void fuzz_make(unsigned number)
                 const int left = fuzz_from(0, w - 1), top = fuzz_from(0, h - 1);
                 fuzz_area(x + left, y + top, fuzz_from(1, w - left), fuzz_from(1, h - top));
             } else if (what < 10) fuzz_area(x, y, w, h);
-            else if (what < 12) fuzz_transfer();
+            else if (what < 12) {
+                began = fuzz_count;
+                fuzz_transfer();
+                fuzz_remember(began);
+            } else if (what < 15) fuzz_repeat();
             else if (what < 120) fuzz_polygon(cx, cy, size, color);
             else if (what < 132) fuzz_line(cx, cy, size, color);
             else fuzz_rectangle(cx, cy, size, color);
@@ -182,6 +208,7 @@ static void fuzz_draw(int way, int late, uint8_t *out, size_t room)
     int k, t;
     way_asked = way;
     fills_late = late;
+    vram_steady = late || way == WAY_JOIN; /* the lists as they come have every fill and move made */
     wide_free();
     memset(out, 0, room);
     memset(&state, 0, sizeof(state));
@@ -195,6 +222,7 @@ static void fuzz_draw(int way, int late, uint8_t *out, size_t room)
     glPixelStorei(GL_UNPACK_ALIGNMENT, 4);
     mirror_wanted = way == WAY_JOIN;
     mirror_take(fuzz_vram);
+    blank_count = known_move_count = 0;
     picture_from_words(0, 0, SOFT_GPU_WIDTH, SOFT_GPU_HEIGHT);
     for (k = 0; k < fuzz_lists; k++) {
         batch_precise_count = fuzz_point_ends[k] - point;
