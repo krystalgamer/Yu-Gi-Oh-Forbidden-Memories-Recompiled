@@ -119,10 +119,10 @@ int main(void)
     CHECK(!GpuScene_Free(3, handles[9]) && !GpuScene_Free(3, 80) && !GpuScene_Free(3, 97) && GpuScene_Free(4, handles[9]) && !GpuScene_Free(4, handles[9]));
     GpuScene_FreeOwner(3);
     CHECK(living == 7);
-    weight = 193u << 20;
-    CHECK(!ModelService_LoadScene(3, "g", 1, why, sizeof(why)) && strstr(why, "192 MB") && living == 7);
-    weight = 100u << 20; /* one of them fits, and not another */
-    CHECK((i = ModelService_LoadScene(3, "g", 1, NULL, 0)) != 0 && !ModelService_LoadScene(3, "g", 1, why, sizeof(why)) && strstr(why, "192 MB"));
+    weight = 385u << 20;
+    CHECK(!ModelService_LoadScene(3, "g", 1, why, sizeof(why)) && strstr(why, "384 MB") && living == 7);
+    weight = 200u << 20; /* one of them fits, and not another */
+    CHECK((i = ModelService_LoadScene(3, "g", 1, NULL, 0)) != 0 && !ModelService_LoadScene(3, "g", 1, why, sizeof(why)) && strstr(why, "384 MB"));
     GpuScene_Free(3, i);
     weight = 1000;
     GpuScene_FreeOwner(4);

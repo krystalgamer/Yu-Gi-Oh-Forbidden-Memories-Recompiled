@@ -28,6 +28,7 @@
 #include "card_foil.h"
 #include "pc/text/text.h"
 #include "pc/mods/mods.h"
+#include "pc/models/skins.h"
 #include "battle_models.h"
 #include "pc/mods/json.h"
 #include "fusion_table.h"
@@ -235,7 +236,9 @@ int Cards_ModelSector(int model)
 }
 int Cards_ModelWindow(int slot, int model)
 {
-    int i = mod_model(model), window = i >= 0 ? Mods_ModelWindow(slot, i) : -1;
+    int i = mod_model(model), window;
+    if (i >= 0) Skins_Ready(i); /* now, while the game waits for the disc anyway */
+    window = i >= 0 ? Mods_ModelWindow(slot, i) : -1;
     if (window >= 0 && Mods_ModelPending(slot) && !BattleModels_Check(slot)) {
         Mods_ModelForget(slot);
         return -1;

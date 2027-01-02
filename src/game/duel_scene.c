@@ -3117,7 +3117,7 @@ void DuelScene_UpdateResume(void)
                 defense_y = rec->defense_modifier;
 #endif
                 Duel_SetupFieldCardFromDeck(
-                    i, rec->data->deck_index);
+                    i, DUEL_HELD_DECK_NUMBER(i, rec->data->deck_index));
                 rec->status.f.flags |= keep;
                 rec->stat_modifier = y;
 #ifdef MEMORIES_PC
@@ -3137,7 +3137,7 @@ void DuelScene_UpdateResume(void)
                 defense_y = rec->defense_modifier;
 #endif
                 Duel_SetupFieldCardFromDeck(
-                    i, rec->data->deck_index);
+                    i, DUEL_HELD_DECK_NUMBER(i, rec->data->deck_index));
                 rec->status.f.flags |= keep;
                 rec->stat_modifier = y;
 #ifdef MEMORIES_PC
@@ -3395,7 +3395,7 @@ void DuelScene_UpdateDrawPhase(void) {
             rec->object = 0;
             if ((s8)*p >= 0) {
                 gDuel_pActiveSideState->hand[n] = *p;
-                Duel_SetupCardRecord(idx, (s8)*p);
+                Duel_SetupCardRecord(idx, DUEL_HELD_DECK_NUMBER(idx, (s8)*p));
                 idx++;
                 n++;
                 slot->object = ((DuelCreateHandCardDisplayObjectAt)Duel_CreateHandCardDisplayObject)(placed, y, DUEL_PHASE_HAND_CARD_Y);
@@ -4732,7 +4732,7 @@ void DuelScene_UpdateCardPlacement(void)
                         if (gDuel_wTrapPresentationMode & 0x40) {
                             Duel_SetupCardRecord(
                                 card_index,
-                                card->data->deck_index
+                                DUEL_HELD_DECK_NUMBER(card_index, card->data->deck_index)
                             );
                             DuelCard_RemoveFromField(card);
                         }
@@ -5410,7 +5410,7 @@ void DuelScene_UpdateCardMove(void)
             gDuel_bSceneSubStep |= 0x40;
             scratch = (DuelCardRecord *)SCRATCH_ADDR(0);
             *scratch = gDuel_aCardRecords[object->kind_index.card_record_index];
-            Duel_SetupFieldCardFromDeck(gDuel_bCardMoveSlot, object->kind_arg.deck_index);
+            Duel_SetupFieldCardFromDeck(gDuel_bCardMoveSlot, DUEL_HELD_DECK_NUMBER(gDuel_bCardMoveSlot, object->kind_arg.deck_index));
             card = &gDuel_aCardRecords[gDuel_bCardMoveSlot];
             flags = card->status.f.flags | (scratch->status.f.flags & 0x7E00);
             card->status.f.flags = flags & ~0x400;
@@ -5676,7 +5676,7 @@ void Duel_ApplyAiHandSelection(void)
                            u8 pointer arithmetic swaps it. */
                         id = *(u8 *G32)((j + k) + (s32)order);
                         spawned = slot->object;
-                        Duel_SetupCardRecord(id, rec->deck_index);
+                        Duel_SetupCardRecord(id, DUEL_HELD_DECK_NUMBER(id, rec->deck_index));
                         slot->object = ((DuelCreateHandCardDisplayObjectAt)Duel_CreateHandCardDisplayObject)(
                             (DuelCardRecord *G32)(id * DUEL_CARD_RECORD_SIZE +
                                                (s32)records),
@@ -8242,7 +8242,8 @@ void DuelScene_UpdateBattle(void)
 #ifdef MEMORIES_PC
             if (!AttackAnim_Survivor(pair[0]->kind_index.card_record_index))
 #endif
-            Duel_SetupFieldCardFromDeck(pair[0]->kind_index.card_record_index, pair[0]->kind_arg.deck_index);
+            Duel_SetupFieldCardFromDeck(pair[0]->kind_index.card_record_index,
+                                        DUEL_HELD_DECK_NUMBER(pair[0]->kind_index.card_record_index, pair[0]->kind_arg.deck_index));
             left->status.f.flags |= (gDuel_awSavedRecordFlags[0] & 0xA00) | 0x4000;
             left->stat_modifier = gDuel_awSavedStatModifiers[0];
 #ifdef MEMORIES_PC
@@ -8251,7 +8252,8 @@ void DuelScene_UpdateBattle(void)
 #ifdef MEMORIES_PC
             if (!AttackAnim_Survivor(pair[1]->kind_index.card_record_index))
 #endif
-            Duel_SetupFieldCardFromDeck(pair[1]->kind_index.card_record_index, pair[1]->kind_arg.deck_index);
+            Duel_SetupFieldCardFromDeck(pair[1]->kind_index.card_record_index,
+                                        DUEL_HELD_DECK_NUMBER(pair[1]->kind_index.card_record_index, pair[1]->kind_arg.deck_index));
             right->status.f.flags |= gDuel_awSavedRecordFlags[1] & 0xA00;
             /* Member stores/loads move against the gp-relative accesses
                around them; retail schedules these as non-struct halfwords,
@@ -8571,7 +8573,8 @@ void DuelScene_UpdateBattle(void)
 #ifdef MEMORIES_PC
                 if (!AttackAnim_Survivor(gDisplayObject_apWorkSlots.slots[0]->kind_index.card_record_index))
 #endif
-                Duel_SetupFieldCardFromDeck(gDisplayObject_apWorkSlots.slots[0]->kind_index.card_record_index, gDisplayObject_apWorkSlots.slots[0]->kind_arg.deck_index);
+                Duel_SetupFieldCardFromDeck(gDisplayObject_apWorkSlots.slots[0]->kind_index.card_record_index,
+                                            DUEL_HELD_DECK_NUMBER(gDisplayObject_apWorkSlots.slots[0]->kind_index.card_record_index, gDisplayObject_apWorkSlots.slots[0]->kind_arg.deck_index));
                 left = &gDuel_aCardRecords[gDisplayObject_apWorkSlots.slots[0]->kind_index.card_record_index];
                 left->status.f.flags |= (gDuel_awSavedRecordFlags[0] & 0xA00) | 0x4000;
                 left->stat_modifier = gDuel_awSavedStatModifiers[0];
@@ -8589,7 +8592,8 @@ void DuelScene_UpdateBattle(void)
 #ifdef MEMORIES_PC
                     if (!AttackAnim_Survivor(gDisplayObject_apWorkSlots.slots[1]->kind_index.card_record_index))
 #endif
-                    Duel_SetupFieldCardFromDeck(gDisplayObject_apWorkSlots.slots[1]->kind_index.card_record_index, gDisplayObject_apWorkSlots.slots[1]->kind_arg.deck_index);
+                    Duel_SetupFieldCardFromDeck(gDisplayObject_apWorkSlots.slots[1]->kind_index.card_record_index,
+                                                DUEL_HELD_DECK_NUMBER(gDisplayObject_apWorkSlots.slots[1]->kind_index.card_record_index, gDisplayObject_apWorkSlots.slots[1]->kind_arg.deck_index));
                     left = &gDuel_aCardRecords[gDisplayObject_apWorkSlots.slots[1]->kind_index.card_record_index];
                     left->status.f.flags |= gDuel_awSavedRecordFlags[1] & 0xA00;
                     left->stat_modifier = gDuel_awSavedStatModifiers[1];
@@ -11695,6 +11699,9 @@ DuelCardRecord *Duel_SetupCardRecord(s32 a, s32 b) {
     if ((b & 0x80) != 0) {
         b = (b & 0x7F) + DECK_SIZE;
     }
+#ifdef MEMORIES_PC
+    b &= ~DUEL_DECK_NUMBER_OF_BOTH; /* the card of this place, whosever side it is on */
+#endif
 
     p->data = &gDuel_aDeckCardRecords[b];
     p->table_index = idx;
@@ -13172,7 +13179,7 @@ void DuelEffect_ApplyRitual(void)
             break;
         }
         Duel_SetupFieldCardFromDeck(
-            gDuel_bCardMoveSlot, card->data->deck_index);
+            gDuel_bCardMoveSlot, DUEL_HELD_DECK_NUMBER(gDuel_bCardMoveSlot, card->data->deck_index));
 #ifdef MEMORIES_PC
         MonsterEffects_Placed(gDuel_bCardMoveSlot, 0);
 #endif

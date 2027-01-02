@@ -567,7 +567,7 @@ static void model_draw(const uint32_t *data)
     uint32_t clut = 0, page = 0, i;
     size_t first, room;
     int slot, row, t;
-    if (!p) return;
+    if (!p || scene_hiding) return;
     slot = GpuModel_Slot(p);
     /* A window the game left set is every polygon's until one of the model's own takes it away; and cards that began to
      * burn since the pose was made take its polygons one by one. */

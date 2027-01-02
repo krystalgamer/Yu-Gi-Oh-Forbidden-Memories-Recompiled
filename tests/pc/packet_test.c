@@ -106,8 +106,27 @@ int main(void)
         CHECK(!Memories_ReserveModPackets(0x00800000u, sizeof(area) + 1) && !Memories_ReserveModPackets(0x00900000u, 8));
         CHECK(!Memories_ReserveModPackets(0x007ffff0u, 8) && !Memories_ReserveModPackets(0x00fffff8u, 0xffffffffu));
         CHECK(Memories_ModPacketsUsed() == 0x2c && !memcmp(area + 0x20, "abcdefgh", 8));
+        CHECK(!Memories_ModPacketsAside() && !Memories_SetAsideModPackets(16) && !Memories_ModPacketsAside()); /* an area too small */
         Memories_SetModPackets(NULL, 0, 0);
         CHECK(Memories_GpuCollect(&memory, 0x480, out, 16, 8, &count) == MEMORIES_GPU_ADDRESS);
+    }
+    {
+        /* Its first part set aside: nobody is handed any of it, in this frame or another, nor after a state. */
+        static uint8_t area[3 * MEMORIES_MOD_PACKETS_STEP];
+        const uint32_t two = 2 * MEMORIES_MOD_PACKETS_STEP, at = (uint32_t)(uintptr_t)area;
+        Memories_SetModPackets(area, 0x00800000u, sizeof(area));
+        CHECK(Memories_TakeModPackets(8) == area);
+        CHECK(!Memories_SetAsideModPackets(two + 4)); /* less than 1 MiB would be left for the mods */
+        CHECK(Memories_SetAsideModPackets(two) == at && Memories_ModPacketsAside() == at && Memories_ModPacketsUsed() == two);
+        CHECK(Memories_TakeModPackets(8) == area + two && !Memories_TakeModPackets(MEMORIES_MOD_PACKETS_STEP));
+        Memories_ModPacketsFrame();
+        CHECK(Memories_ModPacketsUsed() == two && Memories_TakeModPackets(MEMORIES_MOD_PACKETS_STEP) == area + two);
+        Memories_ModPacketsFrame();
+        CHECK(Memories_RestoreModPackets(0x00800010u, "abcdefgh", 8) && !memcmp(area + 0x10, "abcdefgh", 8));
+        CHECK(Memories_ModPacketsUsed() == two && Memories_TakeModPackets(8) == area + two);
+        CHECK(Memories_RestoreModPackets(0x00800000u + two + 4, "abcdefgh", 8) && Memories_ModPacketsUsed() == two + 12);
+        Memories_SetModPackets(NULL, 0, 0);
+        CHECK(!Memories_ModPacketsAside());
     }
     puts("Retail packet traversal, validation and malformed-chain checks passed");
     return 0;

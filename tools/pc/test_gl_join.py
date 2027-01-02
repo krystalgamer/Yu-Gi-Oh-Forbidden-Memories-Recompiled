@@ -34,6 +34,8 @@ FAULTS = {  # gl_join.inc's JOIN_FAULTs; what has to differ then
     4: ("the copy of VRAM does not hear of a load", "layers"),
     5: ("late fills do not reach VRAM's texture", "late"),
     6: ("late fills are left out of a target that the flush does not draw into", "late"),
+    7: ("a fill is left out of VRAM's texture where something was written since", "layers"),
+    8: ("a move is left out where something was drawn since", "layers"),
 }
 END = re.compile(r"fuzz: (\d+) lists at .*?: (\d+) differ by layers, (\d+) with late fills, (\d+) with both; (\d+) subtractive triangles in layers, "
                  r"(\d+) with opaque texels, in (\d+) draws; OpenGL error 0x0\b")
@@ -47,7 +49,7 @@ def run(arguments, name, settings, gles, fault=0):
     if gles:
         env["MEMORIES_GLES"] = "1"
     try:
-        with Game(arguments.executable, out=out, env=env, headless=False, timeout=3000,
+        with Game(arguments.executable, out=out, env=env, headless=False, timeout=3000, command_timeout=3000,
                   settings={"menu_scale": 1, "touch_controls": 0, "internal_scale": arguments.scale, **settings}) as game:
             game.step(200)
     except ControlError:
