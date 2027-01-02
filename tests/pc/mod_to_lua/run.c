@@ -29,8 +29,13 @@ s32 gTest_adwNumbers[8];
 u8 gTest_abText[32];
 
 s32 Ai_FindFavorableFieldTarget(TestRect *rect) { return rect->x * 3 + rect->y * 5 + rect->w * 7 + rect->h; }
-TestRecord *ModelEffect_GetCoefficient(s32 index) { return &gTest_aRecords[index]; }
-void BuildDeck_AddCard(TestRecord *record, s32 amount) { record->a = (s16)amount; record->d++; }
+/* These two take and give an address, and can be replaced, by each side for itself. */
+static TestRecord *(*coefficients[2])(s32);
+static void (*adders[2])(TestRecord *, s32);
+static TestRecord *coefficient_itself(s32 index) { return &gTest_aRecords[index]; }
+static void add_itself(TestRecord *record, s32 amount) { record->a = (s16)amount; record->d++; }
+TestRecord *ModelEffect_GetCoefficient(s32 index) { return (coefficients[script] ? coefficients[script] : coefficient_itself)(index); }
+void BuildDeck_AddCard(TestRecord *record, s32 amount) { (adders[script] ? adders[script] : add_itself)(record, amount); }
 int Cards_MonsterEffects(int id, const TestRecord **out) { *out = &gTest_aRecords[id]; return RECORDS - 1 - id; }
 s32 MonsterEffects_AiBattleEdge(s32 a, s32 b, s32 c) { return (s32)((u32)a * 3u ^ (u32)b) + c; }
 s32 Color_HslToBgr555Pixel(s32 which, s32 a, s32 b) { return which + a + b; }
@@ -94,6 +99,16 @@ static const char *const files[FILES] = {"numbers", "memory", "control", "texts"
 static Piece const hooked[FILES] = {Color_HslToBgr555Pixel, DisplayObject_StepToward, Model_SeparateViewFromSlots, SD_EnqueueCdFade, (Piece)SD_PitchFromNote};
 static int take(void *function, void *replacement, void **original)
 {
+    if (function == (void *)BuildDeck_AddCard) {
+        adders[script] = (void (*)(TestRecord *, s32))replacement;
+        if (original) *original = (void *)add_itself;
+        return FILES + 1;
+    }
+    if (function == (void *)ModelEffect_GetCoefficient) {
+        coefficients[script] = (TestRecord *(*)(s32))replacement;
+        if (original) *original = (void *)coefficient_itself;
+        return FILES + 2;
+    }
     for (int i = 0; i < FILES; i++) {
         if ((void *)hooked[i] != function) continue;
         pieces[script][i] = (Piece)replacement;

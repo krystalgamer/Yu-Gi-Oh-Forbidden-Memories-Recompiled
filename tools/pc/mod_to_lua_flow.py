@@ -196,6 +196,7 @@ class Pointers:
     def __init__(self, program):
         self.program, self.fields, self.links, self.symbols, self.nodes = program, {}, [], {}, {}
         self.seen, self.shapes, self.rows = [], [], []
+        self.hooked = []  # (what is put in a game function's place, or is called for it, and the cell it is known by)
         self.because = []  # (a memory, the node, why it has to be laid out as C has it)
         for function in program.functions():
             self.function = function
@@ -214,6 +215,8 @@ class Pointers:
                     self.rows.append((node, max((n for what, n in facts if what == "step"), default=0) > min((n for what, n in facts if what == "left"), default=0)))
                 else:
                     space.add("bytes")  # C goes on from one row into the next
+        for node, cell in self.hooked:  # the game calls the one and is called by the other: what is pointed to is the game's, both ways
+            self.games_own(node, cell)
         for space, cell in self.seen:
             if len(self.sorts(cell)) > 1:
                 space.add("bytes")
@@ -225,6 +228,19 @@ class Pointers:
                 if space.has("game", "bytes") and target and not target.space.has("game"):
                     target.space.add("game")
                     changed = True
+
+    @staticmethod
+    def games_own(node, cell):
+        """The pointers that a function in a game function's place takes and gives are addresses in the game."""
+        type_ = bare(node).type
+        known = cell.find().function
+        if type_.k == "ptr":
+            type_ = type_.to
+        if type_.k != "func" or not known:
+            return
+        for one, place in [*zip(type_.args, known[0]), (type_.to, known[1])]:
+            if is_pointer(one):
+                pointer(place)[0].space.add("game")
 
     @staticmethod
     def within_row(shape):
@@ -547,9 +563,13 @@ class Pointers:
                 if index in HOST_OUT.get(what, ()) and bare(one).kind == "UnaryOperator" and bare(one).d["opcode"] == "&":
                     self.place(bare(one).inner[0])
                     if what == "hook":
-                        join(pointer(self.nodes[bare(one).inner[0]][1]), (Target(), Group("shape")))
+                        kept = pointer(self.nodes[bare(one).inner[0]][1])
+                        join(kept, (Target(), Group("shape")))
+                        self.hooked.append((bare(one).inner[0], kept[0].cell))
                     continue
                 value = self.value(one)
+                if what == "hook" and index == 1 and value:
+                    self.hooked.append((one, value[0].cell))
                 if what in ("draw_image", "free_image") and index == 0 and value:
                     value[0].space.add("picture")
                 if what == "disc_read" and index == 2 and value:
@@ -838,7 +858,7 @@ class Texts:
     def see(self, node, use):
         """`use`: "text" where only the text counts, ("to", key, whether it is an argument) where it goes elsewhere, None otherwise."""
         kind = node.kind
-        if kind is None or kind.endswith("Attr"):
+        if kind is None or kind.endswith("Attr") or kind == "EnumDecl":  # an enum's numbers are known before it runs, and what they are made of has no types
             return
         if kind in WRAPPERS or is_cast(node) and node.d["castKind"] in ("NoOp", "BitCast"):
             if is_cast(node) and node.d["castKind"] == "BitCast" and use:
