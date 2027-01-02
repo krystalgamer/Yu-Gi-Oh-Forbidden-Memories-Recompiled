@@ -80,6 +80,14 @@ int SoftGpu_Deferred(void);
 struct SoftGpuRecorder;
 void SoftGpu_CopyTaken(const struct SoftGpuRecorder *taker);
 int SoftGpu_CopyPatches(void);
+/* Whether VRAM may have words that the copy lacks once the recorder has
+ * replayed all that it was given since it last took it, patches and all: a
+ * primitive was rastered into VRAM, a transfer ran past its edge, set or
+ * minded mask bits or copied onto a part of itself, a tick came in the
+ * middle of one, or a mod has VRAM's pointer. 0: the copy is VRAM word for
+ * word (what is held is in neither), so taking it again changes nothing, and
+ * SoftGpu_CopyTaken alone will do. */
+int SoftGpu_CopyApart(void);
 /* How many texels past the last u and v a primitive's coordinates span the
  * recorder may read its copy at (texture xBR: gl_picture.c tells it at each
  * replay, before its patches), SOFT_GPU_REACH_PAGE for anywhere in the page

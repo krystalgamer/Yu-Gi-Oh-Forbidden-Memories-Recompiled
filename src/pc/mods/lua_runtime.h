@@ -221,6 +221,10 @@ size_t MemoriesLua_DefaultLimit(void);
 /* What the works of all scripts have together in a frame, shared evenly. The same on every system: a recording made with
  * another number would not play the same. */
 #define MEMORIES_LUA_WORK_SHARE 25000L
+/* What all scripts took, in microseconds of `MemoriesLua_Clock`, which is NULL while nobody asks: hooks, events, callbacks and
+ * works, each once. Taken, it begins again. */
+extern unsigned long long (*MemoriesLua_Clock)(void);
+unsigned MemoriesLua_TakeTime(void);
 /* What the works that a jump inside a replay begins again have before its first frame (Mods_StateLoaded), all together. */
 #define MEMORIES_LUA_FINISH_BUDGET 20000000L
 

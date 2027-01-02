@@ -1186,6 +1186,7 @@ function P.PlanHand(b, o, r)
         local bounded = copy(o)
         local depth
         s.o = bounded
+        P.bounded = bounded -- what ends the search before its budget does (`run`)
         depth = 2
         while depth <= o.materials and s.nodes < o.budget do
             bounded.materials = depth
@@ -1264,7 +1265,7 @@ local FIELDS = {
     deck_access = {0, 0, 2, {original = 0, hand = 1, custom = 2}}, deck_window = {20, 5, 20},
     hidden_cards = {0, 0, 2, {original = 0, none = 1, all = 2}},
     fusion_materials = {4, 2, 5}, search_budget = {6000, 128, 20000}, blind_risk = {50, 0, 100}, material_cost = {150, 0, 1000},
-    trace = {0, 0, 1},
+    think_frames = {0, 0, 600}, think_share = {100, 10, 100}, trace = {0, 0, 1},
 }
 local WORDS = {beginner = 0, easy = 15, normal = 45, hard = 70, expert = 100}
 
@@ -1275,7 +1276,7 @@ local function strength(n)
     local function from(least) return n >= least and 1 or 0 end
     return {
         hand_planning = 1, attack_planning = 1, defensive_positions = 1, spell_timing = 1, search_budget = 6000, blind_risk = 50,
-        material_cost = 150, deck_access = 2, deck_window = 5 + n * 15 // 100,
+        material_cost = 150, think_frames = 120, think_share = 100, deck_access = 2, deck_window = 5 + n * 15 // 100,
         effective_stats = from(5), blind_defense = from(10), fusion_search = from(15),
         fusion_materials = 2 + from(38) + from(62) + from(88),
         guardian_stars = from(28), equal_trades = from(33), effects = from(43), card_effects = from(43),
@@ -1466,6 +1467,8 @@ local function options()
     o.blind_defense = setting("blind_defense", 1, 0, 1)
     o.effects = setting("effects", 1, 0, 1)
     o.card_effects = setting("card_effects", 1, 0, 1)
+    o.think_frames = setting("think_frames", 0, 0, 600)
+    o.think_share = setting("think_share", 100, 10, 100)
     return o
 end
 
@@ -1963,9 +1966,32 @@ end
 -- A thought is a work (yfm.work): a part of it each frame, so that a phone keeps its frames, and the same frames in every run. The
 -- game asks again the next frame for as long as the answer is 0. One lost to a loaded state begins again.
 function reset() plan = nil end
+
+-- A thought that is to take less of each frame leaves the rest of it out: looked at in what every step of the two searches calls.
+-- The whole of it is the plain functions, and costs nothing.
+local WORK = 25000 -- the instructions of a frame (notes/modding.md, "Long work")
+local combine, attack_options = P.combine, P.attack_options
+local function pace(share)
+    P.combine, P.attack_options = combine, attack_options
+    if share >= 100 then return end
+    local rest = WORK * (100 - share) // 100
+    local function paced(step)
+        return function(...)
+            if yfm.left() <= rest then coroutine.yield() end
+            return step(...)
+        end
+    end
+    P.combine, P.attack_options = paced(combine), paced(attack_options)
+end
+
 local function run()
     if not active() then return run_original() end
     if plan then
+        plan.frames = plan.frames + 1
+        if plan.frames == plan.options.think_frames then -- long enough: the best found so far
+            plan.options.budget = 0
+            if P.bounded then P.bounded.budget = 0 end
+        end
         if not plan.decision then return 0 end
         local done = plan
         plan = nil
@@ -1994,8 +2020,9 @@ local function run()
         for i = 0, 11 do retail.selection[i] = game.read("gAi_Selection", "u8", i) end
         return P.decide(retail, hand)
     end
-    local this = {hand = hand}
-    plan, P.s_fx_depth = this, 0
+    local this = {hand = hand, options = o, frames = 0}
+    plan, P.s_fx_depth, P.bounded = this, 0, nil
+    pace(o.think_share)
     this.stop = yfm.work(function()
         if hand then return P.PlanHand(b, o, rules) end
         return P.PlanField(b, o, rules, fallback and retail or nil)
@@ -2072,7 +2099,8 @@ local function swap_selection()
             local ox = game.read(old, "s16", OBJECT_X)
             local oy = game.read(old, "s16", OBJECT_Y)
             local deck_index = game.read("gDuel_aDeckCardRecords", "u8", ra + 2)
-            game.call("Duel_SetupCardRecord", record, deck_index)
+            -- A player's card in the opponent's hand (a mod's doing): DUEL_HELD_DECK_NUMBER (duel_scene.h).
+            game.call("Duel_SetupCardRecord", record, record >= 15 and deck_index < 40 and deck_index | 0x100 or deck_index)
             local rec = game.address("gDuel_aCardRecords") + record * 28
             local newobj = game.call("Duel_CreateHandCardDisplayObject", rec, ox, oy)
             game.write("gDuelHand_aSlots", "pointer", oldslot + 0, newobj)

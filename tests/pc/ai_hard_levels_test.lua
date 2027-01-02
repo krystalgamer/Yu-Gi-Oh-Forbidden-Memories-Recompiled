@@ -206,6 +206,51 @@ do
     frame() same(P.options().materials, 2, "nothing was saved")
     g.refreshes = 1 frame() same(P.options().materials, 5, "saved")
 end
+-- A thought: how many frames it may take, and how much of each. Its search is a stand-in that goes on until it is told.
+do
+    local function thought(settings, search, left)
+        local P, g = new({mod("a", {Teana = "expert", Heishin = {level = "expert", think_frames = 30}})}, settings)
+        local work
+        yfm.work = function(fn, done)
+            local co = coroutine.create(fn)
+            work = function()
+                local ok, decision = coroutine.resume(co)
+                assert(ok, decision)
+                if coroutine.status(co) == "dead" then work = nil done(decision) end
+            end
+            return function() work = nil end
+        end
+        yfm.left = function() return left end
+        P.PlanHand = function(b, o) return search(P, o) end
+        return function(opponent)
+            g.opponent = opponent
+            g.hooks.AiScript_Init(function() end, 0) -- as each decision begins
+            for frames = 0, 500 do
+                if game.hooks.AiScript_Run(function() error("the disc's AI") end) ~= 0 then return frames end
+                if work then work() end
+            end
+        end
+    end
+    local function decided() return {selection = {[0] = 11, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0}, result = 1, score = 0, nodes = 0} end
+    local function endless(P, o)
+        P.bounded = {budget = o.budget}
+        repeat coroutine.yield() until P.bounded.budget == 0
+        same(o.budget, 0, "both searches are told")
+        return decided()
+    end
+    local frames = thought({}, endless)
+    same(frames(2), 121, "a level's longest: two seconds") same(frames(8), 31, "its own")
+    same(frames(9), nil, "without a level as long as it takes") same(frames(2), 121, "and the same again")
+    same(thought({think_frames = 50}, endless)(9), 51, "the player's")
+    -- A half of each frame: the steps of the search leave the rest out, and only then.
+    local function steps(P)
+        local s, card = {r = {fusion = function() return 0 end}, o = {}}, {id = 0, type = 1}
+        for _ = 1, 10 do P.combine(s, card, card) end
+        return decided()
+    end
+    same(thought({think_share = 50}, steps, 12000)(9), 11, "a frame each") same(thought({think_share = 50}, steps, 13000)(9), 1, "all in one")
+    same(thought({}, steps, 0)(9), 1, "nothing is looked at for the whole of it")
+end
 -- A game with no such function, as a test's, has no levels.
 do
     local P, g = new()

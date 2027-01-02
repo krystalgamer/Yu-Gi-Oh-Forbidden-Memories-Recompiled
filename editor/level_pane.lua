@@ -50,7 +50,7 @@ return function(app)
         local foot = y + (#list + 1) * w.row + gap <= height and w.row or 0 -- what it takes to count, where there is room
         w:list("levels", x, y, room, math.max(height - y - gap - foot, w.row), #list, function(i) return list[i].title, list[i].right end, at)
         if foot > 0 then
-            w:label(x, height - gap - foot, room, "Not while AI Hard Mode is off in Mods.", app.colors.muted)
+            w:label(x, height - gap - foot, room, "Has no effect while AI Hard Mode is off in Mods.", app.colors.muted)
         end
     end
 

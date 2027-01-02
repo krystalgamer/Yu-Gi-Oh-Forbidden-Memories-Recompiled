@@ -37,6 +37,8 @@ and then turns this one on for them.
 | Face-down attack risk | A heuristic willingness setting, not a random-roll percentage. Zero avoids blind attacks. A face-down monster in attack position is attacked only by a monster with at least 3,000 ATK less 20 per point (2,000 by default), and the attack costs what the attacker risks left in attack position. Only what the player sees counts: the card's position, never its hidden stats. |
 | Attack face-down defenders | On (default): a face-down monster in defense can be attacked by weaker monsters too, since a failed attack costs the difference in LP, not the attacker. The attack is weighed as the removal of an 1800 DEF card, as likely as the attacker's ATK covers twice that (scaled by the risk setting), less the LP it may lose and what it risks left in attack position; the attacker needs no more than 1,000 ATK below the attack-position threshold, so a lower risk setting still means fewer such attacks. Off: a face-down defender is treated like a face-down monster in attack position. |
 | Material preservation | Penalty per hand card spent; higher values prefer shorter combinations. |
+| Longest thought | The frames the opponent thinks at most; then it plays the best it has found. 0 (default): as long as it takes. A mod's levels have 120, two seconds at 60 frames a second. |
+| Thinking in a frame | How much of a frame's work for scripts it uses, 100% by default. Less makes each frame shorter on a slow phone and the thought longer; the answer is the same, unless the longest thought cuts it. |
 | Log AI decisions | Logs opponent, phase, selection, utility score and main search-node count on the `mods` channel. |
 
 Hand planning and field planning are independent. With a field subsystem
@@ -53,7 +55,9 @@ opponent waits until it has decided. Of 391 decisions with all kinds of
 settings half took one frame more than in C and nine of ten at most 15. The
 longest are hands with many fusions to try: 110 frames, under two seconds, with
 20 cards to choose from and the default search budget, 284 with a budget of
-20,000. It takes the same frames in every run of the same duel.
+20,000. It takes the same frames in every run of the same duel: what it does in
+a frame is counted, never timed. `"expert"`, with five cards in a fusion, would
+take up to 138 frames, and a level's thought ends at 120.
 
 ## A strength for each duelist (`ai_levels`)
 
@@ -139,7 +143,7 @@ An object takes a level and settings that go over it, by the keys of this mod's 
 Without a `"level"` the rest is this mod's defaults. Yes and no are `true` and `false`, `deck_access` is `"original"`, `"hand"`
 or `"custom"`, `hidden_cards` is `"original"`, `"none"` or `"all"`, and the others are whole numbers: `deck_window` 5 to 20
 (alone it means `"deck_access": "custom"`), `fusion_materials` 2 to 5, `search_budget` 128 to 20000, `blind_risk` 0 to 100,
-`material_cost` 0 to 1000.
+`material_cost` 0 to 1000, `think_frames` 0 to 600 (0: no end), `think_share` 10 to 100.
 
 ### Who has the last word
 

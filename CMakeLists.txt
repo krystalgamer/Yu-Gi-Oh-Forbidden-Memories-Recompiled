@@ -261,6 +261,23 @@ if(BUILD_TESTING)
             target_compile_options(memories_card_effects_start_test PRIVATE -mno-ms-bitfields)
         endif()
         add_test(NAME pc_card_effects_start COMMAND memories_card_effects_start_test)
+        # A card of one side's deck on the other side: every function of
+        # duel_scene.c that sets a card up again.
+        add_executable(memories_rivals_side_card_test tests/pc/rivals_side_card_test.c)
+        memories_link_game_units(memories_rivals_side_card_test src/game/duel_scene.c src/game/duel_field_layout.c)
+        target_include_directories(memories_rivals_side_card_test PRIVATE src)
+        target_compile_definitions(memories_rivals_side_card_test PRIVATE MEMORIES_PC)
+        set_target_properties(memories_rivals_side_card_test PROPERTIES C_EXTENSIONS ON)
+        target_compile_options(memories_rivals_side_card_test PRIVATE -m32 -ffunction-sections -fdata-sections)
+        target_link_options(memories_rivals_side_card_test PRIVATE -m32 -Wl,--gc-sections)
+        if(WIN32)
+            target_compile_options(memories_rivals_side_card_test PRIVATE -mno-ms-bitfields)
+        endif()
+        if(MEMORIES_SANITIZERS)
+            target_compile_options(memories_rivals_side_card_test PRIVATE -fsanitize=address,undefined -fno-omit-frame-pointer)
+            target_link_options(memories_rivals_side_card_test PRIVATE -fsanitize=address,undefined)
+        endif()
+        add_test(NAME pc_rivals_side_card COMMAND memories_rivals_side_card_test)
         # A turn that starts with a full hand draws nothing: the real
         # DuelScene_UpdateDrawResolution, its externals stubbed.
         add_executable(memories_draw_full_hand_test tests/pc/draw_full_hand_test.c)

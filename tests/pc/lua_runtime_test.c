@@ -490,6 +490,24 @@ static void random_sequence(void)
     }
 }
 
+/* What the scripts took, for the log of the frames: each call once, and nothing while nobody asks. */
+static unsigned long long fake_micros;
+static unsigned long long fake_clock(void) { return fake_micros += 10; }
+static void script_times(void)
+{
+    MemoriesLua *lua;
+    clear();
+    script("main.lua", "function frame() end\n");
+    lua = start(0);
+    assert(run(lua));
+    assert(MemoriesLua_TakeTime() == 0);
+    MemoriesLua_Clock = fake_clock;
+    assert(MemoriesLua_Call(lua, "frame", MEMORIES_LUA_CALLBACK_BUDGET) && MemoriesLua_Call(lua, "frame", MEMORIES_LUA_CALLBACK_BUDGET));
+    assert(MemoriesLua_TakeTime() == 20 && MemoriesLua_TakeTime() == 0);
+    MemoriesLua_Clock = NULL;
+    MemoriesLua_Free(lua);
+}
+
 /* yfm: the settings, the log and its format, the pad, and the overlay's
  * drawing, which works only in the overlay callback. */
 static void yfm_module(void)
@@ -1420,6 +1438,7 @@ int main(void)
     load_wrapper();
     save_files();
     random_sequence();
+    script_times();
     yfm_module();
     log_long_string();
     libraries();
