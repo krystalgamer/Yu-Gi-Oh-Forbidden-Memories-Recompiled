@@ -467,6 +467,15 @@ What it does, and what it writes:
   entry's `"portrait"` names, as the grid has it (48 by 48, 64 colours), and chooses another. A stock duelist no entry of
   the mod replaces gets one that is only a face (`{"replace": "Jono", "portrait": ...}`), which goes again with **Take
   out**. A face given by its place alone (`portraits/<id>.png`) is not seen here. A Save shows it at once.
+- How strong an opponent's **AI** plays is on the Decks screen too, beside the face, for the stock opponents and the mod's own, and on a
+  duelist's row in this tab: a word from Beginner to Expert, a number from 0 to 100, **Original** for the disc's AI, or not said. It is the
+  mod's [`"ai_levels"`](../mods/ai-hard-mode/README.md#a-strength-for-each-duelist-ai_levels), a whole member Save writes with the
+  rest of it as the file has it: single settings (`"deck_window"`) stay under the level and are named, `"all"` and names of no one
+  are kept, and of several entries for one opponent the one that counts is left. On the Decks screen the list shows everybody's level
+  while the pane is open, and the next opponent is one press away. It counts from the AI's next decision, with no restart: a Save
+  is told to AI Hard Mode, and the first level of all turns that mod on, unless the player turned it off in Game > Mods. An own
+  duelist without an `"id"`, or one the game refuses, has no button; one taken out here takes its entry along, and one
+  given another name keeps its level: an entry written under the shown name goes under the id, or the stock name it replaces.
 - It shows the mod's `"duelists"` list as the game reads it (`src/pc/free_duel/duelists.c` `read_one_duelist`,
   `Duelists_Name`): the entries in order, each with the identity the game knows it by (its `"id"`, or its place
   for one without), the name it shows (its own, else its base's), and whether it copies or replaces a stock
@@ -586,6 +595,7 @@ keys and the on-screen keyboard, and the game stands still behind it. Its screen
 | `editor/tower.lua`, `editor/tower_rules.lua` | the tower: the screen, and its rules |
 | `editor/map.lua`, `editor/map_rules.lua` | the campaign map: the screen, and its rules |
 | `editor/stars.lua`, `editor/star_rules.lua` | the Guardian Stars: the screen, and their rules |
+| `editor/level_pane.lua`, `editor/level_rules.lua` | how strong the AI plays for an opponent: the pane, and its rules |
 | `editor/picture_pane.lua` | the pane that chooses a picture: a pack's, a duelist's face, a star's icon |
 | `editor/values.lua`, `editor/numbers.lua` | the game's numbers: the screen, and where each is in `mod.json` |
 | `editor/widgets.lua` | buttons, lists and text fields |

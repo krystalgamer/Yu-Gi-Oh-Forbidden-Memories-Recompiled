@@ -43,7 +43,7 @@ The release ships no card mod; the checks below were made with test mods
 | `count` | how many cards this entry adds (default 1) |
 | `count_setting` | read `count` from one of the mod's settings instead, so `MEMORIES_MOD_<ID>_COUNT=5000` or `mod.<id>.count=5000` in the settings file changes it without editing the manifest |
 | `name` | the cards' own name; `{n}` is the card's number within the entry and `{id}` its card id. Without one a card has its base's name. Letters, digits, spaces and ``!"#$%&'()*+,-./:<>?`` are what the game's font has; accented letters and others the port adds ([translations](translation.md)) work too |
-| `description` | the card's own text (UTF-8: accented letters work, [translations](translation.md)), wrapped as the retail texts are (lines of up to twenty letters, broken at spaces; `\n` breaks a line where it stands). The codes the FM Editor shows work too: `{f8 0B NN}` an icon (two letters wide), `{f8 0A NN}` a color ([the tables](#card-text-codes)), `{g X}` a glyph by number. Eight lines is the most any retail text has. Without one a card has its base's text |
+| `description` | the card's own text (UTF-8: accented letters work, [translations](translation.md)), wrapped as the retail texts are (lines of up to twenty letters, broken at spaces; `\n` breaks a line where it stands). The codes the FM Editor shows work too: `{f8 0B NN}` an icon (two letters wide), `{f8 0A NN}` a color ([the tables](#card-text-codes)), `{g X}` a glyph by number. The card view shows eight lines, the most any retail text has; of a longer one the player turns to the rest with Up and Down, a line at a time, or L1 and R1 ([longer texts](#longer-texts)). Without one a card has its base's text |
 | `art` | a PNG in the mod (a path relative to its directory): the card's picture and, made from the same image, the small one the hand and field show. Any size: the middle of it at the card's shape is taken and scaled to 102x96 and 40x32, and its colors reduced to the 255 and 63 each has. An image bigger than that is also drawn at its own resolution when View > Console resolution is set above 1x (Internal 2x, 4x), as a texture pack's image is ([HD pictures](#hd-pictures)), so 408x384 (4x) or 816x768 (8x) looks best |
 | `thumbnail` | a PNG for the small picture alone, when the scaled-down `art` does not read well at 40x32; bigger than 40x32, it is drawn at its own resolution too |
 | `field_art` | a PNG (same sizing rule as `art`) for the 3D Monsters mod's Card art style cutout alone, on top of the card on the duel field: never patched into the card's own record, so the Library, hand, trade screen and detail panel keep showing `art` (or the base's own picture) untouched. Without one the cutout shows the same picture everything else does |
@@ -309,6 +309,30 @@ TRAP, RITUAL and EQUIP (an 8-bit page at sector 0x16E6), but card text does
 not take it. The colors are the text ramps (`gText_abColorSlots`) at sector
 0x16C2. `tools/pc/fm_editor/card_text.py` reads all of them.
 
+## Longer texts
+
+The card view shows eight lines of a card's text. With more, a small arrow of
+the game's stands on the panel's stone under the text, and over it once the
+player has turned on, for as long as there is more that way:
+
+| | |
+|---|---|
+| Up, Down (the D-pad on the screen too), the mouse wheel | a line |
+| a finger, or the mouse with its left button held, dragged over the text's panel | as many lines as it moves |
+| L1, R1 | a page |
+
+It is so wherever a card's text is shown: in the duel, Build Deck, the chest,
+Trade and the Library, with HD text and in every language, and a save state has
+the lines on view. Where Game > Browse cards with Up/Down is on, Up and Down
+turn the text first, and a new press at its end goes on to the next card. A
+text that fits has no arrow and takes no button. The Library types a card's text letter by
+letter; turning a long one before its end puts all of it there at once. There is nothing to set in
+`mod.json`, and no limit to the lines.
+
+The duel's view has room for 160 letters and icons, the card's kind and stars
+included and spaces not. A text whose eight lines hold more of them shows
+fewer lines there, and is turned the same way.
+
 ## Spell and trap effects
 
 `"card_effects"` gives a Magic or Trap card data-defined work when it is
@@ -344,6 +368,11 @@ play the custom card as that effect. Without it, the CPU's card lookups and
 valuation never take a replacement for a retail spell/trap effect, rather
 than using it as the wrong one. Card types remain authoritative, so spells
 and traps never enter monster fusion or attack selection.
+
+[AI Hard Mode](../mods/ai-hard-mode/README.md) needs no analogue: without
+`"ai_effect"` it reads the list itself and weighs what the card would do on
+the field as it is, plays a spell that is worth it and sets a trap that is.
+With one, it takes the card for that card, as the disc's AI does.
 
 ## Monster effects
 

@@ -43,8 +43,13 @@ int CardPassword_DiscValues(int id, unsigned *password, unsigned *price);
 /* Text_Resolve's question: the composed line for CARD_PASSWORD_TEXT_ID. */
 const unsigned char *CardPassword_Text(int id);
 
-/* gDuelEffect_apfnStateHandler's card viewer and gMain_apfnModeRunner's
- * Library under MEMORIES_PC: the game's function, then the password. */
+/* Once a frame, at the end of the game's own DuelEffect_UpdateCardViewerState
+ * and Main_RunLibraryMenu: a text longer than the view (card_text.h), then the
+ * password. */
+void CardPassword_AfterViewer(void);
+void CardPassword_AfterLibrary(void);
+/* What the tables of handlers held in versions up to 0.3.1-preview.4, for a
+ * save state that has one: the game's function. */
 void CardPassword_UpdateViewer(void);
 void CardPassword_RunLibraryMenu(void);
 #endif

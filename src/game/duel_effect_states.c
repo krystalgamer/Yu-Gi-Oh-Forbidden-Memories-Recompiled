@@ -28,6 +28,7 @@
 #ifdef MEMORIES_PC
 #include "pc/cards/card_browse.h"
 #include "pc/cards/card_layout.h"
+#include "pc/cards/passwords.h"
 #include "pc/cards/stars.h"
 #endif
 
@@ -86,7 +87,11 @@ void func_800283EC(void)
    y offset. Its card image comes from x 0x280 with row 0xDF, its channels
    are 100 bytes apart and its text box takes styles 0x60 and 0x61. */
 
+#ifdef MEMORIES_PC
+static void DuelEffect_UpdateCardViewerStateRetail(void)
+#else
 void DuelEffect_UpdateCardViewerState(void)
+#endif
 {
     s32 slide_in;
     s32 slide_out;
@@ -373,6 +378,17 @@ void DuelEffect_UpdateCardViewerState(void)
     SD_SEPlayFull(0x34);
     gDuel_bEffectHandlerFlags |= 0x50;
 }
+
+#ifdef MEMORIES_PC
+/* And what the port does with the card's text (passwords.h). Here and not in
+   gDuelEffect_apfnStateHandler: a translated build runs the retail image's
+   table. */
+void DuelEffect_UpdateCardViewerState(void)
+{
+    DuelEffect_UpdateCardViewerStateRetail();
+    CardPassword_AfterViewer();
+}
+#endif
 
 /* The duel-effect state dispatcher, the next function in the image. It
  * latches gDuel_bEffectState into gDuel_bActiveEffectState on first entry and

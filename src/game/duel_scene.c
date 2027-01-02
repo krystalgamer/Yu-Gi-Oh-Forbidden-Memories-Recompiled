@@ -12779,11 +12779,7 @@ DuelEffectHandler TRANSLATED_G32
     gDuelEffect_apfnStateHandler[DUEL_EFFECT_STATE_HANDLER_COUNT] = {
     DuelEffect_UpdateDialogState,
     DuelEffect_UpdateDialogState,
-#ifdef MEMORIES_PC
-    CardPassword_UpdateViewer, /* the viewer, then View > Card passwords (passwords.h) */
-#else
     DuelEffect_UpdateCardViewerState,
-#endif
     func_800289AC,
     DuelEffect_UpdateIdentitySave,
 };

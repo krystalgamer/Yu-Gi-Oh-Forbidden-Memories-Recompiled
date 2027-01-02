@@ -1805,6 +1805,7 @@ static int project_apply(lua_State *L)
     Duelists_PortraitsRefresh();
     Tower_ScreenRefresh(); /* after the faces: it draws its floor's opponent again */
     Map_Refresh();
+    Mods_OnForRefresh(); /* the first "ai_levels" of all turns AI Hard Mode on */
     lua_pushboolean(L, 1);
     return 1;
 }

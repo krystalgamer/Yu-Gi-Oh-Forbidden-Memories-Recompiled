@@ -325,7 +325,21 @@ left out).
 { "id": "ghost", "copy": "Simon Muran", "name": "Ghost Simon", "tower_only": true }
 ```
 
-**Nothing is stored.** Each condition is read from the save's own records,
+**Game > Cheats > Unlock all Free Duel CPU duelists** opens the duelists that
+mods add as it opens the story's: whatever their `unlock` asks, and a
+replacement's too. One with `tower_only` stays the tower's. `cheat_unlock` on
+the duelist says otherwise for either (`"min_api": 38`):
+
+```json
+{ "id": "secret", "copy": "Heishin", "unlock": { "beat": "Seto" }, "cheat_unlock": false },
+{ "id": "ghost", "copy": "Simon Muran", "tower_only": true, "cheat_unlock": true }
+```
+
+The cheat is kept in the save (flag `0x707`), so a mod added later has its
+duelists opened as well. A save where the cheat was used in an older version
+needs it once more.
+
+**Nothing else is stored.** Each condition is read from the save's own records,
 trunk and flags (and its climb of the tower) every time the Free Duel screen
 is built. So an unlock follows
 whichever save is loaded, needs no file of its own, and a win in the duel you
@@ -459,6 +473,23 @@ the evidence behind each of these.
 own script for six duelists — Heishin, Pegasus, Heishin 2nd, Seto 3rd, DarkNite
 and Nitemare. A duelist that **copies** one of them inherits it; no number here
 can switch it on.
+
+---
+
+#### Stronger than the row can make it
+
+The row turns the disc's own AI up or down. To have a duelist plan its hands, fusions and attacks, at a strength of its own from
+`"beginner"` to `"expert"`, name it under `"ai_levels"` in the manifest
+([AI Hard Mode](../mods/ai-hard-mode/README.md#a-strength-for-each-duelist-ai_levels)):
+
+```json
+"ai_levels": { "dark-simon": "hard" }
+```
+
+Without a level it plays by AI Hard Mode too where the player turned that on; `"original"` keeps it on its row all the same.
+
+With a level the row counts no more, but for what the entry leaves to `"original"`: the cards it sees
+(`"deck_access": "original"`) and the hidden ones (`"hidden_cards": "original"`, which is `sight`).
 
 ---
 

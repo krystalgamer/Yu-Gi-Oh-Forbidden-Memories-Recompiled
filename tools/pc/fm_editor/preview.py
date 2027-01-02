@@ -168,13 +168,9 @@ class CardTextPreview(tk.Toplevel):
 
 def describe(lay: card_text.Layout) -> list:
     """What the picture's marks say, in words."""
-    out = [f"{lay.rows} rows. The card view shows {card_text.CLEAR_ROWS} clear of its frame; the "
-           f"{card_text.SHOWN_ROWS}th row is drawn over the frame (the brown row), and the rows past it "
-           "(dimmed, grey) are never shown."]
-    if lay.rows > card_text.SHOWN_ROWS:
-        out.append(f"{lay.hidden} row{'s' if lay.hidden != 1 else ''} of this text will not show in the game.")
-    elif lay.rows == card_text.SHOWN_ROWS:
-        out.append("The last row is over the frame.")
+    out = [f"{lay.rows} rows. The card view shows {card_text.SHOWN_ROWS} at a time."]
+    if lay.further:
+        out.append(f"{lay.further} more (dimmed, grey) come{'s' if lay.further == 1 else ''} up with Down.")
     if lay.cut_rows:
         rows = ", ".join(str(r + 1) for r in lay.cut_rows)
         many = len(lay.cut_rows) > 1

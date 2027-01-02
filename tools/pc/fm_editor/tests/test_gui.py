@@ -1232,7 +1232,7 @@ class GuiTest(GuiCase):
         preview.refresh()
         self.assertIsNotNone(preview.image)
         self.assertEqual(preview.image.width(), (card_text.COLUMNS * 8 + card_text.GUTTER) * 2)
-        self.assertIn("will not show in the game", preview.notes.cget("text"))
+        self.assertIn("come up with Down", preview.notes.cget("text"))
         # A font file cut short says so and keeps the retail picture.
         from fm_editor import preview as preview_module
         from fm_editor.tests.test_card_text import tiny_font

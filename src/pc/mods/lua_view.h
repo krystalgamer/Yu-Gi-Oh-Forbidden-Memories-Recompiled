@@ -29,6 +29,7 @@ typedef struct MemoriesLuaDuel {
 typedef struct MemoriesLuaDuelist {
     char name[96];
     int base, wins, losses; /* `base` the disc's one it is made from */
+    int sight; /* whether its AI may read the player's face-down cards */
 } MemoriesLuaDuelist;
 
 /* What a script may do to a duel (yfm.act); `side` whose it is, or whose life; `place` 0 to 4 in the monster zones. */

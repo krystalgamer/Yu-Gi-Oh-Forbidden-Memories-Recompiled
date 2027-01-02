@@ -43,6 +43,7 @@
  * which reuses the same main mode but a different step. */
 #define GINPUT_PAD1_REPEAT_SIZED_VOLATILE /* both pads: [0] and [1] */
 #include "card_browse.h"
+#include "card_text.h"
 #include "stars.h"
 #include "cards.h"
 #include "build_deck_fold.h"
@@ -264,6 +265,13 @@ int CardBrowse_Poll(void)
 {
     int mode = gMain_bActiveModeState & 0x1F, pad, step, at_end = 0;
     size_t i;
+    /* A text longer than the view is turned first; its box takes a press until it is at its end. */
+    for (pad = 0; pad < 2; pad++) {
+        if ((pad == 0 || mode == MAIN_MODE_TRADE) &&
+            CardText_Scroll(gDuel_pCardViewerTextBox, (s16)gDuel_wViewerCardID, gInput_awPadPressed[pad], gInput_awPadRepeat[pad])) {
+            return 0;
+        }
+    }
     for (i = 0; i < sizeof(screens) / sizeof(screens[0]); i++) {
         if (screens[i].mode != mode) continue;
         if (gInput_awPadPressed[0] & PAD_BUTTON_L3_R3_MASK) {

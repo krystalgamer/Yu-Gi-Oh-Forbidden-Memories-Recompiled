@@ -22,7 +22,9 @@ int Cheats_TopUpAllCards(int count);
  * a copy of the chest and deck and write it back over the save as they
  * close, so a change made to the save meanwhile would not last. */
 int Cheats_ChestOnScreen(void);
-/* Unlock every CPU opponent in the live save. Reopen Free Duel to refresh
+/* Unlock every CPU opponent in the live save, those that mods add included
+ * (not one of the tower's alone, unless its mod says so: "cheat_unlock",
+ * pc/free_duel/duelists.h). Reopen Free Duel to refresh
  * its portraits and selection grid; save normally to keep the unlocks. */
 int Cheats_UnlockAllFreeDuelists(void);
 /* Set the StarChips balance, capped at the game's own 999999 (or a mod's

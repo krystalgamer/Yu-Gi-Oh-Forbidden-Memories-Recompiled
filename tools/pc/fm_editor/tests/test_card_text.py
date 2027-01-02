@@ -26,21 +26,21 @@ class LayoutTest(unittest.TestCase):
         self.assertEqual(rows_of(lay), ["A delicate elf that", "lacks in offense but", "has a terrific",
                                         "defense backed by", "mystical power."])
         self.assertEqual(lay.cut_rows, [])
-        self.assertEqual(lay.hidden, 0)
+        self.assertEqual(lay.further, 0)
 
     def test_the_box_cuts_a_long_word(self):
         # What the game drew for this text (checked in the card view): 21
         # letters on the first row, the rest of the word on the next, and
         # the next word on a row of its own, as the port's line count still
-        # holds the whole word; nine rows drawn, the rest never.
+        # holds the whole word; eight rows at a time.
         text = "ABCDEFGHIJKLMNOPQRSTUVWXY two\n" + "\n".join(f"row {i} of the text" for i in range(3, 13))
         lay = card_text.layout(text)
         rows = rows_of(lay)
         self.assertEqual(rows[:4], ["ABCDEFGHIJKLMNOPQRSTU", "VWXY", "two", "row 3 of the text"])
-        self.assertEqual(rows[card_text.SHOWN_ROWS - 1], "row 8 of the text")
+        self.assertEqual(rows[card_text.SHOWN_ROWS - 1], "row 7 of the text")
         self.assertEqual(lay.cut_rows, [1])
         self.assertEqual(lay.rows, 13)
-        self.assertEqual(lay.hidden, 4)
+        self.assertEqual(lay.further, 5)
         self.assertEqual(lay.lines, validate.text_lines(text))
 
     def test_twenty_one_letters_fit(self):
@@ -147,9 +147,12 @@ class RetailFontTest(unittest.TestCase):
         self.assertEqual(image.pixel(8 * 2 + 3, 3)[:3], (248, 248, 248))
         self.assertEqual(image.pixel(8 * 2, 0)[:3], font.colors[1])
         self.assertEqual(image.pixel(30 * 2, 30)[:3], card_text.PANEL)
-        # The ninth row is the frame's; the smiley has no retail glyph: a red box.
-        self.assertEqual(image.pixel(100, 8 * 24 + 5)[:3], card_text.FRAME)
+        # The smiley has no retail glyph: a red box.
         self.assertEqual(image.pixel(0, 0)[:3], card_text.MARK)
+        longer, lay = card_text.Renderer(font).render("A\n" * 9 + "A", 1)
+        self.assertEqual((lay.further, longer.size[1]), (2, 10 * 12))
+        self.assertEqual(longer.pixel(100, 7 * 12 + 5)[:3], card_text.PANEL)
+        self.assertEqual(longer.pixel(100, 8 * 12 + 5)[:3], card_text.FURTHER)
 
 
 def tiny_font(path):

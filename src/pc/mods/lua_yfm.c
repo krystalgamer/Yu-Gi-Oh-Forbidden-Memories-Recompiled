@@ -11,6 +11,7 @@
 #include "pc/third_party/lua/lualib.h"
 #include "mod_types.h"
 #include "events.h"
+#include "json.h"
 #include "pc/platform/paths.h"
 #include <stddef.h>
 #include <stdint.h>
@@ -20,7 +21,7 @@
 /* 2: yfm.on, yfm.after, yfm.state, yfm.cards, yfm.duel, yfm.game, yfm.left; 3: stop(), what on and after return, "effect",
  * yfm.menu_open, yfm.input.take, yfm.cards.notes and tag, yfm.limit, yfm.duelists.drops and deck, yfm.hud, yfm.sound.new,
  * yfm.draw.image and menu_height, yfm.share and shared, yfm.game.copy; 4: yfm.work, yfm.model */
-#define YFM_VERSION 5
+#define YFM_VERSION 6
 
 /* The host and the runtime, as upvalues of every function (lua_yfm.h). A script can end inside a call of its own, which then
  * still runs: it takes nothing more, as there is no one to give it back. */
@@ -904,6 +905,93 @@ static int yfm_limit(lua_State *L)
     return 1;
 }
 
+/* --- yfm.manifests, yfm.note --------------------------------------------- */
+
+/* A value of a mod.json as a script has it: an object and a list are tables, a null is left out. */
+static void push_json(lua_State *L, const JsonValue *value)
+{
+    const JsonValue *one;
+    int place = 0;
+    luaL_checkstack(L, 4, "a manifest nests too deep");
+    MemoriesLua_Count(L, 10);
+    switch (Json_TypeOf(value)) {
+    case JSON_BOOL: lua_pushboolean(L, Json_Bool(value, 0)); return;
+    case JSON_NUMBER: lua_pushinteger(L, Json_Number(value, 0)); return;
+    case JSON_STRING: push_text(L, Json_String(value, "")); return;
+    case JSON_ARRAY:
+        lua_newtable(L);
+        for (one = Json_At(value, 0); one; one = Json_Next(one)) {
+            push_json(L, one);
+            lua_rawseti(L, -2, ++place);
+        }
+        return;
+    case JSON_OBJECT:
+        lua_newtable(L);
+        for (one = Json_At(value, 0); one; one = Json_Next(one)) {
+            /* The first of a key that is there twice, as everything else that reads a manifest has it. */
+            if (lua_getfield(L, -1, Json_Name(one)) == LUA_TNIL) {
+                push_json(L, one);
+                lua_setfield(L, -3, Json_Name(one));
+            }
+            lua_pop(L, 1);
+        }
+        return;
+    default: lua_pushnil(L);
+    }
+}
+
+/* The manifests are looked at whole first and made into tables after: an error of the script's (its memory) leaves nothing
+ * of the mods' half done. */
+typedef struct {
+    const char *id;
+    const JsonValue *value;
+} ManifestKey;
+typedef struct {
+    ManifestKey *all;
+    int count, room;
+} ManifestKeys;
+static void one_manifest(const char *id, const JsonValue *value, void *to)
+{
+    ManifestKeys *keys = to;
+    if (keys->count < keys->room) keys->all[keys->count] = (ManifestKey){id, value};
+    keys->count++;
+}
+
+/* yfm.manifests(key): {id =, value =} of each applied mod whose mod.json has that key, in load order. */
+static int yfm_manifests(lua_State *L)
+{
+    const MemoriesLuaHost *host = host_of(L);
+    const char *key = luaL_checkstring(L, 1);
+    ManifestKeys keys = {NULL, 0, 0};
+    int i;
+    if (host && host->manifests) {
+        host->manifests(host->context, key, one_manifest, &keys);
+        keys.room = keys.count;
+        keys.count = 0;
+        keys.all = lua_newuserdatauv(L, (size_t)(keys.room ? keys.room : 1) * sizeof(*keys.all), 0);
+        host->manifests(host->context, key, one_manifest, &keys);
+    }
+    lua_newtable(L);
+    for (i = 0; i < keys.count; i++) {
+        lua_createtable(L, 0, 2);
+        push_text(L, keys.all[i].id);
+        lua_setfield(L, -2, "id");
+        push_json(L, keys.all[i].value);
+        lua_setfield(L, -2, "value");
+        lua_rawseti(L, -2, i + 1);
+    }
+    return 1;
+}
+
+/* yfm.note(text[, mod]): a line beside this mod, or the one with that id, in the Mods window and on stderr. */
+static int yfm_note(lua_State *L)
+{
+    const MemoriesLuaHost *host = host_of(L);
+    const char *text = luaL_checkstring(L, 1), *id = luaL_optstring(L, 2, NULL);
+    if (host && host->note) host->note(host->context, id, text);
+    return 0;
+}
+
 /* --- yfm.act ----------------------------------------------------------- */
 
 /* Each asks the duel for one thing and says whether it is taken; it is done, and shown, once the field has settled. */
@@ -960,11 +1048,13 @@ static int duelists_get(lua_State *L)
     const lua_Integer id = luaL_checkinteger(L, 1);
     MemoriesLuaDuelist one = {0};
     if (id < 1 || id > 0x7FFFFFFF || !view->duelist((int)id, &one)) return 0;
-    lua_createtable(L, 0, 5);
+    lua_createtable(L, 0, 6);
     number_field(L, "id", (int)id);
     number_field(L, "base", one.base);
     number_field(L, "wins", one.wins);
     number_field(L, "losses", one.losses);
+    lua_pushboolean(L, one.sight);
+    lua_setfield(L, -2, "sight");
     push_text(L, one.name);
     lua_setfield(L, -2, "name");
     return 1;
@@ -1089,6 +1179,13 @@ static int yfm_left(lua_State *L)
     return 1;
 }
 
+/* yfm.worked(): what a script goes by that gives its work an end, as its parts are smaller while others work too. */
+static int yfm_worked(lua_State *L)
+{
+    lua_pushinteger(L, (lua_Integer)MemoriesLua_Worked(*(MemoriesLua **)lua_getextraspace(L)));
+    return 1;
+}
+
 /* yfm.work(fn[, done]): fn runs over the next frames, a part in each, and what it returns goes to done. What it gives ends
  * it. */
 static int work_off(lua_State *L)
@@ -1139,7 +1236,7 @@ static int yfm_hide(lua_State *L)
 static const luaL_Reg hud_functions[] = {{"hide", yfm_hide}, {NULL, NULL}};
 
 static const luaL_Reg yfm_functions[] = {
-    {"left", yfm_left},
+    {"left", yfm_left}, {"worked", yfm_worked},
     {"limit", yfm_limit},
     {"menu_open", yfm_menu_open},
     {"share", yfm_share},
@@ -1148,6 +1245,8 @@ static const luaL_Reg yfm_functions[] = {
     {"after", yfm_after},
     {"log_enabled", yfm_log_enabled},
     {"log", log_line},
+    {"manifests", yfm_manifests},
+    {"note", yfm_note},
     {"on", yfm_on},
     {"random", yfm_random},
     {"random_seed", yfm_random_seed},

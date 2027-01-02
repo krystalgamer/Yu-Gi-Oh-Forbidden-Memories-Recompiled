@@ -245,8 +245,9 @@ void Mods_DrawOverlay(struct MenuCanvas *canvas, int scale,
 unsigned Mods_OverlaySignature(unsigned frame);
 /* Where the overlays go instead of the canvas: with a sink set a pass of
  * Mods_DrawOverlay rasters nothing, reports no rectangle, and hands the
- * sink its calls in order. The sink keeps what it needs: between `begin`
- * and `end` the pixels are the mod's and alive, after `end` they may not be.
+ * sink its calls in order, as the mods make them. The sink keeps what it
+ * needs: the pixels are the mod's, which may paint others into them or free
+ * them as soon as `image` returns.
  * `clip` is x0, y0, x1, y1 of the canvas; `forget` says pixels are gone. */
 typedef struct ModsOverlaySink {
     void (*begin)(void);
@@ -410,6 +411,8 @@ const struct JsonValue *Mods_LiveManifest(int mod);
 /* Replace mod `index`'s map-table patches in patches[] with those of Mods_LiveManifest(index)'s "data": 1, or 0 with
  * nothing changed (no memory, too many patches). */
 int Mods_ReapplyMapPatches(int index);
+/* After one was taken: the mods that are on for a key of the others ("on_for") go on or off as the keys now are. */
+void Mods_OnForRefresh(void);
 struct JsonDocument *Mods_CardsDocument(int mod, int *no_memory); /* NULL, and *no_memory if that is why */
 void Mods_CardsRelease(void);
 long Mods_FusionsSize(int mod); /* bytes in the file, 0 for none */

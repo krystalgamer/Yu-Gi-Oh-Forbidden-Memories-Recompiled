@@ -17,7 +17,7 @@ import mod_to_lua_flow
 
 HERE = os.path.join(ROOT, "tests", "pc", "mod_to_lua")
 PIECES = os.path.join(HERE, "pieces")
-RUNTIME = [*(f"src/pc/mods/{os.path.basename(path)}" for path in sorted(glob.glob(os.path.join(ROOT, "src", "pc", "mods", "lua_*.c")))), "src/pc/platform/paths.c"]
+RUNTIME = [*(f"src/pc/mods/{os.path.basename(path)}" for path in sorted(glob.glob(os.path.join(ROOT, "src", "pc", "mods", "lua_*.c")))), "src/pc/mods/json.c", "src/pc/platform/paths.c"]
 SKIPPED = 77
 PROGRAM = mod_to_lua_c.Program
 Converter, Ranges, Pointers = mod_to_lua.Converter, mod_to_lua_flow.Ranges, mod_to_lua_flow.Pointers

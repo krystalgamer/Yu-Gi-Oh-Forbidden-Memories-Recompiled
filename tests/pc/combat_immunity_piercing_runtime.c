@@ -283,7 +283,7 @@ static const ScriptName names[] = {
     VARIABLE_NAME(gDuel_adwCardStats),
     FUNCTION_NAME(Fields_Active), FUNCTION_NAME(MonsterEffects_BattleImmunity), FUNCTION_NAME(MonsterEffects_DestroysBoth),
     FUNCTION_NAME(MonsterEffects_HasPiercingDamage), FUNCTION_NAME(MonsterEffects_AiBattleEdge), FUNCTION_NAME(Cards_Valid),
-    FUNCTION_NAME(Cards_EffectId), FUNCTION_NAME(Cards_AiId), FUNCTION_NAME(Cards_MonsterEffects), FUNCTION_NAME(Cards_MonsterEffectsEx),
+    FUNCTION_NAME(Cards_EffectId), FUNCTION_NAME(Cards_Type), FUNCTION_NAME(Cards_AiId), FUNCTION_NAME(Cards_MonsterEffects), FUNCTION_NAME(Cards_MonsterEffectsEx),
     FUNCTION_NAME(Tables_TerrainBonus), FUNCTION_NAME(Tables_Value), FUNCTION_NAME(Duel_CalcGuardianStarMatchup),
     FUNCTION_NAME(Duel_CheckFusion), FUNCTION_NAME(Duel_CheckEquip), FUNCTION_NAME(Duel_CheckRitual), FUNCTION_NAME(Ai_RefreshBoardSnapshot),
     FUNCTION_NAME(AiScript_Init), FUNCTION_NAME(AiScript_Run), FUNCTION_NAME(Ai_GetHandSearchCount), FUNCTION_NAME(Duel_ApplyAiHandSelection),
