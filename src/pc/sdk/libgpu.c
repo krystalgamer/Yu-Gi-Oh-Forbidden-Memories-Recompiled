@@ -12,6 +12,7 @@
 #include "pc/platform/credits.h"
 #include "pc/render/soft_gpu.h"
 #include "pc/render/gpu_model.h"
+#include "pc/render/whole_quad.h"
 #include "pc/sdk/display.h"
 #include <stdio.h>
 #include <time.h>
@@ -586,6 +587,14 @@ __attribute__((noinline)) static int draw_pending(void)
                         models.compared, models.wrong);
                 }
             }
+            {
+                unsigned quads, pieces, lost;
+                WholeQuad_Stats(&quads, &pieces, &lost);
+                if (quads || lost) {
+                    LOG(LOG_FRAMES, "whole quads over 120 DrawOTags: %u, of %u pieces; %u whose pieces had changed", quads,
+                        pieces, lost);
+                }
+            }
             if (SoftGpu_Deferred()) {
                 /* The deferred raster, over the same 120 DrawOTags: what
                  * it kept back and what became of it, and the time its
@@ -619,18 +628,34 @@ __attribute__((noinline)) static int draw_pending(void)
     return 1;
 }
 
+/* MEMORIES_WHOLE_QUADS=0: the big card in its pieces, as the console draws it, to compare with. */
+static int whole_quads(void)
+{
+    static int on = -1;
+    if (on < 0) {
+        const char *set = getenv("MEMORIES_WHOLE_QUADS");
+        on = !set || atoi(set) != 0;
+    }
+    return on;
+}
+
 void DrawOTag(u32 *list)
 {
     size_t count;
     int edges;
+    unsigned wholes = 0;
+    const WholeQuadPlace *whole;
     MemoriesGpuResult result;
     flush_drawing();
     GpuModel_LinkNow(); /* the list is whole: a monster's markers go among the rest of it */
     edges = Pgxp_EdgesBegin();
     if (edges) Memories_GpuNode = Pgxp_EdgesNode;
+    WholeQuad_Begin();
+    Memories_GpuWhole = WholeQuad_Active ? WholeQuad_Node : NULL;
     result = Memories_GpuCollectAt(IMAGE, (uint32_t)(uintptr_t)list, frame_words, frame_addresses, MAX_FRAME_WORDS,
                                    MAX_CHAIN_HOPS, &count);
     Memories_GpuNode = NULL;
+    Memories_GpuWhole = NULL;
     if (result != MEMORIES_GPU_OK) {
         char detail[160];
         snprintf(detail, sizeof(detail), "DrawOTag(%p): %s", (void *)list, Memories_GpuResultName(result));
@@ -653,7 +678,8 @@ void DrawOTag(u32 *list)
     pending_precise = 0;
     /* The big card's pieces (Pgxp_CardBegin) are looked for even with the
      * setting off: only those kept by its scope, at their exact positions. */
-    if (Pgxp_Active || Pgxp_CardSeen()) {
+    whole = WholeQuad_At(0);
+    if (Pgxp_Active || Pgxp_CardSeen() || whole) {
         static unsigned frames, placed, matched, edge_on;
         int positions = Settings_Get(SET_PGXP) >= 2;
         size_t i;
@@ -661,6 +687,20 @@ void DrawOTag(u32 *list)
         for (i = 0; i < count && pending_precise < MAX_FRAME_PRECISE; i++) {
             PgxpVertex *vertex = &frame_precise[pending_precise];
             int at;
+            if (whole && i == whole->at) {
+                /* The big card's quad: its corners, and no word of its pieces (whole_quad.h). */
+                for (at = 0; at < 4 && pending_precise < MAX_FRAME_PRECISE; at++) {
+                    vertex = &frame_precise[pending_precise++];
+                    vertex->index = (uint32_t)i + 2 + 2 * (uint32_t)at;
+                    vertex->x = whole->corner[at][0];
+                    vertex->y = whole->corner[at][1];
+                    vertex->w = whole->corner[at][2];
+                }
+                i = whole->end - 1;
+                whole = WholeQuad_At(++wholes);
+                continue;
+            }
+            if (!Pgxp_Active && !Pgxp_CardSeen()) continue;
             if (!Pgxp_MaybeVertexWord(frame_words[i])) continue;
             at = Pgxp_FindAt(frame_addresses[i], frame_words[i], &vertex->x, &vertex->y, &vertex->w);
             if (at > 0) {
@@ -695,6 +735,9 @@ void DrawOTag(u32 *list)
     Pgxp_Active = Settings_Get(SET_PGXP) && !SoftGpu_WideRastered();
     Pgxp_Positions = Pgxp_Active && Settings_Get(SET_PGXP) >= 2;
     Pgxp_CardAllowed = Settings_Get(SET_CARD_PRECISE) && !SoftGpu_WideRastered();
+    /* Only a picture that knows the marker: ours. A burning card takes what stands on it with it piece by piece. */
+    WholeQuad_NextFrame();
+    WholeQuad_Active = whole_quads() && !SoftGpu_WideRastered() && SoftGpu_CopyKept() && !SoftGpu_FadeRegions();
 }
 
 void GsDrawOt(void *descriptor)

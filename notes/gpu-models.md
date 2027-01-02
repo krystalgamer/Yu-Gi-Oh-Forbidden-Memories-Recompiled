@@ -130,8 +130,7 @@ What is different from a mod's model on the field:
   own sum. They go to the GPU again only when they change. The Library lights
   its monster each frame (mode 4).
 
-Polygons, besides the cases below: a model with a texture pack's image on a
-texel it reads (looked at again as the marker is drawn, `GpuModel_Painted`), with
+Polygons, besides the cases below: a model with
 16-bit textures, with more than 64 of those pages and palettes, a tint that
 subtracts or draws each polygon twice, or the parts that a tint draws again. Of the ground:
 while the board opens in sorted order, partly as lines (`gModel_dwFogDrawFlags`), and a mod's
@@ -158,6 +157,35 @@ next (`GpuModel_FrameOver`), drawn or not.
 
 **A mesh goes** once its model has, its last pose was listed and drawn, and the software
 GPU holds none of it (`GpuModel_Replayed`); its vertices in the GPU's memory with it.
+
+## A texture pack's image
+
+A pack's image on a texel that the mesh reads (`GpuModel_Painted`) changes the program, not the way. The picture asks for the image
+of each polygon as it does for a polygon that comes by itself, by its first corner's texel, depth and palette
+(`GpuModel_FirstTexel`, `TexturePack_EntryFor`), and draws the stretch with `model_packed`: the picture's own shader with its pack
+branch, so the pixels are the same.
+
+- **One draw.** Where the polygons are parted into a run each time the image changes, up to one for each polygon, a mesh's images are put side
+  by side in one texture, its sheet (`PackedMesh`), the tallest first and no larger than they need. Each corner says which image it
+  has, 0 none, and a texture of numbers where that lies and what of the texture it covers. The list grows as images are read or a palette calls for another. For
+  the first stretch of a pose in a replay those of the whole mesh are asked for, what does not face us too, so that its next stretch and its next pose change nothing: a change of what this flush has drawn
+  already flushes first, which ends a list in its middle, and with anti-aliasing in a phone's tiles the edges drawn until then are taken for whole pixels. The log
+  counts such flushes, and the draws that had other images than they were gathered with (`stale`), which is never to be any;
+  `MEMORIES_GPU_MODELS_CHECK=again` has every image asked for anew while a draw waits that has it.
+- **All sheets together** take 64 MB on OpenGL ES, whose graphics memory is a phone's only one, and 256 on a desktop (`SHEETS_MOST`; `MEMORIES_GPU_MODELS_SHEETS_KB`). For a new one those of models
+  that were not drawn in the last replay go, the longest unused first. They go with the pack, too. Images that do not fit are drawn from their own
+  textures, a run for each change (`MEMORIES_GPU_MODELS_CHECK=apart`: always).
+- **How many:** a mesh may have 2,047 images (`PACKS_MOST`; `MEMORIES_GPU_MODELS_PACKS` allows fewer). The port traces an image for each piece and palette, so the disc's monsters have up to some
+  300. They are counted before a mesh is first posed under a map (`packs_fit`), and past it the drivers make its polygons, with their exact places. Should a mesh come to have more later, one
+  frame has its polygons by whole pixels, and the drivers have it from then on (`GpuModel_PackRefused`).
+- **The software raster** takes the pack's colours at 1x from the shadow of VRAM, for the reading that comes first of several: which polygons
+  do is asked as the marker comes and kept behind its words, a bit each, and what the mesh reads of the shadow is frozen with the held work (`model_shadows`, `hold_as`).
+- The program is made with the first picture if there is a pack, or as the first replay ends after one was switched on; it is
+  tried with a pixel of an image in a sheet. Without it such models are the drivers' polygons (`GpuModel_SetPacked`).
+- Polygons still, under a pack: a tint that subtracts, as an image may be there where the console has no texel, and more images on one mesh than it may have.
+
+`tools/pc/test_pack_models.py` (with a disc) makes a pack of patterns over two battles, the board and the campaign map and plays them off and on, also with few images and little
+memory allowed.
 
 ## Still polygons
 

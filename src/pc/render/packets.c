@@ -4,7 +4,9 @@
 #include "gl_mesh.h"
 #include "gpu_model.h"
 #include "gpu_scene.h"
+#include "whole_quad.h"
 void (*Memories_GpuNode)(uint32_t link, size_t words);
+size_t (*Memories_GpuWhole)(uint32_t link, const uint32_t *packet, uint32_t *words, size_t room, size_t at);
 
 MemoriesGpuResult Memories_GpuCollect(MemoriesMemory *memory, uint32_t head,
     uint32_t *words, size_t capacity, size_t hop_limit, size_t *count)
@@ -47,6 +49,13 @@ MemoriesGpuResult Memories_GpuCollectAt(MemoriesMemory *memory, uint32_t head,
             if (!Memories_Resolve(memory, head, (length + 1) * 4, 4))
                 return MEMORIES_GPU_ADDRESS;
         }
+        if (length && Memories_GpuWhole) {
+            size_t more = Memories_GpuWhole(head, (const uint32_t *)packet, words + used, capacity - used, used);
+            for (; more; more--) {
+                if (addresses) addresses[used] = 0; /* nowhere in memory */
+                used++;
+            }
+        }
         if (length > capacity - used) return MEMORIES_GPU_CAPACITY;
         for (i = 0; i < length; ++i) {
             if (addresses) addresses[used] = head + 4 + (uint32_t)i * 4;
@@ -75,7 +84,8 @@ size_t Memories_GpuCommandWords(uint32_t command)
     if (op == 0x00) {
         /* Retail ClearOTagR's terminal packet has NOPs; the port's own meshes (gl_mesh.h) and models (gpu_model.h) are
          * a marker and data. */
-        return 1 + GlMesh_DataWords(command) + GpuModel_DataWords(command) + GpuScene_DataWords(command);
+        return 1 + GlMesh_DataWords(command) + GpuModel_DataWords(command) + GpuScene_DataWords(command) +
+               WholeQuad_DataWords(command);
     }
     if (op == 0x02) return 3;
     if (op == 0x80) return 4;
