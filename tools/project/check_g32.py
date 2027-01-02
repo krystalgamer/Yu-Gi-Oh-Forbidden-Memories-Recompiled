@@ -1199,7 +1199,7 @@ def guest_names(root: Path = ROOT) -> set:
 
 
 # A definition at the left margin: its name, sizes, the rest of a function pointer's declarator, a PSX_SECTION, and `=`.
-TABLE = re.compile(r"^[A-Za-z_][\w \t*(]*?\b([A-Za-z_]\w*)\s*(?:\[[^\]]*\]\s*)*(?:\)\s*\([^)]*\)\s*)?"
+TABLE = re.compile(r"^[A-Za-z_][\w\s*(]*?\b([A-Za-z_]\w*)\s*(?:\[[^\]]*\]\s*)*(?:\)\s*\([^)]*\)\s*)?"
                    r"(?:[A-Z]\w*\s*\([^)]*\)\s*)?=", re.M)
 
 
