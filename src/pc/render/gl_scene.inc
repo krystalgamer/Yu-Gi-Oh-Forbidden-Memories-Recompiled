@@ -27,7 +27,6 @@
 #define SCENE_BONES_UNIT (POSE_UNIT + 1)
 
 #include "pc/models/skins.h"
-static int fitted(int side); /* gl_picture.c */
 static unsigned char *shrunk(const unsigned char *rgba, int width, int height, int to_width, int to_height);
 
 typedef struct GlScene {
@@ -454,7 +453,7 @@ static void scene_run(int target)
 {
     Run *run;
     const size_t before = run_count;
-    model_run(0, 0, 0, 0, 0, 0, target);
+    model_run(0, 0, 0, 0, 0, 0, 0, target);
     if (run_count == before) return;
     run = &runs[run_count - 1];
     run->model = -1; /* no run of the picture's is joined with it */
