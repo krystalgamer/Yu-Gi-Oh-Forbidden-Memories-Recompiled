@@ -4778,8 +4778,17 @@ waits for them there.
 `textures and state` of a flush, `vertices` going up, `draws`, `VRAM`, `end`. The thread's own time follows: what is missing from the sum was
 spent waiting. Then how many uploads, fills and moves were made and left out.
 
+**Zink makes copies too early** (`texture_written`, `early_copies`). Mesa's OpenGL over Vulkan, which nouveau's users on Linux have, puts a copy
+into a texture before draws that were asked for first and sample it, if nothing else wrote that texture since the last flush. The fill of each
+frame was such a write and hid it; without it a 3D battle's torches had the next frame's flame in half of the pictures (148 of 300; Mesa 26.2.4,
+OpenGL over lavapipe). The calls are in order and no texture is sampled while it is drawn into or copied from, so the order is OpenGL's to keep; with `ZINK_DEBUG=noreorder`
+the same calls give 300 right pictures. Where the renderer's name has "zink", draws that are queued are sent off with `glFlush` before
+VRAM's texture, a scratch copy or the capture is written. `MEMORIES_GL_EARLY_COPIES=0` or `1` says it for any driver, to compare.
+
 `tools/pc/test_gl_vram.py` plays ten screens each way: the pictures and VRAM's hashes have to be the same, and a game
-with test hooks reads the texture back after every replay without an upload (`MEMORIES_GL_VRAM_CHECK=1`) and compares it with VRAM.
+with test hooks reads the texture back after every replay without an upload (`MEMORIES_GL_VRAM_CHECK=1`) and compares it with VRAM. With `--each N` it compares the picture of every replay, hashed by the game
+(`MEMORIES_GL_PICTURE_HASHES=1`, test hooks too): a picture or a hash of VRAM asked for from outside settles what is held, which has VRAM uploaded
+and hides such a fault.
 `pc_soft_gpu_deferred` does the same with random transfers and primitives, and `test_gl_join.py` with random lists
 in which fills and moves come again.
 

@@ -5,7 +5,10 @@ The built game, no release's, plays screens twice: as it is, and with MEMORIES_G
 replay and makes every fill in its texture. The pictures and VRAM's hashes, looked at now and then, have to be the same. In the first the
 texture is read back wherever nothing went up and compared with VRAM (MEMORIES_GL_VRAM_CHECK), and in the still screens nothing may go up
 in most replays, and in a battle most of the moves of its ground's texels are left out. The disc is the user's. No window opens (SDL's offscreen driver). --gles needs OpenGL ES 3 for the executable's word size
-on the library path.
+on the library path. --each N plays N frames of every screen and compares the picture of every replay by the game's own hash
+(MEMORIES_GL_PICTURE_HASHES), as a look at VRAM from outside has all of it uploaded; --env is set in the first of the two only. So is Mesa's Zink tried, whose copies may go before draws that were asked for first:
+
+    LIBGL_ALWAYS_SOFTWARE=1 GALLIUM_DRIVER=zink python3 tools/pc/test_gl_vram.py --screens battle --each 300 [--env MEMORIES_GL_EARLY_COPIES=0]
 
     python3 tools/pc/test_gl_vram.py [--executable PATH] [--scale 2] [--gles] [--set msaa=4 ...] [--screens options duel ...] [--time]
 """
@@ -27,6 +30,7 @@ MOVING = ("battle", "state")
 CHECK = re.compile(r"VRAM check: (\d+) replays without an upload, (\d+) wrong")
 PARTS = re.compile(r"OpenGL picture's parts, us per replay: (.*?); (\d+) of the thread's own time; VRAM uploaded (\d+) times in 120, "
                    r"(\d+) fills made in its texture, (\d+) left out; (\d+) moves left out")
+PICTURE = re.compile(r"memories-pc: picture \d+: ([0-9a-f]{16})")
 REPLAY = re.compile(r"OpenGL picture: (\d+) us per replay")
 
 
@@ -54,11 +58,18 @@ def play(arguments, screen, way):
     if arguments.gles:
         env["MEMORIES_GLES"] = "1"
     settings = {"menu_scale": 1, "touch_controls": 0, "internal_scale": arguments.scale, "mod.3d-monsters": 0, **dict(one.split("=", 1) for one in arguments.set)}
+    if not way.startswith("always"):
+        env.update(one.split("=", 1) for one in arguments.env)
+    if way.endswith("each"):
+        env["MEMORIES_GL_PICTURE_HASHES"] = "1"
     looks = []
     with Game(arguments.executable, out=out, settings=settings, env=env, headless=False, timeout=600) as game:
         go(game, screen)
         start = len((out / "game.log").read_text(errors="replace"))
-        for at in range(arguments.looks):
+        for at in range(arguments.each):
+            game.pad(("right", "down", "left", "up")[at // 4 % 4] if at % 40 < 2 else 0)
+            game.step(2)
+        for at in range(0 if arguments.each else arguments.looks):
             if screen == "state" and at == 1:
                 game.save("one.state")
             if screen == "state" and at == 3:
@@ -79,14 +90,24 @@ def main():
     parser.add_argument("--looks", type=int, default=6)
     parser.add_argument("--every", type=int, default=130, help="VBlanks between two looks")
     parser.add_argument("--time", action="store_true", help="the parts of a replay's time each way, nothing looked at")
+    parser.add_argument("--each", type=int, default=0, metavar="N")
+    parser.add_argument("--env", action="append", default=[], metavar="NAME=VALUE")
     parser.add_argument("--jobs", type=int, default=2)
     arguments = parser.parse_args()
-    ways = ("time", "always-time") if arguments.time else ("check", "always")
+    ways = ("check-each", "always-each") if arguments.each else ("time", "always-time") if arguments.time else ("check", "always")
     jobs = [(screen, way) for screen in arguments.screens for way in ways]
     ok = True
     with ThreadPoolExecutor(arguments.jobs) as pool:
         done = dict(zip(jobs, pool.map(lambda job: play(arguments, *job), jobs)))
     for screen in arguments.screens:
+        if arguments.each:
+            (_, log, _), (_, other, _) = done[screen, "check-each"], done[screen, "always-each"]
+            looks, others = PICTURE.findall(log), set(PICTURE.findall(other))  # one may start a replay before the other
+            apart = [at for at, one in enumerate(looks) if one not in others]
+            uploads = [int(one[2]) for one in PARTS.findall(log)]
+            ok &= len(apart) <= 1 and len(looks) > arguments.each // 2 and (screen != "battle" or len(set(looks)) > 50)
+            print(f"{'WRONG' if len(apart) > 1 else 'same'}: {screen}: {len(apart)} of {len(looks)} pictures apart {apart[:8]}, {len(set(looks))} different ones; uploads in 120: {uploads}")
+            continue
         if arguments.time:
             for way in ways:
                 log = done[screen, way][1]
