@@ -121,7 +121,8 @@ wind of your activities...
 * A line break is a line break in the game's text box. Break the lines
   where they fit: a line wider than its box goes on at the start of the
   next row, which pushes the rest of the text down a row. Card texts have
-  lines of 20 letters and room for 8 lines. A letter is 8 pixels wide, so
+  lines of 20 letters and room for 8 lines at a time: a longer one is turned
+  with Up and Down ([longer texts](more-cards.md#longer-texts)). A letter is 8 pixels wide, so
   a box has as many columns as its width in pixels over 8, and the width is
   the box's, not the string's: `[0021]`, the guardian star choice, has 22
   columns, and `[0022]`, the two-player duel's quit box, 10.

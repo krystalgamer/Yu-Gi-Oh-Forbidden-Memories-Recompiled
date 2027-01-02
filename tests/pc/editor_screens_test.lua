@@ -1954,7 +1954,7 @@ check("29. more lines than the card shows are said", function()
     create_mod("My Mod 2!")
     open_text()
     for _ = 1, 7 do key("enter") type("x") end
-    assert(has("Text: 9 of 8 lines, the card shows 8"), "nine")
+    assert(has("Text: 9 lines, the card shows 8 at a time"), "nine")
 end)
 
 check("30. a text's lines are the ones cards.c encode_description makes", function()
