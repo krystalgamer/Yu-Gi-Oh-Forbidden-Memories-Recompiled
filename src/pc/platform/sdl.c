@@ -93,6 +93,8 @@ static SDL_Texture *picture, *overlay;
 static SDL_GLContext gl_context;
 static GLuint gl_picture, gl_overlay;
 static int overlay_on_gpu; /* the mods' overlays are OverlayGl's, not the canvas's */
+/* Their quads go over the whole canvas and not under it (draw_overlay). */
+static int quads_over, quads_order_kept;
 static int gl_pass_shown, gl_pass_rect[4];
 /* A widened picture shown instead of the pass's own (0 for that one), and
  * its size in texels. */
@@ -318,10 +320,81 @@ static void es_leave(void)
     glPixelStorei(GL_PACK_ALIGNMENT, 1);
     glPixelStorei(GL_UNPACK_ALIGNMENT, 1);
 }
+
+/* MEMORIES_TEST_ES_STATE=1: with no context current whenever the window is
+ * about to be composed, as when another window's was the last, and before
+ * every frame is shown, whether what SDL's renderer relies on is as it left
+ * it (es_leave; the attributes and the buffer, gl_picture.c and overlay_gl.c). */
+static int test_es_state(void)
+{
+    static int on = -1;
+    if (on < 0) {
+        const char *test = getenv("MEMORIES_TEST_ES_STATE");
+        on = test && *test && strcmp(test, "0") != 0;
+    }
+    return on && es_context;
+}
+
+static void test_es_state_kept(void)
+{
+    static const struct { GLenum what; GLint want; const char *name; } states[] = {
+        {GL_UNPACK_ALIGNMENT, 1, "unpack alignment"}, {GL_PACK_ALIGNMENT, 1, "pack alignment"},
+        {GL_ARRAY_BUFFER_BINDING, 0, "buffer"}, {GL_VERTEX_ARRAY_BINDING, 0, "vertex array"},
+        {GL_ACTIVE_TEXTURE, GL_TEXTURE0, "texture unit"}, {GL_FRAMEBUFFER_BINDING, 0, "framebuffer"}};
+    static unsigned told, checked;
+    if (!test_es_state()) return;
+    if (!checked++) fprintf(stderr, "memories-pc: MEMORIES_TEST_ES_STATE: the state of SDL's renderer is looked at\n");
+    if (SDL_GL_GetCurrentContext() != es_context) SDL_GL_MakeCurrent(window, es_context);
+    for (unsigned i = 0; i < sizeof(states) / sizeof(states[0]); i++) {
+        GLint is = -1;
+        glGetIntegerv(states[i].what, &is);
+        if (is != states[i].want && told++ < 20)
+            fprintf(stderr, "memories-pc: MEMORIES_TEST_ES_STATE: frame %u: the %s was left at %d\n", current_frame,
+                    states[i].name, (int)is);
+    }
+}
+
 static SDL_Window *mods_window;
 static SDL_Renderer *mods_renderer;
 static SDL_Texture *mods_texture;
 static MenuCanvas mods_canvas;
+
+/* The mods' overlays to OverlayGl, in the context current here, or to the
+ * canvas where that has no use for it. In OpenGL ES the sink's calls come
+ * while the window is composed, between SDL's own, so they go through
+ * es_enter and es_leave like the pass's. MEMORIES_OVERLAY_CPU=1: on the
+ * canvas, to compare with. */
+static const ModsOverlaySink *es_sink;
+static void es_sink_begin(void) { es_enter(); es_sink->begin(); }
+static void es_sink_end(void) { es_sink->end(); es_leave(); }
+
+static void overlays_to(int profile)
+{
+    static ModsOverlaySink through;
+    const char *cpu = getenv("MEMORIES_OVERLAY_CPU");
+    const ModsOverlaySink *sink = cpu && *cpu && strcmp(cpu, "0") ? NULL : OverlayGl_SinkIn(profile);
+    if (sink && profile == OVERLAY_GL_ES) {
+        es_sink = sink;
+        through = *sink;
+        through.begin = es_sink_begin;
+        through.end = es_sink_end;
+        sink = &through;
+    }
+    overlay_on_gpu = sink != NULL;
+    quads_order_kept = profile != OVERLAY_GL_COMPATIBILITY;
+    quads_over = 0;
+    Mods_SetOverlaySink(sink);
+    LOG(LOG_WINDOW, "the mods' overlays are drawn by the %s",
+        !sink ? "CPU" : profile == OVERLAY_GL_ES ? "GPU, OpenGL ES" : profile == OVERLAY_GL_CORE ? "GPU, core profile" : "GPU");
+}
+
+/* Back to the canvas, which then has to be drawn whole. */
+static void overlays_to_canvas(void)
+{
+    overlay_on_gpu = 0;
+    Mods_SetOverlaySink(NULL);
+    menu_dirty = 1;
+}
 static int mods_dirty; /* drawn once after the events, not per event */
 static void close_mods(void)
 {
@@ -1118,9 +1191,10 @@ static uint64_t real_now_us(void)
  * the picture into the window's texture (the OpenGL picture's copy, or the
  * software picture's upload), and the swap, which waits while the GPU is
  * behind, or for the display with vsync on; and the menu, the HUD and the
- * mods' overlays drawn on the CPU and uploaded (compose). Untimed while the
- * channel is off. */
-enum { PHASE_EVENTS, PHASE_COPY, PHASE_COMPOSE, PHASE_SWAP, PHASES };
+ * mods' overlays drawn on the CPU and uploaded (compose). Where the GPU
+ * draws the mods' overlays, compose has only what they ask for, and their
+ * quads are a line of their own. Untimed while the channel is off. */
+enum { PHASE_EVENTS, PHASE_COPY, PHASE_COMPOSE, PHASE_SWAP, PHASE_QUADS, PHASES };
 static struct { uint64_t total[PHASES]; unsigned max[PHASES], frames; } phases;
 
 static uint64_t phase_start(void) { return Log_Enabled(LOG_FRAMES) ? real_now_us() : 0; }
@@ -1206,6 +1280,15 @@ static void phases_shown(void)
         (unsigned)(phases.total[PHASE_COMPOSE] / 120), (unsigned)(phases.total[PHASE_SWAP] / 120),
         phases.max[PHASE_EVENTS], phases.max[PHASE_COPY], phases.max[PHASE_COMPOSE], phases.max[PHASE_SWAP], images,
         image_us, image_max);
+    if (phases.total[PHASE_QUADS]) {
+        int quads, draws, covered;
+        size_t bytes;
+        OverlayGl_ReadStats(&quads, &draws, &covered, &bytes);
+        LOG(LOG_FRAMES, "mods' overlays by the GPU per shown frame: %u us (max %u); the last: %d quads in %d draws, "
+            "%d.%02d times the window, %u KB of pictures",
+            (unsigned)(phases.total[PHASE_QUADS] / 120), phases.max[PHASE_QUADS], quads, draws, covered / 100, covered % 100,
+            (unsigned)(bytes / 1024));
+    }
     memset(&phases, 0, sizeof(phases));
 }
 
@@ -2229,6 +2312,15 @@ static void draw_overlay(int *x, int *y, int *w, int *h)
     Menu_SetOverlayArea(left, right, row ? row : bar_overlays() && !menu_visible ? 0 : -1);
     /* A question (Menu_ShowNotice: Quit the game?, ...) is over everything
      * too, a mod's full-screen overlay included (a battle's pause menu). */
+    /* On the canvas the mods' overlays go between those: over the closed bar,
+     * the statistics, the fusion helper and the rank, and under the pad and
+     * what opens over the game. The GPU has one place for all their quads:
+     * over the canvas while none of the latter is on it, else under it, as on
+     * the canvas but for a mod over the statistics with a menu open, or with
+     * the full statistics and the bar showing (the bar is over the mods then).
+     * The fixed pipeline's always go under it. */
+    quads_over = quads_order_kept && !TouchPad_Shown() && (Settings_Get(SET_SHOW_HUD) != 2 || !menu_visible) && !Menu_IsOpen() &&
+                 !Menu_NoticeShown() && !SaveMenu_Active() && !DeckMenu_Active();
     if (Settings_Get(SET_SHOW_HUD) == 2 || Menu_IsOpen() || Menu_NoticeShown()) {
         Hud_Draw(&canvas);
         Menu_Draw(&canvas); /* dropdowns stay above the full statistics panel */
@@ -2340,6 +2432,26 @@ static int es_show_filtered(void)
     return effects;
 }
 
+/* The mods' overlays as quads, over the picture: none under a panel, which
+ * hides them on the canvas as well. */
+static int overlays_shown(void) { return overlay_on_gpu && OverlayGl_Any() && !Panel_Shown(); }
+
+static void draw_mods_quads(int output_w, int output_h)
+{
+    uint64_t started = phase_start();
+    OverlayGl_Draw(layout.win_w, layout.win_h, output_w, output_h);
+    phase_end(PHASE_QUADS, started);
+}
+
+static void es_draw_overlays(void)
+{
+    int output_w, output_h;
+    if (!overlays_shown() || !SDL_GetWindowSizeInPixels(window, &output_w, &output_h)) return;
+    es_enter();
+    draw_mods_quads(output_w, output_h);
+    es_leave();
+}
+
 static void show(void)
 {
     SDL_FRect physical;
@@ -2396,9 +2508,10 @@ static void show(void)
         }
         if (effects) PresentPass_End(); /* the menu and the HUD are not filtered */
         glEnable(GL_BLEND);
-        if (overlay_on_gpu) OverlayGl_Draw(layout.win_w, layout.win_h, output_w, output_h);
+        if (overlays_shown() && !quads_over) draw_mods_quads(output_w, output_h);
         glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
         gl_quad(gl_overlay, 0, 0, (float)layout.win_w, (float)layout.win_h);
+        if (overlays_shown() && quads_over) draw_mods_quads(output_w, output_h);
         if (window_shot_pending) {
             window_shot_pending = 0;
             save_window_image(); /* the back buffer holds this frame until the swap */
@@ -2417,6 +2530,7 @@ static void show(void)
         return;
     }
     if (!renderer || !picture || !overlay) return;
+    test_es_state_kept();
     physical.x = layout.dst.x * layout.pixel_x;
     physical.y = layout.dst.y * layout.pixel_y;
     physical.w = layout.dst.w * layout.pixel_x;
@@ -2433,7 +2547,9 @@ static void show(void)
             SDL_RenderTexture(renderer, picture, NULL, &physical);
         }
     }
+    if (!quads_over) es_draw_overlays();
     SDL_RenderTexture(renderer, overlay, NULL, NULL);
+    if (quads_over) es_draw_overlays();
     if (window_shot_pending) {
         char path[1024];
         window_shot_pending = 0;
@@ -2557,17 +2673,28 @@ static void compose_menu_if_changed(void)
 {
     static unsigned other_signature, mods_signature;
     unsigned other = Hud_OtherSignature(), mods = Hud_ModsSignature();
+    if (test_es_state()) SDL_GL_MakeCurrent(window, NULL);
     if (menu_dirty || other != other_signature) {
         other_signature = other;
         mods_signature = mods;
         compose_menu();
     } else if (mods != mods_signature) {
         mods_signature = mods;
-        if (overlay_on_gpu) {
+        if (overlay_on_gpu && Panel_Shown()) {
+            /* not seen, and not asked for on the canvas either: closing the panel composes all of it */
+        } else if (overlay_on_gpu) {
             uint64_t started = phase_start();
             Hud_ListMods(&canvas); /* the canvas holds nothing of theirs */
             phase_end(PHASE_COMPOSE, started);
         } else if (!compose_mods_changes()) compose_menu();
+    }
+    if (overlay_on_gpu && OverlayGl_Refused()) { /* one of their pictures cannot be a texture */
+        fprintf(stderr, "memories-pc: the mods' overlays are drawn by the CPU from here on\n");
+        overlays_to_canvas();
+        es_enter(); /* nothing where the context is the game's own, which is current */
+        OverlayGl_Stop();
+        es_leave();
+        compose_menu();
     }
 }
 
@@ -3339,12 +3466,12 @@ static void create_window(const char *title)
         gl_context = NULL;
         use_gl = 0;
     }
-    {   /* MEMORIES_OVERLAY_CPU=1: on the canvas, to compare with */
-        const char *cpu = getenv("MEMORIES_OVERLAY_CPU");
-        const ModsOverlaySink *sink = use_gl && !(cpu && *cpu && strcmp(cpu, "0")) ? OverlayGl_Sink() : NULL;
-        overlay_on_gpu = sink != NULL;
-        Mods_SetOverlaySink(sink);
-    }
+#ifdef __APPLE__
+    if (use_gl && !es_wanted) overlays_to(OVERLAY_GL_CORE);
+#else
+    if (use_gl && !es_wanted) overlays_to(OVERLAY_GL_COMPATIBILITY);
+#endif
+    else overlays_to_canvas(); /* OpenGL ES: once its context is there (es_open) */
     if (!use_gl) {
         if (window) SDL_DestroyWindow(window);
         window = NULL;
@@ -3382,6 +3509,7 @@ static void es_open(int start_pass)
     software_gl = software_gl_renderer();
     es_picture = start_pass ? GlPicture_Init() : 0;
     es_effects = PresentPass_InitEs();
+    overlays_to(OVERLAY_GL_ES);
     es_leave();
 }
 
@@ -3424,6 +3552,8 @@ static void reset_renderer(void)
             SDL_GetRendererName(renderer));
     GlPicture_Lost();
     PresentPass_Lost();
+    OverlayGl_Lost();
+    overlays_to_canvas(); /* until es_open has the new context */
     es_picture = es_effects = 0;
     es_sampler = es_soft = 0;
     es_soft_w = es_soft_h = 0;

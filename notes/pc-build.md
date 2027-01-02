@@ -4961,6 +4961,67 @@ attribute changes would turn off SDL's. Without it the pass does not
 start. `es_source` converts GLSL 1.30 alone and refuses a shader whose
 first line is not `#version 130`.
 
+**The mods' overlays by the GPU** (`src/pc/render/overlay_gl.c`). `mods.c`
+hands the calls of a pass (fills, pictures, text drawn once into a picture)
+to a sink as the mods make them, which keeps the pictures as textures and the
+calls as quads; the window draws the quads with each frame. A mod may paint
+its buffer again between two calls, or free it. Text's pictures go after 60
+passes without being drawn, and past 16 MB the oldest of those that the last
+pass did not draw: what is on the screen stays, however much it is. A line
+wider than 1,024 pixels is in pieces, cut out of one drawing of it. Textures
+let go of (32, 4 MB) serve for the next picture of their size. Measured where
+text changes every frame (32-bit, Mesa on the CPU, whose textures count): 190 MB
+against the canvas's 152 in a 640x506 window, 227 against 169 at 2400x1080 with
+eight long lines, 331 against 210 for a long list at 3840x2160. Desktop OpenGL uses the fixed
+pipeline; macOS's core profile and OpenGL ES 3 one small program, whose
+vertices are sent once for each pass that changed. On ES the sink is set
+when the renderer's context is there (`es_open`) and again after a reset; its
+`begin` and `end`, between which it makes textures, go through `es_enter` and
+`es_leave`, and so does the drawing. It leaves no program, vertex array,
+buffer or texture bound (SDL's renderer draws from memory in vertex array 0).
+The program is made with the window, and 16 pixels are drawn with it and read
+back: with a wrong sample, or no program, the CPU's canvas draws the overlays
+as before, and stderr says so. A picture that cannot be a texture
+(`GL_MAX_TEXTURE_SIZE`, or no memory) sends them to the canvas for the rest of
+the session.
+
+- The place among the port's own: on the canvas the overlays go over the
+  closed menu bar, the statistics, the fusion helper and the rank, and under
+  the touch pad, the open menus and the questions. On ES and in the core
+  profile the quads go over the whole canvas while none of the latter is on
+  it (`quads_over`), else under it. Two differences are left: with a menu open,
+  or with the full statistics while the bar shows, the statistics and the
+  helpers show over an overlay that lies on them. The fixed pipeline's quads
+  always go under the canvas, as they did, but after a picture that no texture
+  holds, when the canvas draws the overlays there too.
+- The canvas's colors are straight, its alpha beside them (`MenuCanvas.alpha`),
+  and the window weighs them by it. Until 2027-01-01 `mods.c` mixed what is half
+  clear with the clear canvas's black first, so it was weighed twice: a colored
+  fill at half showed a quarter of its color on the CPU's way, half on desktop
+  OpenGL. Now `blend_pixel` counts what is under by its own alpha, and the two
+  ways differ by a level or two of rounding (`mods_overlay_test.c` holds the
+  canvas against the same calls drawn onto the picture). What is under a fill
+  or a picture is looked at 32 pixels at a time (`blend_span`): clear, opaque,
+  or one alpha all over each have a plain loop of 16-bit products; only where it
+  differs from pixel to pixel is there a division for each. Over half clear that
+  takes 1.3 times as long as the old sums, over clear 0.7 times.
+- `MEMORIES_OVERLAY_CPU=1` keeps the canvas, to compare.
+  `MEMORIES_TEST_OVERLAY_GL=program`, `=sample` or `=picture` fails that step.
+  `MEMORIES_TEST_ES_STATE=1` composes with no context current and says when
+  something SDL's renderer relies on was left changed.
+  `MEMORIES_TRACE=window` says which of the two draws; `frames` has, every
+  120 frames, the CPU's time for the quads beside `compose`, and of the last
+  frame the quads, the draws and how many times over they cover the window:
+  that much is blended every frame, of an overlay that stands still too, which
+  the canvas had blended once. One draw takes the quads that follow each other
+  with one picture and one clip.
+- Tests: `tools/pc/test_overlay_gl.py --gles` (the three ways in contexts of
+  their own, without the game: the same picture, nothing left bound) and
+  `tools/pc/test_mod_overlays.py --gles` (the game's window with a script mod,
+  against desktop OpenGL and the canvas; menu open, an effect on, the context
+  lost, each refusal). macOS itself was not run: its profile is the core one of
+  the first test, on Mesa.
+
 **On a desktop: `MEMORIES_GLES=1`** takes the same path in a desktop
 window, to test it where frame dumps and the desktop renderer can be
 compared on one machine. On Windows the ES context must be the driver's
