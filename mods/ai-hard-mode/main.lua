@@ -2070,7 +2070,8 @@ local function swap_selection()
             local ox = game.read(old, "s16", OBJECT_X)
             local oy = game.read(old, "s16", OBJECT_Y)
             local deck_index = game.read("gDuel_aDeckCardRecords", "u8", ra + 2)
-            game.call("Duel_SetupCardRecord", record, deck_index)
+            -- A player's card in the opponent's hand (a mod's doing): DUEL_HELD_DECK_NUMBER (duel_scene.h).
+            game.call("Duel_SetupCardRecord", record, record >= 15 and deck_index < 40 and deck_index | 0x100 or deck_index)
             local rec = game.address("gDuel_aCardRecords") + record * 28
             local newobj = game.call("Duel_CreateHandCardDisplayObject", rec, ox, oy)
             game.write("gDuelHand_aSlots", "pointer", oldslot + 0, newobj)

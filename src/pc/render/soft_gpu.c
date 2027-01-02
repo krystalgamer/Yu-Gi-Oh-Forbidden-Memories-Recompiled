@@ -250,6 +250,10 @@ static Patch patches[HELD_AREAS];
 static uint16_t *patch_buffer;
 static size_t patch_used;
 static int patch_count, copy_kept;
+/* Whether VRAM may have words that the recorder's record does not give its
+ * copy (soft_gpu.h, SoftGpu_CopyApart): set by all that writes them, and
+ * where the two do the same thing differently. */
+static volatile int copy_apart = 1;
 /* How far past the texels a primitive's coordinates span the recorder may
  * read its copy (SoftGpu_SetCopyReach): texel_rect takes it in. */
 static int copy_reach;
@@ -1150,6 +1154,7 @@ static HeldArea *held_area(void)
             memcpy(area->before + (size_t)j * w, row, (size_t)w * 2);
             for (int i = 0; i < w; i++) row[i] = POISON;
         }
+        copy_apart = 1;
     }
     if (area->x != x || area->y != y || area->w != w || area->h != h) clean_tags[slot] = NULL;
     area->x = x;
@@ -1358,6 +1363,7 @@ void SoftGpu_CopyTaken(const SoftGpuRecorder *taker)
      * The buffer is made at the first take, when nothing can be held yet
      * (copy_on() was false): without it, no copy is kept, and nothing held. */
     copy_kept = taker && taker == recorder && patch_room();
+    copy_apart = 0;
     for (int a = 0; a < HELD_AREAS; a++) {
         if (!held[a].on) continue;
         held[a].copied = held[a].count;
@@ -1365,6 +1371,8 @@ void SoftGpu_CopyTaken(const SoftGpuRecorder *taker)
     }
     if (took) release_clock();
 }
+
+int SoftGpu_CopyApart(void) { return copy_apart || mod_vram_users || !copy_on(); }
 
 void SoftGpu_SetCopyReach(int texels)
 {
@@ -1395,6 +1403,7 @@ void SoftGpu_SetModVramUsers(int users)
         settle_all(SOFT_GPU_WHY_ALL);
         forget_given_up();
     }
+    if (users != mod_vram_users) copy_apart = 1; /* what one that is gone wrote stays */
     mod_vram_users = users;
 }
 
@@ -1799,9 +1808,16 @@ int SoftGpu_WideFrame(int x, int y, int w, int h, const uint16_t **pixels, int *
     return 0;
 }
 
+/* Whether a transfer's rectangle runs past VRAM's edge: here it wraps, the recorder cuts it. */
+static int past_edge(int x, int y, int w, int h)
+{
+    return (x & (SOFT_GPU_WIDTH - 1)) + w > SOFT_GPU_WIDTH || (y & (SOFT_GPU_HEIGHT - 1)) + h > SOFT_GPU_HEIGHT;
+}
+
 static void load_words(int x, int y, int w, int h, const uint16_t *pixels)
 {
     int i, j;
+    if (gpu.mask_set || gpu.mask_check || past_edge(x, y, w, h)) copy_apart = 1; /* the recorder knows no mask bits */
     if (gpu.mask_check) SoftGpu_Settle(x, y, w, h); /* the mask bits it keeps */
     {
         const Write load = {pixels, 0, 0, 0, 0, 0};
@@ -1854,6 +1870,9 @@ static void move_words(int sx, int sy, int dx, int dy, int w, int h)
         SoftGpu_Settle(sx, sy, w, h);
         const Write move = {NULL, sx, sy, 1, 0, 0};
         before_write(dx, dy, w, h, SOFT_GPU_WHY_WRITE, &move); /* and writes nothing either */
+        /* The recorder's goes through another texture, here a word may be read after it was written. */
+        if (gpu.mask_set || gpu.mask_check || past_edge(sx, sy, w, h) || past_edge(dx, dy, w, h) || rects_meet(sx, sy, w, h, dx, dy, w, h))
+            copy_apart = 1;
     }
     if (gpu.mask_check) SoftGpu_Settle(dx, dy, w, h); /* the mask bits it keeps */
     if (TextureDump_Tags) TextureDump_Moved(sx, sy, dx, dy, w, h);
@@ -1894,6 +1913,7 @@ static void fill_words(int x, int y, int w, int h, uint32_t rgb24)
 {
     int i, j;
     uint16_t color = pack(rgb24);
+    if (past_edge(x, y, w, h)) copy_apart = 1;
     before_fill(x, y, w, h, color);
     if (TextureDump_Tags) TextureDump_Cleared(x, y, w, h);
     for (j = 0; j < h; j++) {
@@ -1912,12 +1932,21 @@ static void fill_words(int x, int y, int w, int h, uint32_t rgb24)
  * one: a tick in between would record its own transfer after this one but
  * make it first (and, with this one a fill, could settle or drop a held
  * area out of the order the record replays). Otherwise as ever: a tick
- * there changes the order both ways at once. */
+ * there changes the order both ways at once, and then the copy may not be
+ * what VRAM is (copy_apart). */
+static volatile int writing; /* transfers and batches begun and not over */
 static int transfer_clock(void)
 {
     int held = holding() || held_any;
     if (held) hold_clock();
+    if (writing++) copy_apart = 1;
     return held;
+}
+
+static void transfer_over(int held)
+{
+    writing--;
+    if (held) release_clock();
 }
 
 void SoftGpu_Load(int x, int y, int w, int h, const uint16_t *pixels)
@@ -1928,7 +1957,7 @@ void SoftGpu_Load(int x, int y, int w, int h, const uint16_t *pixels)
     int held = transfer_clock();
     if (recorder && scale > 1) recorder->load(x, y, w, h, pixels);
     load_words(x, y, w, h, pixels);
-    if (held) release_clock();
+    transfer_over(held);
 }
 
 void SoftGpu_Move(int sx, int sy, int dx, int dy, int w, int h)
@@ -1936,7 +1965,7 @@ void SoftGpu_Move(int sx, int sy, int dx, int dy, int w, int h)
     int held = transfer_clock();
     if (recorder && scale > 1) recorder->move(sx, sy, dx, dy, w, h);
     move_words(sx, sy, dx, dy, w, h);
-    if (held) release_clock();
+    transfer_over(held);
 }
 
 void SoftGpu_Capture(int sx, int sy, int dx, int dy, int w, int h)
@@ -1951,7 +1980,7 @@ void SoftGpu_Fill(int x, int y, int w, int h, uint32_t rgb24)
     int held = transfer_clock();
     if (recorder && scale > 1) recorder->fill(x, y, w, h, rgb24);
     fill_words(x, y, w, h, rgb24);
-    if (held) release_clock();
+    transfer_over(held);
 }
 
 /* What a primitive's texels are read with, and what plot draws it with:
@@ -2066,6 +2095,7 @@ static inline __attribute__((always_inline)) Plotter plotter(void)
     p.blend = gpu.blend;
     p.fade = fade;
     p.target = target;
+    if (target == vram) copy_apart = 1; /* a primitive is rastered: the recorder draws them into its picture alone */
     /* A held primitive's tags were found clear as it came (soft_gpu.c's
      * deferred raster): anything tagged since came after it. */
     p.tags = TextureDump_Tags && target == vram && !replaying ? TextureDump_Tags : NULL;
@@ -3078,6 +3108,7 @@ size_t SoftGpu_Gp0(const uint32_t *words, size_t count)
     /* The deferred raster's queues (`hold`), and the record with the batch
      * (as a transfer's, transfer_clock). */
     if (clock_held) hold_clock();
+    if (writing++) copy_apart = 1; /* from a tick in the middle of a transfer (transfer_clock) */
     if (recorder && scale > 1) {
         if (precise_count && recorder->precise) recorder->precise(precise, precise_count);
         if (edge_count && copy_kept && recorder->edges) recorder->edges(edges, edge_count);
@@ -3088,7 +3119,7 @@ size_t SoftGpu_Gp0(const uint32_t *words, size_t count)
     in_batch++;
     at = execute(words, count);
     in_batch--;
-    if (clock_held) release_clock();
+    transfer_over(clock_held);
     return at;
 }
 
