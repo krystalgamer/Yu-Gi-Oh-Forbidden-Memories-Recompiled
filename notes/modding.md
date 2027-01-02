@@ -199,8 +199,8 @@ checked as well, when it starts.
 | 34 | the release after v0.3.0 | monster effects `battle_immunity` and `piercing`, and a face-up effect's `conditions` ([monster effects](monster-effects.md)) |
 | 36 | the release after v0.3.0 | for a code mod, the [link between two devices](#the-link-between-two-devices-api-36); nothing in mod.json |
 | 37 | the release after v0.3.0 | `text_capture(host, 2)`: text only, the keys that are not text stay the game's; and the [duel seams](#the-duels-seams-taking-over-how-a-duel-is-shown-api-37), the places a mod can take over how a duel is shown, with what they use (`Cards_ArtFile`, `CardLayout_Spec`, `FusionHelper_Step`) |
-| 38 | the release after v0.3.1-preview.4 | a model entry's `glb`, with its `size`, `turn`, `follow`, `light` and `clips`: a 3D model of any size ([Models of any size](#models-of-any-size-glb)) |
-| 39 | the release after v0.3.0 | `ai_levels`, [how strong each duelist plays](#how-strong-each-duelist-plays), and `on_for`, a mod that is on for those with a key it reads |
+| 38 | the release after v0.3.1-preview.4 | a model entry's `glb`, with its `size`, `turn`, `follow`, `light` and `clips`: a 3D model of any size ([Models of any size](#models-of-any-size-glb)); a duelist's `cheat_unlock` ([More duelists](more-duelists.md)) |
+| 39 | the release after v0.3.1-preview.4 | `ai_levels`, [how strong each duelist plays](#how-strong-each-duelist-plays), and `on_for`, a mod that is on for those with a key it reads |
 
 The FM Editor writes `min_api` on save as the lowest one of these that has
 everything the mod uses, never lowering one written higher, and its Mod
@@ -3238,7 +3238,10 @@ same with no mod hooking anything (the smoke screenshots are unchanged).
   Touch controls), it is drawn under them too, so a full-screen panel
   never hides where to tap; then the port's HUD (frame rate, fusion
   helper, rank meter) and the menu bar are over it as well. With no touch
-  controls nothing else changes. The pad's buttons stay see-through, and
+  controls nothing else changes, but where the GPU draws the overlays
+  with desktop OpenGL (Linux, Windows): there they are under the port's HUD
+  and menu bar always, and `host->hide_hud` takes the HUD's parts away.
+  The pad's buttons stay see-through, and
   a mod has no way yet to ask where they are (see "Touch pad's free span"
   in [PC build](pc-build.md)).
   When the signature changes, the window draws the overlay again only
