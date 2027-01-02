@@ -4,17 +4,20 @@
  * made outside one (soft_gpu.h, SoftGpuRecorder), in order, and they are
  * appended to an arena as they come. A transfer can arrive from the
  * interrupt tick in the middle of a batch being appended, so an append
- * reserves its words with an atomic add and nothing ever moves the arena;
- * when it is full the frame is replayed from VRAM instead (a resync).
+ * reserves its words with an atomic add and an arena never moves or grows;
+ * a replay takes the full one and gives an empty one for it, with the tick
+ * held off. When it is full the frame is replayed from VRAM instead (a
+ * resync).
  *
  * Replay, at present, with the clock held. VRAM is a 16-bit integer texture
  * that the fragment shader decodes (4, 8 and 16 bits per texel through the
  * palette) exactly as the software GPU samples it; the picture is a color
  * texture on a framebuffer, scale x scale pixels per word. Loads, fills and
  * copies are applied to both in order; primitives are drawn into the
- * picture only, and after the replay VRAM as the software GPU left it is
- * uploaded whole, so the next frame's textures are what the console's
- * would be (what a primitive draws is not sampled by a later primitive of
+ * picture only. After the replay the texture is to be VRAM as the software GPU
+ * left it, so that the next frame's textures are what the console's
+ * would be: it mostly is, from the record, and is uploaded whole where VRAM
+ * has more than that (upload_vram; what a primitive draws is not sampled by a later primitive of
  * the same frame: that would be render-to-texture, which the game does
  * only through a read-back and a load, and where it matters the game code
  * says so: SoftGpu_Capture, below). Blending: a fragment's color comes out pre-multiplied and its alpha
@@ -32,6 +35,7 @@
 #include "soft_gpu.h"
 #include "gpu_model.h"
 #include "gpu_scene.h"
+#include "whole_quad.h"
 #include "texture_pack.h"
 #include "pc/cards/card_layout.h"
 #include "pc/cards/art.h"
@@ -133,6 +137,22 @@ static uint32_t *arena;
 static volatile size_t arena_used;
 static volatile int arena_overflow, want_resync; /* want_resync: a resync could not be recorded */
 static int on; /* the pass is available and the recorder is set */
+
+/* The clock's tick held off, which may record; only MEMORIES_CLOCK=interrupt has one (soft_gpu.h, SoftGpu_HoldClock). Each is
+ * a call into the kernel, and on Android through the runtime's own list of handlers: some 10 us on a phone. */
+static void tick_off(sigset_t *previous)
+{
+    sigset_t held;
+    if (!SoftGpu_HoldClock) return;
+    sigemptyset(&held);
+    sigaddset(&held, SIGALRM);
+    sigprocmask(SIG_BLOCK, &held, previous);
+}
+
+static void tick_on(const sigset_t *previous)
+{
+    if (SoftGpu_HoldClock) sigprocmask(SIG_SETMASK, previous, NULL);
+}
 
 static uint32_t *reserve(size_t words)
 {
@@ -254,6 +274,8 @@ static const SoftGpuRecorder recorder = {record_gp0, record_load, record_move, r
  * changed (sync_pack), as counts: the log turns them into bytes. */
 static struct {
     unsigned resolves, blits, copies, quads, draws, vram_uploads, map_uploads, patches;
+    unsigned moves_left; /* moves that would have changed nothing (known_moves) */
+    unsigned vram_fills, vram_fills_left; /* fills made in VRAM's texture, and those it had already */
     unsigned triangles, plain, deep; /* the picture's, those plain_programs drew, and of these the ones with depths */
     unsigned plain_subtracted, plain_fetched; /* and of these the subtractive in two passes, and those in framebuffer fetch's runs */
     unsigned flushes; /* that drew something, and the banks' bytes they compared and uploaded */
@@ -262,6 +284,45 @@ static struct {
     unsigned join_triangles, join_opaque, join_draws; /* gl_join.inc: subtractive ones, those with opaque texels, and the draws they and what lies between took */
     double resolve_px, blit_px, copy_px, quad_px;
 } stats;
+/* Where a replay's time goes, for MEMORIES_TRACE=frames: each part is what passes until the next is named (part), so that they
+ * add up to the replay's. A part that calls another names its own again after it. Without the trace no clock is read. */
+enum { PART_START, PART_READ, PART_FILL, PART_LOAD, PART_MOVE, PART_STATE, PART_VERTICES, PART_DRAW, PART_VRAM, PART_END, PARTS };
+static const char *const part_names[PARTS] = {"start", "reading", "fills", "loads", "moves", "textures and state", "vertices", "draws", "VRAM", "end"};
+static struct {
+    int on, now;
+    unsigned replays; /* counted: the log may be turned on between two lines */
+    unsigned long long since, ns[PARTS], cpu; /* cpu: the thread's own time, which a wait for the driver has none of */
+} parts;
+
+static unsigned long long clock_ns(void)
+{
+    struct timespec t;
+    clock_gettime(CLOCK_MONOTONIC, &t);
+    return (unsigned long long)t.tv_sec * 1000000000ull + (unsigned long long)t.tv_nsec;
+}
+
+static unsigned long long thread_ns(void) /* 0 on Windows, whose own counts in timer ticks (sdl.c, thread_us) */
+{
+#if defined(CLOCK_THREAD_CPUTIME_ID) && !defined(_WIN32)
+    struct timespec t;
+    if (!clock_gettime(CLOCK_THREAD_CPUTIME_ID, &t)) return (unsigned long long)t.tv_sec * 1000000000ull + (unsigned long long)t.tv_nsec;
+#endif
+    return 0;
+}
+
+/* From here on it is `next`'s time; returns whose it was. */
+static int part(int next)
+{
+    const int was = parts.now;
+    if (parts.on && next != was) {
+        const unsigned long long now = clock_ns();
+        parts.ns[was] += now - parts.since;
+        parts.since = now;
+    }
+    parts.now = next;
+    return was;
+}
+
 static int scale;                 /* of the picture in the framebuffer, 0 before the first resync */
 static GLuint vram_texture, vram_scratch, vram_fbo, vram_scratch_fbo;
 static GLuint picture_texture, picture_scratch, picture_fbo, picture_scratch_fbo;
@@ -296,7 +357,41 @@ static int tile_msaa, tile_drop, msaa_whole;
 static int tile_samples; /* how many it gave for `samples`, 4 for 2, say: asked for by that number the picture and a depth buffer agree */
 static int plain_offset; /* the plain programs find a pixel's corner by interpolateAtOffset, which a Mali-G52 does for nothing: 2.8 to
                           * 3.7 cycles a pixel, as without anti-aliasing, for 4.5 to 5.6 by derivatives (malioc) */
+/* Where VRAM's texture is known to have one word all over: the game clears
+ * its two buffers in turn, frame after frame, with the same colour, and what
+ * it draws over them is the picture's alone. Such a clear is left out of the
+ * texture: it changes nothing, and it is a pass of its own, which a phone's
+ * GPU gets a job for. */
+#define BLANKS 4
+static struct { int x, y, w, h; uint16_t word; } blanks[BLANKS];
+static int blank_count;
+/* Moves made whose words, and the picture's pixels of them, are at both places
+ * as they were left: made again they change nothing. A 3D battle moves one of
+ * three strips of its ground's texels onto the same place in every frame, and
+ * goes on to the next each eight or ten VBlanks; a move is three copies between
+ * textures and a quad, each a pass. Not one that a widescreen target sees. */
+#define KNOWN_MOVES 2
+static struct { int sx, sy, dx, dy, w, h; } known_moves[KNOWN_MOVES];
+static int known_move_count;
+/* Zink (Mesa's OpenGL over Vulkan, what nouveau's users on Linux have) may
+ * make a copy into a texture before draws that were asked for first and sample
+ * it, where nothing else wrote that texture since its last flush: it takes the
+ * copy for one that nobody waits for. OpenGL promises the order, and the same
+ * calls are right with ZINK_DEBUG=noreorder and on llvmpipe. A 3D
+ * battle's torches had the next frame's flame. So there the draws are
+ * sent off before VRAM's texture, a scratch copy or the capture is written. */
+static int early_copies; /* the driver is one of those */
+static int draws_queued; /* draws that sample one of those textures, since the last glFlush of ours */
+
+static void texture_written(void)
+{
+    if (!early_copies || !draws_queued) return;
+    glFlush();
+    draws_queued = 0;
+}
+
 static int fill_count; /* fills that wait for the next flush (fills_vram) */
+static int vram_steady; /* VRAM's texture is written only where it changes (vram_fill, upload_vram); MEMORIES_GL_VRAM_COPY=always: every fill, and all of it after each replay, to compare */
 static int fills_late; /* whether they do; MEMORIES_GL_LATE_FILLS=0: made as they come, to compare */
 static unsigned samples_tried; /* the counts the driver was tried with in this context, a bit each (samples_try) */
 static int tile_used; /* some framebuffer has its samples there, in this context */
@@ -1768,7 +1863,12 @@ int GlPicture_Init(void)
         const char *late = getenv("MEMORIES_GL_LATE_FILLS");
         const char *offset = getenv("MEMORIES_GL_OFFSET"); /* 0: by derivatives all the same, to compare */
         plain_offset = es && has_extension("GL_OES_shader_multisample_interpolation") && (!offset || strcmp(offset, "0"));
+        const char *copy = getenv("MEMORIES_GL_VRAM_COPY"), *driver = (const char *)glGetString(GL_RENDERER), *early = getenv("MEMORIES_GL_EARLY_COPIES");
         fills_late = !late || strcmp(late, "0");
+        vram_steady = !copy || strcmp(copy, "always");
+        blank_count = known_move_count = 0;
+        draws_queued = 0;
+        early_copies = early ? strcmp(early, "0") != 0 : driver && strstr(driver, "zink") != NULL; /* MEMORIES_GL_EARLY_COPIES=0 or 1: to compare */
         fill_count = 0;
     }
     if (!make_program(Settings_Get(SET_XBR) != 0)) return refuse();
@@ -2572,7 +2672,7 @@ static void apply_load(int x, int y, int w, int h, const uint16_t *pixels);
 static void apply_move(int sx, int sy, int dx, int dy, int w, int h);
 static void apply_fill(int x, int y, int w, int h, uint32_t rgb24);
 
-/* Fills not made yet, with anti-aliasing on OpenGL ES (fills_late): a frame
+/* Fills not made yet, on OpenGL ES (fills_late): a frame
  * begins with two of its drawing area. Made as they come, each goes to VRAM's
  * texture, the picture and the widescreen target, and each change of target is a
  * pass, which a tile GPU begins and ends by reading and writing the area: six a
@@ -2775,9 +2875,112 @@ static const char *plain_extension(const char *more);
 #include "gl_models.inc"
 #include "gl_scene.inc"
 
+static void commands(const uint32_t *words, size_t count);
+
+/* Words drawn beside the batch's own, with corners of their own; the batch goes on where it was. */
+static void commands_apart(const uint32_t *words, size_t count, const PgxpVertex *corner, size_t corners)
+{
+    const uint32_t *was_words = batch_words;
+    const PgxpVertex *was_precise = batch_precise;
+    const size_t was_count = batch_precise_count, was_next = batch_precise_next, was_edges = batch_edge_count;
+    batch_words = words;
+    batch_precise = corner;
+    batch_precise_count = corners;
+    batch_precise_next = batch_edge_count = 0;
+    commands(words, count);
+    batch_words = was_words;
+    batch_edge_count = was_edges;
+    batch_precise = was_precise;
+    batch_precise_count = was_count;
+    batch_precise_next = was_next;
+}
+
+/* One of the parts, `side` across and down, that a quad of the big card has if it is not drawn whole (whole_parts): its words
+ * and corners, all of them where the quad has them. */
+static void whole_part(const uint32_t *quad, const PgxpVertex from[4], int side, int column, int row, uint32_t part[WHOLE_QUAD_WORDS],
+                       PgxpVertex corner[4])
+{
+    int k, c;
+    part[0] = quad[0];
+    for (k = 0; k < 4; k++) {
+        const int s = column + (k & 1), t = row + (k >> 1);
+        const int share[4] = {(side - s) * (side - t), s * (side - t), (side - s) * t, s * t};
+        float x = 0, y = 0, w = 0;
+        int u = 0, v = 0;
+        for (c = 0; c < 4; c++) {
+            const float depth = from[c].w * (float)share[c];
+            x += from[c].x * depth;
+            y += from[c].y * depth;
+            w += depth;
+            u += (int)(quad[2 + c * 2] & 0xff) * share[c];
+            v += (int)(quad[2 + c * 2] >> 8 & 0xff) * share[c];
+        }
+        corner[k].index = 1 + 2 * (uint32_t)k;
+        corner[k].x = x / w;
+        corner[k].y = y / w;
+        corner[k].w = w / (float)(side * side);
+        part[1 + k * 2] = (uint32_t)(uint16_t)(int16_t)floorf(corner[k].x) | (uint32_t)(uint16_t)(int16_t)floorf(corner[k].y) << 16;
+        part[2 + k * 2] = (uint32_t)(u / (side * side)) | (uint32_t)(v / (side * side)) << 8 | (quad[2 + k * 2] & 0xffff0000u);
+    }
+}
+
+/* The texture pack's image under some of a primitive's texels, as polygon() asks for it. */
+static int part_entry(const uint32_t *part)
+{
+    int u0 = 255, v0 = 255, u1 = 0, v1 = 0, k;
+    for (k = 0; k < 4; k++) {
+        const int u = (int)(part[2 + k * 2] & 0xff), v = (int)(part[2 + k * 2] >> 8 & 0xff);
+        if (u < u0) u0 = u;
+        if (v < v0) v0 = v;
+        if (u > u1) u1 = u;
+        if (v > v1) v1 = v;
+    }
+    return state.bank ? TexturePack_BankEntryForRegion(state.bank, state.page_x, state.page_y, state.depth, state.clut_x,
+                                                       state.clut_y, u0, v0, u1, v1)
+                      : TexturePack_EntryFor(state.page_x, state.page_y, state.depth, state.clut_x, state.clut_y,
+                                             (int)(part[2] & 0xff), (int)(part[2] >> 8 & 0xff));
+}
+
+/* A quad of the big card, before its pieces (whole_quad.h). 0: it is drawn whole, as the polygon it is. A polygon has one
+ * image of a texture pack, though; where the pieces have several, or some of them one and others none, it is drawn in as
+ * many parts as the game made, in perspective like the whole. */
+static int whole_parts(const uint32_t *quad, size_t pieces)
+{
+    uint32_t part[WHOLE_QUAD_WORDS];
+    PgxpVertex corner[4], from[4];
+    int side = 1, i, entry;
+    while ((size_t)(side * side) < pieces) side *= 2;
+    for (i = 0; i < 4; i++) {
+        Vertex v;
+        find_precise(&v, quad + 1 + i * 2);
+        if (!v.precise) return 0;
+        from[i].index = 0;
+        from[i].x = v.fx - (float)state.offset_x;
+        from[i].y = v.fy - (float)state.offset_y;
+        from[i].w = 1.0f / v.q;
+    }
+    batch_precise_next = 0; /* they are asked for again */
+    state.clut_x = ((quad[2] >> 16) & 0x3f) * 16;
+    state.clut_y = (quad[2] >> 22) & 0x1ff;
+    set_page(quad[4] >> 16, 1);
+    if (!state.bank && !TexturePack_EntryMap()) return 0; /* no pack */
+    entry = part_entry(quad);
+    for (i = 0; i < side * side; i++) {
+        whole_part(quad, from, side, i % side, i / side, part, corner);
+        if (part_entry(part) != entry) break;
+    }
+    if (i == side * side) return 0;
+    for (i = 0; i < side * side; i++) {
+        whole_part(quad, from, side, i % side, i / side, part, corner);
+        commands_apart(part, WHOLE_QUAD_WORDS, corner, 4);
+    }
+    return 1;
+}
+
 static void edge_draw(const PgxpEdge *edge);
 static void commands(const uint32_t *words, size_t count)
 {
+    size_t whole = 0, past = 0; /* a quad's word, and the one after its pieces */
     const size_t edges = words == batch_words ? batch_edge_count : 0; /* none beside a marker's polygons */
     size_t at = 0, edge = 0;
     while (at < count) {
@@ -2805,6 +3008,16 @@ static void commands(const uint32_t *words, size_t count)
         } else if (command == 0x00 && GpuModel_DataWords(word)) {
             used = count - at >= 1 + GpuModel_DataWords(word) ? 1 + GpuModel_DataWords(word) : 0;
             if (used == 1 + GPU_MODEL_MARK_WORDS && scale >= 2) model_draw(words + at + 1);
+        } else if (command == 0x00 && WholeQuad_DataWords(word)) {
+            const size_t data = WholeQuad_DataWords(word);
+            if (count - at < 1 + data || data < WHOLE_QUAD_WORDS) {
+                used = 0;
+            } else if (scale < 2 || whole_parts(words + at + 1, data / WHOLE_QUAD_WORDS - 1)) {
+                used = 1 + data;
+            } else {
+                whole = at + 1; /* the next words, a polygon like any other */
+                past = at + 1 + data;
+            }
         } else if (command == 0x00 && GpuScene_DataWords(word)) {
             used = count - at >= 1 + GPU_SCENE_MARK_WORDS ? 1 + GPU_SCENE_MARK_WORDS : 0;
             if (used && scale >= 2) scene_marker(words + at + 1);
@@ -2841,6 +3054,7 @@ static void commands(const uint32_t *words, size_t count)
             if (used) {
                 apply_fill(words[at + 1] & 0x3f0, (words[at + 1] >> 16) & 0x1ff, ((words[at + 2] & 0x3ff) + 15) & ~15,
                            (words[at + 2] >> 16) & 0x1ff, word);
+                part(PART_READ);
             }
         } else if (command >= 0x80 && command < 0xa0) {
             used = count - at >= 4 ? 4 : 0;
@@ -2848,6 +3062,7 @@ static void commands(const uint32_t *words, size_t count)
                 apply_move(words[at + 1] & 0x3ff, (words[at + 1] >> 16) & 0x1ff, words[at + 2] & 0x3ff,
                            (words[at + 2] >> 16) & 0x1ff, ((words[at + 3] - 1) & 0x3ff) + 1,
                            (((words[at + 3] >> 16) - 1) & 0x1ff) + 1);
+                part(PART_READ);
             }
         } else if (command >= 0xa0 && command < 0xc0) {
             if (count - at < 3) {
@@ -2860,6 +3075,7 @@ static void commands(const uint32_t *words, size_t count)
                 if (used) {
                     apply_load(words[at + 1] & 0x3ff, (words[at + 1] >> 16) & 0x1ff, w, h,
                                (const uint16_t *)(words + at + 3));
+                    part(PART_READ);
                 }
             }
         } else if (command >= 0xc0 && command < 0xe0) {
@@ -2882,7 +3098,7 @@ static void commands(const uint32_t *words, size_t count)
             state.offset_y = ((int32_t)(word << 10)) >> 21;
         }
         if (!used) break;
-        at += used;
+        at = whole && at == whole ? past : at + used;
     }
     for (; edge < edges; edge++) edge_draw(&batch_edges[edge]);
 }
@@ -2891,11 +3107,9 @@ static void commands(const uint32_t *words, size_t count)
  * corners where they are, and the state as it was for what comes after it. */
 static void edge_draw(const PgxpEdge *edge)
 {
-    const uint32_t *words = edge->packet + 1, *was_words = batch_words;
-    const PgxpVertex *was_precise = batch_precise;
-    const size_t count = edge->packet[0] >> 24, was_count = batch_precise_count, was_next = batch_precise_next;
+    const uint32_t *words = edge->packet + 1;
+    const size_t count = edge->packet[0] >> 24;
     const uint32_t at = words[0] >> 24 == 0xe2, op = words[at] >> 24;
-    const size_t was_edges = batch_edge_count;
     const struct DrawState was = state;
     PgxpVertex corner[4];
     uint32_t k;
@@ -2906,17 +3120,8 @@ static void edge_draw(const PgxpEdge *edge)
         corner[k].y = edge->xyw[k][1];
         corner[k].w = edge->xyw[k][2];
     }
-    batch_words = words;
-    batch_precise = corner;
-    batch_precise_count = k;
-    batch_precise_next = batch_edge_count = 0;
-    commands(words, count);
+    commands_apart(words, count, corner, k);
     state = was;
-    batch_words = was_words;
-    batch_edge_count = was_edges;
-    batch_precise = was_precise;
-    batch_precise_count = was_count;
-    batch_precise_next = was_next;
 }
 
 static void gp0(const uint32_t *words, size_t count)
@@ -4261,19 +4466,107 @@ static void target_begin(int target)
     drawn[target + 1].pass = pass_count;
 }
 
+static int rects_meet(int x, int y, int w, int h, int x2, int y2, int w2, int h2)
+{
+    return x < x2 + w2 && x2 < x + w && y < y2 + h2 && y2 < y + h;
+}
+
+/* Words x,y,w,h of VRAM's texture are written: no longer one word there. */
+static void blank_written(int x, int y, int w, int h)
+{
+    int i, kept = 0;
+    if (JOIN_FAULT(7)) return;
+    for (i = 0; i < blank_count; i++) {
+        if (rects_meet(x, y, w, h, blanks[i].x, blanks[i].y, blanks[i].w, blanks[i].h)) continue;
+        blanks[kept++] = blanks[i];
+    }
+    blank_count = kept;
+}
+
+/* A fill of VRAM's texture, unless it has it. The framebuffer bound, and the scissor test, are anything after it. */
+static void vram_fill(int x, int y, int w, int h, uint16_t word)
+{
+    const GLuint value[4] = {word, 0, 0, 0};
+    int i;
+    for (i = 0; i < blank_count && vram_steady; i++) {
+        if (blanks[i].word != word || x < blanks[i].x || y < blanks[i].y || x + w > blanks[i].x + blanks[i].w || y + h > blanks[i].y + blanks[i].h) continue;
+        stats.vram_fills_left++;
+        return;
+    }
+    texture_written();
+    gl_BindFramebuffer(GL_FRAMEBUFFER, vram_fbo);
+    glEnable(GL_SCISSOR_TEST);
+    glScissor(x, y, w, h);
+    gl_ClearBufferuiv(GL_COLOR, 0, value);
+    mirror_fill(x, y, w, h, word);
+    stats.vram_fills++;
+    blank_written(x, y, w, h);
+    if (blank_count == BLANKS) memmove(&blanks[0], &blanks[1], sizeof(blanks[0]) * --blank_count);
+    blanks[blank_count].x = x;
+    blanks[blank_count].y = y;
+    blanks[blank_count].w = w;
+    blanks[blank_count].h = h;
+    blanks[blank_count++].word = word;
+}
+
+/* Words x,y,w,h are written, in VRAM's texture or in the picture. */
+static void known_written(int x, int y, int w, int h)
+{
+    int i, kept = 0;
+    for (i = 0; i < known_move_count; i++) {
+        if (rects_meet(x, y, w, h, known_moves[i].sx, known_moves[i].sy, known_moves[i].w, known_moves[i].h) ||
+            rects_meet(x, y, w, h, known_moves[i].dx, known_moves[i].dy, known_moves[i].w, known_moves[i].h)) continue;
+        known_moves[kept++] = known_moves[i];
+    }
+    known_move_count = kept;
+}
+
+/* And where the runs gathered draw. */
+static void known_drawn(void)
+{
+    size_t i;
+    if (JOIN_FAULT(8)) return;
+    for (i = 0; i < run_count && known_move_count; i++) {
+        const int *clip = runs[i].clip;
+        if (runs[i].wide < 0) known_written(clip[0], clip[1], clip[2] - clip[0] + 1, clip[3] - clip[1] + 1);
+    }
+}
+
+static int move_known(int sx, int sy, int dx, int dy, int w, int h)
+{
+    int i;
+    for (i = 0; i < known_move_count; i++) {
+        if (known_moves[i].sx == sx && known_moves[i].sy == sy && known_moves[i].dx == dx && known_moves[i].dy == dy &&
+            known_moves[i].w == w && known_moves[i].h == h) return 1;
+    }
+    return 0;
+}
+
+static void move_made(int sx, int sy, int dx, int dy, int w, int h)
+{
+    int t;
+    known_written(dx, dy, w, h);
+    if (!vram_steady || rects_meet(sx, sy, w, h, dx, dy, w, h)) return;
+    for (t = 0; t < WIDE_TARGETS; t++) {
+        if (wide[t].fbo && rects_meet(dx, dy, w, h, wide[t].x1, wide[t].y1, wide[t].x2 - wide[t].x1 + 1, wide[t].y2 - wide[t].y1 + 1)) return;
+    }
+    if (known_move_count == KNOWN_MOVES) known_moves[0] = known_moves[--known_move_count];
+    known_moves[known_move_count].sx = sx;
+    known_moves[known_move_count].sy = sy;
+    known_moves[known_move_count].dx = dx;
+    known_moves[known_move_count].dy = dy;
+    known_moves[known_move_count].w = w;
+    known_moves[known_move_count++].h = h;
+}
+
 /* The late fills' words of VRAM's texture. */
 static void fills_vram(void)
 {
     int i;
+    const unsigned made = stats.vram_fills;
     if (JOIN_FAULT(5)) return;
-    gl_BindFramebuffer(GL_FRAMEBUFFER, vram_fbo);
-    glEnable(GL_SCISSOR_TEST);
-    for (i = 0; i < fill_count; i++) {
-        const GLuint value[4] = {fills[i].word, 0, 0, 0};
-        glScissor(fills[i].x, fills[i].y, fills[i].w, fills[i].h);
-        gl_ClearBufferuiv(GL_COLOR, 0, value);
-        mirror_fill(fills[i].x, fills[i].y, fills[i].w, fills[i].h, fills[i].word);
-    }
+    for (i = 0; i < fill_count; i++) vram_fill(fills[i].x, fills[i].y, fills[i].w, fills[i].h, fills[i].word);
+    if (stats.vram_fills == made) return; /* nothing was bound */
     glDisable(GL_SCISSOR_TEST);
     gl_BindFramebuffer(GL_FRAMEBUFFER, 0);
 }
@@ -4327,7 +4620,9 @@ static void flush_runs(void)
     size_t i;
     int origin_x = 0, origin_y = 0, kinds, bound, t;
     unsigned filled = 0; /* the targets that have the late fills, a bit each */
+    const int was = part(PART_FILL);
     if (fill_count) fills_vram();
+    part(PART_STATE);
     /* A host lookup made since the last flush (HdText_Hud, ...) may have
      * settled held work the last upload missed: its patch, before these
      * primitives draw, and before the transfer or the end of the replay
@@ -4340,11 +4635,14 @@ static void flush_runs(void)
         models_flushed();
         scene_flushed();
         burn_count = 0;
+        part(PART_FILL);
         for (t = -1; fill_count && t < WIDE_TARGETS; t++) fills_target(t, 0);
         if (fill_count) glDisable(GL_SCISSOR_TEST);
         fill_count = 0;
+        part(was);
         return;
     }
+    known_drawn();
     group_runs();
     flush_fetching = !join_runs() && fetch_join(); /* before kinds_mark, which takes the runs by index */
     for (i = 0; i < run_count && !pack_drawn; i++) pack_drawn = runs[i].pack > 0;
@@ -4370,11 +4668,14 @@ static void flush_runs(void)
     glEnable(GL_SCISSOR_TEST);
     glEnable(GL_BLEND);
     glBlendFunc(GL_ONE, GL_SRC_ALPHA);
+    part(PART_VERTICES);
     models_upload();
     scene_bones_up(scene_marks, scene_mark_count, 0);
     kinds = kinds_mark(); /* before the vertices go up: it moves the lean ones' texels */
     bind_attributes();
     gl_BufferData(GL_ARRAY_BUFFER, (GLsizeiptr)(vertex_count * sizeof(GlVertex)), vertices, GL_STREAM_DRAW);
+    part(PART_DRAW);
+    draws_queued = 1;
     stats.draws += (unsigned)run_count;
     stats.triangles += (unsigned)vertex_count / 3;
     for (i = 0; i < run_count; i++) {
@@ -4463,6 +4764,7 @@ static void flush_runs(void)
         if (!(filled & 1u << (t + 1)) && !JOIN_FAULT(6)) fills_target(t, 0);
     }
     fill_count = 0;
+    part(PART_STATE);
     fetch_use(0); /* `program` and its uniforms back */
     flush_fetching = 0;
     unbind_attributes();
@@ -4473,6 +4775,7 @@ static void flush_runs(void)
     models_flushed();
     scene_flushed();
     burn_count = 0;
+    part(was);
 }
 
 /* A quad over picture pixels x,y,w,h drawn with the program's op 1 or 2
@@ -4497,6 +4800,7 @@ static void copy_quad_into(GLuint fbo, int origin_x, int origin_y, int op, int x
     bind_attributes();
     gl_BufferData(GL_ARRAY_BUFFER, sizeof(quad), quad, GL_STREAM_DRAW);
     glDrawArrays(GL_TRIANGLES, 0, 6);
+    draws_queued = 1;
     stats.quads++;
     stats.quad_px += (double)w * h * (samples ? samples : 1);
     unbind_attributes();
@@ -4538,11 +4842,14 @@ static int load_clip(int *x, int *y, int *w, int *h)
 static void load_upload(int x, int y, int w, int cw, int ch, const uint16_t *pixels)
 {
     capture_touch(x, y, cw, ch);
+    texture_written();
     glBindTexture(GL_TEXTURE_2D, vram_texture);
     glPixelStorei(GL_UNPACK_ROW_LENGTH, w);
     glPixelStorei(GL_UNPACK_ALIGNMENT, 2);
     glTexSubImage2D(GL_TEXTURE_2D, 0, x, y, cw, ch, GL_RED_INTEGER, GL_UNSIGNED_SHORT, pixels);
     mirror_put(x, y, cw, ch, w, pixels);
+    blank_written(x, y, cw, ch);
+    known_written(x, y, cw, ch);
     glPixelStorei(GL_UNPACK_ROW_LENGTH, 0);
     glPixelStorei(GL_UNPACK_ALIGNMENT, 4);
 }
@@ -4559,6 +4866,7 @@ static void apply_load(int x, int y, int w, int h, const uint16_t *pixels)
     int cw = w, ch = h;
     flush_runs();
     if (scale < 2) return;
+    part(PART_LOAD);
     if (!load_clip(&x, &y, &cw, &ch)) return;
     load_upload(x, y, w, cw, ch, pixels);
     load_copy(x, y, cw, ch);
@@ -4594,6 +4902,7 @@ static size_t apply_loads(const uint32_t *taken, size_t at, size_t count)
     while (end + 5 <= count && taken[end] == OP_LOAD && end + load_words(taken + end) <= count)
         end += load_words(taken + end);
     if (scale < 2) return end - at;
+    part(PART_LOAD);
     for (k = at; k < end; k += load_words(taken + k)) {
         const uint32_t *op = taken + k;
         int x = (int)op[1], y = (int)op[2], cw = (int)op[3], ch = (int)op[4];
@@ -4612,15 +4921,17 @@ static void apply_fill(int x, int y, int w, int h, uint32_t rgb24)
     /* The color VRAM gets: 15 bits, expanded as the picture expands them. */
     uint32_t r = (rgb24 >> 3) & 0x1f, g = (rgb24 >> 11) & 0x1f, b = (rgb24 >> 19) & 0x1f;
     uint16_t word = (uint16_t)(r | (g << 5) | (b << 10));
-    const int late = fills_late && es && samples && scale >= 2;
+    const int late = fills_late && es && scale >= 2;
     if (!late || run_count || fill_count == FILLS_MOST) flush_runs();
     else SoftGpu_CopyPatches(); /* before the fill, as a flush has them */
     if (scale < 2) return;
+    part(PART_FILL);
     x &= SOFT_GPU_WIDTH - 1;
     y &= SOFT_GPU_HEIGHT - 1;
     clip_rect(&x, &y, &w, &h);
     if (w <= 0 || h <= 0) return;
     capture_touch(x, y, w, h);
+    known_written(x, y, w, h);
     if (late) {
         fills[fill_count].x = x;
         fills[fill_count].y = y;
@@ -4632,15 +4943,9 @@ static void apply_fill(int x, int y, int w, int h, uint32_t rgb24)
         fills[fill_count++].b = (float)((b << 3) | (b >> 2)) / 255.0f;
         return;
     }
-    gl_BindFramebuffer(GL_FRAMEBUFFER, vram_fbo);
-    glEnable(GL_SCISSOR_TEST);
-    glScissor(x, y, w, h);
-    {
-        GLuint value[4] = {word, 0, 0, 0};
-        gl_ClearBufferuiv(GL_COLOR, 0, value);
-        mirror_fill(x, y, w, h, word);
-    }
+    vram_fill(x, y, w, h, word);
     target_bind(picture_draw());
+    glEnable(GL_SCISSOR_TEST);
     glScissor(x * scale, y * scale, w * scale, h * scale);
     glClearColor((float)((r << 3) | (r >> 2)) / 255.0f, (float)((g << 3) | (g >> 2)) / 255.0f,
                  (float)((b << 3) | (b >> 2)) / 255.0f, 0.0f);
@@ -4654,25 +4959,35 @@ static void apply_fill(int x, int y, int w, int h, uint32_t rgb24)
 static void apply_move(int sx, int sy, int dx, int dy, int w, int h)
 {
     int sw = w, sh = h, dw = w, dh = h;
-    flush_runs();
-    if (scale < 2) return;
     sx &= SOFT_GPU_WIDTH - 1;
     sy &= SOFT_GPU_HEIGHT - 1;
     dx &= SOFT_GPU_WIDTH - 1;
     dy &= SOFT_GPU_HEIGHT - 1;
+    /* Onto itself (the game does so every frame): VRAM, the picture and the
+     * widescreen targets are as they were, so what was gathered waits for a
+     * reason to be drawn, and a late fill for what is drawn over it; and
+     * resolving the anti-aliased picture for it would hold the CPU until the
+     * GPU caught up. */
+    if (sx == dx && sy == dy) return;
     clip_rect(&sx, &sy, &sw, &sh);
     clip_rect(&dx, &dy, &dw, &dh);
     w = sw < dw ? sw : dw;
     h = sh < dh ? sh : dh;
-    if (w <= 0 || h <= 0) return;
-    if (sx == dx && sy == dy) {
-        /* Onto itself (the game does so every frame): VRAM, the picture and
-         * the widescreen targets are as they were, and resolving the
-         * anti-aliased picture for it would hold the CPU until the GPU
-         * caught up. */
-        return;
+    if (scale >= 2 && w > 0 && h > 0 && known_move_count &&
+        !(capture_rect[2] && rects_meet(dx, dy, w, h, capture_rect[0], capture_rect[1], capture_rect[2], capture_rect[3]))) { /* it ends that */
+        SoftGpu_CopyPatches(); /* as a flush has them: one may write there */
+        known_drawn();
+        if (move_known(sx, sy, dx, dy, w, h)) {
+            stats.moves_left++;
+            return;
+        }
     }
+    flush_runs();
+    if (scale < 2) return;
+    part(PART_MOVE);
+    if (w <= 0 || h <= 0) return;
     capture_touch(dx, dy, w, h);
+    texture_written();
     gl_BindFramebuffer(GL_READ_FRAMEBUFFER, vram_fbo);
     glBindTexture(GL_TEXTURE_2D, vram_scratch);
     glCopyTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, sx, sy, w, h);
@@ -4680,6 +4995,7 @@ static void apply_move(int sx, int sy, int dx, int dy, int w, int h)
     glBindTexture(GL_TEXTURE_2D, vram_texture);
     glCopyTexSubImage2D(GL_TEXTURE_2D, 0, dx, dy, 0, 0, w, h);
     mirror_move(sx, sy, dx, dy, w, h);
+    blank_written(dx, dy, w, h);
     picture_resolve(sx, sy, w, h);
     gl_BindFramebuffer(GL_READ_FRAMEBUFFER, picture_fbo);
     glBindTexture(GL_TEXTURE_2D, picture_scratch);
@@ -4692,6 +5008,7 @@ static void apply_move(int sx, int sy, int dx, int dy, int w, int h)
     gl_Uniform2i(u_copy_offset, dx * scale, dy * scale);
     copy_quad(2, dx * scale, dy * scale, w * scale, h * scale);
     wide_mirror(dx, dy, w, h, 0, 0, 0, 0);
+    move_made(sx, sy, dx, dy, w, h);
 }
 
 static void capture_uniform(void)
@@ -4734,6 +5051,7 @@ static void apply_capture(int sx, int sy, int dx, int dy, int w, int h)
         capture_w = w * scale;
         capture_h = h * scale;
     }
+    texture_written();
     picture_resolve(sx, sy, w, h);
     gl_BindFramebuffer(GL_READ_FRAMEBUFFER, picture_fbo);
     gl_ActiveTexture(GL_TEXTURE7);
@@ -4751,6 +5069,30 @@ static void apply_capture(int sx, int sy, int dx, int dy, int w, int h)
     capture_uniform();
 }
 
+/* MEMORIES_GL_VRAM_CHECK=1, in a game with test hooks: the texture read back wherever it is not uploaded, and compared. */
+static void vram_checked(const uint16_t *words)
+{
+#ifdef MEMORIES_TEST_HOOKS
+    static int asked = -1;
+    static unsigned looked, wrong;
+    static GLuint got[SOFT_GPU_WIDTH * SOFT_GPU_HEIGHT * 4];
+    size_t i, differ = 0, first = 0;
+    if (asked < 0) asked = getenv("MEMORIES_GL_VRAM_CHECK") != NULL;
+    if (!asked) return;
+    gl_BindFramebuffer(GL_READ_FRAMEBUFFER, vram_fbo);
+    glReadPixels(0, 0, SOFT_GPU_WIDTH, SOFT_GPU_HEIGHT, GL_RGBA_INTEGER, GL_UNSIGNED_INT, got);
+    gl_BindFramebuffer(GL_READ_FRAMEBUFFER, 0);
+    for (i = 0; i < (size_t)SOFT_GPU_WIDTH * SOFT_GPU_HEIGHT; i++) {
+        if (got[i * 4] != words[i] && !differ++) first = i;
+    }
+    wrong += differ != 0;
+    if (differ) fprintf(stderr, "memories-pc: VRAM check: %u words of the texture are not VRAM's, first at %u,%u\n", (unsigned)differ, (unsigned)(first % SOFT_GPU_WIDTH), (unsigned)(first / SOFT_GPU_WIDTH));
+    if (++looked % 120 == 0) fprintf(stderr, "memories-pc: VRAM check: %u replays without an upload, %u wrong\n", looked, wrong);
+#else
+    (void)words;
+#endif
+}
+
 /* VRAM as the software GPU has it, whole, into its texture. Not settled
  * (soft_gpu.h, SoftGpu_VramRaw): the replay draws the drawing areas'
  * picture itself, and settling here would raster both areas at every
@@ -4760,21 +5102,40 @@ static void apply_capture(int sx, int sy, int dx, int dy, int w, int h)
  * applies before anything in its record reads the copy (apply_patch). The
  * tick is held off from the read to the note: a settle in between would
  * leave the area half old here and no patch for it. A resync settles
- * first. */
-static void upload_vram(void)
+ * first.
+ *
+ * `whole` 0: the replay's end, where the texture mostly has these words
+ * already, from the record's own loads, moves and fills: then only the note is
+ * taken. Not where VRAM has more than the record gave it (SoftGpu_CopyApart),
+ * nor when a tick has recorded something since this replay's record was taken:
+ * VRAM has it, and the texture not yet. The upload gives it that, and the next
+ * replay makes the same record again on top, in which a move may find words
+ * that were written after it: so that one uploads too (`again`). A phone's driver pays for the upload
+ * more than the megabyte: the frame just drawn still reads the texture, so it
+ * makes another. */
+static void upload_vram(int whole)
 {
-    sigset_t held, previous;
-    sigemptyset(&held);
-    sigaddset(&held, SIGALRM);
-    sigprocmask(SIG_BLOCK, &held, &previous);
+    static int again;
+    sigset_t previous;
+    tick_off(&previous);
+    if (!whole && !again && vram_steady && !arena_used && !SoftGpu_CopyApart()) {
+        vram_checked(SoftGpu_VramRaw());
+        mirror_keep(SoftGpu_VramRaw());
+        SoftGpu_CopyTaken(&recorder);
+        tick_on(&previous);
+        return;
+    }
+    again = arena_used != 0;
+    texture_written();
     glBindTexture(GL_TEXTURE_2D, vram_texture);
     glPixelStorei(GL_UNPACK_ALIGNMENT, 2);
     glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, SOFT_GPU_WIDTH, SOFT_GPU_HEIGHT, GL_RED_INTEGER, GL_UNSIGNED_SHORT,
                     SoftGpu_VramRaw());
     mirror_take(SoftGpu_VramRaw());
     SoftGpu_CopyTaken(&recorder);
-    sigprocmask(SIG_SETMASK, &previous, NULL);
+    tick_on(&previous);
     glPixelStorei(GL_UNPACK_ALIGNMENT, 4);
+    blank_count = known_move_count = 0;
     stats.vram_uploads++;
 }
 
@@ -4786,16 +5147,21 @@ static void upload_vram(void)
 static void apply_patch(int x, int y, int w, int h, const uint16_t *words)
 {
     if (scale < 2 || !vram_texture) return;
+    texture_written();
     gl_ActiveTexture(GL_TEXTURE0);
     glBindTexture(GL_TEXTURE_2D, vram_texture);
     glPixelStorei(GL_UNPACK_ROW_LENGTH, w);
     glPixelStorei(GL_UNPACK_ALIGNMENT, 2);
     glTexSubImage2D(GL_TEXTURE_2D, 0, x, y, w, h, GL_RED_INTEGER, GL_UNSIGNED_SHORT, words);
     mirror_put(x, y, w, h, w, words);
+    blank_written(x, y, w, h);
+    known_written(x, y, w, h);
     glPixelStorei(GL_UNPACK_ROW_LENGTH, 0);
     glPixelStorei(GL_UNPACK_ALIGNMENT, 4);
     stats.patches++;
 }
+
+static int resynced; /* in this replay */
 
 /* The state words, then VRAM whole into its texture and the picture. At a
  * scale of 1 there is no picture: the state words still count. */
@@ -4821,7 +5187,8 @@ static void resync(int wanted, const uint32_t words[6])
     gl_Uniform1i(u_scale, scale);
     gl_Uniform2f(u_picture_size, (float)(SOFT_GPU_WIDTH * scale), (float)(SOFT_GPU_HEIGHT * scale));
     gp0(words, 6);
-    upload_vram();
+    upload_vram(1);
+    resynced = 1;
     picture_from_words(0, 0, SOFT_GPU_WIDTH, SOFT_GPU_HEIGHT);
 }
 
@@ -4875,31 +5242,61 @@ static void set_samples(int wanted)
 
 #ifdef MEMORIES_TEST_HOOKS
 #include "gl_join_fuzz.inc"
+
+/* MEMORIES_GL_PICTURE_HASHES=1: the whole picture's hash after each replay, in the log. VRAM is not looked at: that would settle what is held, and
+ * what is settled goes up to the texture. */
+static void picture_hashed(void)
+{
+    static int asked = -1;
+    static unsigned number;
+    static uint32_t *got;
+    unsigned long long hash = 1469598103934665603ull;
+    const size_t size = (size_t)(SOFT_GPU_WIDTH * scale) * (size_t)(SOFT_GPU_HEIGHT * scale);
+    size_t i;
+    if (asked < 0) asked = getenv("MEMORIES_GL_PICTURE_HASHES") != NULL;
+    if (!asked || scale < 2 || !(got = realloc(got, size * 4))) return;
+    picture_resolve_all();
+    glPixelStorei(GL_PACK_ALIGNMENT, 4);
+    gl_BindFramebuffer(GL_READ_FRAMEBUFFER, picture_fbo);
+    glReadPixels(0, 0, SOFT_GPU_WIDTH * scale, SOFT_GPU_HEIGHT * scale, GL_RGBA, GL_UNSIGNED_BYTE, got);
+    gl_BindFramebuffer(GL_READ_FRAMEBUFFER, 0);
+    for (i = 0; i < size; i++) hash = (hash ^ got[i]) * 1099511628211ull;
+    fprintf(stderr, "memories-pc: picture %u: %016llx\n", number++, hash);
+}
 #endif
 
 int GlPicture_Replay(void)
 {
     static uint32_t *taken;
-    sigset_t held, previous;
+    sigset_t previous;
     size_t count, at;
     int overflow, wanted_resync;
+    unsigned long long cpu = 0;
     struct timespec t0;
     if (!on) return 0;
     clock_gettime(CLOCK_MONOTONIC, &t0);
+    parts.on = Log_Enabled(LOG_FRAMES);
+    parts.now = PART_START;
+    if (parts.on) {
+        parts.since = (unsigned long long)t0.tv_sec * 1000000000ull + (unsigned long long)t0.tv_nsec;
+        cpu = thread_ns();
+    }
     /* Take the record: what a tick appends from now on is the next one's. */
-    sigemptyset(&held);
-    sigaddset(&held, SIGALRM);
-    sigprocmask(SIG_BLOCK, &held, &previous);
+    tick_off(&previous);
     count = arena_used;
     if (count > ARENA_WORDS) count = ARENA_WORDS;
     overflow = arena_overflow;
     wanted_resync = want_resync;
     if (!taken) taken = malloc(ARENA_WORDS * sizeof(uint32_t));
-    if (taken) memcpy(taken, arena, count * sizeof(uint32_t));
+    if (taken) { /* the other arena for what comes, this one to read */
+        uint32_t *full = arena;
+        arena = taken;
+        taken = full;
+    }
     arena_used = 0;
     arena_overflow = 0;
     want_resync = 0;
-    sigprocmask(SIG_SETMASK, &previous, NULL);
+    tick_on(&previous);
     if (!taken) return 0;
     if (!count && !overflow && !wanted_resync && scale < 2) return 0; /* 1x: nothing recorded, nothing to draw */
     if (vertex_array) glBindVertexArray_(vertex_array);
@@ -4965,6 +5362,7 @@ int GlPicture_Replay(void)
      * been settled since, into VRAM's texture before anything here reads it
      * (upload_vram). */
     SoftGpu_CopyPatches();
+    resynced = 0;
     if (overflow || wanted_resync) {
         /* Too much for the arena: from VRAM as it is now, with the state
          * as it is now; the record is superseded. */
@@ -4976,11 +5374,13 @@ int GlPicture_Replay(void)
 #ifdef MEMORIES_TEST_HOOKS
     join_fuzz();
 #endif
+    part(PART_READ);
     batch_precise_count = batch_edge_count = 0; /* a list left from a record cut short */
     positions = Settings_Get(SET_PGXP) >= 2;
     for (at = 0; at + 1 < count;) {
         const uint32_t *op = taken + at;
         size_t used = 1;
+        part(PART_READ);
         switch (op[0]) {
         case OP_PRECISE:
             used = 2 + (size_t)op[1] * PGXP_WORDS;
@@ -5038,20 +5438,45 @@ int GlPicture_Replay(void)
     if (scale >= 2) {
         int t;
         flush_runs();
-        upload_vram();
+        part(PART_VRAM);
+        upload_vram(resynced); /* what follows a resync in the record was in VRAM as it was read: it may not come out as VRAM */
+        part(PART_END);
         /* Resolved where they are read (picture_unresolved). */
         if (picture_ms_fbo) picture_unresolved = 1;
         for (t = 0; t < WIDE_TARGETS; t++) {
             if (wide[t].ms_fbo) wide[t].unresolved = 1;
         }
     }
+    part(PART_END);
     /* Whether the next frames' models can be markers; those of this record are drawn. Made with the first picture, model or
      * none: a phone links the programs for a second, once after each install, and that is not to come in the middle of a duel. */
     GpuModel_SetPicture(scale >= 2 && Settings_Get(SET_GPU_MODELS) && models_ready_between());
     GpuModel_Replayed();
     models_sweep();
     scene_replayed();
+#ifdef MEMORIES_TEST_HOOKS
+    picture_hashed();
+#endif
     if (!SoftGpu_Widescreen() && wide[0].fbo + wide[1].fbo + wide[2].fbo + wide[3].fbo) wide_free();
+    /* Release the game program and targets before the window draws its quad.
+     * The buffer too: SDL's OpenGL ES renderer draws from its own memory, and
+     * with one bound its pointers would be taken as places in that buffer. The
+     * models' trial leaves one after the last flush (model_kept). */
+    gl_UseProgram(0);
+    gl_BindBuffer(GL_ARRAY_BUFFER, 0);
+    gl_BindFramebuffer(GL_FRAMEBUFFER, 0);
+    gl_ActiveTexture(GL_TEXTURE1);
+    glBindTexture(GL_TEXTURE_2D, 0);
+    gl_ActiveTexture(GL_TEXTURE0);
+    glBindTexture(GL_TEXTURE_2D, 0);
+    glDisable(GL_SCISSOR_TEST);
+    glDisable(GL_BLEND);
+    if (vertex_array) glBindVertexArray_(0);
+    part(PART_START); /* counts the end's */
+    if (parts.on) {
+        parts.cpu += thread_ns() - cpu;
+        parts.replays++;
+    }
     {
         static unsigned replays, total_us;
         struct timespec t1;
@@ -5087,24 +5512,20 @@ int GlPicture_Replay(void)
                 stats.patches, stats.bank_compared / 120e6, stats.bank_uploaded / 120e6, stats.flushes / 120.0);
             models_log();
             scene_log();
+            if (parts.on) {
+                char line[320];
+                int i, at_line = 0;
+                for (i = 0; i < PARTS; i++) at_line += snprintf(line + at_line, sizeof(line) - (size_t)at_line, "%s%s %u", i ? ", " : "", part_names[i], (unsigned)(parts.ns[i] / 1000 / parts.replays));
+                LOG(LOG_FRAMES, "OpenGL picture's parts, us per replay: %s; %u of the thread's own time; VRAM uploaded %u times in 120, %u fills made in its texture, %u left out; %u moves left out",
+                    line, (unsigned)(parts.cpu / 1000 / parts.replays), stats.vram_uploads, stats.vram_fills, stats.vram_fills_left, stats.moves_left);
+                memset(parts.ns, 0, sizeof(parts.ns));
+                parts.cpu = 0;
+                parts.replays = 0;
+            }
             memset(&stats, 0, sizeof(stats));
             replays = total_us = 0;
         }
     }
-    /* Release the game program and targets before the window draws its quad.
-     * The buffer too: SDL's OpenGL ES renderer draws from its own memory, and
-     * with one bound its pointers would be taken as places in that buffer. The
-     * models' trial leaves one after the last flush (model_kept). */
-    gl_UseProgram(0);
-    gl_BindBuffer(GL_ARRAY_BUFFER, 0);
-    gl_BindFramebuffer(GL_FRAMEBUFFER, 0);
-    gl_ActiveTexture(GL_TEXTURE1);
-    glBindTexture(GL_TEXTURE_2D, 0);
-    gl_ActiveTexture(GL_TEXTURE0);
-    glBindTexture(GL_TEXTURE_2D, 0);
-    glDisable(GL_SCISSOR_TEST);
-    glDisable(GL_BLEND);
-    if (vertex_array) glBindVertexArray_(0);
     return scale >= 2;
 }
 

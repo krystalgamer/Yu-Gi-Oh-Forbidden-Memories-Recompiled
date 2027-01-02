@@ -2447,7 +2447,7 @@ console's VRAM at 1x whatever the internal resolution, against
 `Memories_PresentDisplay`); `draws:` (the software GPU's share of the
 game's time, per `DrawOTag`); `OpenGL picture: ... per replay` (the CPU
 side of the OpenGL picture's replay) with what it costs the GPU and what
-goes up to it (`uploads per replay`: VRAM whole after each replay, the
+goes up to it (`uploads per replay`: VRAM whole where it has to, the
 texture pack's two maps whenever they changed); and `present phases`
 (sdl.c: the events and menu, the picture's copy into the window's texture,
 and the swap, which waits while the GPU is behind or, with vsync, for the
@@ -3345,7 +3345,7 @@ color comes out pre-multiplied, the destination's factor in alpha); mode
 2 draws its opaque texels, then its semi-transparent ones subtracted.
 What a primitive draws is not sampled by a later one of the same frame
 (the game never renders to a texture); across frames VRAM is uploaded
-whole after each replay. A duel with 3D Monsters replays in 1.5-2.5 ms a
+whole after a replay that left it with other words than the texture's. A duel with 3D Monsters replays in 1.5-2.5 ms a
 frame at 2x and 2.5-4 ms at 4x on the development machine.
 
 **Texture banks on the GPU** (`sync_banks`, `src/pc/render/bank_marks.h`).
@@ -3526,7 +3526,8 @@ slowest seconds, and one run differs from the next, so nothing here promises 60.
   thing of its own pass, without those a later one covers. That is one pass a frame, and two in
   widescreen; a 3D battle has one more, for the few words it moves each frame. A widescreen target is
   cleared whole, so it need not be read back. `MEMORIES_GL_LATE_FILLS=0` makes them as they come;
-  the pictures are the same bytes. On OpenGL ES with anti-aliasing only. On the A22 the time was the same with six passes as with two.
+  the pictures are the same bytes. On OpenGL ES only, since December 2026 without anti-aliasing too. VRAM's are mostly
+  left out now ("What a replay costs on a still screen"). With anti-aliasing on the A22 the time was the same with six passes as with two.
 - **The plain programs draw polygons and models too** ("Plain primitives", below). Without them card 37's attack fell to 11.5
   frames a second at 4x with 2 samples, for 23.7 without anti-aliasing, and widescreen's ten monsters took 26 ms.
 - **Widescreen's fills** no longer resolve the picture to copy it: with 2 samples
@@ -4488,8 +4489,9 @@ it takes:
 
 - The OpenGL copy of VRAM. `gl_picture.c` draws its primitives into the
   scaled picture only; its copy of VRAM (`vram_texture`, which they sample
-  and `apply_move` copies inside) is VRAM taken whole and raw after each
-  replay (`upload_vram`), then changed by the record's loads, moves and
+  and `apply_move` copies inside) is VRAM whole and raw after each
+  replay (`upload_vram`, which takes it only where the record has not made it
+  so already), then changed by the record's loads, moves and
   fills. So it misses what is held when it is taken. `upload_vram` calls
   `SoftGpu_CopyTaken` right after it reads VRAM, which notes for each held
   area how many primitives it held then (`HeldArea.copied`). When such an
@@ -4739,6 +4741,56 @@ What is left:
   load and after a reset).
 - Mods: a mod that binds `SoftGpu_Vram` or `SoftGpu_StateData` turns
   holding off for the rest of the run (`Mods_VramUsers` never goes down).
+
+#### What a replay costs on a still screen
+
+A Galaxy A22 took 3.3 to 3.7 ms for a replay on every flat screen at 2x, 3.6 with nothing drawn at all (December 2026). Of 2.6 ms
+of the thread's own time simpleperf gave 0.3 to the flush, primitives and all, and 0.4 to `upload_vram`; by elimination the rest was in
+the frame's two fills, as naming programs and textures is all else there is. Those fills were four passes: a frame begins with two of its drawing area, the
+same twice, and each went to VRAM's texture and then to the picture. And then all of VRAM went up into a texture that the
+passes just queued still wrote and read. What was not needed is left out:
+
+- **A fill that VRAM's texture has already** (`vram_fill`, `blanks`). What is drawn goes into the picture, never into that texture, so
+  the area stays as the last clear left it, and the next one with the same colour changes nothing. The last four fills are remembered as
+  rectangles of one word, and forgotten when a load, a move, a patch or another fill writes in one.
+- **All of VRAM after a replay** (`upload_vram`) unless VRAM has words that the record does not give the texture.
+  `SoftGpu_CopyApart` says so, from flags set by what writes VRAM: a primitive rastered into it (a settle's too), a transfer past an
+  edge, with mask bits or onto a part of itself, a tick in the middle of another, a mod that has the pointer. Nothing is compared:
+  reading two megabytes costs a phone what copying one does. Nor is only what changed sent: a part of a texture that queued draws
+  still read has to wait for them or be copied whole by the driver (tried before: 3.4 ms became some 10). `SoftGpu_CopyTaken` is
+  called all the same, so what is held and patched is as before. A replay with a resync in it, or with something recorded
+  since it began, uploads as ever.
+- **A move that would change nothing** (`known_moves`). A 3D battle moves one of three strips of its ground's texels onto the same
+  place in every frame and changes the strip each eight or ten VBlanks; a move is three copies between textures and a quad. It is left out
+  while nothing was written or drawn at either place since it was made. The game's move of two words onto themselves, once a
+  frame, no longer ends a flush.
+- **Fills wait for the flush** (`fills_late`, below) on all of OpenGL ES, not with anti-aliasing alone: one clear for two, and in widescreen
+  no copy of the picture into its target for each.
+- The record is not copied before it is read: the two arenas change places.
+
+What it saves on the phone is not measured yet. Mesa's software driver on OpenGL ES at 2x, where drawing is the CPU's too, January 2027, a replay
+against one with `MEMORIES_GL_VRAM_COPY=always`: Options 1.8 ms for 35.0 (the thread's own time 0.6 for 1.6), the duel 3.8 for 35.3, the map 18.8 for
+46.3, a 3D battle 39 for 84, where 90 of 120 moves are left out. Most of it is waiting: an upload into a texture that queued draws read
+waits for them there.
+
+`MEMORIES_GL_VRAM_COPY=always` makes every fill and move and uploads after every replay, to compare. With `MEMORIES_TRACE=frames` the line
+"OpenGL picture's parts" splits a replay's time every 120 of them: `start` (programs, settings, patches), `reading` the record, `fills`, `loads`, `moves`,
+`textures and state` of a flush, `vertices` going up, `draws`, `VRAM`, `end`. The thread's own time follows: what is missing from the sum was
+spent waiting. Then how many uploads, fills and moves were made and left out.
+
+**Zink makes copies too early** (`texture_written`, `early_copies`). Mesa's OpenGL over Vulkan, which nouveau's users on Linux have, puts a copy
+into a texture before draws that were asked for first and sample it, if nothing else wrote that texture since the last flush. The fill of each
+frame was such a write and hid it; without it a 3D battle's torches had the next frame's flame in half of the pictures (148 of 300; Mesa 26.2.4,
+OpenGL over lavapipe). The calls are in order and no texture is sampled while it is drawn into or copied from, so the order is OpenGL's to keep; with `ZINK_DEBUG=noreorder`
+the same calls give 300 right pictures. Where the renderer's name has "zink", draws that are queued are sent off with `glFlush` before
+VRAM's texture, a scratch copy or the capture is written. `MEMORIES_GL_EARLY_COPIES=0` or `1` says it for any driver, to compare.
+
+`tools/pc/test_gl_vram.py` plays ten screens each way: the pictures and VRAM's hashes have to be the same, and a game
+with test hooks reads the texture back after every replay without an upload (`MEMORIES_GL_VRAM_CHECK=1`) and compares it with VRAM. With `--each N` it compares the picture of every replay, hashed by the game
+(`MEMORIES_GL_PICTURE_HASHES=1`, test hooks too): a picture or a hash of VRAM asked for from outside settles what is held, which has VRAM uploaded
+and hides such a fault.
+`pc_soft_gpu_deferred` does the same with random transfers and primitives, and `test_gl_join.py` with random lists
+in which fills and moves come again.
 
 ### OpenGL ES 3 (Android)
 
@@ -5845,6 +5897,47 @@ a pixel covers, up to 6 each way, inside the sprite's own texels and weighted
 by alpha. Other pack textures (the board far away, a model) keep the single
 read, and at its own size or larger a card reads as before.
 
+**The big card's quads whole (`src/pc/render/whole_quad.{h,c}`).** The big card
+that turns, and its back on the Password screen, have each quad cut in 64 by
+`DivideFT4` (`DisplayObject.subdivisions` 3), as the console draws textures
+without perspective: 385 polygons for six quads. The OpenGL picture has
+perspective and draws the six. Always, at Internal 2x and up; no setting.
+
+- The pieces are made as ever, in the game's packets and its table: the game's
+  memory, the work area, the GTE and a save state are word for word what they
+  were. `DivideFT4` says beside it what it cut (`WholeQuad_Add`): the pieces'
+  words, the quad's own and its four corners, projected from the GTE's matrix
+  (`Pgxp_Place`). The pieces themselves are not tracked by `pgxp.c` then.
+- As `DrawOTag` copies the list out, a marker (command 0, 0xD4, how many words
+  follow) and the quad come before the pieces (`WholeQuad_Node`), if these are
+  still what they were and lead one to the other; else they are pieces. So a
+  marker is only ever in the copy, never in memory.
+- `gl_picture.c` draws the quad as the polygon it is and passes over the pieces.
+  `soft_gpu.c` holds marker, quad and pieces as one primitive (the deferred
+  raster), and rasters the pieces if something reads VRAM.
+- With Precise geometry on *Textures and positions* the corners stand where they
+  exactly are, else on the console's pixels. The texture is in perspective at
+  every level, "Off" too: the pieces were there for that. The card's edges are straight,
+  where each piece's corner used to be rounded. But its back is several quads, and with Precise geometry on *Off* or
+  *Textures* their corners are still at whole pixels: a few dark pinholes stay along its lower seam
+  as it turns, fewer than with the pieces. A pixel of the card can show the texel beside
+  the one it did, on a card that lies still too: a piece's texel coordinates
+  were rounded down at each cut.
+- A texture pack's image under some of a quad's pieces and not under others: a
+  polygon has one image, so that quad is drawn in 64, in perspective all the same
+  (`whole_parts`).
+- Pieces still: 1x, the software picture, another recorder than ours, a quad of which
+  the game left pieces out, one over 1,023 by 511 pixels, while a card burns away
+  (`SoftGpu_SetFadeRegions`).
+- `MEMORIES_WHOLE_QUADS=0` draws the pieces, to compare with. `MEMORIES_TRACE=frames` counts the quads
+  ("whole quads over 120 DrawOTags").
+
+The new globals make Android and macOS on arm64 refuse states saved by an older
+build, as every build that adds some does.
+
+Tests: `pc_whole_quad` (made up quads through the port's `DivideFT4`: memory, GTE,
+list and VRAM with and without, a packet between two pieces), and with a disc `tools/pc/test_whole_quads.py`.
+
 ### Deterministic PC checks
 
 `make check-pc` rebuilds the native game and portable C tests, runs every
@@ -6324,6 +6417,7 @@ Native pieces (all under `src/pc/`):
 | Models for mods | `src/pc/models/model_service.c` | The battle's models loaded and drawn for mods, 3D Monsters' among them (`notes/model-service.md`) |
 | Models on the GPU | `src/pc/render/gpu_model.c`, `gl_models.inc` | Those models drawn by the GPU at Internal 2x and up, the polygons kept for whoever reads VRAM (`notes/gpu-models.md`) |
 | A mod's own scenes | `src/pc/models/glb.c`, `src/pc/render/gpu_scene.c`, `gl_scene.inc` | A mod's .glb file, checked and drawn by the GPU with a depth for every pixel, in the field's place (`notes/gpu-scenes.md`) |
+| The big card's quads | `src/pc/render/whole_quad.c` | The quads that `DivideFT4` cuts in pieces, for the picture to draw whole |
 | Mods | `src/pc/mods/mods.c`, `mods/3d-monsters/main.lua` | The mod system (`notes/modding.md`) and **3D Monsters**, described above: the duel field's face-up monsters as animated models, on their own arenas and software-GPU texture banks. On by default; nothing in it runs while it is off |
 | Guardian Stars | `cards/stars.c`, `cards/star_icons.c`, `cards/stars_duel.c` | A mod's `guardian_stars` (`notes/modding.md`): the matchup table `Duel_CalcGuardianStarMatchup` asks first (nothing decided without a mod, so the disc's arithmetic runs), the names Text_Resolve gives at `0x8318`-`0x8326`, stars 11-15, the summon choice and one-star cards, and the icons, made from the mod's PNGs in software-GPU texture bank 14 (3D Monsters uses 1-12, the added glyphs 15) and drawn by func_80035E20 for the icon entries func_80037DA4 marks, and by the battle's star effect (0xE) through `Memories_DuelEffectControl` |
 | Menu bar | `platform/menu_x11.c` | **File > Exit**, **Audio > Volume** and **Mods**, one checked item per extra (a 0-100 slider: drag it, click the track, or use the wheel over it). Drawn with plain Xlib, since the port has no toolkit; the window is `Menu_Height()` (22 px) taller than the picture and the picture sits below it. Labels use an X core font, falling back to a small built-in glyph table because a server started under Wayland often has no core fonts. The volume is kept in `settings.txt` in the user directory (see `MEMORIES_SETTINGS`) and applied through `Spu_SetOutputVolume`, which is the port's own control and deliberately outside save states. While a menu is open it owns every mouse event, including the wheel: otherwise the wheel stepped the game's cursor behind the menu and played its sound |
