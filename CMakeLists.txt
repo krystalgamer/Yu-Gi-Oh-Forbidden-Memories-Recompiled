@@ -161,7 +161,7 @@ if(BUILD_TESTING)
         file(GLOB lua src/pc/third_party/lua/*.c)
         set_source_files_properties(${lua} PROPERTIES COMPILE_OPTIONS "-w")
         target_sources(${target} PRIVATE ${lua} src/pc/mods/lua_runtime.c src/pc/mods/lua_sandbox.c src/pc/mods/lua_library.c
-            src/pc/mods/lua_yfm.c src/pc/mods/lua_game.c src/pc/mods/lua_model.c src/pc/platform/paths.c)
+            src/pc/mods/lua_yfm.c src/pc/mods/lua_game.c src/pc/mods/lua_model.c src/pc/mods/json.c src/pc/platform/paths.c)
         target_include_directories(${target} PRIVATE src)
         if(WIN32)
             target_link_libraries(${target} PRIVATE memories_pc_fs)
@@ -262,6 +262,21 @@ if(BUILD_TESTING)
             target_compile_options(memories_card_effects_start_test PRIVATE -mno-ms-bitfields)
         endif()
         add_test(NAME pc_card_effects_start COMMAND memories_card_effects_start_test)
+        # The unlock cheat's flags: cheats.c as it is, only what the test reaches.
+        add_executable(memories_cheats_unlock_test tests/pc/cheats_unlock_test.c)
+        memories_link_game_units(memories_cheats_unlock_test src/pc/debug/cheats.c)
+        target_include_directories(memories_cheats_unlock_test PRIVATE src)
+        target_compile_definitions(memories_cheats_unlock_test PRIVATE MEMORIES_PC _LANGUAGE_C LANGUAGE_C)
+        target_compile_options(memories_cheats_unlock_test PRIVATE -m32 -ffunction-sections -fdata-sections)
+        target_link_options(memories_cheats_unlock_test PRIVATE -m32 -Wl,--gc-sections)
+        if(WIN32)
+            target_compile_options(memories_cheats_unlock_test PRIVATE -mno-ms-bitfields)
+        endif()
+        if(MEMORIES_SANITIZERS)
+            target_compile_options(memories_cheats_unlock_test PRIVATE -fsanitize=address,undefined -fno-omit-frame-pointer)
+            target_link_options(memories_cheats_unlock_test PRIVATE -fsanitize=address,undefined)
+        endif()
+        add_test(NAME pc_cheats_unlock COMMAND memories_cheats_unlock_test)
         # A card of one side's deck on the other side: every function of
         # duel_scene.c that sets a card up again.
         add_executable(memories_rivals_side_card_test tests/pc/rivals_side_card_test.c)
@@ -298,6 +313,35 @@ if(BUILD_TESTING)
             target_link_options(memories_draw_full_hand_test PRIVATE -fsanitize=address,undefined)
         endif()
         add_test(NAME pc_draw_full_hand COMMAND memories_draw_full_hand_test)
+        # The card views run the port's part from the game's own functions.
+        add_executable(memories_card_view_hooks_test tests/pc/card_view_hooks_test.c)
+        memories_link_game_units(memories_card_view_hooks_test src/game/duel_effect_states.c src/game/main_mode_runners.c)
+        target_include_directories(memories_card_view_hooks_test PRIVATE src)
+        target_compile_definitions(memories_card_view_hooks_test PRIVATE MEMORIES_PC _LANGUAGE_C LANGUAGE_C)
+        target_compile_options(memories_card_view_hooks_test PRIVATE -m32 -ffunction-sections -fdata-sections)
+        target_link_options(memories_card_view_hooks_test PRIVATE -m32 -Wl,--gc-sections)
+        if(WIN32)
+            target_compile_options(memories_card_view_hooks_test PRIVATE -mno-ms-bitfields)
+        endif()
+        if(MEMORIES_SANITIZERS)
+            target_compile_options(memories_card_view_hooks_test PRIVATE -fsanitize=address,undefined -fno-omit-frame-pointer)
+            target_link_options(memories_card_view_hooks_test PRIVATE -fsanitize=address,undefined)
+        endif()
+        add_test(NAME pc_card_view_hooks COMMAND memories_card_view_hooks_test)
+        # A card's text longer than its view (card_text.c).
+        add_executable(memories_card_text_test tests/pc/card_text_test.c src/pc/cards/card_text.c)
+        target_include_directories(memories_card_text_test PRIVATE src)
+        target_compile_definitions(memories_card_text_test PRIVATE MEMORIES_PC)
+        target_compile_options(memories_card_text_test PRIVATE -m32 -Wall -Wextra ${MEMORIES_GAME_HEADER_WARNINGS})
+        target_link_options(memories_card_text_test PRIVATE -m32)
+        if(WIN32)
+            target_compile_options(memories_card_text_test PRIVATE -mno-ms-bitfields)
+        endif()
+        if(MEMORIES_SANITIZERS)
+            target_compile_options(memories_card_text_test PRIVATE -fsanitize=address,undefined -fno-omit-frame-pointer)
+            target_link_options(memories_card_text_test PRIVATE -fsanitize=address,undefined)
+        endif()
+        add_test(NAME pc_card_text COMMAND memories_card_text_test)
         # A text box that is typing, in a save state (text_state.c).
         add_executable(memories_text_state_test tests/pc/text_state_test.c src/pc/text/text_state.c)
         target_include_directories(memories_text_state_test PRIVATE src)
@@ -747,6 +791,12 @@ if(BUILD_TESTING)
         target_compile_options(memories_model_gate_command_test PRIVATE -Wall -Wextra -Wpedantic -Werror)
     endif()
     add_test(NAME pc_model_gate_command COMMAND memories_model_gate_command_test)
+    add_executable(memories_text_drag_test tests/pc/text_drag_test.c src/pc/platform/text_drag.c)
+    target_include_directories(memories_text_drag_test PRIVATE src)
+    if(NOT MSVC)
+        target_compile_options(memories_text_drag_test PRIVATE -Wall -Wextra -Wpedantic -Werror)
+    endif()
+    add_test(NAME pc_text_drag COMMAND memories_text_drag_test)
     add_executable(memories_touch_pad_test tests/pc/touch_pad_test.c src/pc/platform/touch_pad.c)
     target_include_directories(memories_touch_pad_test PRIVATE src)
     if(NOT MSVC)
@@ -878,8 +928,18 @@ if(BUILD_TESTING)
     target_link_libraries(memories_mods_replay_test PRIVATE m Threads::Threads PNG::PNG)
     add_test(NAME pc_mods_replay COMMAND memories_mods_replay_test)
     add_test(NAME pc_mods_replay_here COMMAND memories_mods_replay_test here)
+    # A mod that is on for the ones with a key it reads ("on_for"), and yfm.manifests.
+    add_executable(memories_mods_on_for_test tests/pc/mods_on_for_test.c ${MOD_TEST_SOURCES})
+    target_include_directories(memories_mods_on_for_test PRIVATE src)
+    target_link_libraries(memories_mods_on_for_test PRIVATE m Threads::Threads PNG::PNG)
+    if(WIN32)
+        target_link_libraries(memories_mods_on_for_test PRIVATE memories_pc_fs)
+    endif()
+    foreach(case asked nobody off own variable replay file pack pack_locked pack_bare pack_again)
+        add_test(NAME pc_mods_on_for_${case} COMMAND memories_mods_on_for_test ${case})
+    endforeach()
     # A script mod's sandbox, budgets, files and random sequence (src/pc/mods/lua_runtime.c), against a stand-in host.
-    add_executable(memories_lua_runtime_test tests/pc/lua_runtime_test.c $<TARGET_OBJECTS:memories_lua> src/pc/platform/paths.c)
+    add_executable(memories_lua_runtime_test tests/pc/lua_runtime_test.c $<TARGET_OBJECTS:memories_lua> src/pc/mods/json.c src/pc/platform/paths.c)
     target_include_directories(memories_lua_runtime_test PRIVATE src tests/pc)
     target_link_libraries(memories_lua_runtime_test PRIVATE m)
     if(WIN32)
@@ -909,6 +969,9 @@ if(BUILD_TESTING)
     # 3D Monsters (mods/3d-monsters), a script, over a stand-in of the game: its fights, its budget, its errors.
     add_test(NAME pc_lua_3d_monsters COMMAND memories_lua_script_test tests/pc/lua_3d_monsters_test.lua
         mods/3d-monsters/main.lua src/pc/mods/script_functions.inc WORKING_DIRECTORY ${CMAKE_SOURCE_DIR})
+    # AI Hard Mode's strength for each duelist, and the spells and traps whose effect a mod replaced.
+    add_test(NAME pc_ai_hard_levels COMMAND memories_lua_script_test tests/pc/ai_hard_levels_test.lua
+        mods/ai-hard-mode/main.lua mods/ai-hard-mode/mod.json WORKING_DIRECTORY ${CMAKE_SOURCE_DIR})
     # The editor's Save end to end: its Lua project through the real C writer (editor_data.c, mod_project.c).
     add_executable(memories_editor_save_test tests/pc/editor_save_test.c src/pc/platform/editor_data.c
         src/pc/mods/mod_project.c src/pc/mods/json_write.c src/pc/mods/json.c src/pc/platform/paths.c
@@ -1921,7 +1984,7 @@ if(BUILD_TESTING)
         # yfm.game's pointers in the translated game: the script's side built as there, over the arena.
         add_executable(memories_lua_address_test tests/pc/lua_address_test.c ${MEMORIES_LUA_LIBRARY}
             src/pc/mods/lua_runtime.c src/pc/mods/lua_sandbox.c src/pc/mods/lua_library.c src/pc/mods/lua_yfm.c
-            src/pc/mods/lua_game.c src/pc/mods/lua_model.c src/pc/platform/paths.c
+            src/pc/mods/lua_game.c src/pc/mods/lua_model.c src/pc/mods/json.c src/pc/platform/paths.c
             src/pc/guest/translated_runtime.c src/pc/memory.c)
         target_include_directories(memories_lua_address_test PRIVATE src)
         target_compile_definitions(memories_lua_address_test PRIVATE _DEFAULT_SOURCE MEMORIES_TRANSLATED)
@@ -2434,7 +2497,7 @@ if(BUILD_TESTING)
     foreach(target memories_cards_order_test memories_cards_refresh_test memories_cards_stars_test memories_card_types_test
                    memories_card_variants_test memories_disc_test memories_lua_model_test memories_lua_mods_test memories_modpack_test
                    memories_mods_folder_test memories_mods_manager_test memories_mods_map_live_test memories_mods_refused_test
-                   memories_mods_replay_test memories_mods_signature_test memories_mods_test memories_mods_window_no_code_test
+                   memories_mods_on_for_test memories_mods_replay_test memories_mods_signature_test memories_mods_test memories_mods_window_no_code_test
                    memories_mods_window_test memories_state_overlay_test)
         if(TARGET ${target})
             target_sources(${target} PRIVATE tests/pc/skins_none.c)

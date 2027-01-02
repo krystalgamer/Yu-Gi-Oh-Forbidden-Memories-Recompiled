@@ -490,6 +490,24 @@ static void random_sequence(void)
     }
 }
 
+/* What the scripts took, for the log of the frames: each call once, and nothing while nobody asks. */
+static unsigned long long fake_micros;
+static unsigned long long fake_clock(void) { return fake_micros += 10; }
+static void script_times(void)
+{
+    MemoriesLua *lua;
+    clear();
+    script("main.lua", "function frame() end\n");
+    lua = start(0);
+    assert(run(lua));
+    assert(MemoriesLua_TakeTime() == 0);
+    MemoriesLua_Clock = fake_clock;
+    assert(MemoriesLua_Call(lua, "frame", MEMORIES_LUA_CALLBACK_BUDGET) && MemoriesLua_Call(lua, "frame", MEMORIES_LUA_CALLBACK_BUDGET));
+    assert(MemoriesLua_TakeTime() == 20 && MemoriesLua_TakeTime() == 0);
+    MemoriesLua_Clock = NULL;
+    MemoriesLua_Free(lua);
+}
+
 /* yfm: the settings, the log and its format, the pad, and the overlay's
  * drawing, which works only in the overlay callback. */
 static void yfm_module(void)
@@ -497,7 +515,7 @@ static void yfm_module(void)
     MemoriesLua *lua;
     clear();
     script("main.lua",
-           "assert(yfm.version == 5)\n"
+           "assert(yfm.version == 6)\n"
            "assert(type(yfm.api) == 'number')\n"
            "assert(yfm.id == 'test-mod')\n"
            "assert(yfm.setting('damage_percent', 100) == 250)\n"
@@ -946,6 +964,30 @@ static void work_is_the_same(void)
         assert(!disabled(lua) && !strcmp(logged, expected));
         MemoriesLua_Free(lua);
     }
+}
+
+/* yfm.worked: what a work ran, in whole frames or in small parts, is the same within a part; a frame left early counts for what it
+ * took, and other calls for nothing. */
+static void work_is_counted(void)
+{
+    static const long shares[] = {20000, 7000};
+    for (int i = 0; i < 2; i++) {
+        MemoriesLua *lua = begins("yfm.work(function() for i = 1, 100000 do end end) function where() yfm.log('%d', yfm.worked()) end");
+        int frames = 0;
+        assert(MemoriesLua_Worked(lua) == 0);
+        while (MemoriesLua_Works(lua)) {
+            assert(one_frame(lua, shares[i]) && MemoriesLua_Call(lua, "where", MEMORIES_LUA_CALLBACK_BUDGET));
+            frames++;
+            if (MemoriesLua_Works(lua)) assert(MemoriesLua_Worked(lua) >= frames * shares[i] && MemoriesLua_Worked(lua) < frames * shares[i] + 1100);
+        }
+        if (MemoriesLua_Worked(lua) < 99000 || MemoriesLua_Worked(lua) > 102000) fprintf(stderr, "%lld\n", MemoriesLua_Worked(lua));
+        assert(MemoriesLua_Worked(lua) >= 99000 && MemoriesLua_Worked(lua) <= 102000);
+        MemoriesLua_Free(lua);
+    }
+    MemoriesLua *lua = begins("yfm.work(function() while true do coroutine.yield() end end)");
+    for (int i = 0; i < 20; i++) assert(one_frame(lua, 25000));
+    assert(MemoriesLua_Worked(lua) < 20 * 1100);
+    MemoriesLua_Free(lua);
 }
 
 /* What a callback may not do in one call, a work may: today's error, and then the same loop to its end. */
@@ -1420,6 +1462,7 @@ int main(void)
     load_wrapper();
     save_files();
     random_sequence();
+    script_times();
     yfm_module();
     log_long_string();
     libraries();
@@ -1434,6 +1477,7 @@ int main(void)
     same_every_run();
     work_is_the_same();
     work_is_long();
+    work_is_counted();
     work_not_suspended();
     work_reads();
     work_several();

@@ -12,7 +12,7 @@ from build_config import LUA_SOURCES
 ROOT = Path(__file__).resolve().parents[2]
 OUT = ROOT / "tmp/pc/ai-hard-mode-tests"
 # What runs the script in a test (tests/pc/shipped_script.h).
-SCRIPT_RUNTIME = [*sorted(LUA_SOURCES), "src/pc/platform/paths.c", "src/pc/compat/fs.c"]
+SCRIPT_RUNTIME = [*sorted(LUA_SOURCES), "src/pc/mods/json.c", "src/pc/platform/paths.c", "src/pc/compat/fs.c"]
 
 
 def libraries(target):

@@ -38,6 +38,7 @@ typedef struct MemoriesLuaStatus {
  * sequence (mod_libc.c), so a Lua draw and a C draw advance the same one --
  * the one a save state carries. overlay_* are the drawing entries: they work
  * only inside the overlay callback, as a C mod's do. */
+struct JsonValue; /* json.h */
 typedef struct MemoriesLuaHost {
     void *context;
     const char *mod_id;
@@ -103,6 +104,10 @@ typedef struct MemoriesLuaHost {
     const char *(*card_notes)(void *context, int id);
     int (*card_tag)(void *context, int id, const char *key, char *out, size_t size);
     long (*limit)(void *context, const char *name);
+    /* The top-level `key` of each applied mod's manifest that has it, in load order: `each` is given the mod's id and the
+     * value. And a line beside a mod in the Mods window (Mods_Note), this one for an `id` of NULL. */
+    void (*manifests)(void *context, const char *key, void (*each)(const char *id, const struct JsonValue *value, void *to), void *to);
+    void (*note)(void *context, const char *id, const char *text);
     /* The model service (yfm.model, lua_model.h), NULL there until the cards are; and this script's number to it. */
     const struct MemoriesLuaModels *const *models;
     /* A model of a "models", the mod's own or with `any` whoever's, and a record in a file of the mod's own folder: its place
@@ -191,6 +196,8 @@ void MemoriesLua_EndWork(lua_State *L, int id);
 int MemoriesLua_Works(const MemoriesLua *lua);
 /* Once a frame: `share` instructions for each of the works under way. 0 when one failed, the script ending. */
 int MemoriesLua_Work(MemoriesLua *lua, long share);
+/* The instructions that the script's works have run so far, each part once it is over. */
+long long MemoriesLua_Worked(const MemoriesLua *lua);
 /* All of them end, as a save state is loaded: no state has them, so a play of a recording could not go on with them. */
 void MemoriesLua_EndWorks(MemoriesLua *lua);
 /* Whether the call running now is a work's. */
@@ -216,6 +223,10 @@ size_t MemoriesLua_DefaultLimit(void);
 /* What the works of all scripts have together in a frame, shared evenly. The same on every system: a recording made with
  * another number would not play the same. */
 #define MEMORIES_LUA_WORK_SHARE 25000L
+/* What all scripts took, in microseconds of `MemoriesLua_Clock`, which is NULL while nobody asks: hooks, events, callbacks and
+ * works, each once. Taken, it begins again. */
+extern unsigned long long (*MemoriesLua_Clock)(void);
+unsigned MemoriesLua_TakeTime(void);
 /* What the works that a jump inside a replay begins again have before its first frame (Mods_StateLoaded), all together. */
 #define MEMORIES_LUA_FINISH_BUDGET 20000000L
 

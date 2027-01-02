@@ -28,7 +28,7 @@ MOST = 8
 # the console's library where it has them (src/pc/sdk): to draw with, and its angles, which floats would not give alike on every
 # system.
 PORT = {
-    "Cards_AiId", "Cards_EffectId", "Cards_ModelId", "Cards_MonsterEffects", "Cards_MonsterEffectsEx", "Cards_Refreshes",
+    "Cards_AiId", "Cards_CardEffects", "Cards_CardEffectsEx", "Cards_CardEffectsReplace", "Cards_EffectId", "Cards_ModelId", "Cards_MonsterEffects", "Cards_MonsterEffectsEx", "Cards_Refreshes", "Cards_Type",
     "Cards_Valid", "DrawSync", "Fields_Active", "GsSortPoly", "LoadImage", "MonsterEffects_AiBattleEdge",
     "MonsterEffects_BattleImmunity", "MonsterEffects_DestroysBoth", "MonsterEffects_HasPiercingDamage", "StoreImage",
     "Tables_TerrainBonus", "Tables_Value", "ratan2", "rcos", "rsin",

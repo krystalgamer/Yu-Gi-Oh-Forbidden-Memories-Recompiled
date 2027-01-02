@@ -592,6 +592,30 @@ int main(void)
     tower_opens = 40;
     assert(Duelists_Unlocked(save, 40));
     tower_opens = 0;
+    /* The cheat that unlocks all: over an added duelist's conditions and a
+     * replaced one's, not for the tower's own; "cheat_unlock" says otherwise
+     * for either. Without it nothing changes. */
+    build("{\"duelists\":[{\"id\":\"a\",\"copy\":\"Heishin\",\"unlock\":{\"beat\":\"Seto\",\"wins\":3}},"
+          "{\"id\":\"b\",\"copy\":\"Teana\",\"tower_only\":true},"
+          "{\"id\":\"c\",\"copy\":\"Teana\",\"unlock\":{\"beat\":\"Seto\"},\"cheat_unlock\":false},"
+          "{\"id\":\"d\",\"copy\":\"Teana\",\"tower_only\":true,\"cheat_unlock\":true},"
+          "{\"id\":\"e\",\"copy\":\"Teana\",\"cheat_unlock\":false},"
+          "{\"replace\":\"Nitemare\",\"unlock\":{\"beat\":\"Seto\"}}]}", NULL);
+    assert(notes == 0);
+    memset(save, 0, sizeof save);
+    for (i = 40; i < 44; i++) assert(!Duelists_Unlocked(save, i));
+    assert(Duelists_Unlocked(save, 44) && !Duelists_Unlocked(save, 38));
+    story_flag = DUELISTS_CHEAT_FLAG;
+    assert(Duelists_Unlocked(save, 40) && !Duelists_Unlocked(save, 41));
+    assert(!Duelists_Unlocked(save, 42) && Duelists_Unlocked(save, 43));
+    assert(Duelists_Unlocked(save, 44) && Duelists_Unlocked(save, 38));
+    tower_frees = 41;
+    assert(Duelists_Unlocked(save, 41));       /* the tower still lets its own out */
+    tower_frees = 0;
+    story_flag = 0;
+    build("{\"duelists\":[{\"id\":\"a\",\"copy\":\"Heishin\",\"cheat_unlock\":\"no\"}]}", NULL);
+    assert(notes == 1);
+
     /* Written wrong: "tower" a word, tower_only in quotes, and on a stock
      * duelist, which keeps its campaign; each noted and left out. */
     build("{\"duelists\":[{\"id\":\"x\",\"copy\":\"Heishin\",\"unlock\":{\"tower\":\"top\"}},"

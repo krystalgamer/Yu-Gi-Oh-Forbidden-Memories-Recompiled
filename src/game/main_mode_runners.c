@@ -212,7 +212,21 @@ void Main_RunDuel(void)
     }
 }
 
-void Main_RunLibraryMenu(void){unsigned char f=gMain_bActiveModeState;if((f&MAIN_MODE_STATE_STARTED)==0){gMain_bActiveModeState=f|MAIN_MODE_STATE_STARTED;Library_InitializeScreen();Fade_WaitIn();}else{Library_UpdateScreen();if((gMain_bActiveModeState& MAIN_MODE_STATE_STARTED)==0){gGraphics_bSyncVBlankTarget=0;SD_BGMFadeOut();Fade_WaitOut();Main_ClearFrameServiceCallbacks();SD_ResetPendingEntries();SD_ReplaceValueLink(SD_SE_GROUP_FRONTEND);Main_AdvanceFrames(4);File_WaitForTransfers();}}}
+#ifdef MEMORIES_PC
+static void Main_RunLibraryMenuRetail(void)
+#else
+void Main_RunLibraryMenu(void)
+#endif
+{unsigned char f=gMain_bActiveModeState;if((f&MAIN_MODE_STATE_STARTED)==0){gMain_bActiveModeState=f|MAIN_MODE_STATE_STARTED;Library_InitializeScreen();Fade_WaitIn();}else{Library_UpdateScreen();if((gMain_bActiveModeState& MAIN_MODE_STATE_STARTED)==0){gGraphics_bSyncVBlankTarget=0;SD_BGMFadeOut();Fade_WaitOut();Main_ClearFrameServiceCallbacks();SD_ResetPendingEntries();SD_ReplaceValueLink(SD_SE_GROUP_FRONTEND);Main_AdvanceFrames(4);File_WaitForTransfers();}}}
+#ifdef MEMORIES_PC
+/* And what the port does with the card page (passwords.h). Here and not in
+   the table below: a translated build runs the retail image's table. */
+void Main_RunLibraryMenu(void)
+{
+    Main_RunLibraryMenuRetail();
+    CardPassword_AfterLibrary();
+}
+#endif
 
 #include "main.h"
 #include "model_scene_states.h"
@@ -417,11 +431,7 @@ MainModeRunner TRANSLATED_G32 gMain_apfnModeRunner[MAIN_MODE_COUNT] = {
     Main_RunAnimatedBattle,
     Main_RunCampaign,
     Main_RunDuel,
-#ifdef MEMORIES_PC
-    CardPassword_RunLibraryMenu, /* the Library, then View > Card passwords (passwords.h) */
-#else
     Main_RunLibraryMenu,
-#endif
     Main_RunCampaignMap,
     Main_RunFreeDuelMenu,
     Main_RunBuildDeckMenu,

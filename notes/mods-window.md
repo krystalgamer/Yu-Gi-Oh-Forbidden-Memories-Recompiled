@@ -598,7 +598,9 @@ it was.
   unlocked pack's all at its first launch (written as `mod.<id>` 1, so an
   old 0 of the player's does not turn one off later), then as the player
   left them in the Mods window (`mod.<id>`, on when there is none): a mod
-  turned off stays off.
+  turned off stays off. A mod with `"on_for"` is on the same way but gets no
+  `mod.<id>` (an old one goes): that would be the player's choice, and where
+  another of the pack's mods has the key it is on for those (`on_for_others`).
 - `pc_modpack` runs a pack's launches one process each (as `Mods_Load` scans
   once): first, again, normal, the pack again.
 - `pc_mods_window`'s round trip exports two mods (a data mod, a code mod

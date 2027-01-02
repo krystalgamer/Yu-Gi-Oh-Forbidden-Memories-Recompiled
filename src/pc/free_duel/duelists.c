@@ -78,6 +78,7 @@ typedef struct {
     int tower;                     /* "tower": a floor (1 up) won, 0 the whole tower; -1 none */
     unsigned char tower_only;      /* "tower_only": not in Free Duel until the tower lets it out */
     unsigned char has_unlock;      /* else shown from the start */
+    signed char cheat_unlock;      /* "cheat_unlock": the cheat shows it (1) or not (0); -1 not said */
     /* Read from the manifest, settled once every mod has been read. The AI
      * row a duelist is taken from may be another mod's, so like the unlock's
      * conditions it is kept as it was written. */
@@ -431,6 +432,9 @@ int Duelists_Unlocked(const void *state, int duelist)
      * conditions to is answered here instead, and the screen leaves its flag
      * alone (Duelists_HasUnlock). */
     if (!one || !one->has_unlock) return 1;
+    /* Game > Cheats > Unlock all: over the conditions, as over the story's
+     * flags. The tower's own only when its entry says so. */
+    if ((one->cheat_unlock >= 0 ? one->cheat_unlock : !one->tower_only) && Campaign_TestStoryFlag(DUELISTS_CHEAT_FLAG)) return 1;
     /* The tower's (pc/tower/tower.h): read from the save's progress in it,
      * which the save's own records do not hold -- a tower duel is not a
      * Free Duel and is never counted on the grid. */
@@ -751,6 +755,7 @@ static void blank(Duelist *one, int base, int target, const char *mod, int index
     one->story = -1;
     one->tower = -1;
     one->sight = -1;               /* the base's, until "ai" says otherwise */
+    one->cheat_unlock = -1;
     one->replace = target;
     one->slot = -1;
     one->bust = -1;
@@ -933,6 +938,15 @@ static void read_one_duelist(const char *mod, const char *mod_directory, const J
         } else if (Json_Bool(only, 0)) {
             one.tower_only = 1;
             one.has_unlock = 1;
+        }
+    }
+    {   /* "cheat_unlock": whether Game > Cheats > Unlock all shows it before
+         * its conditions hold: without it yes, and no for the tower's own. */
+        const JsonValue *cheat = Json_Member(entry, "cheat_unlock");
+        if (cheat && Json_TypeOf(cheat) != JSON_BOOL) {
+            Mods_Note(mod, "duelists[%d]: cheat_unlock is true or false, without quotes", index);
+        } else if (cheat) {
+            one.cheat_unlock = (signed char)(Json_Bool(cheat, 0) != 0);
         }
     }
     {   /* How a duel against it is scored, over what its block holds -- which

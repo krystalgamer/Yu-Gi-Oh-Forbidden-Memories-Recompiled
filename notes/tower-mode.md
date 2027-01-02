@@ -191,6 +191,7 @@ the ending" for the tower, as for the Japanese game.
 | Key | Meaning |
 |---|---|
 | `duelist` | the opponent: an id, a name, or an added duelist's identity (`"mod:id"`). A floor without one it can find is left out |
+| | How strong an opponent plays is its duelist's: [`ai_levels`](../mods/ai-hard-mode/README.md#a-strength-for-each-duelist-ai_levels) |
 | `field` | `none` (the default, as Free Duel), `Forest`, `Wasteland`, `Mountain`, `Meadow` (`Sogen`), `Sea` (`Umi`), `Dark` (`Yami`), or 1-6 |
 | `deck` | the opponent's deck: `{card: copies}` as a fixed deck is written, or a list of forty cards; exactly forty, else its own is dealt. It comes before a fixed deck of `decks` |
 | `life_points` | the starting LP of both sides, or `{"player": ..., "opponent": ...}`, 1 to 65535. Between Game > Cheats > Starting LP (which wins) and a mod's `limits` |
