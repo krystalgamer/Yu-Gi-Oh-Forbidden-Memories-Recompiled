@@ -45,7 +45,7 @@ def play(executable: Path, out: Path, frame: int, clicks: list) -> tuple[int, st
         game.wait_turn(("hand",))
         now = game.frame
         if frame:
-            game.step(max(frame - now, 0) + 30)   # the editor is up in there, and the game still until it is left
+            game.step(max(frame - now, 0) + 900)   # the editor is up in there, 500 ms on at any speed, and the game still until it is left
         game.play_card(0)
         game.end_turn()
         return now, game.log_path.read_text(encoding="utf-8", errors="replace")
