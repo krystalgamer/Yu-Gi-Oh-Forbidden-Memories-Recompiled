@@ -398,6 +398,15 @@ passed through without that normalization or new bounds checks.
 This offset belongs to the 30-entry field-card table. The separate deck-card
 index normalization in `Duel_SetupCardRecord` still uses `DECK_SIZE` (`40`).
 
+That one is for the draw, the only caller that counts from its own side's deck
+(`deck_draw_cursor`). Every other caller gives the card's place in both decks,
+0 to 79 (`deck_index`), and the disc's code adds 40 to those too when the
+record is side 1's and the number is below 40. In the disc's game side 1 never
+has such a card. A mod can give it one, and it then became another card the
+next time it was set up. In the port a plain number means what it always did,
+and those callers say with `DUEL_HELD_DECK_NUMBER` that theirs is of both decks
+(`pc_rivals_side_card`, `tests/pc/rivals_side_card_e2e.py`).
+
 Matching `Duel_CheckRitual` scans the five records at indices `5-9` for a
 zero `gDuel_bActiveSide`, or `20-24` for any nonzero value. These are expressed as
 `DUEL_FIELD_ROW_SIZE` and `DUEL_CARD_SIDE_RECORD_COUNT + DUEL_FIELD_ROW_SIZE`,

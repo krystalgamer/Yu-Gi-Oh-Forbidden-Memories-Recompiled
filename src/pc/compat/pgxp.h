@@ -217,5 +217,8 @@ MemoriesGpuResult Memories_GpuCollectAt(MemoriesMemory *memory, uint32_t head, u
 #ifndef MEMORIES_MOD
 /* When not NULL, called for every link of a list as it is collected, with the words so far. */
 extern void (*Memories_GpuNode)(uint32_t link, size_t words);
+/* When not NULL, asked for each link after that: words of its own before the packet's (WholeQuad_Node), into `words`, `at` of
+ * which there are already. */
+extern size_t (*Memories_GpuWhole)(uint32_t link, const uint32_t *packet, uint32_t *words, size_t room, size_t at);
 #endif
 #endif
