@@ -58,6 +58,7 @@ struct MemoriesLua {
     int in_overlay, in_frame;
     Work works[WORKS]; /* the first `work_count`, in the order they were begun */
     int work_count, work_id;
+    long long worked; /* what they have run, all together */
     Slice *slice;   /* NULL: the call running is none of a work's */
     Slice *running; /* the work's under way, also while a handler that its call reached runs */
     int depth, doomed; /* calls running now, one inside another; freed once the last of them is back */
@@ -658,6 +659,7 @@ int MemoriesLua_Extend(MemoriesLua *lua, int (*install)(lua_State *L), void *con
 
 int MemoriesLua_Works(const MemoriesLua *lua) { return lua->work_count; }
 int MemoriesLua_InWork(const MemoriesLua *lua) { return lua->slice != NULL; }
+long long MemoriesLua_Worked(const MemoriesLua *lua) { return lua->worked; }
 
 int MemoriesLua_BeginWork(lua_State *L, int function, int done)
 {
@@ -745,6 +747,7 @@ static int run_slice(lua_State *L)
     }
     if (slice.stuck) return luaL_error(L, "%d instructions where a work cannot be suspended", (int)MEMORIES_LUA_CALLBACK_BUDGET); /* and caught it */
     slice.left -= texts_cost(&slice);
+    lua->worked += call->share - slice.left;
     k = find_work(lua, call->work.id);
     if (k >= 0) lua->works[k].left = slice.left < 0 ? slice.left : 0;
     if (status == LUA_YIELD) lua_pop(slice.thread, results); /* a coroutine.yield of its own: the rest is for the next frame */

@@ -714,18 +714,18 @@ local function counted(b, r, e)
     return n
 end
 
--- Whether a monster is of an entry's type and attribute (-1: any). What a hidden one is, is not known: only an entry for all
--- means it for certain.
+-- Whether a monster is of an entry's type and attribute (-1: any; a type below it is a mod's, `own_type`). What a hidden one is,
+-- is not known: only an entry for all means it for certain.
 function P.meant(r, c, type, attribute)
     if c.id == 0 then return false end
-    if type < 0 and attribute < 0 then return true end
-    return c.id > 0 and (type < 0 or c.type == type) and (attribute < 0 or r.attribute(c.id) == attribute)
+    if type == -1 and attribute < 0 then return true end
+    return c.id > 0 and (type == -1 or c.type == type) and (attribute < 0 or r.attribute(c.id) == attribute)
 end
 
 -- What a mod's own effects of a spell or trap are worth to the side that plays it, in the terms of P.spell for the disc's:
 -- `list` from 1 up, as `replaced` below reads it. Nil when there is something among them that is not known here, so that the
 -- card stays set. Second: whether it makes the attacks better, and so goes before them.
-function P.effects_worth(b, o, r, list)
+function P.effects_worth(b, o, r, list, id)
     local score, first = 0, 0
     local hurt, healed = {[0] = 0, 0}, {[0] = 0, 0} -- the AI's side, the other
     local next, stronger
@@ -773,7 +773,8 @@ function P.effects_worth(b, o, r, list)
             local better
             if magic.effect == 0 then magic.effect = e.card end -- replaced itself: what is played is the disc's
             magic.type = 20
-            worth, better = P.magic_worth(b, o, r, magic)
+            worth, better = P.magic_worth(b, o, r, magic, id)
+            if not worth then return nil end
             if better ~= 0 and e.conds == 0 then first = 1 end
         elseif e.action == DO_CHANGE_FIELD then
             worth = P.terrain_delta(b, r, e.card) * 2
@@ -797,17 +798,19 @@ function P.effects_worth(b, o, r, list)
     return score, first
 end
 
--- A card of the disc's among them, which the game plays as the disc has it.
-function P.magic_worth(b, o, r, magic)
+-- A card of the disc's among them, which the game plays as the disc has it. With the rest of the list it is played whether it is
+-- good by itself or not: `within`, the card that has the list, asks for a loss as what it is. Nil for one that is not known.
+function P.magic_worth(b, o, r, magic, id)
     local plain = copy(o)
-    plain.card_effects = 0
-    local score, _, better = P.spell(b, plain, r, magic)
+    plain.card_effects, plain.within = 0, id
+    local score, _, better, unknown = P.spell(b, plain, r, magic)
+    if unknown then return nil end
     return score, better
 end
 
 -- Returns utility and an own-field target (equips only); first is set when
 -- the value is a better attack sequence, so the card goes before the
--- attacks. Unknown effects are left set, never speculatively activated. The
+-- attacks. Unknown effects (fourth) are left set, never speculatively activated. The
 -- live game resolves all effects.
 function P.spell(b, o, r, c)
     local score, target, first = 0, 0, 0
@@ -832,7 +835,10 @@ function P.spell(b, o, r, c)
         return amount * (b.lp < 2500 and 3 or 1), target, first
     end
     if id == 672 then return occupied(b.enemy_back) * 1600, target, first end
-    if id >= 330 and id <= 335 then return max(0, P.terrain_delta(b, r, id - 329) * 2), target, first end
+    if id >= 330 and id <= 335 then
+        score = P.terrain_delta(b, r, id - 329) * 2
+        return o.within and score or max(0, score), target, first
+    end
     if id == 348 then return P.guarded(b), target, first end
     if id == 350 then
         for i = 0, 4 do if b.enemy[i].id < 0 then score = score + 500 end end
@@ -853,9 +859,10 @@ function P.spell(b, o, r, c)
             for i = 0, 4 do
                 if b.own[i].id ~= 0 then score = score - (value(b.own[i]) + 600) end
                 if b.enemy_back[i].id ~= 0 then score = score + 1000 end
-                if b.back[i].id == c.id and skipped_self == 0 then skipped_self = 1
+                if b.back[i].id == (o.within or c.id) and skipped_self == 0 then skipped_self = 1
                 else score = score - P.KeepValue(b.back[i]) end
             end
+            if o.within then return score, target, first end
         end
         return max(0, score), target, first
     end
@@ -907,7 +914,7 @@ function P.spell(b, o, r, c)
     if o.card_effects == 1 and id == 0 and r.replaced then
         local list = r.replaced(c.id)
         if list then
-            local worth, better = P.effects_worth(b, o, r, list)
+            local worth, better = P.effects_worth(b, o, r, list, c.id)
             -- A trap waits to be sprung, which may never be.
             if worth and worth > 0 then
                 if c.type == 21 then return max(1, div(worth, 2)), target, 0 end
@@ -915,7 +922,7 @@ function P.spell(b, o, r, c)
             end
         end
     end
-    return 0, target, first
+    return 0, target, first, true
 end
 
 function P.PlanField(b, o, r, retail)
@@ -1346,6 +1353,7 @@ end
 -- What the mods say of each duelist, by its number, and of `all`: lists in load order. Gathered once, as the manifests are what
 -- they are until the game restarts, and when the cards and the duelists are there, which they are not yet as the script starts.
 -- Each is made into a level when it is needed or a few a frame, for a roster of hundreds.
+local MOST_NAMES = 1000 -- of one mod: the game has room for 127 duelists, and the names have to be gone through in one frame
 local entries, unread
 local function gather()
     entries, unread = {}, {}
@@ -1355,7 +1363,14 @@ local function gather()
             yfm.note('"ai_levels" is not an object', mod.id)
         else
             local names = {}
-            for name in pairs(mod.value) do names[#names + 1] = name end
+            for name in pairs(mod.value) do
+                names[#names + 1] = name
+                if #names > MOST_NAMES then
+                    yfm.note(('"ai_levels" has more than %d names, and none of them counts'):format(MOST_NAMES), mod.id)
+                    names = {}
+                    break
+                end
+            end
             table.sort(names)
             for i = 1, #names do
                 local name = names[i]
@@ -1538,6 +1553,10 @@ local function doom(action)
     return 0
 end
 
+-- A type that a mod added ("card_types", from 24 up) is held as its number less 256. It is below the disc's so that what tells a
+-- monster by its type finds one, and none of the disc's: the word of the card's stats has Dragon there.
+local function own_type(type) return type > 23 and type - 256 or type end
+
 local function card_info(id)
     local c = new_card()
     if not yes("Cards_Valid", id) then return c end
@@ -1545,6 +1564,7 @@ local function card_info(id)
     c.id = id
     c.effect = game.call("Cards_EffectId", id)
     c.type = (stats >> CARD_STAT_TYPE_SHIFT) & CARD_STAT_TYPE_MASK
+    if c.type == 0 then c.type = own_type(game.call("Cards_Type", id)) end
     -- A replacement Magic/Trap has data-defined behavior; plan it as retail
     -- only when the mod supplied an analogue (AiId > 0).
     if c.type == CARD_TYPE_MAGIC or c.type == CARD_TYPE_TRAP then
@@ -1565,8 +1585,8 @@ end
 
 local function terrain(type, field)
     -- A mod's "terrain_bonus" first, as Duel_GetTerrainBoost asks it.
-    if type >= 0 and type < 20 then
-        if yes("Tables_TerrainBonus", field, type, bonus_buf) then return game.read(bonus_buf, "s32", 0) end
+    if type < 20 then
+        if yes("Tables_TerrainBonus", field, type & 255, bonus_buf) then return game.read(bonus_buf, "s32", 0) end
     end
     if type >= 0 and type < 20 and field >= 1 and field <= 6 then
         return game.read("gDuel_aTerrainBoost", "s8", type * 6 + (field - 1)) * CARD_STAT_SCALE
@@ -1622,10 +1642,7 @@ local function replaced(id)
     game.call("Cards_CardEffectsEx", id, fx_ex_out)
     local effects_ex = game.read(fx_ex_out, "written")
     local list = {}
-    local function type_at(at)
-        local type = game.read(effects, "u8", at)
-        return type == 255 and -1 or type -- a mod's types from 128 up are kept as the negative numbers they are in a byte
-    end
+    local function type_at(at) return own_type(game.read(effects, "u8", at)) end -- 255, any, is -1
     for i = 0, n - 1 do
         local at = i * 20
         list[i + 1] = {
@@ -1966,16 +1983,26 @@ end
 function reset() plan = nil end
 
 -- A thought that is to take less of each frame leaves the rest of it out: looked at in what every step of the two searches calls.
--- The whole of it is the plain functions, and costs nothing.
+-- The whole of it is the plain functions, and costs nothing. It is a part of what this frame gives, which is less than WORK while
+-- other scripts have works too, and never so little that the thought stands still.
 local WORK = 25000 -- the instructions of a frame (notes/modding.md, "Long work")
+local LEAST = WORK // 10
+local PACING = 16 -- what looking costs a step, which is none of the thought
 local combine, attack_options = P.combine, P.attack_options
-local function pace(share)
+local function pace(this, share)
     P.combine, P.attack_options = combine, attack_options
     if share >= 100 then return end
-    local rest = WORK * (100 - share) // 100
+    local last, rest = 0, 0
     local function paced(step)
         return function(...)
-            if yfm.left() <= rest then coroutine.yield() end
+            local left = yfm.left()
+            if left > last then rest = left - max(left * share // 100, min(left, LEAST)) end -- it only falls within a frame
+            last = left
+            if left <= rest then
+                last = 0
+                coroutine.yield()
+            end
+            this.pacing = this.pacing + PACING
             return step(...)
         end
     end
@@ -1986,7 +2013,12 @@ local function run()
     if not active() then return run_original() end
     if plan then
         plan.frames = plan.frames + 1
-        if plan.frames == plan.options.think_frames then -- long enough: the best found so far
+        -- Long enough: the best found so far. Counted in whole frames of work, so that it thinks as far with a part of each, down
+        -- to LEAST; where many works leave it less than that it comes to an end all the same.
+        local most = plan.options.think_frames
+        if most > 0 and not plan.over and
+            (yfm.worked() - plan.before - plan.pacing >= most * WORK or plan.frames >= most * 12) then
+            plan.over = true
             plan.options.budget = 0
             if P.bounded then P.bounded.budget = 0 end
         end
@@ -2018,9 +2050,9 @@ local function run()
         for i = 0, 11 do retail.selection[i] = game.read("gAi_Selection", "u8", i) end
         return P.decide(retail, hand)
     end
-    local this = {hand = hand, options = o, frames = 0}
+    local this = {hand = hand, options = o, frames = 0, before = yfm.worked(), pacing = 0}
     plan, P.s_fx_depth, P.bounded = this, 0, nil
-    pace(o.think_share)
+    pace(this, o.think_share)
     this.stop = yfm.work(function()
         if hand then return P.PlanHand(b, o, rules) end
         return P.PlanField(b, o, rules, fallback and retail or nil)

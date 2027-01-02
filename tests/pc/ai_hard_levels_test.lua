@@ -13,12 +13,14 @@ local function new(manifests, settings)
     g.memory["gDuel_bSide0ControllerSelector:0"], g.memory["gDuel_bSide0ControllerSelector:1"], g.memory["gDuel_bActiveSide:0"] = -1, 1, 1
     g.memory["gAiScript_State:4"] = 5000
     local calls = {Cards_CardEffectsReplace = function() return 0 end}
+    g.calls = calls
     yfm = {
         setting = function(key, fallback) return g.settings[key] or fallback end,
         manifests = function(key) assert(key == "ai_levels") return manifests or {} end,
         note = function(text, mod) g.notes[#g.notes + 1] = mod .. ": " .. text end,
         log = function(...) g.log[#g.log + 1] = string.format(...) end,
         work = function() return {stop = function() end} end,
+        worked = function() return 0 end,
         duelists = {find = function(name) return DUELISTS[name] end, get = function(id) return {sight = id == 41} end},
         cards = {get = function(id) return {attribute = id % 6} end},
         game = {
@@ -46,6 +48,7 @@ local function same(got, wanted, what)
     if got ~= wanted then error(("%s: %s, not %s"):format(what, got, wanted), 2) end
 end
 local function mod(id, value) return {id = id, value = value} end
+local max, min = math.max, math.min
 
 -- The table of the settings is mod.json's.
 do
@@ -188,51 +191,77 @@ do
     assert(counted(function() same(P.options().material_cost, 5, "one not come to yet") end) < 20000)
     for _ = 1, 80 do assert(counted(frame) < 50000) end
     same(#g.notes, 1200, "what is wrong in each")
+    -- Tens of thousands of names are a mistake of that mod's: said, and the other mods' still count.
+    for i = 601, 30000 do roster["d" .. i] = "hard" end
+    g.notes = {}
+    yfm.manifests = function() return {mod("big", roster), mod("small", {["Simon Muran"] = "easy"})} end
+    yfm.duelists.find = function(name) return DUELISTS[name] end
+    P.forget_levels()
+    assert(counted(frame) < 50000, "the names of thirty thousand")
+    same(table.concat(g.notes, "\n"), 'big: "ai_levels" has more than 1000 names, and none of them counts', "the note")
+    same(window(P, 1), 7, "the other mod's")
 end
--- A thought: how many frames it may take, and how much of each. Its search is a stand-in that goes on until it is told.
+-- A thought: how long it may take, and how much of each frame. Its search is a stand-in that goes on until it is told, each step 100
+-- instructions of its own and 16 for the looking, and a frame gives it `given` of them.
 do
-    local function thought(settings, search, left)
+    local function thought(settings, given, most)
         local P, g = new({mod("a", {Teana = "expert", Heishin = {level = "expert", think_frames = 30}})}, settings)
-        local work
+        local work, left, worked, steps = nil, 0, 0, 0
+        local function spend(n)
+            left, worked = left - n, worked + n
+            if left <= 0 then coroutine.yield() end -- as the runtime cuts it
+        end
         yfm.work = function(fn, done)
             local co = coroutine.create(fn)
             work = function()
+                left = min(left, 0) + given
                 local ok, decision = coroutine.resume(co)
                 assert(ok, decision)
                 if coroutine.status(co) == "dead" then work = nil done(decision) end
             end
             return function() work = nil end
         end
-        yfm.left = function() return left end
-        P.PlanHand = function(b, o) return search(P, o) end
+        yfm.left = function() spend(16) return max(left, 0) end
+        yfm.worked = function() return worked end
+        P.PlanHand = function(b, o)
+            local s, card = {r = {fusion = function() return 0 end}, o = {}}, {id = 0, type = 1}
+            P.bounded, steps = {budget = o.budget}, 0
+            while P.bounded.budget ~= 0 and steps ~= most do
+                P.combine(s, card, card)
+                spend(100)
+                steps = steps + 1
+            end
+            if not most then same(o.budget, 0, "both searches are told") end
+            return {selection = {[0] = 11, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0}, result = 1, score = 0, nodes = 0}
+        end
         return function(opponent)
-            g.opponent = opponent
+            g.opponent, left = opponent, 0
             g.hooks.AiScript_Init(function() end, 0) -- as each decision begins
-            for frames = 0, 500 do
-                if game.hooks.AiScript_Run(function() error("the disc's AI") end) ~= 0 then return frames end
+            for frames = 0, 3000 do
+                if game.hooks.AiScript_Run(function() error("the disc's AI") end) ~= 0 then return frames, steps end
                 if work then work() end
             end
         end
     end
-    local function decided() return {selection = {[0] = 11, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0}, result = 1, score = 0, nodes = 0} end
-    local function endless(P, o)
-        P.bounded = {budget = o.budget}
-        repeat coroutine.yield() until P.bounded.budget == 0
-        same(o.budget, 0, "both searches are told")
-        return decided()
-    end
-    local frames = thought({}, endless)
+    local frames = thought({}, 25000)
+    local _, far = frames(2)
     same(frames(2), 121, "a level's longest: two seconds") same(frames(8), 31, "its own")
     same(frames(9), nil, "without a level as long as it takes") same(frames(2), 121, "and the same again")
-    same(thought({think_frames = 50}, endless)(9), 51, "the player's")
-    -- A half of each frame: the steps of the search leave the rest out, and only then.
-    local function steps(P)
-        local s, card = {r = {fusion = function() return 0 end}, o = {}}, {id = 0, type = 1}
-        for _ = 1, 10 do P.combine(s, card, card) end
-        return decided()
+    same(thought({think_frames = 50}, 25000)(9), 51, "the player's")
+    -- With a part of a frame, by the setting or because other scripts work too, it takes longer and gets as far.
+    for _, way in ipairs{{100, 12500, 241}, {50, 25000, 280}, {50, 12500, 560}, {10, 25000, 1400}, {10, 12500, 1400}, {100, 25000 // 7, 845}} do
+        local n, steps = thought({think_share = way[1]}, way[2])(2)
+        local what = ("%d%% of %d: %s frames, %s steps of %d"):format(way[1], way[2], n, steps, far)
+        assert(n and n <= way[3] and steps >= far * 98 // 100, what)
     end
-    same(thought({think_share = 50}, steps, 12000)(9), 11, "a frame each") same(thought({think_share = 50}, steps, 13000)(9), 1, "all in one")
-    same(thought({}, steps, 0)(9), 1, "nothing is looked at for the whole of it")
+    -- What others leave is next to nothing: it gets on with that, and comes to an end.
+    same(thought({think_share = 50}, 500)(2), 1441, "twelve times the longest")
+    -- Without a longest thought: no frame is lost to the setting, whatever there is of it.
+    local all = thought({}, 25000, 20000)(9)
+    for _, way in ipairs{{100, 12500, 2}, {50, 25000, 2}, {50, 12500, 4}, {10, 12500, 10}} do
+        local n = thought({think_share = way[1]}, way[2], 20000)(9)
+        assert(n and n <= all * way[3] * 125 // 100 and n > all * way[3] * 9 // 10, ("%d%% of %d: %s frames, and %d whole"):format(way[1], way[2], n, all))
+    end
 end
 -- A game with no such function, as a test's, has no levels.
 do
@@ -240,6 +269,17 @@ do
     yfm.manifests = nil
     P.forget_levels() frame()
     assert(P.plays(1) and P.plays(40))
+end
+
+-- The field's bonus for a type that a mod added is the mod's own, by the number that the game has, and never Dragon's.
+do
+    local P, g = new()
+    g.calls.Tables_TerrainBonus = function(field, type) return field == 2 and type == 30 and 1 or 0 end
+    g.memory["gDuel_aTerrainBoost:0"], g.memory["gDuel_aTerrainBoost:1"] = 50, 50
+    local read = yfm.game.read
+    yfm.game.read = function(at, kind, offset) return type(at) == "number" and 700 or read(at, kind, offset) end
+    assert(P.rules.terrain(0, 1) ~= 0, "Dragon's")
+    same(P.rules.terrain(30 - 256, 1), 0, "none") same(P.rules.terrain(30 - 256, 2), 700, "the mod's")
 end
 
 -- ---- Spells and traps whose effect a mod replaced ----
@@ -317,9 +357,35 @@ do
     b = board() assert(not hand(b, 20)) b.enemy[0] = card(7, 1, 500, 500) assert(hand(b, 20))
     list = {effect(FIELD, OWN, {card = 3})}
     b = board() b.own[0] = card(7, 3, 1000, 1000) assert(hand(b, 20)) b.own[0].type = 4 assert(not hand(b, 20))
-    -- One that is not known here leaves the card alone, whatever else it does.
+    -- One that is not known here leaves the card alone, whatever else it does; a card of the disc's too.
     list = {effect(DAMAGE, FOE, {amount = 5000}), effect(9, FOE)}
     assert(not hand(board(), 20))
+    list[2] = effect(MAGIC, OWN, {card = 700})
+    assert(not hand(board(), 20))
+    -- Dark Hole among them costs the AI its own field, and so does a field that is worse for it, though neither is played for that.
+    list = {effect(MAGIC, OWN, {card = 336}), effect(DAMAGE, FOE, {amount = 500})}
+    b = board() b.own[0] = card(7, 1, 3000, 2500)
+    assert(not hand(b, 20), "its own Blue-Eyes for 500") b.own[0] = card(0, 0) assert(hand(b, 20), "nothing to lose")
+    b.own[0], b.enemy[0], b.enemy[1] = card(7, 1, 1000, 1000), card(8, 1, 3000, 2500), card(9, 1, 3000, 2500)
+    assert(hand(b, 20), "one for two")
+    local worth = P.effects_worth(b, OPTIONS, rules, list, 500)
+    b.back[0] = card(500, 20) same(P.effects_worth(b, OPTIONS, rules, list, 500), worth, "the card itself is gone anyway")
+    b.back[1] = card(500, 20) assert(P.effects_worth(b, OPTIONS, rules, list, 500) < worth, "a second is lost")
+    list = {effect(MAGIC, OWN, {card = 331}), effect(DAMAGE, FOE, {amount = 100})}
+    b = board() b.terrain, b.own[0] = 3, card(7, 3, 1000, 1000)
+    assert(not hand(b, 20)) b.own[0].type = 2 assert(hand(b, 20))
+    -- A type that a mod added, 30 here, is none of the disc's: not for a list of either, not for a card of the disc's against Dragons.
+    local OWN_TYPE = 30 - 256
+    b = board() b.enemy[0] = card(7, OWN_TYPE, 3000, 2500)
+    list = {effect(DESTROY, FOE, {type = 0})} assert(not hand(b, 20), "no Dragon there")
+    list = {effect(MAGIC, OWN, {card = 329})} assert(not hand(b, 20), "nor for Dragon Capture Jar")
+    list = {effect(DESTROY, FOE, {type = OWN_TYPE})} assert(hand(b, 20), "one of the mod's type")
+    b.enemy[0].type = 0 assert(not hand(b, 20), "a Dragon is none")
+    list = {effect(DESTROY, FOE, {type = 0})} assert(hand(b, 20))
+    list = {effect(DAMAGE, FOE, {amount = 500, each = 2, each_type = OWN_TYPE})}
+    assert(not hand(b, 20)) b.enemy[0].type = OWN_TYPE assert(hand(b, 20))
+    list = {effect(DESTROY, ALL, {type = OWN_TYPE})}
+    b.own[0] = card(8, OWN_TYPE, 3500, 2500) assert(not hand(b, 20), "its own of that type is lost")
 
     -- A trap is set, for more than one of which nothing is known, and never played; not from the field either.
     list = {effect(DAMAGE, FOE, {amount = 2000})}

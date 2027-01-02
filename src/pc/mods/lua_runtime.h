@@ -196,6 +196,8 @@ void MemoriesLua_EndWork(lua_State *L, int id);
 int MemoriesLua_Works(const MemoriesLua *lua);
 /* Once a frame: `share` instructions for each of the works under way. 0 when one failed, the script ending. */
 int MemoriesLua_Work(MemoriesLua *lua, long share);
+/* The instructions that the script's works have run so far, each part once it is over. */
+long long MemoriesLua_Worked(const MemoriesLua *lua);
 /* All of them end, as a save state is loaded: no state has them, so a play of a recording could not go on with them. */
 void MemoriesLua_EndWorks(MemoriesLua *lua);
 /* Whether the call running now is a work's. */

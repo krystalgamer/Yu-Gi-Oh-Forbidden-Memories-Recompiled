@@ -133,7 +133,7 @@ editors write, is fine):
 | `title`, `menu` | the title screen, and its two menus: their entries, buttons of the mod's own and their background, below |
 | `text`, `font` | a translation of the game's text, and fonts for letters it has none of, below |
 | `ai_levels` | how strong the AI plays for each duelist, by a word (`"easy"`, `"normal"`, `"hard"`), a number or single settings: [How strong each duelist plays](#how-strong-each-duelist-plays) |
-| `on_for` | a key of the *other* mods' manifests, for a mod that is there to read it (`yfm.manifests`, [Script mods](#script-mods-experimental)): it is on where an enabled mod has something under that key, unless the player chose. Nothing of that is stored, and while it is so its undeclared setting `on_for_others` is 1. AI Hard Mode's is `"ai_levels"` |
+| `on_for` | a key of the *other* mods' manifests, for a mod that is there to read it (`yfm.manifests`, [Script mods](#script-mods-experimental)): it is on where an enabled mod has something under that key, unless the player chose. Nothing of that is stored, and while it is so its undeclared setting `on_for_others` is 1. In a modpack, where every mod is on, the same holds if one of the pack's mods has the key. AI Hard Mode's is `"ai_levels"` |
 
 `version`, `author` and `description` are displayed in the manager. Version
 bounds in `requires` are checked before activation. API 3 also supports
@@ -3976,6 +3976,7 @@ reaches the host only through `yfm`:
 | `yfm.state` | a table the script keeps in save states, below |
 | `yfm.work(fn[, done])` | runs `fn` over the next frames, however long it takes, below |
 | `yfm.left()` | the instructions left to the callback or handler running now, to the thousand; in a work, to its share of this frame |
+| `yfm.worked()` | the instructions that the script's works have run so far, all together: what to go by for one that is to end in time (below) |
 | `yfm.cards`, `yfm.duel()` | the cards, and the duel as it is now, below |
 | `yfm.act` | what a script may do to the duel, below |
 | `yfm.model` | 3D models, on the field or the screen, below |
@@ -4021,7 +4022,7 @@ A script that needs something of a later version asks for it, `if yfm.version >=
 | 3 | `stop()`; what `yfm.on` and `yfm.after` return; the event `"effect"`; `yfm.menu_open`, `yfm.limit`, `yfm.share`, `yfm.shared`, `yfm.hud.hide`, `yfm.input.take`, `yfm.cards.notes`, `yfm.cards.tag`, `yfm.duelists.drops`, `yfm.duelists.deck`, `yfm.draw.image`, `yfm.draw.menu_height`, `yfm.sound.new`, `yfm.game.copy`; `yfm.game.call` of `LoadImage`, `StoreImage`, `DrawSync` and `GsSortPoly`; `yfm.setting` gives the declared default |
 | 4 | `yfm.work`, `yfm.model` |
 | 5 | `yfm.model` with .glb files, `yfm.model.shown` |
-| 6 | `yfm.manifests`, `yfm.note`, `sight` in `yfm.duelists.get`; `Cards_CardEffects`, `Cards_CardEffectsEx` and `Cards_CardEffectsReplace` for `yfm.game.call` |
+| 6 | `yfm.manifests`, `yfm.note`, `yfm.worked`, `sight` in `yfm.duelists.get`; `Cards_CardEffects`, `Cards_CardEffectsEx`, `Cards_CardEffectsReplace` and `Cards_Type` for `yfm.game.call` |
 
 ### Changing the rules from a script
 
@@ -4520,6 +4521,8 @@ turned off. `done` is not called in any of these. 16 can be under way in a scrip
 - **How long it takes.** The works of all scripts have 25,000 instructions a frame together, in equal parts, also for one that waits; 1,500,000 a
   second for one alone at 60 frames a second. A frame is one that the game draws: none pass in a movie. The parts are counted, never timed: the same work takes the same number of frames on every machine and
   every time, which is what a replay needs. A `coroutine.yield()` in `fn` leaves the rest of the frame out.
+  How much a frame gives depends on the other scripts: measure a part of it against `yfm.left()` as the frame's part begins, and an end by what
+  `yfm.worked()` has grown by, not by frames.
 - **`fn` is cut anywhere, `done` never is.** The game goes on between two parts: the duel may be over in the next line. So read
   what depends on the moment at the start, or before; keep what is half done in locals; and change things in `done`,
   `yfm.state` too, which is an ordinary callback with 200,000 instructions of its own. `fn` can use the rest of `yfm`, and what

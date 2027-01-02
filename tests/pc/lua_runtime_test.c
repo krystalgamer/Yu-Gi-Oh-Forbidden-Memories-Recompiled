@@ -966,6 +966,30 @@ static void work_is_the_same(void)
     }
 }
 
+/* yfm.worked: what a work ran, in whole frames or in small parts, is the same within a part; a frame left early counts for what it
+ * took, and other calls for nothing. */
+static void work_is_counted(void)
+{
+    static const long shares[] = {20000, 7000};
+    for (int i = 0; i < 2; i++) {
+        MemoriesLua *lua = begins("yfm.work(function() for i = 1, 100000 do end end) function where() yfm.log('%d', yfm.worked()) end");
+        int frames = 0;
+        assert(MemoriesLua_Worked(lua) == 0);
+        while (MemoriesLua_Works(lua)) {
+            assert(one_frame(lua, shares[i]) && MemoriesLua_Call(lua, "where", MEMORIES_LUA_CALLBACK_BUDGET));
+            frames++;
+            if (MemoriesLua_Works(lua)) assert(MemoriesLua_Worked(lua) >= frames * shares[i] && MemoriesLua_Worked(lua) < frames * shares[i] + 1100);
+        }
+        if (MemoriesLua_Worked(lua) < 99000 || MemoriesLua_Worked(lua) > 102000) fprintf(stderr, "%lld\n", MemoriesLua_Worked(lua));
+        assert(MemoriesLua_Worked(lua) >= 99000 && MemoriesLua_Worked(lua) <= 102000);
+        MemoriesLua_Free(lua);
+    }
+    MemoriesLua *lua = begins("yfm.work(function() while true do coroutine.yield() end end)");
+    for (int i = 0; i < 20; i++) assert(one_frame(lua, 25000));
+    assert(MemoriesLua_Worked(lua) < 20 * 1100);
+    MemoriesLua_Free(lua);
+}
+
 /* What a callback may not do in one call, a work may: today's error, and then the same loop to its end. */
 static void work_is_long(void)
 {
@@ -1453,6 +1477,7 @@ int main(void)
     same_every_run();
     work_is_the_same();
     work_is_long();
+    work_is_counted();
     work_not_suspended();
     work_reads();
     work_several();
