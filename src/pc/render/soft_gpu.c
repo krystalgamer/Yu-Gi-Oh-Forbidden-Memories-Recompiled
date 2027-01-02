@@ -4,6 +4,7 @@
 #include "soft_gpu.h"
 #include "gl_mesh.h"
 #include "gpu_model.h"
+#include "whole_quad.h"
 #include "gpu_scene.h"
 #include "texture_dump.h"
 #include <stddef.h>
@@ -578,6 +579,7 @@ static size_t polygon(const uint32_t *words, size_t count);
 static size_t lines(const uint32_t *words, size_t count);
 static size_t rectangle(const uint32_t *words, size_t count);
 static size_t model_settled(const uint32_t *words, size_t count);
+static size_t whole_settled(const uint32_t *words, size_t count);
 
 /* Whether held work can be missing from the recorder's copy of VRAM.
  * copy_kept first: only a recorder that named itself to SoftGpu_CopyTaken
@@ -669,7 +671,7 @@ static void settle_area(HeldArea *a, int why)
         target = vram;
         dither_shift = 0;
         wide_picture = NULL;
-        (!command ? model_settled : command < 0x40 ? polygon : command < 0x60 ? lines : rectangle)(words, e->count);
+        (!command ? WholeQuad_DataWords(words[0]) ? whole_settled : model_settled : command < 0x40 ? polygon : command < 0x60 ? lines : rectangle)(words, e->count);
     }
     if (patch_at == a->count) make_patch(a); /* nothing came after the take */
     replaying = 0;
@@ -3095,6 +3097,61 @@ static size_t model(const uint32_t *words, size_t count)
     return used;
 }
 
+/* A held quad of the big card (whole_quad.h), rastered now: the pieces the game cut it in. */
+static size_t whole_settled(const uint32_t *words, size_t count)
+{
+    size_t at;
+    for (at = 1 + WHOLE_QUAD_WORDS; at < count; at += WHOLE_QUAD_WORDS) polygon(words + at, count - at);
+    return count;
+}
+
+/* The marker as it comes: the quad and its pieces are held as one primitive where the pieces would be, else the pieces are
+ * drawn now. The recorder has it already, and draws the quad. */
+static size_t whole_quad(const uint32_t *words, size_t count)
+{
+    const size_t used = 1 + WholeQuad_DataWords(words[0]);
+    const uint32_t *quad = words + 1;
+    int span[4] = {255, 255, 0, 0}, shadow = -1;
+    size_t at;
+    if (count < used) return 0;
+    if ((holding() || held_any) && !picture && !wide_picture && target == vram && !TextureDump_Enabled) {
+        gpu.clut_x = ((quad[2] >> 16) & 0x3f) * 16;
+        gpu.clut_y = (quad[2] >> 22) & 0x1ff;
+        set_page(quad[4] >> 16, 1);
+        fade = 0;
+        /* What each piece does as it comes (polygon), and all the texels they read. */
+        for (at = 1 + WHOLE_QUAD_WORDS; at < used; at += WHOLE_QUAD_WORDS) {
+            const uint32_t *piece = words + at;
+            Vertex v[4];
+            int uv[4], i, painted;
+            memset(v, 0, sizeof(v));
+            for (i = 0; i < 4; i++) {
+                set_position(&v[i], piece[1 + i * 2]);
+                v[i].u = piece[2 + i * 2] & 0xff;
+                v[i].v = piece[2 + i * 2] >> 8 & 0xff;
+            }
+            painted = TextureDump_Prepare && texture_source == vram &&
+                      TextureDump_Prepare(gpu.page_x, gpu.page_y, gpu.depth, gpu.clut_x, gpu.clut_y, v[0].u, v[0].v) == 1;
+            if (shadow < 0) shadow = painted;
+            if (painted != shadow) break; /* a texture pack's image on some of them alone */
+            polygon_uv(v, 4, uv);
+            for (i = 0; i < 2; i++) {
+                if (uv[i] < span[i]) span[i] = uv[i];
+                if (uv[i + 2] > span[i + 2]) span[i + 2] = uv[i + 2];
+            }
+        }
+        shadow_on = shadow == 1;
+        if (at == used && !panel_page() && !picture_only_screen() && !picture_only_clut(gpu.clut_x, gpu.clut_y) &&
+            hold(words, used, span, NULL, 0, 0)) {
+            WideTarget *wt = wide_target();
+            if (wt) wt->drawn++;
+            return used;
+        }
+    }
+    execute(words + 1 + WHOLE_QUAD_WORDS, used - 1 - WHOLE_QUAD_WORDS);
+    return used;
+}
+
 size_t SoftGpu_Gp0(const uint32_t *words, size_t count)
 {
 #if defined(MEMORIES_TRANSLATED) && !defined(MEMORIES_INSTRUMENT_SOFTGPU)
@@ -3135,6 +3192,8 @@ static size_t execute(const uint32_t *words, size_t count)
             used = count - at >= 1 + GlMesh_DataWords(word) ? 1 + GlMesh_DataWords(word) : 0;
         } else if (command == 0x00 && GpuModel_DataWords(word)) {
             used = model(words + at, count - at);
+        } else if (command == 0x00 && WholeQuad_DataWords(word)) {
+            used = whole_quad(words + at, count - at);
         } else if (command == 0x00 && GpuScene_DataWords(word)) {
             /* A mod's own scene (gpu_scene.h): the OpenGL picture's only. VRAM has what it has without one. */
             used = count - at >= 1 + GPU_SCENE_MARK_WORDS ? 1 + GPU_SCENE_MARK_WORDS : 0;

@@ -35,6 +35,7 @@
 #include "soft_gpu.h"
 #include "gpu_model.h"
 #include "gpu_scene.h"
+#include "whole_quad.h"
 #include "texture_pack.h"
 #include "pc/cards/card_layout.h"
 #include "pc/cards/art.h"
@@ -2857,9 +2858,112 @@ static const char *plain_extension(const char *more);
 #include "gl_models.inc"
 #include "gl_scene.inc"
 
+static void commands(const uint32_t *words, size_t count);
+
+/* Words drawn beside the batch's own, with corners of their own; the batch goes on where it was. */
+static void commands_apart(const uint32_t *words, size_t count, const PgxpVertex *corner, size_t corners)
+{
+    const uint32_t *was_words = batch_words;
+    const PgxpVertex *was_precise = batch_precise;
+    const size_t was_count = batch_precise_count, was_next = batch_precise_next, was_edges = batch_edge_count;
+    batch_words = words;
+    batch_precise = corner;
+    batch_precise_count = corners;
+    batch_precise_next = batch_edge_count = 0;
+    commands(words, count);
+    batch_words = was_words;
+    batch_edge_count = was_edges;
+    batch_precise = was_precise;
+    batch_precise_count = was_count;
+    batch_precise_next = was_next;
+}
+
+/* One of the parts, `side` across and down, that a quad of the big card has if it is not drawn whole (whole_parts): its words
+ * and corners, all of them where the quad has them. */
+static void whole_part(const uint32_t *quad, const PgxpVertex from[4], int side, int column, int row, uint32_t part[WHOLE_QUAD_WORDS],
+                       PgxpVertex corner[4])
+{
+    int k, c;
+    part[0] = quad[0];
+    for (k = 0; k < 4; k++) {
+        const int s = column + (k & 1), t = row + (k >> 1);
+        const int share[4] = {(side - s) * (side - t), s * (side - t), (side - s) * t, s * t};
+        float x = 0, y = 0, w = 0;
+        int u = 0, v = 0;
+        for (c = 0; c < 4; c++) {
+            const float depth = from[c].w * (float)share[c];
+            x += from[c].x * depth;
+            y += from[c].y * depth;
+            w += depth;
+            u += (int)(quad[2 + c * 2] & 0xff) * share[c];
+            v += (int)(quad[2 + c * 2] >> 8 & 0xff) * share[c];
+        }
+        corner[k].index = 1 + 2 * (uint32_t)k;
+        corner[k].x = x / w;
+        corner[k].y = y / w;
+        corner[k].w = w / (float)(side * side);
+        part[1 + k * 2] = (uint32_t)(uint16_t)(int16_t)floorf(corner[k].x) | (uint32_t)(uint16_t)(int16_t)floorf(corner[k].y) << 16;
+        part[2 + k * 2] = (uint32_t)(u / (side * side)) | (uint32_t)(v / (side * side)) << 8 | (quad[2 + k * 2] & 0xffff0000u);
+    }
+}
+
+/* The texture pack's image under some of a primitive's texels, as polygon() asks for it. */
+static int part_entry(const uint32_t *part)
+{
+    int u0 = 255, v0 = 255, u1 = 0, v1 = 0, k;
+    for (k = 0; k < 4; k++) {
+        const int u = (int)(part[2 + k * 2] & 0xff), v = (int)(part[2 + k * 2] >> 8 & 0xff);
+        if (u < u0) u0 = u;
+        if (v < v0) v0 = v;
+        if (u > u1) u1 = u;
+        if (v > v1) v1 = v;
+    }
+    return state.bank ? TexturePack_BankEntryForRegion(state.bank, state.page_x, state.page_y, state.depth, state.clut_x,
+                                                       state.clut_y, u0, v0, u1, v1)
+                      : TexturePack_EntryFor(state.page_x, state.page_y, state.depth, state.clut_x, state.clut_y,
+                                             (int)(part[2] & 0xff), (int)(part[2] >> 8 & 0xff));
+}
+
+/* A quad of the big card, before its pieces (whole_quad.h). 0: it is drawn whole, as the polygon it is. A polygon has one
+ * image of a texture pack, though; where the pieces have several, or some of them one and others none, it is drawn in as
+ * many parts as the game made, in perspective like the whole. */
+static int whole_parts(const uint32_t *quad, size_t pieces)
+{
+    uint32_t part[WHOLE_QUAD_WORDS];
+    PgxpVertex corner[4], from[4];
+    int side = 1, i, entry;
+    while ((size_t)(side * side) < pieces) side *= 2;
+    for (i = 0; i < 4; i++) {
+        Vertex v;
+        find_precise(&v, quad + 1 + i * 2);
+        if (!v.precise) return 0;
+        from[i].index = 0;
+        from[i].x = v.fx - (float)state.offset_x;
+        from[i].y = v.fy - (float)state.offset_y;
+        from[i].w = 1.0f / v.q;
+    }
+    batch_precise_next = 0; /* they are asked for again */
+    state.clut_x = ((quad[2] >> 16) & 0x3f) * 16;
+    state.clut_y = (quad[2] >> 22) & 0x1ff;
+    set_page(quad[4] >> 16, 1);
+    if (!state.bank && !TexturePack_EntryMap()) return 0; /* no pack */
+    entry = part_entry(quad);
+    for (i = 0; i < side * side; i++) {
+        whole_part(quad, from, side, i % side, i / side, part, corner);
+        if (part_entry(part) != entry) break;
+    }
+    if (i == side * side) return 0;
+    for (i = 0; i < side * side; i++) {
+        whole_part(quad, from, side, i % side, i / side, part, corner);
+        commands_apart(part, WHOLE_QUAD_WORDS, corner, 4);
+    }
+    return 1;
+}
+
 static void edge_draw(const PgxpEdge *edge);
 static void commands(const uint32_t *words, size_t count)
 {
+    size_t whole = 0, past = 0; /* a quad's word, and the one after its pieces */
     const size_t edges = words == batch_words ? batch_edge_count : 0; /* none beside a marker's polygons */
     size_t at = 0, edge = 0;
     while (at < count) {
@@ -2887,6 +2991,16 @@ static void commands(const uint32_t *words, size_t count)
         } else if (command == 0x00 && GpuModel_DataWords(word)) {
             used = count - at >= 1 + GpuModel_DataWords(word) ? 1 + GpuModel_DataWords(word) : 0;
             if (used == 1 + GPU_MODEL_MARK_WORDS && scale >= 2) model_draw(words + at + 1);
+        } else if (command == 0x00 && WholeQuad_DataWords(word)) {
+            const size_t data = WholeQuad_DataWords(word);
+            if (count - at < 1 + data || data < WHOLE_QUAD_WORDS) {
+                used = 0;
+            } else if (scale < 2 || whole_parts(words + at + 1, data / WHOLE_QUAD_WORDS - 1)) {
+                used = 1 + data;
+            } else {
+                whole = at + 1; /* the next words, a polygon like any other */
+                past = at + 1 + data;
+            }
         } else if (command == 0x00 && GpuScene_DataWords(word)) {
             used = count - at >= 1 + GPU_SCENE_MARK_WORDS ? 1 + GPU_SCENE_MARK_WORDS : 0;
             if (used && scale >= 2) scene_marker(words + at + 1);
@@ -2967,7 +3081,7 @@ static void commands(const uint32_t *words, size_t count)
             state.offset_y = ((int32_t)(word << 10)) >> 21;
         }
         if (!used) break;
-        at += used;
+        at = whole && at == whole ? past : at + used;
     }
     for (; edge < edges; edge++) edge_draw(&batch_edges[edge]);
 }
@@ -2976,11 +3090,9 @@ static void commands(const uint32_t *words, size_t count)
  * corners where they are, and the state as it was for what comes after it. */
 static void edge_draw(const PgxpEdge *edge)
 {
-    const uint32_t *words = edge->packet + 1, *was_words = batch_words;
-    const PgxpVertex *was_precise = batch_precise;
-    const size_t count = edge->packet[0] >> 24, was_count = batch_precise_count, was_next = batch_precise_next;
+    const uint32_t *words = edge->packet + 1;
+    const size_t count = edge->packet[0] >> 24;
     const uint32_t at = words[0] >> 24 == 0xe2, op = words[at] >> 24;
-    const size_t was_edges = batch_edge_count;
     const struct DrawState was = state;
     PgxpVertex corner[4];
     uint32_t k;
@@ -2991,17 +3103,8 @@ static void edge_draw(const PgxpEdge *edge)
         corner[k].y = edge->xyw[k][1];
         corner[k].w = edge->xyw[k][2];
     }
-    batch_words = words;
-    batch_precise = corner;
-    batch_precise_count = k;
-    batch_precise_next = batch_edge_count = 0;
-    commands(words, count);
+    commands_apart(words, count, corner, k);
     state = was;
-    batch_words = was_words;
-    batch_edge_count = was_edges;
-    batch_precise = was_precise;
-    batch_precise_count = was_count;
-    batch_precise_next = was_next;
 }
 
 static void gp0(const uint32_t *words, size_t count)

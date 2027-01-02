@@ -5897,6 +5897,47 @@ a pixel covers, up to 6 each way, inside the sprite's own texels and weighted
 by alpha. Other pack textures (the board far away, a model) keep the single
 read, and at its own size or larger a card reads as before.
 
+**The big card's quads whole (`src/pc/render/whole_quad.{h,c}`).** The big card
+that turns, and its back on the Password screen, have each quad cut in 64 by
+`DivideFT4` (`DisplayObject.subdivisions` 3), as the console draws textures
+without perspective: 385 polygons for six quads. The OpenGL picture has
+perspective and draws the six. Always, at Internal 2x and up; no setting.
+
+- The pieces are made as ever, in the game's packets and its table: the game's
+  memory, the work area, the GTE and a save state are word for word what they
+  were. `DivideFT4` says beside it what it cut (`WholeQuad_Add`): the pieces'
+  words, the quad's own and its four corners, projected from the GTE's matrix
+  (`Pgxp_Place`). The pieces themselves are not tracked by `pgxp.c` then.
+- As `DrawOTag` copies the list out, a marker (command 0, 0xD4, how many words
+  follow) and the quad come before the pieces (`WholeQuad_Node`), if these are
+  still what they were and lead one to the other; else they are pieces. So a
+  marker is only ever in the copy, never in memory.
+- `gl_picture.c` draws the quad as the polygon it is and passes over the pieces.
+  `soft_gpu.c` holds marker, quad and pieces as one primitive (the deferred
+  raster), and rasters the pieces if something reads VRAM.
+- With Precise geometry on *Textures and positions* the corners stand where they
+  exactly are, else on the console's pixels. The texture is in perspective at
+  every level, "Off" too: the pieces were there for that. The card's edges are straight,
+  where each piece's corner used to be rounded. But its back is several quads, and with Precise geometry on *Off* or
+  *Textures* their corners are still at whole pixels: a few dark pinholes stay along its lower seam
+  as it turns, fewer than with the pieces. A pixel of the card can show the texel beside
+  the one it did, on a card that lies still too: a piece's texel coordinates
+  were rounded down at each cut.
+- A texture pack's image under some of a quad's pieces and not under others: a
+  polygon has one image, so that quad is drawn in 64, in perspective all the same
+  (`whole_parts`).
+- Pieces still: 1x, the software picture, another recorder than ours, a quad of which
+  the game left pieces out, one over 1,023 by 511 pixels, while a card burns away
+  (`SoftGpu_SetFadeRegions`).
+- `MEMORIES_WHOLE_QUADS=0` draws the pieces, to compare with. `MEMORIES_TRACE=frames` counts the quads
+  ("whole quads over 120 DrawOTags").
+
+The new globals make Android and macOS on arm64 refuse states saved by an older
+build, as every build that adds some does.
+
+Tests: `pc_whole_quad` (made up quads through the port's `DivideFT4`: memory, GTE,
+list and VRAM with and without, a packet between two pieces), and with a disc `tools/pc/test_whole_quads.py`.
+
 ### Deterministic PC checks
 
 `make check-pc` rebuilds the native game and portable C tests, runs every
@@ -6376,6 +6417,7 @@ Native pieces (all under `src/pc/`):
 | Models for mods | `src/pc/models/model_service.c` | The battle's models loaded and drawn for mods, 3D Monsters' among them (`notes/model-service.md`) |
 | Models on the GPU | `src/pc/render/gpu_model.c`, `gl_models.inc` | Those models drawn by the GPU at Internal 2x and up, the polygons kept for whoever reads VRAM (`notes/gpu-models.md`) |
 | A mod's own scenes | `src/pc/models/glb.c`, `src/pc/render/gpu_scene.c`, `gl_scene.inc` | A mod's .glb file, checked and drawn by the GPU with a depth for every pixel, in the field's place (`notes/gpu-scenes.md`) |
+| The big card's quads | `src/pc/render/whole_quad.c` | The quads that `DivideFT4` cuts in pieces, for the picture to draw whole |
 | Mods | `src/pc/mods/mods.c`, `mods/3d-monsters/main.lua` | The mod system (`notes/modding.md`) and **3D Monsters**, described above: the duel field's face-up monsters as animated models, on their own arenas and software-GPU texture banks. On by default; nothing in it runs while it is off |
 | Guardian Stars | `cards/stars.c`, `cards/star_icons.c`, `cards/stars_duel.c` | A mod's `guardian_stars` (`notes/modding.md`): the matchup table `Duel_CalcGuardianStarMatchup` asks first (nothing decided without a mod, so the disc's arithmetic runs), the names Text_Resolve gives at `0x8318`-`0x8326`, stars 11-15, the summon choice and one-star cards, and the icons, made from the mod's PNGs in software-GPU texture bank 14 (3D Monsters uses 1-12, the added glyphs 15) and drawn by func_80035E20 for the icon entries func_80037DA4 marks, and by the battle's star effect (0xE) through `Memories_DuelEffectControl` |
 | Menu bar | `platform/menu_x11.c` | **File > Exit**, **Audio > Volume** and **Mods**, one checked item per extra (a 0-100 slider: drag it, click the track, or use the wheel over it). Drawn with plain Xlib, since the port has no toolkit; the window is `Menu_Height()` (22 px) taller than the picture and the picture sits below it. Labels use an X core font, falling back to a small built-in glyph table because a server started under Wayland often has no core fonts. The volume is kept in `settings.txt` in the user directory (see `MEMORIES_SETTINGS`) and applied through `Spu_SetOutputVolume`, which is the port's own control and deliberately outside save states. While a menu is open it owns every mouse event, including the wheel: otherwise the wheel stepped the game's cursor behind the menu and played its sound |
